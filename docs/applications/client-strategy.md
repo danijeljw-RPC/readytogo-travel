@@ -6,19 +6,87 @@
 
 Clients present platform data, manage local UI state, securely hold tokens, submit idempotency keys, follow retry guidance and cache only approved trip data. They do not calculate authoritative totals, decide discount eligibility, determine final booking state or reconcile suppliers.
 
-## Web First
+## Client Surfaces
 
-The web experience is a .NET 10 Blazor Web App using server-side rendering and interactive server components only where the customer journey needs them. It establishes onboarding, locale selection, hotel/flight/combined search, results, detail, prebook review, payment, confirmation, trips, booking detail, cancellation state, account/traveller management and ticket-support access. ASP.NET Core Web API remains the supplier-neutral application boundary.
+The client direction is accepted in [ADR-0011](../adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md). It replaces the earlier Blazor customer-web choice in [OI-0009](../issues/closed/OI-0009-web-frontend-technology.md).
 
-Necessary LiteAPI hosted payment JavaScript is isolated behind a narrow browser-interoperability boundary. Browser code never receives supplier API credentials and does not own authoritative pricing, payment, booking or reconciliation state.
+| Surface | Technology | Audience | Hosting |
+| --- | --- | --- | --- |
+| Customer app | Flutter, one codebase for web, iOS and Android | Customers and guests | Flutter web at `app.readytogotravel.co`; App Store and Google Play |
+| Marketing and corporate pages | Static HTML | Public and search engines | Cloudflare (`wwwroot/`): `readytogo.travel` and the `readytogotravel.co` landing page |
+| Admin and back office | .NET 10 Blazor SSR, evolved from `src/ReadyToGoTravel.Web` | Staff with a Keycloak staff role | Container workload alongside the API |
 
-## Mobile Later
+ASP.NET Core Web API remains the supplier-neutral application boundary for every surface.
 
-Native or cross-platform mobile clients need secure token storage, deep links, payment return handling, push notifications, approved offline data and minimum supported app/API versions. The payment path remains unresolved in [OI-0006](../issues/open/OI-0006-mobile-payment-and-pci-scope.md).
+## Customer App (Flutter)
 
-Mobile payment may use a system-browser redirect, hosted checkout or an approved provider component. An embedded web view is permitted only when explicitly supported and reviewed. Every approach handles return-to-app, abandonment, duplicate callbacks and payment success without booking confirmation.
+### Journeys
 
-An approved offline trip pack may contain booking references, itinerary summaries in local time, airport/property addresses, cancellation contacts, vouchers, selected documents and emergency support details. Sensitive documents require a deliberate offline-storage policy.
+The Flutter app covers:
+
+- onboarding and locale selection;
+- hotel, flight and combined search, with results and detail;
+- prebook review, payment and confirmation;
+- trips and booking detail, including cancellation state;
+- account and traveller management;
+- ticket-support access.
+
+### API client and versioning
+
+- The Dart API client is generated from the API's OpenAPI document. CI flags breaking contract changes.
+- The API publishes a minimum supported client version, so outdated installs are asked to upgrade.
+
+### Platform differences
+
+These sit behind small interfaces:
+
+- payment return;
+- push notifications;
+- secure token storage;
+- deep links and universal links;
+- approved offline data.
+
+### Authentication
+
+- Mobile uses system-browser OIDC authorisation code flow with PKCE against Keycloak, with tokens in platform secure storage.
+- Web token handling is decided in [OI-0013](../issues/open/OI-0013-flutter-web-authentication-and-token-storage.md).
+
+### Payments
+
+The payment path follows [OI-0006](../issues/open/OI-0006-mobile-payment-and-pci-scope.md).
+
+- On web, the approved provider component is hosted behind a narrow browser-interoperability boundary.
+- On mobile, payment may use a system-browser redirect, hosted checkout or an approved provider component. An embedded web view is permitted only when explicitly supported and reviewed.
+- Every approach handles return-to-app, abandonment, duplicate callbacks and payment success without booking confirmation.
+- Client code never receives supplier API credentials, and it does not own authoritative pricing, payment, booking or reconciliation state.
+
+### Offline trip pack
+
+An approved offline trip pack may contain:
+
+- booking references;
+- itinerary summaries in local time;
+- airport and property addresses;
+- cancellation contacts;
+- vouchers and selected documents;
+- emergency support details.
+
+Sensitive documents require a deliberate offline-storage policy.
+
+## Marketing and Corporate Pages
+
+Public pages stay static HTML, so they are indexable, fast to load and accessible without the app bundle. They link into the customer app and do not call authenticated APIs. Launch signups use the existing Cloudflare Worker endpoint until a product email platform replaces it.
+
+## Admin (Blazor SSR)
+
+The admin is staff-only and server-rendered. Planned uses:
+
+- support ticket handling;
+- operational and reconciliation cases;
+- booking history review;
+- retention and legal-hold actions.
+
+The existing customer pages in `src/ReadyToGoTravel.Web` are retired now; nothing was deployed publicly. Admin actions are authorised by Keycloak staff roles and audited, and they use the same module rules as the API.
 
 ## Notifications
 
@@ -36,7 +104,7 @@ If a customer replies to a closed ticket, the accepted reply reopens the same th
 
 Preserve local date/time and timezone identifiers for travel schedules, plus UTC instants where determinable. Retain supplier original, transaction and charged currency separately from display conversion.
 
-The initial locale/currency decision is closed in [OI-0007](../issues/closed/OI-0007-launch-market-locale-and-currency.md). Anonymous visitors store a selected locale in a secure same-site cookie. Authenticated customers store their preferred BCP 47 locale in PostgreSQL, and the account preference becomes authoritative on sign-in. UI text uses version-controlled .NET localisation resources with `en-AU` fallback; the database does not act as the static translation catalogue. Language selection never overwrites supplier, transaction, charged, settlement or refund currency.
+The initial locale/currency decision is closed in [OI-0007](../issues/closed/OI-0007-launch-market-locale-and-currency.md). Anonymous visitors store a selected locale in a secure same-site cookie. Authenticated customers store their preferred BCP 47 locale in PostgreSQL, and the account preference becomes authoritative on sign-in. Customer app UI text uses version-controlled Flutter ARB resources, and API, admin and email text uses .NET localisation resources, both with `en-AU` fallback; the database does not act as the static translation catalogue. Language selection never overwrites supplier, transaction, charged, settlement or refund currency.
 
 ## Customer Trust
 
@@ -46,4 +114,4 @@ Also distinguish pay-now/pay-later, platform fees/supplier charges and display c
 
 ## Accessibility
 
-Accessibility starts with the first web experience. Date pickers, traveller selectors, filters, price breakdowns, cancellation terms, payment errors and status changes require keyboard operation, screen-reader labels, colour-independent warnings and readable travel documents.
+Accessibility applies to every surface, including the Flutter web build's semantics tree. Date pickers, traveller selectors, filters, price breakdowns, cancellation terms, payment errors and status changes require keyboard operation, screen-reader labels, colour-independent warnings and readable travel documents.
