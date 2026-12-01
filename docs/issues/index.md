@@ -25,7 +25,7 @@
 | [OI-0002](open/OI-0002-liteapi-commercial-and-merchant-of-record.md) | LiteAPI/provider customer-payment and merchant route. | Written commercial, merchant, settlement, refund, dispute, tax and consumer responsibilities. |
 | [OI-0003](open/OI-0003-australian-airline-and-qantas-coverage.md) | LiteAPI for visible Australian carrier content. | Production entitlement, searches, fare completeness, booking, ticketing and servicing. |
 | [OI-0005](open/OI-0005-liteapi-webhook-coverage.md) | Durable webhook inbox plus scheduled safety net. | Account event set, authentication, retries, ordering, retention and replay. |
-| [OI-0006](open/OI-0006-mobile-payment-and-pci-scope.md) | Official LiteAPI hosted/SDK component where supported. | Platform support, return behaviour and qualified PCI scope. |
+| [OI-0006](open/OI-0006-mobile-payment-and-pci-scope.md) | Official LiteAPI SDK on a dedicated hosted payment page for web and mobile (ADR-0012). | Platform support, return behaviour and qualified PCI scope. |
 
 ## Closed
 
