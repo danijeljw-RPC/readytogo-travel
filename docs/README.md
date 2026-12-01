@@ -6,7 +6,7 @@ This directory contains the planning and design documentation for `readytogo.tra
 
 ## Product Direction
 
-The accepted direction is a web-first consumer experience organised around trips and bookings. The technical foundation is a containerised .NET 10 modular monolith with an ASP.NET Core Web API, managed Azure PostgreSQL, containerised Keycloak, private background work, server-side supplier integrations and later mobile clients using the same platform API.
+The accepted direction is a web-first consumer experience organised around trips and bookings. The technical foundation is a containerised .NET 10 modular monolith with an ASP.NET Core Web API, managed Azure PostgreSQL, containerised Keycloak, private background work, server-side supplier integrations, with every client using the same platform API. ADR-0011 sets a single Flutter customer app for web, iOS and Android, plus a Blazor SSR staff admin.
 
 ## Documentation Map
 
@@ -25,7 +25,7 @@ The accepted direction is a web-first consumer experience organised around trips
 | [API](api/README.md) | Public application API principles and client contract. |
 | [Security](security/README.md) | Identity, privacy, payment scope, retention, legal hold and data protection. |
 | [Operations](operations/README.md) | Reliability, reconciliation, observability and recovery. |
-| [Applications](applications/README.md) | Web and future mobile client responsibilities. |
+| [Applications](applications/README.md) | Customer app (Flutter web and mobile), marketing pages and admin client responsibilities. |
 | [Deployment](deployment/README.md) | Local runtime, migrations and later environment/release runbooks. |
 | [Delivery](delivery/README.md) | Completed slice outcome reports, verification evidence and handoffs. |
 

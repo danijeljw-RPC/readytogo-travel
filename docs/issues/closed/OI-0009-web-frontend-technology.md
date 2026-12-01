@@ -6,12 +6,13 @@ type: architecture-question
 priority: p1
 severity: medium
 created: 2026-07-27
-updated: 2026-07-28
+updated: 2026-12-01
 decision_owners:
   - Architecture
   - Product
 related_adrs:
   - ADR-0006
+  - ADR-0011
 related_plans:
   - PLAN-0001
 related_docs:
@@ -55,6 +56,15 @@ Option A was selected on 2026-07-28.
 The web application is a .NET 10 Blazor Web App using server-side rendering, with interactive server components only where the customer journey requires them. ASP.NET Core Web API remains the public application and supplier-neutral boundary for web and later clients under ADR-0002.
 
 Required LiteAPI hosted payment JavaScript is isolated behind a narrow browser-interoperability boundary. It does not expose supplier credentials or move authoritative pricing, payment, booking or reconciliation behaviour into browser code.
+
+## Revised Direction (2026-12-01)
+
+[ADR-0011](../../adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md), accepted on 2026-12-01, replaces the customer-web part of this decision:
+
+- The customer frontend is a single Flutter codebase for web (`app.readytogotravel.co`), iOS and Android.
+- Blazor SSR is kept only for the staff admin, evolved from `src/ReadyToGoTravel.Web`. Its customer pages are retired.
+- Marketing and corporate pages stay static HTML.
+- The ASP.NET Core Web API boundary is unchanged.
 
 ## Evidence Required
 

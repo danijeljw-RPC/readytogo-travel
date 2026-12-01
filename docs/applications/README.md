@@ -2,6 +2,10 @@
 
 # Applications
 
-The initial application is a responsive .NET 10 Blazor Web App using server-side rendering. Android and iOS applications may follow. Every client authenticates through Keycloak and calls the same ASP.NET Core Web API; only approved payment-component interoperability crosses into provider JavaScript or SDK code.
+The accepted client direction ([ADR-0011](../adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md)) has three surfaces:
+
+- **Customer app:** a single Flutter codebase for web (`app.readytogotravel.co`), iOS and Android.
+- **Marketing and corporate pages:** static HTML.
+- **Staff admin:** a .NET 10 Blazor SSR app, evolved from the existing `ReadyToGoTravel.Web` project, whose customer pages are retired. Every client authenticates through Keycloak and calls the same ASP.NET Core Web API; only approved payment-component interoperability crosses into provider JavaScript or SDK code.
 
 See [Client Strategy](client-strategy.md).

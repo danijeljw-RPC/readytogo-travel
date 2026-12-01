@@ -21,6 +21,6 @@ No MVP decision remains open. OI-0010 remains open only as a non-blocking post-M
 
 OI-0010 records live operational flight status as a post-MVP option. It is excluded from launch, directs customers to the airline for live operations and does not block MVP planning or implementation.
 
-The first sellable scope, launch market/locale, sensitive traveller opt-in, Blazor frontend and ticket-support model are closed decisions. The only remaining ticket behaviour to settle during implementation planning is whether a customer response to a closed ticket reopens it or creates a linked follow-up ticket.
+The first sellable scope, launch market/locale, sensitive traveller opt-in, frontend and ticket-support model are closed decisions. ADR-0011 revised the frontend to a Flutter customer app and a Blazor admin. Flutter web token handling is open in OI-0013. The only remaining ticket behaviour to settle during implementation planning is whether a customer response to a closed ticket reopens it or creates a linked follow-up ticket.
 
 Secondary product, regulatory and implementation choices that do not yet justify separate open issues remain explicit work items in [PLAN-0001](../plans/active/PLAN-0001-project-planning-readiness.md). If one of those choices becomes a durable architecture decision or blocks progress independently, promote it to an ADR or OI rather than deciding it silently in implementation.
