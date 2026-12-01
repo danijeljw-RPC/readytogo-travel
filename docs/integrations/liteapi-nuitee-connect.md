@@ -16,6 +16,8 @@ Official documentation currently describes REST authentication using a confident
 | --- | --- | --- |
 | Authentication | API key in `X-API-Key`; vendor says to keep it confidential and out of client code. | Documented; project key/environment not verified. |
 | Hotel user payment | SDK flow creates payment data at prebook and returns to the application before final booking. | Documented; web/mobile suitability and responsibilities unresolved. |
+| Payment client route | Prebook `secretKey` is a Stripe PaymentIntent client secret on LiteAPI's Stripe platform. No Dart/Flutter or native payment SDK is published. | [ADR-0012](../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md): dedicated hosted payment page for all clients, API-owned `returnUrl`. |
+| Book API version | User Payment docs show `v2.0/rates/book`; Stripe and prebook docs use `v3.0`. | Use `v3.0` (ADR-0012); `TRANSACTION_ID` support on `v3.0` to be confirmed during implementation. |
 | Flight search | Legs-based `/v3.0/flights/rates` search with pricing and itinerary details. | Documented; account and Australian content not verified. |
 | Flight prebook/book | Documented prebook and completion endpoints with payment/credit-line variants. | Documented; commercial availability and servicing not verified. |
 | Flight list/retrieval | Documented listing and PNR/last-name lookup for persisted bookings. | Documented; schedule-change freshness not established. |

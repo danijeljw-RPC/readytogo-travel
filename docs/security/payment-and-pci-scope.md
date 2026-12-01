@@ -8,6 +8,8 @@ ADR-0007 requires payment-provider- or supplier-controlled card entry and prohib
 
 The initial selected direction uses LiteAPI's officially supported hosted JavaScript, hosted payment experience or platform SDK for each supported client. A hosted system-browser route is the fallback when an approved embedded component is unavailable. Custom card forms and unsupported embedded web views remain prohibited.
 
+[ADR-0012](../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md) places the SDK on a dedicated payment page that every client opens: a full-page redirect on web, an in-app browser tab on mobile. The page and its origin are therefore in PCI script-security scope. The Flutter app is not.
+
 ## Prohibited Storage
 
 The platform must not store full PAN, CVV, sensitive authentication data or supplier/payment secrets in booking records or logs.

@@ -53,10 +53,12 @@ These sit behind small interfaces:
 
 ### Payments
 
-The payment path follows [OI-0006](../issues/open/OI-0006-mobile-payment-and-pci-scope.md).
+The payment path follows [ADR-0012](../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md) and [OI-0006](../issues/open/OI-0006-mobile-payment-and-pci-scope.md).
 
-- On web, the approved provider component is hosted behind a narrow browser-interoperability boundary.
-- On mobile, payment may use a system-browser redirect, hosted checkout or an approved provider component. An embedded web view is permitted only when explicitly supported and reviewed.
+- Every client pays on a dedicated payment page on a readytogo-controlled origin. The page hosts the LiteAPI payment SDK. The Flutter app contains no payment SDK or card-entry UI.
+- On web, the app navigates the whole window to the payment page and is redirected back to an app route afterwards.
+- On iOS and Android, the payment page opens in an in-app browser tab (SFSafariViewController / Chrome Custom Tabs) and returns through a universal link / App Link. Embedded WebViews are not used for payment. This keeps Apple Pay and Google Pay available.
+- The SDK return URL points at the API, which completes the booking and then redirects to the client. The client only refreshes checkout status from the API, and polls it as a fallback when no callback arrives.
 - Every approach handles return-to-app, abandonment, duplicate callbacks and payment success without booking confirmation.
 - Client code never receives supplier API credentials, and it does not own authoritative pricing, payment, booking or reconciliation state.
 

@@ -7,7 +7,7 @@
 | Status | Count |
 | --- | ---: |
 | Proposed | 0 |
-| Accepted | 11 |
+| Accepted | 12 |
 | Rejected | 0 |
 | Superseded | 0 |
 
@@ -30,6 +30,7 @@ None.
 | [ADR-0009](accepted/ADR-0009-mvp-application-contract-and-module-foundation.md) | MVP Application Contract and Module Foundation | Architecture, Engineering |
 | [ADR-0010](accepted/ADR-0010-mvp-runtime-storage-and-delivery-baseline.md) | MVP Runtime, Storage and Delivery Baseline | Architecture, Engineering, Operations |
 | [ADR-0011](accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md) | Flutter Customer Client and Blazor Admin | Product, Architecture |
+| [ADR-0012](accepted/ADR-0012-hosted-payment-page-and-client-return.md) | Hosted Payment Page and Client Return | Product, Architecture |
 
 ## Rejected
 

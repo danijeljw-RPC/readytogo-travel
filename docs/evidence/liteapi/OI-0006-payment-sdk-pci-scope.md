@@ -4,7 +4,7 @@ issue_id: OI-0006
 title: LiteAPI Payment SDK, Mobile Deferral and PCI Scope Decision
 status: decision-recorded
 created: 2026-07-28
-updated: 2026-07-28
+updated: 2026-12-01
 decision_owners:
   - Finance
   - Security
@@ -22,6 +22,8 @@ blocked_by:
 <!-- markdownlint-disable MD013 MD025 -->
 
 # OI-0006 Answer — LiteAPI Payment SDK, Mobile Deferral and PCI Scope
+
+> **Revision — 2026-12-01.** The Blazor customer client in this document was retired by [ADR-0011](../../adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md). [ADR-0012](../../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md) moves the SDK onto a dedicated payment page that every client (Flutter web, iOS, Android) opens. Mobile uses in-app browser tabs with universal link / App Link return, which is preference 3 below. The data flow, data-handling boundary, PCI analysis and provider-evidence list still apply. Read "Blazor component" as "payment page".
 
 ## Original requirement
 

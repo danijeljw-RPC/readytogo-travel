@@ -33,6 +33,8 @@ related_docs:
 
 Accepted on 2026-12-01.
 
+Decision 5 (payments) is replaced by [ADR-0012](ADR-0012-hosted-payment-page-and-client-return.md). The rest of this ADR is unchanged.
+
 ## Context
 
 [OI-0009](../../issues/closed/OI-0009-web-frontend-technology.md) selected a .NET 10 Blazor server-side rendered web app as the customer web client, with mobile clients to follow later. `src/ReadyToGoTravel.Web` implements that choice.
