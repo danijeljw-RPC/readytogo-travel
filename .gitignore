@@ -493,6 +493,7 @@ $RECYCLE.BIN/
 
 # Other
 domain-results/
+jj*.json
 
 # Cloudflare Wrangler local state
 # Includes local D1 databases and other persisted local resources.
