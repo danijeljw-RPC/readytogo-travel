@@ -1,6 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 620 620">
-<!-- island / desk line -->
-<path d="M40 535c90-29 172-16 248 0 94 20 181 29 292 3v82H40v-85Z" fill="#f7fcff"></path>
+<!-- desk line -->
 <path d="M36 535h550" stroke="#0a1f38" stroke-linecap="round" stroke-width="6"></path>
 <!-- palm -->
 <path d="M107 531c10-69 13-127 8-183" stroke="#8c4a22" stroke-linecap="round" stroke-width="17"></path>

@@ -41,7 +41,7 @@ Package locks cover projects with explicit NuGet dependencies. The Blazor web pr
 
 - [`docs/`](docs/README.md) — canonical product, architecture, decision and planning documentation.
 - [`src/`](src/) — API, web, worker and shared .NET projects. Under [ADR-0011](docs/adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md), `ReadyToGoTravel.Web` becomes the staff admin, and a Flutter customer app (web, iOS, Android) will live in `apps/`.
-- [`wwwroot/`](wwwroot/) — static launch pages for `readytogo.travel` (corporate) and `readytogotravel.co` (app), served by Cloudflare Workers.
+- [`wwwroot/`](wwwroot/) — static launch pages for `readytogo.travel` (app) and `readytogotravel.co` (corporate), served by Cloudflare Workers. [ADR-0013](docs/adr/accepted/ADR-0013-public-domain-allocation.md) sets the domain allocation.
 - [`scripts/`](scripts/) — project utilities, currently including travel-domain discovery.
 - [`tests/`](tests/) — contract, architecture and shared-hosting tests.
 
