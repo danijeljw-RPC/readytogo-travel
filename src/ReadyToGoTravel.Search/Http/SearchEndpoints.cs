@@ -18,22 +18,27 @@ public static class SearchEndpoints
             .RequireRateLimiting("search");
 
         search.MapGet("/capabilities", GetCapabilities)
+            .WithName("GetSearchCapabilities")
             .Produces<CapabilityHttpResponse[]>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
         search.MapGet("/destinations", FindDestinationsAsync)
+            .WithName("FindDestinations")
             .Produces<DestinationHttpResponse[]>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         search.MapGet("/airports", FindAirportsAsync)
+            .WithName("FindAirports")
             .Produces<AirportHttpResponse[]>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         search.MapPost("/hotels", SearchHotelsAsync)
+            .WithName("SearchHotels")
             .Produces<SearchHttpResponse<HotelOfferHttpResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
         search.MapPost("/flights", SearchFlightsAsync)
+            .WithName("SearchFlights")
             .Produces<SearchHttpResponse<FlightOfferHttpResponse>>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status502BadGateway)

@@ -17,7 +17,15 @@ public static class WebhookEndpoints
     public static RouteGroupBuilder MapWebhookEndpoints(this RouteGroupBuilder group)
     {
         group.MapPost("/webhooks/liteapi/{environment}", AcceptLiteApiAsync)
-            .RequireRateLimiting("webhook");
+            .WithName("ReceiveLiteApiWebhook")
+            .RequireRateLimiting("webhook")
+            .Produces(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType);
         return group;
     }
 

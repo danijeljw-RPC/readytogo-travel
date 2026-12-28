@@ -13,22 +13,24 @@ public static class BookingEndpoints
         var checkouts = group.MapGroup("/checkouts")
             .RequireAuthorization("consumer")
             .RequireRateLimiting("checkout");
-        Describe(checkouts.MapPost(string.Empty, CreateAsync), StatusCodes.Status201Created);
-        Describe(checkouts.MapGet("/{checkoutId:guid}", GetAsync));
+        Describe(checkouts.MapPost(string.Empty, CreateAsync).WithName("CreateCheckout").WithMetadata(new RequiresIdempotencyKey()), StatusCodes.Status201Created);
+        Describe(checkouts.MapGet("/{checkoutId:guid}", GetAsync).WithName("GetCheckout"));
         checkouts.MapGet("/{checkoutId:guid}/history", GetHistoryAsync)
+            .WithName("GetCheckoutHistory")
             .Produces<BookingHistoryResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
-        Describe(checkouts.MapPost("/{checkoutId:guid}/acceptance", AcceptAsync));
-        Describe(checkouts.MapPost("/{checkoutId:guid}/payment-session", PreparePaymentAsync));
-        Describe(checkouts.MapPost("/{checkoutId:guid}/payment-return", ReturnPaymentAsync));
-        Describe(checkouts.MapPost("/{checkoutId:guid}/book", BookAsync));
-        Describe(checkouts.MapPost("/{checkoutId:guid}/recover", RecoverAsync));
+        Describe(checkouts.MapPost("/{checkoutId:guid}/acceptance", AcceptAsync).WithName("AcceptCheckout").WithMetadata(new RequiresIdempotencyKey()));
+        Describe(checkouts.MapPost("/{checkoutId:guid}/payment-session", PreparePaymentAsync).WithName("PreparePayment").WithMetadata(new RequiresIdempotencyKey()));
+        Describe(checkouts.MapPost("/{checkoutId:guid}/payment-return", ReturnPaymentAsync).WithName("ReturnFromPayment").WithMetadata(new RequiresIdempotencyKey()));
+        Describe(checkouts.MapPost("/{checkoutId:guid}/book", BookAsync).WithName("BookCheckout").WithMetadata(new RequiresIdempotencyKey()));
+        Describe(checkouts.MapPost("/{checkoutId:guid}/recover", RecoverAsync).WithName("RefreshCheckout"));
         checkouts.MapGet("/{checkoutId:guid}/components/{componentId:guid}/cancellation-quote", QuoteCancellationAsync)
+            .WithName("GetCancellationQuote")
             .Produces<CancellationQuoteResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-        Describe(checkouts.MapPost("/{checkoutId:guid}/components/{componentId:guid}/cancellation", CancelAsync));
+        Describe(checkouts.MapPost("/{checkoutId:guid}/components/{componentId:guid}/cancellation", CancelAsync).WithName("CancelBooking").WithMetadata(new RequiresIdempotencyKey()));
         return group;
     }
 

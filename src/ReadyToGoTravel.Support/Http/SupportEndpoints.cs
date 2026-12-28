@@ -13,16 +13,37 @@ public static class SupportEndpoints
     public static RouteGroupBuilder MapSupportEndpoints(this RouteGroupBuilder group)
     {
         var support = group.MapGroup("/support");
-        support.MapPost("/tickets", CreateTicketAsync).RequireRateLimiting("support-ticket-create");
+        support.MapPost("/tickets", CreateTicketAsync).RequireRateLimiting("support-ticket-create")
+            .WithName("CreateSupportTicket")
+            .Produces<TicketResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
 
         var authenticated = support.MapGroup(string.Empty)
             .RequireAuthorization("consumer")
             .RequireRateLimiting("support");
-        authenticated.MapGet("/tickets", ListTicketsAsync);
-        authenticated.MapGet("/tickets/{ticketId:guid}", GetTicketAsync);
-        authenticated.MapPost("/tickets/{ticketId:guid}/messages", AddMessageAsync);
-        authenticated.MapPost("/tickets/{ticketId:guid}/attachments", UploadAttachmentAsync).DisableAntiforgery();
-        authenticated.MapGet("/tickets/{ticketId:guid}/attachments/{attachmentId:guid}/download", DownloadAttachmentAsync);
+        authenticated.MapGet("/tickets", ListTicketsAsync)
+            .WithName("ListSupportTickets")
+            .Produces<IReadOnlyList<TicketSummaryResponse>>();
+        authenticated.MapGet("/tickets/{ticketId:guid}", GetTicketAsync)
+            .WithName("GetSupportTicket")
+            .Produces<TicketResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        authenticated.MapPost("/tickets/{ticketId:guid}/messages", AddMessageAsync)
+            .WithName("ReplyToSupportTicket")
+            .Produces<TicketResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        authenticated.MapPost("/tickets/{ticketId:guid}/attachments", UploadAttachmentAsync).DisableAntiforgery()
+            .WithName("UploadSupportAttachment")
+            .Produces<AttachmentResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        authenticated.MapGet("/tickets/{ticketId:guid}/attachments/{attachmentId:guid}/download", DownloadAttachmentAsync)
+            .WithName("GetSupportAttachmentLink")
+            .Produces<DownloadUrlResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return group;
     }
 

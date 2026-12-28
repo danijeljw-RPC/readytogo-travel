@@ -16,23 +16,62 @@ public static class ConsumerEndpoints
     public static RouteGroupBuilder MapConsumerEndpoints(this RouteGroupBuilder group)
     {
         group.MapGet("/locales", () =>
-            Results.Ok(new[] { new LocaleResponse("en-AU", "English (Australia)", "AUD") }));
+            Results.Ok(new[] { new LocaleResponse("en-AU", "English (Australia)", "AUD") }))
+            .WithName("ListLocales")
+            .Produces<LocaleResponse[]>();
         group.MapGet("/privacy/sensitive-traveller-storage", () =>
             Results.Ok(new SensitiveTravellerStorageResponse(
                 Enabled: false,
-                Categories: ["dateOfBirth", "identityDocuments"])));
+                Categories: ["dateOfBirth", "identityDocuments"])))
+            .WithName("GetSensitiveTravellerStorage")
+            .Produces<SensitiveTravellerStorageResponse>();
 
         var protectedGroup = group.MapGroup(string.Empty).RequireAuthorization("consumer");
-        protectedGroup.MapGet("/me", GetProfileAsync);
-        protectedGroup.MapPut("/me", UpsertProfileAsync);
-        protectedGroup.MapPost("/me/close", CloseAccountAsync);
-        protectedGroup.MapGet("/trips", ListTripsAsync);
-        protectedGroup.MapPost("/trips", CreateTripAsync);
-        protectedGroup.MapGet("/trips/{tripId:guid}", GetTripAsync);
-        protectedGroup.MapPost("/trips/{tripId:guid}/archive", ArchiveTripAsync);
-        protectedGroup.MapGet("/travellers", ListTravellersAsync);
-        protectedGroup.MapPost("/travellers", CreateTravellerAsync);
-        protectedGroup.MapDelete("/travellers/{travellerId:guid}", RemoveTravellerAsync);
+        protectedGroup.MapGet("/me", GetProfileAsync)
+            .WithName("GetProfile")
+            .Produces<CustomerResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        protectedGroup.MapPut("/me", UpsertProfileAsync)
+            .WithName("SaveProfile")
+            .Produces<CustomerResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+        protectedGroup.MapPost("/me/close", CloseAccountAsync)
+            .WithName("CloseAccount")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        protectedGroup.MapGet("/trips", ListTripsAsync)
+            .WithName("ListTrips")
+            .Produces<TripResponse[]>()
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        protectedGroup.MapPost("/trips", CreateTripAsync)
+            .WithName("CreateTrip")
+            .Produces<TripResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        protectedGroup.MapGet("/trips/{tripId:guid}", GetTripAsync)
+            .WithName("GetTrip")
+            .Produces<TripResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        protectedGroup.MapPost("/trips/{tripId:guid}/archive", ArchiveTripAsync)
+            .WithName("ArchiveTrip")
+            .Produces<TripResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        protectedGroup.MapGet("/travellers", ListTravellersAsync)
+            .WithName("ListTravellers")
+            .Produces<TravellerResponse[]>()
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        protectedGroup.MapPost("/travellers", CreateTravellerAsync)
+            .WithName("CreateTraveller")
+            .Produces<TravellerResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        protectedGroup.MapDelete("/travellers/{travellerId:guid}", RemoveTravellerAsync)
+            .WithName("RemoveTraveller")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         return group;
     }

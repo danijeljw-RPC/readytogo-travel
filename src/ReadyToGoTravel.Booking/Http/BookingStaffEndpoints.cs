@@ -17,14 +17,17 @@ public static partial class BookingStaffEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden);
         staff.MapGet("/bookings", FindAsync)
+            .WithName("FindStaffBookings")
             .WithSummary("Find bookings by exact ID or supplier reference, or list the most recent.")
             .Produces<IReadOnlyList<StaffBookingSummary>>()
             .ProducesProblem(StatusCodes.Status400BadRequest);
         staff.MapGet("/bookings/{checkoutId:guid}", GetAsync)
+            .WithName("GetStaffBooking")
             .WithSummary("Read one booking with its payments, supplier changes and problem cases.")
             .Produces<StaffBookingDetail>()
             .ProducesProblem(StatusCodes.Status404NotFound);
         staff.MapGet("/problem-cases", ListCasesAsync)
+            .WithName("ListProblemCases")
             .WithSummary("List the most recent payments and bookings that need a person to look at them.")
             .Produces<IReadOnlyList<StaffProblemCase>>();
         return group;

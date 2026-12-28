@@ -13,10 +13,22 @@ public static class LegalHoldEndpoints
     {
         var holds = group.MapGroup("/retention/legal-holds")
             .RequireAuthorization("legal-hold-officer");
-        holds.MapPost("/", CreateAsync);
-        holds.MapGet("/", ListAsync);
-        holds.MapGet("/{legalHoldId:guid}", GetAsync);
-        holds.MapPost("/{legalHoldId:guid}/release", ReleaseAsync);
+        holds.MapPost("/", CreateAsync)
+            .WithName("PlaceLegalHold")
+            .Produces<LegalHoldResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+        holds.MapGet("/", ListAsync)
+            .WithName("ListLegalHolds")
+            .Produces<IReadOnlyList<LegalHoldResponse>>();
+        holds.MapGet("/{legalHoldId:guid}", GetAsync)
+            .WithName("GetLegalHold")
+            .Produces<LegalHoldResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        holds.MapPost("/{legalHoldId:guid}/release", ReleaseAsync)
+            .WithName("ReleaseLegalHold")
+            .Produces<LegalHoldResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return group;
     }
 
