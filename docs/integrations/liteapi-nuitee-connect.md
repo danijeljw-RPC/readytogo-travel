@@ -4,7 +4,7 @@
 
 ## Status
 
-Discovery-stage supplier profile. Documentation evidence was reviewed on 2026-07-27, but account enablement, production access, commercial terms and market suitability remain unconfirmed.
+A sandbox adapter is built for hotels and flights and is off unless a sandbox key is configured. Production stays off. Documentation evidence was reviewed on 2026-07-27. Production account enablement, production access, commercial terms and market suitability remain unconfirmed.
 
 ## Documented Capabilities
 
@@ -22,6 +22,21 @@ Official documentation currently describes REST authentication using a confident
 | Flight prebook/book | Documented prebook and completion endpoints with payment/credit-line variants. | Documented; commercial availability and servicing not verified. |
 | Flight list/retrieval | Documented listing and PNR/last-name lookup for persisted bookings. | Documented; schedule-change freshness not established. |
 | Webhooks | Documented hotel lifecycle/management events and flight booking lifecycle events where flights are enabled. | Documented; exact account event set, signatures, production-only behaviour and replay guarantees need validation. |
+
+## Sandbox Results (2026-12-28)
+
+| Step | Hotels | Flights |
+| --- | --- | --- |
+| Search and hold | Works | Works |
+| Pay on our page and book | Works, confirmed at once | Works, but airline confirmation stays pending |
+| Retrieve | Works | Works |
+| Cancel | Works, with a full refund on a refundable rate | Quote refused while the booking is pending (`409`, code `49006`) |
+
+Points to raise with Nuitee:
+
+- The sandbox accepted a flight booking with `TRANSACTION_ID` before the payment was made. Our API checks the payment first, but Nuitee should confirm that production rejects this.
+- Holds made in quick succession answer `429` with code `4290`. The production limit is unknown.
+- The adapter uses `X-API-Key`. Signed (HMAC) requests are not used, because the signing docs have gaps.
 
 ## Official References
 

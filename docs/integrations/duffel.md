@@ -4,11 +4,11 @@
 
 ## Status
 
-Planned supplier adapter, disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
+The flight adapter is written from Duffel's guides and tested only against examples based on them. It has not been run against the Duffel test API. It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
 
 ## Integration Boundary
 
-Duffel will be implemented behind the same platform-owned supplier, payment and settlement contracts as other providers. Its credentials and provider objects remain server-side. A runtime provider configuration controls activation so enabling Duffel later does not require a new public API or a redesign of trips, travellers, bookings or payments.
+Duffel is implemented behind the same platform-owned supplier, payment and settlement contracts as other providers. Its credentials and provider objects remain server-side. A runtime provider configuration controls activation so enabling Duffel later does not require a new public API or a redesign of trips, travellers, bookings or payments.
 
 Development, sandbox and internal discovery may exercise Duffel independently of customer-facing activation. Search capability alone is not sufficient to enable the provider: any offer shown to a customer must have an approved and operational booking, payment, refund and support route.
 

@@ -11,13 +11,15 @@ The repository contains the .NET 10 MVP foundation and its canonical product doc
 The solution currently produces four independently deployable processes and four internal feature modules:
 
 - `ReadyToGoTravel.Api` — versioned ASP.NET Core Web API, health checks and OpenAPI.
-- `ReadyToGoTravel.Web` — Blazor SSR customer web host that consumes the public API.
+- `ReadyToGoTravel.Web` — Blazor SSR staff admin, plus temporary customer test screens, that consumes the public API.
 - `ReadyToGoTravel.Worker` — general durable background-work host.
 - `ReadyToGoTravel.FlightReconciliation.Worker` — isolated scheduled flight reconciliation host.
 - `ReadyToGoTravel.Consumer` — subject-owned customer, trip and low-risk traveller rules, persistence and API composition; it is not a deployable.
 - `ReadyToGoTravel.Search` — supplier-neutral search contracts, minimum-total pricing, capability policy and sanitized LiteAPI fixtures; it is not a deployable.
 - `ReadyToGoTravel.Booking` — durable checkout, hosted-payment orchestration, component booking, webhook inbox, reconciliation, immutable history and notification outbox state; it is not a deployable.
 - `ReadyToGoTravel.Support` — first-party support tickets, guest magic-link access, private S3-compatible attachments and fail-closed malware scanning; it is not a deployable.
+
+Run everything in Docker with `deploy/local/start.sh`; see the [Local Review Guide](docs/deployment/local-review.md).
 
 Build and verify locally with:
 

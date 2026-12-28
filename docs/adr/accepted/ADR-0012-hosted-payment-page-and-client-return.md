@@ -37,6 +37,16 @@ Accepted on 2026-12-01.
 
 The web return hostname in decision 2 is replaced by [ADR-0013](ADR-0013-public-domain-allocation.md): it is now `app.readytogo.travel`. The rest of this ADR is unchanged.
 
+### Implementation notes (2026-12-28)
+
+Built and proven against the Nuitee sandbox with a test card, for a hotel and a flight.
+
+- The API host serves the page at `/pay/{token}`. The production hostname is still open.
+- `v3.0` `book` accepts `payment.method: "TRANSACTION_ID"` for both products.
+- The API reads the payment from Nuitee's payment provider and compares status, amount and currency before it books. This check matters: the sandbox accepted a flight booking whose payment had not been made.
+- A background task in the API finishes payments when the browser never returns.
+- Still open: Apple Pay and Google Pay on our domain, the length of the payment hold, and the PCI and merchant-of-record evidence.
+
 ## Context
 
 [ADR-0011](ADR-0011-flutter-customer-client-and-blazor-admin.md) made the customer app a single Flutter codebase for web, iOS and Android. Its payment clause (decision 5) had Flutter web host the provider component behind a browser-interoperability boundary, and mobile use a system-browser or provider-hosted flow.

@@ -35,6 +35,13 @@ Accepted on 2026-12-01.
 
 Decision 5 (payments) is replaced by [ADR-0012](ADR-0012-hosted-payment-page-and-client-return.md). The domain allocation in the context and decisions 1 and 2 is replaced by [ADR-0013](ADR-0013-public-domain-allocation.md): the customer app moves to `app.readytogo.travel` and the corporate site to `readytogotravel.co`. The rest of this ADR is unchanged.
 
+### Implementation notes (2026-12-28)
+
+- The staff admin in `src/ReadyToGoTravel.Web` has the support queue, booking lookup, problem cases and legal holds.
+- The customer pages were kept as temporary test screens instead of being retired at once. They go when the Flutter app replaces them.
+- Staff roles must be in the web client's ID token. Keycloak puts realm roles only in the access token by default, so every environment needs the realm-role mapper found in `deploy/local/keycloak/rtgt-realm.json`.
+- The OpenAPI document names every operation and describes its answers, sign-in and required headers, ready for generating the Dart client. CI checks for breaking changes are not built yet.
+
 ## Context
 
 [OI-0009](../../issues/closed/OI-0009-web-frontend-technology.md) selected a .NET 10 Blazor server-side rendered web app as the customer web client, with mobile clients to follow later. `src/ReadyToGoTravel.Web` implements that choice.
