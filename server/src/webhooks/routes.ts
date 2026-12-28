@@ -56,11 +56,11 @@ async function accept(c: Ctx, event: Omit<SupplierEvent, "correlationId">): Prom
   return c.body(null, 202);
 }
 
-/** Duffel signs "timestamp.body". Repeats are stored once, so an old signature gains nothing. */
+/** Duffel signs "timestamp.body". Its guide calls the result v1, but it sends v2. Repeats are stored once, so an old signature gains nothing. */
 function isSignedByDuffel(header: string, body: Buffer, secret: string): boolean {
   const parts = new Map(header.split(",").map((part) => part.trim().split("=", 2) as [string, string]));
   const signature = createHmac("sha256", secret).update(`${parts.get("t") ?? ""}.`).update(body).digest("hex");
-  return secretsMatch(signature, parts.get("v1") ?? "");
+  return ["v1", "v2"].some((version) => secretsMatch(signature, parts.get(version) ?? ""));
 }
 
 export const webhookRoutes = new Hono<AppEnv>()

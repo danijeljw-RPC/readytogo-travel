@@ -3,6 +3,7 @@
 # Usage: journey.sh hotel|flight          Pay in the browser when the link is printed.
 #        journey.sh cancel CHECKOUT_ID    Show the refund on a confirmed booking, then cancel it.
 # REFUNDABLE=1 picks only refundable offers. CARRIER=ZZ picks one airline (ZZ is Duffel's test airline).
+# RTGT_API=https://api.readytogo.travel runs it against that API instead of the local one.
 # NO_WAIT=1 stops once the payment link is printed.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,10 +12,17 @@ api="${RTGT_API:-http://localhost:5080}/api/v1"
 password="$(sed -n 's/^RTGT_DEMO_PASSWORD=//p' .env)"
 command -v jq > /dev/null || { echo "This script needs jq." >&2; exit 1; }
 
-token="$(curl -sS --fail http://localhost:8080/realms/rtgt/protocol/openid-connect/token \
-  --data-urlencode grant_type=password --data-urlencode client_id=rtgt-local-cli \
-  --data-urlencode username=traveller@example.com --data-urlencode "password=$password" \
-  --data-urlencode "scope=openid profile email" | jq -r .access_token)"
+if [ -n "${RTGT_API:-}" ]; then
+  token="$(jq -n --arg p "$password" '{email:"traveller@example.com",password:$p}' | curl -sS --fail -o /dev/null -D - \
+    "$RTGT_API/api/auth/sign-in/email" -H "Content-Type: application/json" --data @- \
+    | tr -d '\r' | sed -n 's/^set-auth-token: //Ip')"
+else
+  token="$(curl -sS --fail http://localhost:8080/realms/rtgt/protocol/openid-connect/token \
+    --data-urlencode grant_type=password --data-urlencode client_id=rtgt-local-cli \
+    --data-urlencode username=traveller@example.com --data-urlencode "password=$password" \
+    --data-urlencode "scope=openid profile email" | jq -r .access_token)"
+fi
+[ -n "$token" ] || { echo "Sign-in failed." >&2; exit 1; }
 
 # call METHOD PATH [JSON]: prints the response, or stops with the API's error code.
 call() {

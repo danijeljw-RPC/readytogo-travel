@@ -107,6 +107,12 @@ describe("webhooks", () => {
       expect(await stored()).toHaveLength(2);
     });
 
+    it("may name the signature v2, as Duffel does today", async () => {
+      const body = JSON.stringify(duffelEvent());
+      expect((await sendDuffel(duffelEvent(), sign(body).replace("v1=", "v2="))).status).toBe(202);
+      expect((await sendDuffel(duffelEvent(), sign(body, "another-secret").replace("v1=", "v2="))).status).toBe(401);
+    });
+
     it("are refused unless Duffel signed exactly this body", async () => {
       const body = JSON.stringify(duffelEvent());
       for (const signature of ["", "t=1,v1=", "nonsense", sign(body, "another-secret"), sign(`${body} `), sign(body).replace("t=17", "t=18")]) {
