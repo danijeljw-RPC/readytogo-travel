@@ -4,7 +4,14 @@
 
 ## Status
 
-The flight adapter is written from Duffel's guides and tested only against examples based on them. It has not been run against the Duffel test API. It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
+On 2026-12-28 the flight adapter ran against Duffel's test API through the local stack: search, order, and cancellation with a refund, for one adult on a one-way flight with Duffel's test airline (ZZ). Return trips, children, infants and real airlines have not been tried.
+
+That run showed two rules that the adapter now follows:
+
+- Duffel accepts only `m` or `f` for gender. A traveller with X is told so before payment (`passenger_gender_unsupported`), not after.
+- Duffel requires a title. If none was given, the adapter sends `mr` or `ms` to match the gender.
+
+It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
 
 ## Integration Boundary
 

@@ -13,7 +13,7 @@ namespace ReadyToGoTravel.Booking.Suppliers;
 /// <summary>
 /// Duffel orders, paid from the test-mode Duffel balance. There is no supplier-hosted customer
 /// payment, so the payment page shows a clearly labelled test step instead of taking a card.
-/// Built from published documentation; not yet exercised against the live test API.
+/// Search, order, retrieval and cancellation have been run against the Duffel test API.
 /// </summary>
 internal sealed class DuffelCheckout(DuffelClient client, ILogger<DuffelCheckout> logger) : ISupplierCheckout
 {
@@ -167,7 +167,7 @@ internal sealed class DuffelCheckout(DuffelClient client, ILogger<DuffelCheckout
                     ["family_name"] = value.Passenger.FamilyName,
                     ["born_on"] = value.Passenger.DateOfBirth.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                     ["gender"] = value.Passenger.Gender.ToLowerInvariant(),
-                    ["title"] = value.Passenger.Title ?? string.Empty,
+                    ["title"] = value.Passenger.Title ?? (value.Passenger.Gender == "F" ? "ms" : "mr"),
                     ["email"] = contact.Email,
                     ["phone_number"] = $"+{contact.PhoneCountryCode}{contact.PhoneNumber}",
                 };

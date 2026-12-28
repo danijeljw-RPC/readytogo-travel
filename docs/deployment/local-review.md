@@ -25,7 +25,7 @@ Demo accounts are `traveller@example.com` and `staff@example.com`. They exist on
 Keys go in `deploy/local/.env`, which Git ignores.
 
 - `NUITEE_PRIVATE_KEY`: with a sandbox key, search, payment and booking use Nuitee's sandbox. Without one, the stack uses canned data. The script refuses to start with any key that is not a sandbox key.
-- `DUFFEL_TEST_TOKEN`: turns on Duffel flights in test mode. Duffel has not been run against its test API yet.
+- `DUFFEL_API_KEY`: turns on Duffel flights in test mode. Run `CARRIER=ZZ deploy/local/journey.sh flight` to book with Duffel's test airline. Its payment page has a test button instead of a card form.
 
 ## Book Through the API
 

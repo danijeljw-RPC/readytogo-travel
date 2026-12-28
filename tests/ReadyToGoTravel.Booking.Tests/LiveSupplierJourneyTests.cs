@@ -257,11 +257,49 @@ public sealed class LiveSupplierJourneyTests
         Assert.Equal(HttpStatusCode.OK, (await app.Client.GetAsync("/pay/assets/pay.css")).StatusCode);
     }
 
-    /// <summary>Follows Duffel's published examples; the live test API has not confirmed them yet.</summary>
-    [Fact]
-    public async Task DuffelFlightIsBookedAfterTheTestPaymentStep()
+    [Theory]
+    [InlineData("M", null, "mr")]
+    [InlineData("F", null, "ms")]
+    [InlineData("F", "dr", "dr")]
+    public async Task DuffelFlightIsBookedAfterTheTestPaymentStep(string gender, string? title, string sentTitle)
     {
         await using var app = await LiveSupplierApplication.CreateAsync(duffel: true);
+        ReplyAsDuffel(app.Supplier);
+        var checkout = await app.AcceptOfferAsync(hotel: false);
+        var page = await app.OpenPaymentAsync(checkout, gender: gender, title: title);
+        Assert.Contains("No card is needed", await app.Client.GetStringAsync(page), StringComparison.Ordinal);
+
+        Assert.Equal("unpaid", (await app.OkAsync(HttpMethod.Post, $"{page}/complete")).GetProperty("status").GetString());
+        Assert.Equal(0, app.Supplier.Count("POST /air/orders"));
+        var completed = await app.OkAsync(HttpMethod.Post, $"{page}/complete?testPayment=true");
+
+        Assert.Equal("confirmed", completed.GetProperty("status").GetString());
+        var order = app.Supplier.Body("POST /air/orders");
+        Assert.Contains("\"id\":\"pas_example\"", order, StringComparison.Ordinal);
+        Assert.Contains($"\"gender\":\"{gender.ToLowerInvariant()}\"", order, StringComparison.Ordinal);
+        Assert.Contains($"\"title\":\"{sentTitle}\"", order, StringComparison.Ordinal);
+    }
+
+    /// <summary>Duffel's API accepts only M and F, so this must be known before the customer pays.</summary>
+    [Fact]
+    public async Task DuffelGenderLimitIsReportedBeforePayment()
+    {
+        await using var app = await LiveSupplierApplication.CreateAsync(duffel: true);
+        ReplyAsDuffel(app.Supplier);
+        var checkout = await app.AcceptOfferAsync(hotel: false);
+
+        var (status, body) = await app.SendAsync(
+            HttpMethod.Post,
+            $"/api/v1/checkouts/{checkout.Id}/payment-session",
+            LiveSupplierApplication.PaymentRequest(checkout));
+
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Equal("passenger_gender_unsupported", Code(body));
+        Assert.Equal(0, app.Supplier.Count("GET /air/offers/off_example"));
+    }
+
+    private static void ReplyAsDuffel(SupplierStub supplier)
+    {
         const string Offer = """
             {"id":"off_example","total_amount":"119.36","tax_amount":"25.23","total_currency":"AUD","expires_at":"2026-12-28T08:30:00.123456Z",
              "passenger_identity_documents_required":false,"passengers":[{"id":"pas_example","type":"adult"}],
@@ -271,21 +309,11 @@ public sealed class LiveSupplierJourneyTests
               "marketing_carrier":{"iata_code":"ZZ","name":"Duffel Airways"},"operating_carrier":{"iata_code":"ZZ"},"marketing_carrier_flight_number":"0605",
               "passengers":[{"baggages":[{"type":"checked","quantity":1}]}]}]}]}
             """;
-        app.Supplier.Reply("POST /air/offer_requests", "{\"data\":{\"offers\":[" + Offer + "]}}");
-        app.Supplier.Reply("GET /air/offers/off_example", "{\"data\":" + Offer + "}");
+        supplier.Reply("POST /air/offer_requests", "{\"data\":{\"offers\":[" + Offer + "]}}");
+        supplier.Reply("GET /air/offers/off_example", "{\"data\":" + Offer + "}");
         var order = $$"""{"data":{"id":"ord_example","booking_reference":"RZPNX8","total_amount":"119.36","total_currency":"AUD","slices":{{JsonDocument.Parse(Offer).RootElement.GetProperty("slices").GetRawText()}} } }""";
-        app.Supplier.Reply("POST /air/orders", order);
-        app.Supplier.Reply("GET /air/orders/ord_example", order);
-        var checkout = await app.AcceptOfferAsync(hotel: false);
-        var page = await app.OpenPaymentAsync(checkout);
-        Assert.Contains("No card is needed", await app.Client.GetStringAsync(page), StringComparison.Ordinal);
-
-        Assert.Equal("unpaid", (await app.OkAsync(HttpMethod.Post, $"{page}/complete")).GetProperty("status").GetString());
-        Assert.Equal(0, app.Supplier.Count("POST /air/orders"));
-        var completed = await app.OkAsync(HttpMethod.Post, $"{page}/complete?testPayment=true");
-
-        Assert.Equal("confirmed", completed.GetProperty("status").GetString());
-        Assert.Contains("\"id\":\"pas_example\"", app.Supplier.Body("POST /air/orders"), StringComparison.Ordinal);
+        supplier.Reply("POST /air/orders", order);
+        supplier.Reply("GET /air/orders/ord_example", order);
     }
 
     private static string? Code(JsonElement problem) => problem.GetProperty("code").GetString();

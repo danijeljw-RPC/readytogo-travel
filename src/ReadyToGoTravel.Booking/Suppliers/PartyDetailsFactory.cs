@@ -4,6 +4,7 @@ using ReadyToGoTravel.Booking.Http;
 using ReadyToGoTravel.Booking.Providers;
 using ReadyToGoTravel.Search.Checkout;
 using ReadyToGoTravel.Search.Offers;
+using ReadyToGoTravel.Search.SupplierIntegrations.Duffel;
 
 namespace ReadyToGoTravel.Booking.Suppliers;
 
@@ -57,6 +58,13 @@ internal static class PartyDetailsFactory
             || supplied.Any(value => !IsValid(value, today)))
         {
             return (null, "passenger_details_invalid");
+        }
+
+        // Duffel accepts only M and F. Say so now: after payment it would mean a refund.
+        if (offer.Provider == DuffelOptions.ProviderName
+            && supplied.Any(value => string.Equals(value.Gender, "X", StringComparison.OrdinalIgnoreCase)))
+        {
+            return (null, "passenger_gender_unsupported");
         }
 
         var passengers = supplied.Select(value =>

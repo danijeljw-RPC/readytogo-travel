@@ -19,7 +19,7 @@ x-suppliers: &suppliers
   Suppliers__LiteApi__Enabled: ${RTGT_NUITEE_ENABLED:-false}
   Suppliers__LiteApi__PrivateKey: ${NUITEE_PRIVATE_KEY:-}
   Suppliers__Duffel__Enabled: ${RTGT_DUFFEL_ENABLED:-false}
-  Suppliers__Duffel__AccessToken: ${DUFFEL_TEST_TOKEN:-}
+  Suppliers__Duffel__AccessToken: ${DUFFEL_API_KEY:-}
   HostedPayment__KeyDirectory: /keys
 
 x-attachments: &attachments

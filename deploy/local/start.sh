@@ -25,10 +25,10 @@ case "$(value NUITEE_PRIVATE_KEY)" in
   "") export RTGT_NUITEE_ENABLED=false; suppliers="canned test data (add NUITEE_PRIVATE_KEY for live sandbox results)" ;;
   *) echo "NUITEE_PRIVATE_KEY in deploy/local/.env is not a sandbox key. Refusing to start." >&2; exit 1 ;;
 esac
-case "$(value DUFFEL_TEST_TOKEN)" in
+case "$(value DUFFEL_API_KEY)" in
   duffel_test_*) export RTGT_DUFFEL_ENABLED=true; suppliers="$suppliers + Duffel test mode" ;;
   "") export RTGT_DUFFEL_ENABLED=false ;;
-  *) echo "DUFFEL_TEST_TOKEN in deploy/local/.env is not a test token. Refusing to start." >&2; exit 1 ;;
+  *) echo "DUFFEL_API_KEY in deploy/local/.env is not a test token. Refusing to start." >&2; exit 1 ;;
 esac
 
 compose=(docker compose --env-file .env --file compose.yaml)

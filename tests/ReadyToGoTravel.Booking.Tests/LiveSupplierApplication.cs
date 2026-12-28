@@ -229,25 +229,34 @@ internal sealed class LiveSupplierApplication : IAsyncDisposable
         });
     }
 
-    public static object PaymentRequest(LiveCheckout checkout, string dateOfBirth = "1990-04-12", string? returnTo = null) => new
-    {
-        contact = new
+    public static object PaymentRequest(
+        LiveCheckout checkout,
+        string dateOfBirth = "1990-04-12",
+        string? returnTo = null,
+        string gender = "X",
+        string? title = "mr") => new
         {
-            givenName = "Marlowe",
-            familyName = "Pemberton",
-            email = "traveller@example.com",
-            phoneCountryCode = "61",
-            phoneNumber = "491570156",
-        },
-        passengers = new[] { new { travellerId = checkout.TravellerId, dateOfBirth, gender = "X", nationality = "AU", title = "mr" } },
-        returnTo,
-    };
+            contact = new
+            {
+                givenName = "Marlowe",
+                familyName = "Pemberton",
+                email = "traveller@example.com",
+                phoneCountryCode = "61",
+                phoneNumber = "491570156",
+            },
+            passengers = new[] { new { travellerId = checkout.TravellerId, dateOfBirth, gender, nationality = "AU", title } },
+            returnTo,
+        };
 
     /// <summary>Opens the payment session and returns the path of the hosted page.</summary>
-    public async Task<string> OpenPaymentAsync(LiveCheckout checkout, string? returnTo = null)
+    public async Task<string> OpenPaymentAsync(
+        LiveCheckout checkout,
+        string? returnTo = null,
+        string gender = "X",
+        string? title = "mr")
     {
         var session = await OkAsync(
-            HttpMethod.Post, $"/api/v1/checkouts/{checkout.Id}/payment-session", PaymentRequest(checkout, returnTo: returnTo));
+            HttpMethod.Post, $"/api/v1/checkouts/{checkout.Id}/payment-session", PaymentRequest(checkout, returnTo: returnTo, gender: gender, title: title));
         return new Uri(session.GetProperty("paymentSession").GetProperty("paymentUrl").GetString()!).AbsolutePath;
     }
 
