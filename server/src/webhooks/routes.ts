@@ -1,0 +1,94 @@
+import { createHmac } from "node:crypto";
+import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
+import { type AppEnv, clientAddress, type Ctx, limited } from "../lib/api.ts";
+import { secretsMatch } from "../lib/ids.ts";
+import { Problem, requestFailed } from "../lib/problem.ts";
+import { DUFFEL } from "../suppliers/duffel.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
+import { acceptEvent, type SupplierEvent } from "./inbox.ts";
+
+const maximumBytes = 262_144;
+const problem = (status: ContentfulStatusCode, code: string) => new Problem(status, code, requestFailed(status).title);
+const tooLarge = () => problem(413, "webhook_body_too_large");
+const unauthenticated = () => problem(401, "webhook_authentication_failed");
+
+const liteApiEvent = z.looseObject({
+  event_id: z.string().trim().min(1).max(255), event_name: z.string().trim().min(1).max(160), request: z.string(), response: z.string(),
+  sandbox: z.boolean().default(false),
+});
+const duffelEvent = z.looseObject({
+  id: z.string().min(1).max(90), type: z.string().min(1).max(160), live_mode: z.boolean(), idempotency_key: z.string().max(90).nullish(),
+});
+
+/** Refuses what cannot be an event before any of it is read. */
+const checkHeaders = (c: Ctx): void => {
+  if (!/^application\/([\w.-]+\+)?json\b/i.test(c.req.header("content-type") ?? "")) throw problem(415, "webhook_content_type_invalid");
+  if (Number(c.req.header("content-length") ?? 0) > maximumBytes) throw tooLarge();
+};
+
+/** The body exactly as sent, which is what a signature covers. */
+async function readRaw(c: Ctx): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of c.req.raw.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maximumBytes) throw tooLarge();
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+function parseEvent<T extends z.ZodType>(body: Buffer, schema: T): z.output<T> {
+  try {
+    return schema.parse(JSON.parse(body.toString("utf8")));
+  } catch {
+    throw problem(400, "webhook_envelope_invalid");
+  }
+}
+
+async function accept(c: Ctx, event: Omit<SupplierEvent, "correlationId">): Promise<Response> {
+  const { db, now, webhooks } = c.get("services");
+  if (event.isLive !== webhooks.isLive) throw problem(400, "webhook_environment_mismatch");
+  const outcome = await acceptEvent(db, now(), { ...event, correlationId: c.get("correlationId") });
+  if (outcome === "conflict") throw problem(409, "webhook_event_conflict");
+  return c.body(null, 202);
+}
+
+/** Duffel signs "timestamp.body". Repeats are stored once, so an old signature gains nothing. */
+function isSignedByDuffel(header: string, body: Buffer, secret: string): boolean {
+  const parts = new Map(header.split(",").map((part) => part.trim().split("=", 2) as [string, string]));
+  const signature = createHmac("sha256", secret).update(`${parts.get("t") ?? ""}.`).update(body).digest("hex");
+  return secretsMatch(signature, parts.get("v1") ?? "");
+}
+
+export const webhookRoutes = new Hono<AppEnv>()
+  .use(limited("WEBHOOK", clientAddress))
+  .post("/liteapi/:environment", async (c) => {
+    // More than one secret is accepted while it is being changed.
+    const { liteApiSecrets, isLive } = c.get("services").webhooks;
+    if (liteApiSecrets.length === 0) throw problem(404, "route_not_found");
+    checkHeaders(c);
+    const supplied = c.req.header("authorization") ?? "";
+    if (!liteApiSecrets.some((secret) => secretsMatch(secret, supplied))) throw unauthenticated();
+    const body = await readRaw(c);
+    const event = parseEvent(body, liteApiEvent);
+    if (c.req.param("environment") !== (isLive ? "production" : "sandbox")) throw problem(400, "webhook_environment_mismatch");
+    return accept(c, {
+      provider: LITEAPI, isLive: !event.sandbox, eventId: event.event_id, eventName: event.event_name, rawBody: body.toString("utf8"),
+    });
+  })
+  .post("/duffel", async (c) => {
+    const { duffelSecret } = c.get("services").webhooks;
+    if (!duffelSecret) throw problem(404, "route_not_found");
+    checkHeaders(c);
+    const body = await readRaw(c);
+    if (!isSignedByDuffel(c.req.header("x-duffel-signature") ?? "", body, duffelSecret)) throw unauthenticated();
+    const event = parseEvent(body, duffelEvent);
+    return accept(c, {
+      // The key marks repeats, but belongs to the order or change, so different events may share one.
+      provider: DUFFEL, isLive: event.live_mode, eventId: `${event.type}:${event.idempotency_key || event.id}`, eventName: event.type,
+      rawBody: body.toString("utf8"),
+    });
+  });

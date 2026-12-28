@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
+import type { SendBookingChange } from "../booking/change-messages.ts";
 import type { SendSupportMessage } from "../support/notifications.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import type { Db } from "./db.ts";
@@ -42,6 +43,10 @@ export interface Services {
     /** Null until an email sender is connected. */
     send: SendSupportMessage | null;
   };
+  /** Null until an email sender is connected. */
+  sendBookingChange: SendBookingChange | null;
+  /** Without its secret, a supplier's webhook address does not exist. */
+  webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; duffelSecret: string | null };
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

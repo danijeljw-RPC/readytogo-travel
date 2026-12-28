@@ -1,0 +1,162 @@
+import type { Db } from "../lib/db.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
+import { parseBinding } from "../search/offers.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import { openCase } from "./cases.ts";
+import { enqueueBookingChange } from "./change-messages.ts";
+import { applyRetrievedStatus, type Component, type Product } from "./checkout.ts";
+import type { BookingServices } from "./payment.ts";
+import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
+import { loadCheckouts, saveCheckout } from "./store.ts";
+import { canonicalSnapshot, canonicalVersion, describeChange, snapshotHash } from "./versions.ts";
+
+// Asks suppliers how our bookings stand, on a schedule and whenever something suggests a change.
+// A webhook only triggers a check: what is stored always comes from the supplier's own answer.
+
+const hour = 60 * 60_000;
+const day = 24 * hour;
+
+interface Work {
+  id: string; component_booking_id: string; attempts: number; consecutive_failures: number; source: string; correlation_id: string;
+}
+type Outcome = "Succeeded" | "IgnoredStale" | "Retrying" | "Failed";
+interface Previous { id: string; canonical_snapshot_json: string; effective_at: Date | null }
+
+export async function checkBookings(services: BookingServices, limit = 25): Promise<void> {
+  for (let count = 0; count < limit; count++) {
+    const work = await claimNext<Work>(services.db, "booking.reconciliation_work", "due_at", services.now());
+    if (!work) return;
+    try {
+      await check(services, work);
+    } catch (error) {
+      // Nothing was saved. The claim runs out and the check is made again.
+      console.error(JSON.stringify({ message: "booking check failed", componentId: work.component_booking_id, error: String(error) }));
+    }
+  }
+}
+
+async function check(services: BookingServices, work: Work): Promise<void> {
+  const { db } = services;
+  const componentId = work.component_booking_id;
+  const startedAt = services.now();
+  const finish = async (tx: Db, outcome: Outcome, errorCode: string | null, dueAt: Date | null) => {
+    const at = services.now();
+    await tx.run(
+      `insert into booking.reconciliation_attempts
+         (id, work_id, component_booking_id, attempt_number, started_at, completed_at, outcome, error_code, correlation_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [uuidv7(at), work.id, componentId, work.attempts, startedAt, at, outcome, errorCode, work.correlation_id]);
+    // If another check was asked for meanwhile, the work is already pending again and stays that way.
+    await tx.run(
+      `update booking.reconciliation_work
+          set status = $3, due_at = $4, consecutive_failures = $5, last_error_code = $6, lease_owner = null, lease_expires_at = null, updated_at = $7
+        where id = $1 and status = 'Processing' and attempts = $2`,
+      [work.id, work.attempts, dueAt ? "Pending" : "Completed", dueAt, outcome === "Retrying" ? work.consecutive_failures + 1 : 0,
+        outcome === "Retrying" ? errorCode : null, at]);
+  };
+  const giveUp = (reason: string) => db.transaction(async (tx) => {
+    await finish(tx, "Failed", reason, null);
+    await openCase(tx, services.now(), { scope: "reconciliation", key: [componentId], componentId, category: "Reconciliation", reason });
+  });
+  const retry = (errorCode: string, exhausted: string) => {
+    const failures = work.consecutive_failures + 1;
+    return failures >= maximumAttempts ? giveUp(exhausted)
+      : db.transaction((tx) => finish(tx, "Retrying", errorCode, retryAt(failures, services.now())));
+  };
+
+  const booked = await db.one<{ product: Product; provider_binding: string; provider_booking_reference: string | null }>(
+    "select product, provider_binding, provider_booking_reference from booking.component_bookings where id = $1", [componentId]);
+  const reference = booked?.provider_booking_reference;
+  if (!booked || !reference) return giveUp("booking_reference_unavailable");
+
+  let found;
+  try {
+    found = await supplierCheckout(services.suppliers, parseBinding(booked.provider_binding)?.provider ?? "").retrieve(booked.product, reference);
+  } catch (error) {
+    if (!(error instanceof SupplierError)) throw error;
+    logSupplierFailure(error);
+    return retry("supplier_retrieval_failed", "supplier_retrieval_retry_exhausted");
+  }
+  const { state } = found;
+  if (found.reference !== reference) return giveUp("booking_reference_mismatch");
+  if (!state) return retry("supplier_state_unavailable", "supplier_state_retry_exhausted");
+  if (state.product !== booked.product) return giveUp("booking_product_mismatch");
+
+  await db.transaction(async (tx) => {
+    const [checkout] = await loadCheckouts(tx, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1", [componentId]);
+    const component = checkout!.components.find((item) => item.id === componentId)!;
+    const previous = await tx.one<Previous>(
+      `select id, canonical_snapshot_json, effective_at from booking.booking_versions
+        where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
+    const now = services.now();
+    if (isStale(state, component, previous?.effective_at ?? null)) {
+      return finish(tx, "IgnoredStale", "supplier_state_stale", nextCheck(component, now));
+    }
+
+    const snapshot = canonicalSnapshot(state);
+    const hash = snapshotHash(snapshot);
+    const isChanged = component.currentCanonicalHash !== hash;
+    component.lastReconciledAt = now.toISOString();
+    component.nextDepartureAt = nextDeparture(state, now);
+    if (isChanged) {
+      component.currentCanonicalHash = hash;
+      component.currentVersionNumber += 1;
+    }
+    applyRetrievedStatus(checkout!, component, state.status, now);
+    await saveCheckout(tx, checkout!);
+
+    if (isChanged) {
+      const versionId = uuidv7(now);
+      const change = describeChange(previous?.canonical_snapshot_json ?? null, snapshot);
+      const metadata = {
+        status: state.status, flightSegmentCount: state.flightSegments.length, hasHotel: state.hotel !== null, hasMeaningfulChange: change.flags.length > 0,
+      };
+      await tx.run(
+        `insert into booking.booking_versions
+           (id, component_booking_id, version_number, observed_at, effective_at, source, canonicalisation_version, canonical_snapshot_json,
+            canonical_hash, metadata_json, flags_json, diff_json, severity, correlation_id, next_departure_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+        [versionId, componentId, component.currentVersionNumber, now, state.supplierObservedAt, work.source, canonicalVersion, snapshot, hash,
+          JSON.stringify(metadata), JSON.stringify(change.flags), JSON.stringify(change.diff), change.severity, work.correlation_id,
+          component.nextDepartureAt]);
+      if (previous && change.tellCustomer) {
+        await enqueueBookingChange(tx, now, checkout!, componentId, versionId, change.severity, {
+          componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous.id, versionId,
+          flags: change.flags, diff: change.diff,
+        });
+        if (change.severity === "TravelBlocking" && checkout!.status !== "Cancelled") {
+          await openCase(tx, now, {
+            scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
+          });
+        }
+      }
+    }
+    await finish(tx, "Succeeded", null, nextCheck(component, now));
+  });
+}
+
+const isOver = (component: Component): boolean => ["Cancelled", "Failed", "Completed"].includes(component.status);
+
+/** An answer older than what we already have, or one that would revive a finished booking without proof that it is newer. */
+function isStale(state: RetrievedState, component: Component, previous: Date | null): boolean {
+  const observed = state.supplierObservedAt;
+  if (isOver(component) && (state.status === "Pending" || state.status === "Confirmed")) return !observed || !previous || observed <= previous;
+  return observed !== null && previous !== null && observed < previous;
+}
+
+/** The next flight still to leave, so the way home is watched after the way out has flown. */
+function nextDeparture(state: RetrievedState, now: Date): string | null {
+  const departures = state.flightSegments.map((segment) => new Date(segment.scheduledDeparture).toISOString());
+  return departures.filter((departure) => departure > now.toISOString()).sort()[0] ?? null;
+}
+
+/** Hotels are checked daily. Flights are too, then hourly in the last day before departure. */
+function nextCheck(component: Component, now: Date): Date | null {
+  if (isOver(component)) return null;
+  const tomorrow = now.getTime() + day;
+  if (component.product === "Hotel") return new Date(tomorrow);
+  const departure = component.nextDepartureAt ? Date.parse(component.nextDepartureAt) : 0;
+  if (departure <= now.getTime()) return null;
+  return new Date(departure <= tomorrow ? now.getTime() + hour : Math.min(tomorrow, departure - day));
+}

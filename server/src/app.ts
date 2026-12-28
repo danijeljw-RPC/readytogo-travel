@@ -8,6 +8,7 @@ import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
 import { retentionRoutes } from "./retention/routes.ts";
 import { searchRoutes } from "./search/routes.ts";
 import { supportRoutes } from "./support/routes.ts";
+import { webhookRoutes } from "./webhooks/routes.ts";
 
 /** Each area has its own allowance; everything else shares the general one. Null means the area's own routes set theirs. */
 const areaLimits: Record<string, LimitName | null> = { search: "SEARCH", checkouts: "CHECKOUT", staff: "SUPPORT", support: null };
@@ -44,6 +45,9 @@ export const createApp = (services: Services) => {
       return c.text("Unhealthy", 503);
     }
   });
+
+  // Suppliers prove who they are with a secret or signature, not by signing in.
+  app.route("/api/v1/webhooks", webhookRoutes);
 
   const api = new Hono<AppEnv>();
   api.use(async (c, next) => {

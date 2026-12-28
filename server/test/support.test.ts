@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { deliverSupportMessages, type SendResult, type SupportMessage } from "../src/support/notifications.ts";
+import type { SendResult } from "../src/lib/queue.ts";
+import { deliverSupportMessages, type SupportMessage } from "../src/support/notifications.ts";
 import { closeTicket, reply } from "../src/support/tickets.ts";
 import { testClient, useDatabase } from "./harness.ts";
 

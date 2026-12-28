@@ -45,6 +45,8 @@ export function testClient(db: Db, overrides: Partial<Services> = {}): TestClien
         allow: async (_: LimitName) => true,
         payments: testPayments,
         support: { linkKey: "test-only-link-key", send: null },
+        sendBookingChange: null,
+        webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null },
         ...overrides,
       });
       const response = await app.request(/^\/(health|pay)/.test(path) ? path : `/api/v1${path}`, {

@@ -4,8 +4,9 @@ import { z } from "zod";
 import { type AppEnv, clientAddress, type Ctx, limited, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
+import { attemptSend } from "../lib/queue.ts";
 import { audit, openGuestLink, revokeGuestLink, rotateGuestLink } from "./guest-links.ts";
-import { attemptSend, payloadFor } from "./notifications.ts";
+import { payloadFor } from "./notifications.ts";
 import { categories, closeTicket, createTicket, findTicket, listTickets, reply, ticketResponse } from "./tickets.ts";
 
 const ticketBody = z.strictObject({
@@ -107,13 +108,13 @@ const staff = new Hono<AppEnv>()
     refuseDownload(c, (await staffTicket(c)).id, signedIn(c).subject))
   .post("/:ticketId/guest-link/rotate", async (c) => {
     const ticket = await staffTicket(c);
-    const { db, now, support } = c.get("services");
+    const { db, now, support: { send } } = c.get("services");
     const token = await rotateGuestLink(db, now(), ticket.id, signedIn(c).subject);
     // The new link goes only to the guest. Staff see whether it was delivered, never the link.
-    const result = support.send && await attemptSend(support.send, {
+    const result = send && await attemptSend(() => send({
       dedupeKey: `${ticket.id}:guest-link-rotated:${uuidv7(now())}`, recipientEmail: ticket.contactEmail,
       template: "SupportGuestLinkRotated", payload: { ...payloadFor(ticket), guestToken: token },
-    });
+    }));
     return c.json({ delivered: result?.sent ?? false });
   })
   .post("/:ticketId/guest-link/revoke", async (c) => {
