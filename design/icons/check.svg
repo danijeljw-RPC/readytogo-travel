@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Check">
+<g id="check">
+  <g class="disc"><circle cx="24" cy="24" r="18" fill="#1fbd78" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="tick"><path d="M15.5 24.5L21.5 30.5L33 18" fill="none" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+</g>
+</svg>

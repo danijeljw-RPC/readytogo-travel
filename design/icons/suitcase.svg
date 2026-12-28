@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Suitcase">
+<g id="suitcase">
+  <g class="handle"><path d="M17 14V8Q17 5 20 5H28Q31 5 31 8V14" fill="none" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="wheels"><path d="M15 42V44M33 42V44" fill="none" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="shell"><rect x="9" y="14" width="30" height="28" rx="6" fill="#ffbd32" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="ribs"><path d="M18 20V36M30 20V36" stroke="#ef9c14" stroke-width="3" stroke-linecap="round"/></g>
+  <g class="sticker"><path d="M24 32C17 27.5 18 22.5 21 22.5C22.7 22.5 24 24.5 24 24.5S25.3 22.5 27 22.5C30 22.5 31 27.5 24 32Z" fill="#ff5068"/></g>
+</g>
+</svg>
