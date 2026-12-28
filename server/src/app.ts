@@ -5,10 +5,12 @@ import { consumerRoutes } from "./consumer/routes.ts";
 import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
 import { uuidv7 } from "./lib/ids.ts";
 import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
+import { retentionRoutes } from "./retention/routes.ts";
 import { searchRoutes } from "./search/routes.ts";
+import { supportRoutes } from "./support/routes.ts";
 
-/** Each area has its own allowance; everything else shares the general one. */
-const areaLimits: Record<string, LimitName> = { search: "SEARCH", checkouts: "CHECKOUT", staff: "SUPPORT" };
+/** Each area has its own allowance; everything else shares the general one. Null means the area's own routes set theirs. */
+const areaLimits: Record<string, LimitName | null> = { search: "SEARCH", checkouts: "CHECKOUT", staff: "SUPPORT", support: null };
 
 const correlationPattern = /^[!-~]{1,128}$/;
 
@@ -48,12 +50,17 @@ export const createApp = (services: Services) => {
     c.set("principal", await services.authenticate(c.req.raw.headers));
     await next();
   });
-  api.use((c, next) => limited(areaLimits[c.req.path.split("/")[3] ?? ""] ?? "PUBLIC_API")(c, next));
+  api.use((c, next) => {
+    const limit = areaLimits[c.req.path.split("/")[3] ?? ""];
+    return limit === null ? next() : limited(limit ?? "PUBLIC_API")(c, next);
+  });
   api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" }));
   api.route("/", consumerRoutes);
   api.route("/search", searchRoutes);
   api.route("/checkouts", checkoutRoutes);
   api.route("/staff", staffBookingRoutes);
+  api.route("/support", supportRoutes);
+  api.route("/retention", retentionRoutes);
   app.route("/api/v1", api);
   app.route("/pay", payPages);
   return app;

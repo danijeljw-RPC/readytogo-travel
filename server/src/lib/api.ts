@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
+import type { SendSupportMessage } from "../support/notifications.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import type { Db } from "./db.ts";
 import { isUuid } from "./ids.ts";
@@ -35,6 +36,12 @@ export interface Services {
   authenticate: (headers: Headers) => Promise<Principal | null>;
   suppliers: Suppliers;
   payments: PaymentSettings;
+  support: {
+    /** Derives the links sent to guests. */
+    linkKey: string;
+    /** Null until an email sender is connected. */
+    send: SendSupportMessage | null;
+  };
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

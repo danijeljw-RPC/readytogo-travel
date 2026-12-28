@@ -9,7 +9,7 @@ const detailRetentionMs = 24 * 60 * minute;
 
 /**
  * Finishes bookings for customers who paid but closed the page before returning, and erases
- * supplier offers and personal details once they are no longer needed. Safe to run at any time.
+ * supplier offers, personal details and kept responses once they are no longer needed. Safe to run at any time.
  */
 export async function sweepCheckouts(services: BookingServices): Promise<void> {
   const { db } = services;
@@ -29,4 +29,5 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
   const cutoff = new Date(now - detailRetentionMs);
   await db.run("update booking.supplier_prebooks set protected_details = null where expires_at < $1 and protected_details is not null", [cutoff]);
   await db.run("delete from booking.supplier_offers where expires_at < $1", [cutoff]);
+  await db.run("delete from booking.idempotency_records where expires_at < $1", [new Date(now)]);
 }
