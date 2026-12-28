@@ -1,0 +1,57 @@
+import { DUFFEL } from "../suppliers/duffel.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
+
+export type Environment = "Sandbox" | "Production";
+export type Product = "Accommodation" | "Flight";
+export type Operation = "HotelSearch" | "FlightSearch" | "PriceVerification" | "Booking";
+
+export interface Capability {
+  provider: string;
+  environment: Environment;
+  pointOfSale: string;
+  product: Product;
+  operation: Operation;
+  /** "*" covers every carrier the supplier returns. */
+  carrierCode: string | null;
+  enabled: boolean;
+  productionEnabled: boolean;
+  evidenceStatus: "Fixture" | "ObservedSearchOnly" | "ProductionEvidenceRequired";
+  evidenceNote: string;
+}
+
+/** Production stays off for every product until its evidence is recorded, whatever is configured. */
+export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }, pointOfSale = "AU"): Capability[] {
+  const build = (provider: string, product: Product, search: Operation, carrierCode: string | null): Capability[] =>
+    ([search, "PriceVerification", "Booking"] as const).flatMap((operation) =>
+      (["Sandbox", "Production"] as const).map((environment) => ({
+        provider, environment, pointOfSale, product, operation, carrierCode,
+        enabled: environment === "Sandbox",
+        productionEnabled: false,
+        evidenceStatus: environment === "Sandbox" ? "ObservedSearchOnly" as const : "ProductionEvidenceRequired" as const,
+        evidenceNote: environment === "Sandbox" ? "Last checked 28 Dec 2026." : "Awaiting supplier approval.",
+      })));
+  return [
+    ...(suppliers.liteApi ? build(LITEAPI, "Accommodation", "HotelSearch", null) : []),
+    ...(suppliers.liteApi ? build(LITEAPI, "Flight", "FlightSearch", "*") : []),
+    ...(suppliers.duffel ? build(DUFFEL, "Flight", "FlightSearch", "*") : []),
+  ];
+}
+
+const coversCarrier = (capability: Capability, carrierCode: string): boolean =>
+  capability.carrierCode === "*" || capability.carrierCode === carrierCode;
+
+export const canSearch = (
+  capabilities: readonly Capability[], environment: Environment, pointOfSale: string, operation: Operation, carrierCode?: string,
+): boolean =>
+  capabilities.some((capability) =>
+    capability.enabled && capability.environment === environment && capability.pointOfSale === pointOfSale
+    && capability.operation === operation && (carrierCode === undefined || coversCarrier(capability, carrierCode)));
+
+export const canBook = (
+  capabilities: readonly Capability[], provider: string, environment: Environment, pointOfSale: string,
+  product: Product, carrierCode: string | null,
+): boolean =>
+  capabilities.some((capability) =>
+    capability.enabled && capability.provider === provider && capability.environment === environment
+    && capability.pointOfSale === pointOfSale && capability.product === product && capability.operation === "Booking"
+    && (carrierCode === null ? capability.carrierCode === null : coversCarrier(capability, carrierCode)));

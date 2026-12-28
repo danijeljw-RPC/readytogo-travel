@@ -1,8 +1,12 @@
 import { Hono } from "hono";
 import { consumerRoutes } from "./consumer/routes.ts";
-import { type AppEnv, limited, type Services } from "./lib/api.ts";
+import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
 import { uuidv7 } from "./lib/ids.ts";
 import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
+import { searchRoutes } from "./search/routes.ts";
+
+/** Each area has its own allowance; everything else shares the general one. */
+const areaLimits: Record<string, LimitName> = { search: "SEARCH" };
 
 const correlationPattern = /^[!-~]{1,128}$/;
 
@@ -42,9 +46,10 @@ export const createApp = (services: Services) => {
     c.set("principal", await services.authenticate(c.req.raw.headers));
     await next();
   });
-  api.use(limited("PUBLIC_API"));
+  api.use((c, next) => limited(areaLimits[c.req.path.split("/")[3] ?? ""] ?? "PUBLIC_API")(c, next));
   api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" }));
   api.route("/", consumerRoutes);
+  api.route("/search", searchRoutes);
   app.route("/api/v1", api);
   return app;
 };

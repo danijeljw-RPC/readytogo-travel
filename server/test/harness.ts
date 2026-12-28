@@ -3,6 +3,7 @@ import { afterAll, beforeAll } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { LimitName, Principal, Services } from "../src/lib/api.ts";
 import { createPool, type Db, fromPool } from "../src/lib/db.ts";
+import { connectSuppliers } from "../src/suppliers/index.ts";
 import { asAdmin, template, urlFor } from "./database.ts";
 
 /** Gives the test file its own migrated Postgres database. */
@@ -33,6 +34,7 @@ export function testClient(db: Db, overrides: Partial<Services> = {}): TestClien
       const app = createApp({
         db,
         now: () => new Date(),
+        suppliers: connectSuppliers({}),
         authenticate: async () => principal,
         allow: async (_: LimitName) => true,
         ...overrides,

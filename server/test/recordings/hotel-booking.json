@@ -1,0 +1,28 @@
+{
+  "data": {
+    "bookingId": "hotel-booking-1",
+    "status": "CONFIRMED",
+    "hotelName": "Novotel Melbourne South Wharf",
+    "hotel": {
+      "name": "Novotel Melbourne South Wharf"
+    },
+    "checkin": "2027-02-11",
+    "checkout": "2027-02-13",
+    "price": 734.81,
+    "currency": "AUD",
+    "hotelConfirmationCode": "test",
+    "cancellationPolicies": {
+      "cancelPolicyInfos": null,
+      "hotelRemarks": [],
+      "refundableTag": "NRFN"
+    },
+    "bookedRooms": [
+      {
+        "roomType": {
+          "name": "Test rate 1"
+        },
+        "boardName": "Room Only"
+      }
+    ]
+  }
+}

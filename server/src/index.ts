@@ -1,6 +1,10 @@
 import { createApp } from "./app.ts";
 import { authenticateBearer, createAuth } from "./auth.ts";
 import { createPool, fromPool } from "./lib/db.ts";
+import type { AirportCache } from "./search/places.ts";
+import { connectSuppliers } from "./suppliers/index.ts";
+
+const airports: AirportCache = new Map();
 
 export default {
   async fetch(request, env, ctx) {
@@ -17,6 +21,7 @@ export default {
     const app = createApp({
       db: fromPool(pool),
       now: () => new Date(),
+      suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN }, airports),
       authenticate: (headers) => authenticateBearer(auth, headers),
       allow: async (limit, key) => (await env[`LIMIT_${limit}`].limit({ key })).success,
     });

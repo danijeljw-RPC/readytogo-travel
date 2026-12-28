@@ -1,0 +1,232 @@
+import { describe, expect, it, vi } from "vitest";
+import { withOffset } from "../src/lib/dates.ts";
+import { capabilitiesFor } from "../src/search/capabilities.ts";
+import { findOffer, offerRevision, offerTermsHash, resolveOffer } from "../src/search/offers.ts";
+import { supplierPrice } from "../src/search/price.ts";
+import { checkFlightSearch, checkHotelSearch } from "../src/search/requests.ts";
+import { hotelTerms } from "../src/search/terms.ts";
+import { connectSuppliers } from "../src/suppliers/index.ts";
+import { testClient, useDatabase } from "./harness.ts";
+import { duffelOffer, recording, SupplierStub } from "./supplier-stub.ts";
+
+vi.spyOn(console, "warn").mockImplementation(() => {});
+
+const hotels = {
+  destination: "Melbourne", checkIn: "2027-02-11", checkOut: "2027-02-13", adults: 1, childAges: [] as number[], rooms: 1,
+  requestedCurrency: "AUD", pointOfSale: "AU", destinationId: "place-1" as string | null,
+};
+const flights = {
+  legs: [{ origin: "SYD", destination: "AVV", departureDate: "2027-02-11" }], adults: 1, children: 0, infants: 0,
+  cabinClass: "Economy", requestedCurrency: "AUD", pointOfSale: "AU",
+};
+const now = new Date("2026-12-28T08:00:00.123Z");
+
+describe("search rules", () => {
+  it("keeps price parts within the total, in whole cents", () => {
+    const price = { total: 289.4, currency: "AUD", requestedCurrency: "AUD", base: 220, taxes: 54.4, fees: 15 };
+    expect(supplierPrice(price)).toMatchObject({ minimumTotal: 289.4, includedTaxes: 54.4, includedFees: 15, currencyProvenance: "supplierReturned" });
+    expect(supplierPrice({ ...price, total: 100, base: 90, taxes: 12, fees: 0 })).toBeNull();
+    expect(supplierPrice({ ...price, total: 0.3, base: 0.1, taxes: 0.2, fees: 0 })).toMatchObject({ minimumTotal: 0.3 });
+    expect(supplierPrice({ ...price, total: 0 })).toBeNull();
+  });
+
+  it.each([
+    [{ checkOut: "2027-02-11" }, "invalid_stay_dates"], [{ destination: " " }, "invalid_destination"], [{ destinationId: "" }, "invalid_destination"],
+    [{ adults: 0 }, "invalid_occupancy"], [{ childAges: [18] }, "invalid_occupancy"], [{ requestedCurrency: "aud" }, "invalid_currency"],
+    [{ pointOfSale: "AUS" }, "invalid_point_of_sale"],
+  ])("refuses hotel search %j", (change, code) => {
+    expect(() => checkHotelSearch({ ...hotels, ...change })).toThrow(code);
+  });
+
+  it.each([
+    [{ legs: [] }, "invalid_flight_legs"], [{ legs: [{ origin: "Sydney", destination: "MEL", departureDate: "2027-02-11" }] }, "invalid_airport_code"],
+    [{ legs: [{ origin: "SYD", destination: "SYD", departureDate: "2027-02-11" }] }, "invalid_flight_legs"],
+    [{ infants: 2 }, "invalid_passengers"], [{ cabinClass: "Cargo" }, "invalid_cabin_class"],
+  ])("refuses flight search %j", (change, code) => {
+    expect(() => checkFlightSearch({ ...flights, ...change })).toThrow(code);
+  });
+
+  it("adds the airport's own offset, across daylight saving, and never guesses", () => {
+    expect(withOffset("2027-02-11T21:45:00", "Australia/Sydney")).toBe("2027-02-11T21:45:00+11:00");
+    expect(withOffset("2027-07-11T21:45:00", "Australia/Sydney")).toBe("2027-07-11T21:45:00+10:00");
+    expect(withOffset("2027-04-04T01:30:00", "Australia/Sydney")).toBe("2027-04-04T01:30:00+11:00");
+    expect(withOffset("2027-04-04T04:30:00", "Australia/Sydney")).toBe("2027-04-04T04:30:00+10:00");
+    expect(withOffset("2027-02-11T21:45:00", "America/St_Johns")).toBe("2027-02-11T21:45:00-03:30");
+    expect(withOffset("2027-02-11T21:45:00", "Nowhere/Known")).toBeNull();
+    expect(withOffset("2027-02-11T21:45:00", null)).toBeNull();
+  });
+
+  it("words hotel terms", () => {
+    expect(hotelTerms(true, new Date("2027-02-09T13:00:00Z"), "Breakfast", 12.5, "AUD"))
+      .toBe("Breakfast. Free cancellation until 9 Feb 2027 13:00 UTC. AUD 12.50 is payable at the property.");
+  });
+
+  it("keeps production off and refuses live supplier keys", () => {
+    const production = capabilitiesFor({ liteApi: true, duffel: true }).filter((capability) => capability.environment === "Production");
+    expect(production.length).toBeGreaterThan(0);
+    expect(production.some((capability) => capability.enabled || capability.productionEnabled)).toBe(false);
+    expect(() => connectSuppliers({ liteApi: "prod_key" })).toThrow("sandbox key");
+    expect(() => connectSuppliers({ duffel: "duffel_live_key" })).toThrow("test-mode");
+  });
+});
+
+describe("search API", () => {
+  const database = useDatabase();
+  const setup = (use?: { liteApi?: boolean; duffel?: boolean }) => {
+    const supplier = new SupplierStub();
+    const suppliers = supplier.suppliers(use);
+    return { supplier, suppliers, client: testClient(database.db, { suppliers, now: () => now }) };
+  };
+
+  it("maps hotels without revealing supplier identifiers", async () => {
+    const { client, supplier } = setup();
+    const { status, body } = await client.send("POST", "/search/hotels", hotels);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ environment: "sandbox", searchedAt: now.toISOString() });
+    expect(body.offers).toHaveLength(1);
+    expect(body.offers[0]).toMatchObject({
+      propertyName: "Novotel Melbourne South Wharf", roomName: "Superior Room with 1 King Bed", rateName: "Room Only", refundable: false,
+      price: { minimumTotal: 734.81, includedTaxes: 65.49, baseAmount: 669.32 }, expiresAt: "2026-12-28T08:30:00.000Z",
+      requiresRevalidation: true, starRating: 4, payAtProperty: 0, freeCancellationUntil: null,
+    });
+    expect(JSON.stringify(body)).not.toContain("supplier-hotel-offer");
+    expect(supplier.last("POST /v3.0/hotels/rates").headers.get("x-api-key")).toBe("sand_test");
+    expect(supplier.last("POST /v3.0/hotels/rates").body).toMatchObject({ placeId: "place-1", occupancies: [{ adults: 1, children: [] }] });
+    const stored = await findOffer(database.db, body.offers[0].offerId);
+    expect(stored).toMatchObject({
+      supplierOfferId: "supplier-hotel-offer", total: 734.81,
+      productDetail: "Novotel Melbourne South Wharf, Superior Room with 1 King Bed, 11 Feb 2027 to 13 Feb 2027. Room Only. Non-refundable.",
+    });
+  });
+
+  it("adds charges paid at the property to the total, but not to the amount charged", async () => {
+    const { client, supplier } = setup();
+    const rates = JSON.parse(recording("hotel-rates"));
+    const rate = rates.data[0].roomTypes[0].rates[0];
+    rate.retailRate.taxesAndFees.push({ included: false, amount: 20.1, currency: "AUD" });
+    rate.cancellationPolicies = { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: "2027-02-10 03:00:00" }, { cancelTime: "2027-02-09T13:00:00" }] };
+    supplier.reply("POST /v3.0/hotels/rates", rates);
+    const [offer] = (await client.send("POST", "/search/hotels", hotels)).body.offers;
+    expect(offer).toMatchObject({ price: { minimumTotal: 754.91, includedFees: 20.1 }, payAtProperty: 20.1, freeCancellationUntil: "2027-02-09T13:00:00.000Z" });
+    expect((await findOffer(database.db, offer.offerId))!.total).toBe(734.81);
+
+    rate.retailRate.taxesAndFees[1].currency = "USD";
+    supplier.reply("POST /v3.0/hotels/rates", rates);
+    expect((await client.send("POST", "/search/hotels", hotels)).body.offers).toEqual([]);
+  });
+
+  it("prefers the customer's own country and splits people between rooms", async () => {
+    const { client, supplier } = setup();
+    supplier.reply("GET /v3.0/data/places", { data: [
+      { placeId: "florida", displayName: "Melbourne", formattedAddress: "FL, USA" },
+      { placeId: "victoria", displayName: "Melbourne", formattedAddress: "VIC, Australia" },
+    ] });
+    await client.send("POST", "/search/hotels", { ...hotels, destinationId: null, adults: 3, rooms: 2, childAges: [4, 9, 12] });
+    expect(supplier.last("POST /v3.0/hotels/rates").body).toMatchObject({
+      placeId: "victoria", occupancies: [{ adults: 2, children: [4, 12] }, { adults: 1, children: [9] }],
+    });
+  });
+
+  it("treats an empty supplier reply as no results", async () => {
+    const { client, supplier } = setup();
+    supplier.reply("POST /v3.0/hotels/rates", "", 204);
+    const { status, body } = await client.send("POST", "/search/hotels", hotels);
+    expect([status, body.offers]).toEqual([200, []]);
+  });
+
+  it("combines flight suppliers, cheapest first, with airport time zones", async () => {
+    const { client, supplier } = setup({ liteApi: true, duffel: true });
+    supplier.reply("POST /air/offer_requests", { data: { offers: [{ ...duffelOffer, total_amount: "99.00" }, { ...duffelOffer, total_currency: "USD" },
+      { ...duffelOffer, passenger_identity_documents_required: true }] } });
+    const { status, body } = await client.send("POST", "/search/flights", { ...flights, cabinClass: "economy" });
+    expect(status).toBe(200);
+    expect(body.offers.map((offer: any) => [offer.marketingCarrier, offer.price.minimumTotal])).toEqual([["ZZ", 99], ["JQ", 119.36]]);
+    expect(body.offers[0]).toMatchObject({ carrierName: "Duffel Airways", fareName: "Basic", cabinClass: "Economy", stops: 0,
+      baggageSummary: "Includes 1 x checked bag", refundable: false, changeable: true, expiresAt: "2026-12-28T08:30:00.000Z" });
+    expect(body.offers[1]).toMatchObject({ baggageSummary: "Includes 1 x cabin bag", fareName: "Starter" });
+    expect(body.offers[1].segments[0]).toMatchObject({ departure: "2027-02-11T21:45:00+11:00", flightNumber: "613" });
+    expect(JSON.stringify(body)).not.toMatch(/supplier-flight-offer|off_example/);
+    expect((await findOffer(database.db, body.offers[1].offerId))!.productDetail)
+      .toBe("JQ613 SYD to AVV, 11 Feb 2027 21:45. Starter fare. Includes 1 x cabin bag. Non-refundable. Changes allowed, fees may apply.");
+  });
+
+  it("leaves out flights on another day", async () => {
+    const { client } = setup();
+    const { body } = await client.send("POST", "/search/flights", { ...flights, legs: [{ ...flights.legs[0], departureDate: "2027-02-12" }] });
+    expect(body.offers).toEqual([]);
+  });
+
+  it("shows one supplier's flights when the other fails, and explains when all fail", async () => {
+    const { client, supplier } = setup({ liteApi: true, duffel: true });
+    supplier.fail("POST /v3.0/flights/rates");
+    expect((await client.send("POST", "/search/flights", flights)).body.offers.map((offer: any) => offer.marketingCarrier)).toEqual(["ZZ"]);
+    supplier.reply("POST /air/offer_requests", "<html>bad gateway</html>", 502);
+    const failed = await client.send("POST", "/search/flights", flights);
+    expect([failed.status, failed.body.code]).toEqual([502, "search_supplier_unavailable"]);
+    supplier.reply("POST /air/offer_requests", { errors: [{ code: "validation_error", message: "private text" }] }, 422);
+    const rejected = await client.send("POST", "/search/flights", flights);
+    expect([rejected.status, rejected.body.code]).toEqual([400, "search_rejected_by_supplier"]);
+    expect(JSON.stringify(rejected.body)).not.toContain("private text");
+  });
+
+  it("finds destinations and airports", async () => {
+    const { client, supplier } = setup();
+    supplier.reply("GET /v3.0/data/places", { data: [{ placeId: "p1", displayName: "Hobart", formattedAddress: "TAS" }, { placeId: "p2" }] });
+    supplier.reply("GET /v3.0/data/flights/airports/", { data: [
+      { airports: [{ iata: "HBA", name: "Hobart", city: "Hobart", country: "AU", tz: "Australia/Hobart" }] }, { iata: "HBA" }] });
+    expect((await client.send("GET", "/search/destinations?query=hobart")).body).toEqual([{ destinationId: "p1", name: "Hobart", region: "TAS" }]);
+    expect((await client.send("GET", "/search/airports?query=hobart")).body)
+      .toEqual([{ iataCode: "HBA", name: "Hobart", city: "Hobart", countryCode: "AU", timeZoneId: "Australia/Hobart" }]);
+    expect((await client.send("GET", "/search/airports?query=h")).body.code).toBe("invalid_query");
+  });
+
+  it("refuses invalid requests with a stable code and unknown fields", async () => {
+    const { client } = setup();
+    const invalid = await client.send("POST", "/search/flights", { ...flights, legs: [{ ...flights.legs[0], origin: "Sydney" }] });
+    expect([invalid.status, invalid.body.code]).toEqual([400, "invalid_airport_code"]);
+    expect(invalid.body.correlationId).toBeTruthy();
+    expect((await client.send("POST", "/search/hotels", { ...hotels, supplier: "LiteAPI" })).status).toBe(400);
+  });
+
+  it("is unavailable without suppliers or in another market", async () => {
+    const none = setup({}).client;
+    for (const [path, body] of [["/search/hotels", hotels], ["/search/flights", flights]] as const) {
+      const response = await none.send("POST", path, body);
+      expect([response.status, response.body.code]).toEqual([503, "search_capability_unavailable"]);
+    }
+    expect((await setup().client.send("POST", "/search/hotels", { ...hotels, pointOfSale: "NZ" })).status).toBe(503);
+  });
+
+  it("lists what can be searched without claiming production", async () => {
+    const { client } = setup({ liteApi: true, duffel: true });
+    const { body } = await client.send("GET", "/search/capabilities?pointOfSale=AU");
+    expect(body.filter((capability: any) => capability.operation === "flightSearch")).toMatchObject([
+      { provider: "LiteAPI", carrierCode: "*", enabled: true, productionEnabled: false, evidenceStatus: "observedSearchOnly" },
+      { provider: "Duffel", carrierCode: "*", enabled: true, productionEnabled: false },
+    ]);
+    expect((await client.send("GET", "/search/capabilities?pointOfSale=au")).body.code).toBe("invalid_point_of_sale");
+  });
+
+  it("uses the search allowance only", async () => {
+    const limits: string[] = [];
+    await testClient(database.db, { allow: async (limit) => { limits.push(limit); return true; } }).send("GET", "/search/capabilities");
+    expect(limits).toEqual(["SEARCH"]);
+  });
+
+  it("resolves an offer until it expires, and only where it can be booked", async () => {
+    const { client, suppliers } = setup();
+    const id = (await client.send("POST", "/search/hotels", hotels)).body.offers[0].offerId;
+    const resolve = (offerId = id, at = now, capabilities = suppliers.capabilities) => resolveOffer(database.db, capabilities, "Sandbox", at, offerId);
+    const [first, again] = [await resolve(), await resolve()];
+    expect(first).toEqual(again);
+    expect(first.ok && [offerTermsHash(first.offer).length, offerRevision(first.offer).length]).toEqual([64, 32]);
+    expect(await resolve(id.slice(0, -1) + (id.endsWith("0") ? "1" : "0"))).toEqual({ ok: false, code: "checkout_offer_not_found" });
+    expect(await resolve(id, new Date("2026-12-28T08:30:00Z"))).toEqual({ ok: false, code: "checkout_offer_expired" });
+    expect(await resolveOffer(database.db, suppliers.capabilities, "Production", now, id)).toEqual({ ok: false, code: "checkout_offer_not_found" });
+    const without = (change: object) => suppliers.capabilities.map((capability) =>
+      capability.product === "Accommodation" && capability.operation === "Booking" ? { ...capability, ...change } : capability);
+    for (const change of [{ enabled: false }, { pointOfSale: "NZ" }, { provider: "Other" }, { product: "Flight" as const }]) {
+      expect(await resolve(id, now, without(change))).toEqual({ ok: false, code: "booking_capability_unavailable" });
+    }
+  });
+});

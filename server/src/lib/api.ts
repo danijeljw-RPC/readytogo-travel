@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
+import type { Suppliers } from "../suppliers/index.ts";
 import type { Db } from "./db.ts";
 import { isUuid } from "./ids.ts";
 import { requestFailed } from "./problem.ts";
@@ -20,6 +21,7 @@ export interface Services {
   db: Db;
   now: () => Date;
   authenticate: (headers: Headers) => Promise<Principal | null>;
+  suppliers: Suppliers;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

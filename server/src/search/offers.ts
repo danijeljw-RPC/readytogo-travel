@@ -1,0 +1,82 @@
+import { randomBytes } from "node:crypto";
+import type { Db } from "../lib/db.ts";
+import { sha256Hex } from "../lib/ids.ts";
+import { formatMoney } from "../lib/money.ts";
+import { canBook, type Capability, type Environment } from "./capabilities.ts";
+
+/** The party the offer was priced for. Checkout must supply exactly these people. */
+export interface OfferParty {
+  adults: number;
+  childAges: number[];
+  infants: number;
+  rooms: number;
+}
+
+/** The private supplier details behind one offer id. Customers only ever see the id. */
+export interface IssuedOffer {
+  offerId: string;
+  provider: string;
+  environment: Environment;
+  pointOfSale: string;
+  product: "Hotel" | "Flight";
+  supplierOfferId: string;
+  productDetail: string;
+  total: number;
+  currency: string;
+  terms: string;
+  carrierCode: string | null;
+  party: OfferParty;
+  /** Check-in, or the last departure. */
+  travelDate: string;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export const newOfferId = (): string => `off_${randomBytes(24).toString("hex")}`;
+export const limitDetail = (value: string): string => (value.length <= 500 ? value : `${value.slice(0, 499)}…`);
+
+export const offerTermsHash = (offer: IssuedOffer): string => sha256Hex(offer.terms).toUpperCase();
+export const offerRevision = (offer: IssuedOffer): string =>
+  sha256Hex(`${formatMoney(offer.total)}|${offer.currency}|${offer.terms}`).toUpperCase().slice(0, 32);
+
+export const providerBinding = (offer: IssuedOffer): string => `${offer.provider}:${offer.offerId}`;
+export function parseBinding(binding: string): { provider: string; offerId: string } | null {
+  const separator = binding.indexOf(":");
+  const [provider, offerId] = [binding.slice(0, separator), binding.slice(separator + 1)];
+  return separator > 0 && offerId ? { provider, offerId } : null;
+}
+
+export async function saveOffers(db: Db, offers: readonly IssuedOffer[]): Promise<void> {
+  if (offers.length === 0) return;
+  await db.run(
+    `insert into booking.supplier_offers (offer_id, payload, expires_at)
+     select * from unnest($1::text[], $2::text[], $3::timestamptz[])`,
+    [offers.map((offer) => offer.offerId), offers.map((offer) => JSON.stringify(offer)), offers.map((offer) => offer.expiresAt)],
+  );
+}
+
+export async function findOffer(db: Db, offerId: string): Promise<IssuedOffer | null> {
+  const row = await db.one<{ payload: string }>("select payload from booking.supplier_offers where offer_id = $1", [offerId]);
+  return row ? (JSON.parse(row.payload) as IssuedOffer) : null;
+}
+
+export const replaceOffer = (db: Db, offer: IssuedOffer): Promise<number> =>
+  db.run("update booking.supplier_offers set payload = $2 where offer_id = $1", [offer.offerId, JSON.stringify(offer)]);
+
+export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unavailable" | "checkout_offer_expired";
+
+/**
+ * Finds an offer that can still be bought. Its price is the last one the supplier confirmed; the
+ * supplier is asked again just before payment.
+ */
+export async function resolveOffer(
+  db: Db, capabilities: readonly Capability[], environment: Environment, now: Date, offerId: string,
+): Promise<{ ok: true; offer: IssuedOffer } | { ok: false; code: OfferFailure }> {
+  const offer = await findOffer(db, offerId);
+  if (!offer || offer.environment !== environment) return { ok: false, code: "checkout_offer_not_found" };
+  const product = offer.product === "Hotel" ? "Accommodation" : "Flight";
+  if (!canBook(capabilities, offer.provider, environment, offer.pointOfSale, product, offer.carrierCode)) {
+    return { ok: false, code: "booking_capability_unavailable" };
+  }
+  return new Date(offer.expiresAt) <= now ? { ok: false, code: "checkout_offer_expired" } : { ok: true, offer };
+}
