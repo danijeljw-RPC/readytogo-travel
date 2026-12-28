@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="Recordings\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\ReadyToGoTravel.Booking\ReadyToGoTravel.Booking.csproj" />
     <ProjectReference Include="..\..\src\ReadyToGoTravel.Consumer\ReadyToGoTravel.Consumer.csproj" />
     <ProjectReference Include="..\..\src\ReadyToGoTravel.Search\ReadyToGoTravel.Search.csproj" />

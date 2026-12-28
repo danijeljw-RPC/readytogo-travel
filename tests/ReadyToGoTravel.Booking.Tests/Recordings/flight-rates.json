@@ -1,0 +1,133 @@
+{
+  "data": [
+    {
+      "journeys": [
+        {
+          "cheapestOffer": {
+            "offerId": "supplier-flight-offer",
+            "expiration": "2027-01-01T01:00:00Z",
+            "pricing": {
+              "display": {
+                "total": 119.36,
+                "currency": "AUD",
+                "base": 94.13,
+                "taxes": 0,
+                "fees": 0
+              }
+            },
+            "baggage": {
+              "hasCarryOnBag": true,
+              "hasCheckedBag": false,
+              "included": [
+                {
+                  "bagType": "cabin",
+                  "description": "Cabin bag",
+                  "passengerType": "ADT",
+                  "pieces": 1,
+                  "pricing": {
+                    "display": {
+                      "amount": 0,
+                      "currency": "AUD"
+                    },
+                    "converted": true
+                  },
+                  "weightKg": null
+                }
+              ]
+            },
+            "fare": {
+              "family": "Starter",
+              "mixedCabin": false,
+              "mixedFareFamily": false,
+              "seatsRemaining": 9,
+              "features": [
+                {
+                  "type": "priority_boarding",
+                  "status": "not-offered",
+                  "description": "Priority boarding not available",
+                  "segments": [
+                    {
+                      "segmentKey": "9c65be26",
+                      "status": "not-offered",
+                      "name": "PRIORITY BOARDING"
+                    }
+                  ]
+                },
+                {
+                  "type": "priority_check_in",
+                  "status": "not-offered",
+                  "description": "Priority check-in not available",
+                  "segments": [
+                    {
+                      "segmentKey": "9c65be26",
+                      "status": "not-offered",
+                      "name": "PRIORITY CHECK IN"
+                    }
+                  ]
+                },
+                {
+                  "type": "lounge",
+                  "status": "not-offered",
+                  "description": "Lounge access not available",
+                  "segments": [
+                    {
+                      "segmentKey": "9c65be26",
+                      "status": "not-offered",
+                      "name": "LOUNGE ACCESS"
+                    }
+                  ]
+                }
+              ]
+            },
+            "terms": {
+              "changeable": true,
+              "refundable": false,
+              "summary": [
+                {
+                  "level": "danger",
+                  "message": "Non-refundable"
+                },
+                {
+                  "level": "warning",
+                  "message": "Changes allowed with penalty (fee varies)"
+                },
+                {
+                  "level": "info",
+                  "message": "Book by: 2027-01-02 23:59"
+                }
+              ],
+              "changeFee": {
+                "pricing": {
+                  "display": {
+                    "amount": 102.14,
+                    "currency": "AUD"
+                  },
+                  "converted": true
+                },
+                "applicability": "beforeDeparture",
+                "label": "Change fee"
+              },
+              "hasChangeFee": true
+            }
+          },
+          "segments": [
+            {
+              "originCode": "SYD",
+              "destinationCode": "AVV",
+              "departureTime": "2027-02-11T21:45:00",
+              "arrivalTime": "2027-02-11T23:15:00",
+              "carrier": {
+                "marketingCode": "JQ",
+                "marketingName": "Jetstar Airways",
+                "operatingCode": "JQ"
+              },
+              "flight": {
+                "marketingNumber": "613"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

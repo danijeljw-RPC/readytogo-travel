@@ -1,0 +1,11 @@
+{
+  "data": [
+    {
+      "prebookId": "flight-prebook-1",
+      "transactionId": "transaction-2",
+      "secretKey": "pi_test2_secret_test2",
+      "price": 119.36,
+      "currency": "AUD"
+    }
+  ]
+}
