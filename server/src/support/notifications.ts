@@ -2,7 +2,7 @@ import type { Db } from "../lib/db.ts";
 import type { Services } from "../lib/api.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { attemptSend, claimNext, type SendResult, settleMessage } from "../lib/queue.ts";
-import { guestLinkFor } from "./guest-links.ts";
+import { guestLinkFor, rotateGuestLink } from "./guest-links.ts";
 
 export type SupportTemplate =
   | "SupportTicketAcknowledgementGuest" | "SupportTicketAcknowledgementCustomer" | "SupportTicketMessageAdded"
@@ -19,7 +19,7 @@ export type SendSupportMessage = (message: SupportMessage) => Promise<SendResult
 const table = "support.support_notification_outbox";
 
 interface Recipient { id: string; contactName: string; contactEmail: string; category: string }
-export const payloadFor = (ticket: Recipient): SupportMessage["payload"] =>
+const payloadFor = (ticket: Recipient): SupportMessage["payload"] =>
   ({ contactName: ticket.contactName, ticketId: ticket.id, category: ticket.category });
 
 /** Queues a message in the caller's transaction and returns its id. */
@@ -59,6 +59,18 @@ export async function deliverSupportMessages({ db, now, support }: Pick<Services
     }));
     await settleMessage(db, table, item, result, now());
   }
+}
+
+/** Gives the guest a new link and says whether it was delivered. Staff never see the link itself. */
+export async function replaceGuestLink(
+  { db, now, support: { send } }: Pick<Services, "db" | "now" | "support">, ticket: Recipient, actor: string,
+): Promise<boolean> {
+  const guestToken = await rotateGuestLink(db, now(), ticket.id, actor);
+  const result = send && await attemptSend(() => send({
+    dedupeKey: `${ticket.id}:guest-link-rotated:${uuidv7(now())}`, recipientEmail: ticket.contactEmail,
+    template: "SupportGuestLinkRotated", payload: { ...payloadFor(ticket), guestToken },
+  }));
+  return result?.sent ?? false;
 }
 
 const cancelMessage = (db: Db, now: Date, item: Item, reason: string) => db.run(

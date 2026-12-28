@@ -2,11 +2,10 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type AppEnv, clientAddress, type Ctx, limited, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
-import { sha256Hex, uuidv7 } from "../lib/ids.ts";
+import { sha256Hex } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
-import { attemptSend } from "../lib/queue.ts";
-import { audit, openGuestLink, revokeGuestLink, rotateGuestLink } from "./guest-links.ts";
-import { payloadFor } from "./notifications.ts";
+import { audit, openGuestLink, revokeGuestLink } from "./guest-links.ts";
+import { replaceGuestLink } from "./notifications.ts";
 import { categories, closeTicket, createTicket, findTicket, listTickets, reply, ticketResponse } from "./tickets.ts";
 
 const ticketBody = z.strictObject({
@@ -16,7 +15,7 @@ const messageBody = z.strictObject({ body: z.string() });
 const maximumMessage = 4000;
 
 const problem = (status: ContentfulStatusCode, code: string) => new Problem(status, code, requestFailed(status).title);
-const checkMessage = (body: string): void => {
+export const checkMessage = (body: string): void => {
   if (!body.trim()) throw problem(400, "support_message_required");
   if (body.length > maximumMessage) throw problem(400, "support_message_too_long");
 };
@@ -108,14 +107,7 @@ const staff = new Hono<AppEnv>()
     refuseDownload(c, (await staffTicket(c)).id, signedIn(c).subject))
   .post("/:ticketId/guest-link/rotate", async (c) => {
     const ticket = await staffTicket(c);
-    const { db, now, support: { send } } = c.get("services");
-    const token = await rotateGuestLink(db, now(), ticket.id, signedIn(c).subject);
-    // The new link goes only to the guest. Staff see whether it was delivered, never the link.
-    const result = send && await attemptSend(() => send({
-      dedupeKey: `${ticket.id}:guest-link-rotated:${uuidv7(now())}`, recipientEmail: ticket.contactEmail,
-      template: "SupportGuestLinkRotated", payload: { ...payloadFor(ticket), guestToken: token },
-    }));
-    return c.json({ delivered: result?.sent ?? false });
+    return c.json({ delivered: await replaceGuestLink(c.get("services"), ticket, signedIn(c).subject) });
   })
   .post("/:ticketId/guest-link/revoke", async (c) => {
     const { id } = await staffTicket(c);

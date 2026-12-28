@@ -28,6 +28,18 @@ export function useDatabase() {
   return holder;
 }
 
+export const testServices = (db: Db): Services => ({
+  db,
+  now: () => new Date(),
+  suppliers: connectSuppliers({}),
+  authenticate: async () => null,
+  allow: async (_: LimitName) => true,
+  payments: testPayments,
+  support: { linkKey: "test-only-link-key", send: null },
+  sendBookingChange: null,
+  webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null },
+});
+
 export interface TestClient {
   as(subject: string | null, roles?: string[]): TestClient;
   send(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: any; headers: Headers }>;
@@ -37,18 +49,7 @@ export function testClient(db: Db, overrides: Partial<Services> = {}): TestClien
   const client = (principal: Principal | null): TestClient => ({
     as: (subject, roles = []) => client(subject === null ? null : { subject, email: `${subject}@example.com`, roles }),
     async send(method, path, body, headers = {}) {
-      const app = createApp({
-        db,
-        now: () => new Date(),
-        suppliers: connectSuppliers({}),
-        authenticate: async () => principal,
-        allow: async (_: LimitName) => true,
-        payments: testPayments,
-        support: { linkKey: "test-only-link-key", send: null },
-        sendBookingChange: null,
-        webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null },
-        ...overrides,
-      });
+      const app = createApp({ ...testServices(db), authenticate: async () => principal, ...overrides });
       const response = await app.request(/^\/(health|pay)/.test(path) ? path : `/api/v1${path}`, {
         method,
         headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },

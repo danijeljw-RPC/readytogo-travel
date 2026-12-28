@@ -24,7 +24,7 @@ export const findTicket = (db: Db, id: string, customerSubject: string | null = 
 export async function ticketResponse(db: Db, id: string) {
   const [ticket, messages] = await Promise.all([
     findTicket(db, id),
-    db.query<object>(
+    db.query<{ id: string; sequenceNumber: number; authorType: Author; body: string; createdAt: Date }>(
       `select id, sequence_number as "sequenceNumber", author_type as "authorType", body, created_at as "createdAt"
          from support.support_ticket_messages where ticket_id = $1 order by sequence_number`, [id]),
   ]);
@@ -33,7 +33,7 @@ export async function ticketResponse(db: Db, id: string) {
   return { ...visible, isUrgent: isUrgent(visible.category), messages, attachments: [] };
 }
 
-export const listTickets = async (db: Db, customerSubject: string | null = null) => (await db.query<{ category: Category }>(
+export const listTickets = async (db: Db, customerSubject: string | null = null) => (await db.query<Pick<TicketRow, "id" | "category" | "status" | "updatedAt">>(
   `select id, category, status, updated_at as "updatedAt" from support.support_tickets
     where $1::text is null or customer_subject = $1 order by support_tickets.updated_at desc, id desc`, [customerSubject]))
   .map((ticket) => ({ ...ticket, isUrgent: isUrgent(ticket.category) }));

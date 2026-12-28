@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, type Ctx, limited } from "../lib/api.ts";
+import { displayMoney } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
 import { findOffer } from "../search/offers.ts";
 import { type Checkout, lastPayment } from "./checkout.ts";
@@ -72,8 +73,6 @@ const message = (c: Ctx, title: string, body: string, status: 200 | 404 | 410 = 
 const unknownPayment = (c: Ctx) =>
   message(c, "We can't find this payment", "Check the link, or go back to the app and start again.", 404);
 
-const amounts = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
 async function show(c: Ctx) {
   const { db, now, payments, suppliers } = c.get("services");
   const prebook = await findPrebookByToken(db, c.req.param("token")!);
@@ -90,7 +89,7 @@ async function show(c: Ctx) {
       410);
   }
   const offer = await findOffer(db, prebook.offerId);
-  const total = `${prebook.currency} ${amounts.format(prebook.amount)}`;
+  const total = displayMoney(prebook.currency, prebook.amount);
   const secret = details.paymentSecret;
   const summary = html`<section aria-labelledby="summary">
   <h1 id="summary">${prebook.product === "Hotel" ? "Your stay" : "Your flight"}</h1>
