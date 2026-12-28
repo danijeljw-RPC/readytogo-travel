@@ -21,7 +21,6 @@
     <EditForm Model="FormModel" FormName="account-profile" OnValidSubmit="SaveAsync" class="editor-card">
         <DataAnnotationsValidator />
         <ValidationSummary />
-        <AntiforgeryToken />
 
         <label for="preferred-locale">Language and region</label>
         <InputSelect id="preferred-locale" @bind-Value="FormModel.PreferredLocale">
@@ -48,17 +47,22 @@
 </main>
 
 @code {
-    [SupplyParameterFromForm(FormName = "account-profile")]
-    private AccountForm? Form { get; set; }
+    private AccountForm? form;
 
-    private AccountForm FormModel => Form ??= new();
+    // The posted field names start with this property's name, so the two must match.
+    [SupplyParameterFromForm(FormName = "account-profile")]
+    private AccountForm FormModel
+    {
+        get => form ??= new();
+        set => form = value;
+    }
 
     private bool saved;
 
     protected override async Task OnInitializedAsync()
     {
         var profile = await ConsumerApi.GetProfileAsync();
-        if (profile is not null)
+        if (profile is not null && form is null)
         {
             FormModel.PreferredLocale = profile.PreferredLocale;
             FormModel.AdultConfirmed = true;

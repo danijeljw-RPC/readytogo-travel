@@ -22,7 +22,6 @@
         <EditForm Model="FormModel" FormName="create-traveller" OnValidSubmit="CreateAsync" class="editor-card">
             <DataAnnotationsValidator />
             <ValidationSummary />
-            <AntiforgeryToken />
 
             <label for="given-name">Given name</label>
             <InputText id="given-name" @bind-Value="FormModel.GivenName" autocomplete="off" />
@@ -74,10 +73,15 @@
 </main>
 
 @code {
-    [SupplyParameterFromForm(FormName = "create-traveller")]
-    private TravellerForm? Form { get; set; }
+    private TravellerForm? form;
 
-    private TravellerForm FormModel => Form ??= new();
+    // The posted field names start with this property's name, so the two must match.
+    [SupplyParameterFromForm(FormName = "create-traveller")]
+    private TravellerForm FormModel
+    {
+        get => form ??= new();
+        set => form = value;
+    }
 
     private IReadOnlyList<TravellerSummary> travellers = [];
 
@@ -98,7 +102,7 @@
         if (created is not null)
         {
             travellers = [created, .. travellers];
-            Form = new TravellerForm();
+            FormModel = new TravellerForm();
         }
     }
 

@@ -25,7 +25,6 @@ else
             <EditForm Model="FormModel" FormName="create-support-ticket" OnValidSubmit="CreateAsync" class="editor-card">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
-                <AntiforgeryToken />
 
                 <label for="contact-name">Your name</label>
                 <InputText id="contact-name" @bind-Value="FormModel.ContactName" placeholder="Ari Taylor" />
@@ -56,7 +55,6 @@ else
             <EditForm Model="FormModel" FormName="create-support-ticket" OnValidSubmit="CreateAsync" class="editor-card">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
-                <AntiforgeryToken />
 
                 <label for="guest-contact-name">Your name</label>
                 <InputText id="guest-contact-name" @bind-Value="FormModel.ContactName" placeholder="Ari Taylor" />
@@ -94,10 +92,15 @@ else
 </main>
 
 @code {
-    [SupplyParameterFromForm(FormName = "create-support-ticket")]
-    private SupportTicketForm? Form { get; set; }
+    private SupportTicketForm? form;
 
-    private SupportTicketForm FormModel => Form ??= new();
+    // The posted field names start with this property's name, so the two must match.
+    [SupplyParameterFromForm(FormName = "create-support-ticket")]
+    private SupportTicketForm FormModel
+    {
+        get => form ??= new();
+        set => form = value;
+    }
 
     private bool submitFailed;
     private bool guestConfirmation;

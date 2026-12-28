@@ -35,7 +35,7 @@ namespace ReadyToGoTravel.Booking.Tests;
 /// </summary>
 internal sealed class LiveSupplierApplication : IAsyncDisposable
 {
-    private static readonly string[] RateLimitPolicies = ["checkout", "search", "public-api"];
+    private static readonly string[] RateLimitPolicies = ["checkout", "search", "public-api", "support"];
 
     private readonly WebApplication application;
     private readonly string databasePath;
@@ -83,6 +83,8 @@ internal sealed class LiveSupplierApplication : IAsyncDisposable
                 TestAuthenticationHandler.AuthenticationScheme, _ => { });
         builder.Services.AddAuthorization(options =>
             options.AddPolicy("consumer", policy => policy.RequireAuthenticatedUser().RequireClaim("sub")));
+        builder.Services.AddAuthorization(options =>
+            options.AddPolicy("support-agent", policy => policy.RequireClaim("sub", "staff-member")));
         builder.Services.AddRateLimiter(options =>
         {
             foreach (var name in RateLimitPolicies)
@@ -118,6 +120,7 @@ internal sealed class LiveSupplierApplication : IAsyncDisposable
         api.MapConsumerEndpoints();
         api.MapSearchEndpoints();
         api.MapBookingEndpoints();
+        api.MapBookingStaffEndpoints();
         application.MapHostedPaymentPages("public-api");
         await application.StartAsync();
         await using (var scope = application.Services.CreateAsyncScope())
@@ -132,6 +135,12 @@ internal sealed class LiveSupplierApplication : IAsyncDisposable
         }
 
         return new LiveSupplierApplication(application, databasePath, supplier, clock);
+    }
+
+    public void SignInAs(string subject)
+    {
+        Client.DefaultRequestHeaders.Remove(TestAuthenticationHandler.SubjectHeader);
+        Client.DefaultRequestHeaders.Add(TestAuthenticationHandler.SubjectHeader, subject);
     }
 
     public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpMethod method, string path, object? body = null, string? key = null)

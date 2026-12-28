@@ -178,6 +178,7 @@ api.MapPlatformEndpoints();
 api.MapConsumerEndpoints();
 api.MapSearchEndpoints();
 api.MapBookingEndpoints();
+api.MapBookingStaffEndpoints();
 api.MapWebhookEndpoints();
 api.MapSupportEndpoints();
 api.MapSupportGuestEndpoints();

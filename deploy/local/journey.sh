@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs a real customer journey through the public API: search, checkout, payment session, booking.
-# Usage: journey.sh hotel|flight     Pay in the browser when the link is printed.
+# Usage: journey.sh hotel|flight          Pay in the browser when the link is printed.
+#        journey.sh cancel CHECKOUT_ID    Show the refund on a confirmed booking, then cancel it.
+# REFUNDABLE=1 picks only refundable offers. NO_WAIT=1 stops once the payment link is printed.
 set -euo pipefail
 cd "$(dirname "$0")"
 kind="${1:-hotel}"
@@ -28,6 +30,16 @@ call() {
 }
 day() { date -v "+$1d" +%F 2> /dev/null || date -d "+$1 days" +%F; }
 
+if [ "$kind" = cancel ]; then
+  checkout_id="${2:?Usage: journey.sh cancel CHECKOUT_ID}"
+  path="/checkouts/$checkout_id/components/$(call GET "/checkouts/$checkout_id" | jq -r '.components[0].id')"
+  quote="$(call GET "$path/cancellation-quote")"
+  jq -r 'if .canCancel then "Refund \(.currency) \(.refundAmount), fee \(.cancellationFee)" else "Cannot cancel: \(.reasonCode)" end' <<< "$quote"
+  [ "$(jq .canCancel <<< "$quote")" = true ] || exit 1
+  call POST "$path/cancellation" "$(jq '{acceptedRefundAmount:.refundAmount}' <<< "$quote")" | jq '{status,booking:.components[0]}'
+  exit 0
+fi
+
 call PUT /me '{"preferredLocale":"en-AU","adultConfirmed":true}' > /dev/null
 trip="$(call POST /trips "$(jq -n --arg t "Test $kind trip" --arg s "$(day 45)" --arg e "$(day 47)" \
   '{title:$t,primaryDestination:"Melbourne",startDate:$s,endDate:$e}')" | jq -r .id)"
@@ -50,7 +62,7 @@ fi
 # Prices can change between search and checkout, so try a few offers before giving up.
 details="$(jq -n --argjson p "$passengers" '{contact:{givenName:"Marlowe",familyName:"Pemberton",email:"traveller@example.com",phoneCountryCode:"61",phoneNumber:"491570156"},passengers:$p}')"
 url=""
-for offer in $(jq -r '.offers[:4][].offerId' <<< "$results"); do
+for offer in $(jq -r --arg refundable "${REFUNDABLE:-}" '[.offers[] | select($refundable == "" or .refundable == true)][:4][].offerId' <<< "$results"); do
   checkout="$(call POST /checkouts "$(jq -n --arg trip "$trip" --arg o "$offer" --arg t "$traveller" \
     '{tripId:$trip,offerIds:[$o],travellerAssignments:[{travellerId:$t}]}')")" || continue
   id="$(jq -r .id <<< "$checkout")"

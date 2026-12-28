@@ -1,4 +1,5 @@
 @page "/search"
+@rendermode InteractiveServer
 @attribute [StreamRendering]
 @inject SearchApiClient SearchApi
 
@@ -25,17 +26,16 @@
     else
     {
         <p class="capability-notice sandbox-notice">
-            Development uses sanitized LiteAPI sandbox fixtures. Qantas, Jetstar and Virgin Australia are observed search carriers only; production booking is not enabled.
+            Temporary test screen. It searches supplier sandboxes when a sandbox key is set, and canned data otherwise. Nothing here can be bought for real.
         </p>
     }
 
     <div class="search-grid">
         <section class="search-panel" aria-labelledby="hotel-search-title">
             <h2 id="hotel-search-title">Stays</h2>
-            <EditForm Model="HotelFormModel" FormName="hotel-search" OnValidSubmit="SearchHotelsAsync">
+            <EditForm Model="HotelFormModel" OnValidSubmit="SearchHotelsAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
-                <AntiforgeryToken />
 
                 <label for="hotel-destination">Destination</label>
                 <InputText id="hotel-destination" @bind-Value="HotelFormModel.Destination" />
@@ -54,7 +54,7 @@
                 <label for="hotel-adults">Adults</label>
                 <InputNumber id="hotel-adults" @bind-Value="HotelFormModel.Adults" />
 
-                <button class="primary-action" type="submit">Search stays</button>
+                <button class="primary-action" type="submit" disabled="@searching">@(searching ? "Searching…" : "Search stays")</button>
             </EditForm>
 
             <div class="search-results" aria-live="polite">
@@ -91,10 +91,9 @@
 
         <section class="search-panel" aria-labelledby="flight-search-title">
             <h2 id="flight-search-title">Flights</h2>
-            <EditForm Model="FlightFormModel" FormName="flight-search" OnValidSubmit="SearchFlightsAsync">
+            <EditForm Model="FlightFormModel" OnValidSubmit="SearchFlightsAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
-                <AntiforgeryToken />
 
                 <div class="airport-grid">
                     <div>
@@ -113,7 +112,7 @@
                 <label for="flight-adults">Adults</label>
                 <InputNumber id="flight-adults" @bind-Value="FlightFormModel.Adults" />
 
-                <button class="primary-action" type="submit">Search flights</button>
+                <button class="primary-action" type="submit" disabled="@searching">@(searching ? "Searching…" : "Search flights")</button>
             </EditForm>
 
             <div class="search-results" aria-live="polite">
@@ -157,16 +156,11 @@
     [SupplyParameterFromQuery(Name = "flightOfferId")]
     private string? FlightOfferId { get; set; }
 
-    [SupplyParameterFromForm(FormName = "hotel-search")]
-    private HotelForm? Hotel { get; set; }
+    private HotelForm HotelFormModel { get; } = new();
 
-    [SupplyParameterFromForm(FormName = "flight-search")]
-    private FlightForm? Flight { get; set; }
+    private FlightForm FlightFormModel { get; } = new();
 
-    private HotelForm HotelFormModel => Hotel ??= new();
-
-    private FlightForm FlightFormModel => Flight ??= new();
-
+    private bool searching;
     private IReadOnlyList<SearchCapabilitySummary> capabilities = [];
     private IReadOnlyList<HotelOfferSummary> hotelOffers = [];
     private IReadOnlyList<FlightOfferSummary> flightOffers = [];
@@ -180,6 +174,7 @@
 
     private async Task SearchHotelsAsync()
     {
+        searching = true;
         var result = await SearchApi.SearchHotelsAsync(new HotelSearchInput(
             HotelFormModel.Destination,
             HotelFormModel.CheckIn,
@@ -191,11 +186,13 @@
             "AU"));
 
         hotelOffers = result.Offers;
+        searching = false;
         hotelUnavailable = !result.Available;
     }
 
     private async Task SearchFlightsAsync()
     {
+        searching = true;
         var result = await SearchApi.SearchFlightsAsync(new FlightSearchInput(
             [new FlightLegInput(FlightFormModel.Origin, FlightFormModel.Destination, FlightFormModel.DepartureDate)],
             FlightFormModel.Adults,
@@ -206,6 +203,7 @@
             "AU"));
 
         flightOffers = result.Offers;
+        searching = false;
         flightUnavailable = !result.Available;
     }
 
@@ -233,13 +231,13 @@
         public string Destination { get; set; } = "Melbourne";
 
         [Required]
-        public DateOnly CheckIn { get; set; } = new(2026, 10, 10);
+        public DateOnly CheckIn { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(45);
 
         [Required]
-        public DateOnly CheckOut { get; set; } = new(2026, 10, 12);
+        public DateOnly CheckOut { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(47);
 
         [Range(1, 16)]
-        public int Adults { get; set; } = 2;
+        public int Adults { get; set; } = 1;
     }
 
     private sealed class FlightForm
@@ -251,7 +249,7 @@
         public string Destination { get; set; } = "MEL";
 
         [Required]
-        public DateOnly DepartureDate { get; set; } = new(2026, 10, 10);
+        public DateOnly DepartureDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(45);
 
         [Range(1, 9)]
         public int Adults { get; set; } = 1;

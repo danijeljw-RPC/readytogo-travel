@@ -14,7 +14,6 @@
         <EditForm Model="FormModel" FormName="create-trip" OnValidSubmit="CreateAsync" class="editor-card">
             <DataAnnotationsValidator />
             <ValidationSummary />
-            <AntiforgeryToken />
 
             <label for="trip-title">Trip name</label>
             <InputText id="trip-title" @bind-Value="FormModel.Title" placeholder="Melbourne long weekend" />
@@ -62,10 +61,15 @@
 </main>
 
 @code {
-    [SupplyParameterFromForm(FormName = "create-trip")]
-    private TripForm? Form { get; set; }
+    private TripForm? form;
 
-    private TripForm FormModel => Form ??= new();
+    // The posted field names start with this property's name, so the two must match.
+    [SupplyParameterFromForm(FormName = "create-trip")]
+    private TripForm FormModel
+    {
+        get => form ??= new();
+        set => form = value;
+    }
 
     private IReadOnlyList<TripSummary> trips = [];
 
@@ -85,7 +89,7 @@
         if (created is not null)
         {
             trips = [created, .. trips];
-            Form = new TripForm();
+            FormModel = new TripForm();
         }
     }
 

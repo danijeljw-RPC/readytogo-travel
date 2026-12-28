@@ -43,6 +43,7 @@ public static class BookingModule
         services.AddScoped<CheckoutService>();
         services.AddScoped<BookingHistoryService>();
         services.AddScoped<BookingCancellationService>();
+        services.AddScoped<BookingStaffService>();
         services.AddScoped<IIdempotencyService, IdempotencyService>();
         services.AddScoped<ReconciliationScheduler>();
         services.AddScoped<IReconciliationScheduler>(provider =>

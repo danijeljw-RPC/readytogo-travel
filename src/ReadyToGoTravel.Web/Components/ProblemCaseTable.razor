@@ -1,0 +1,36 @@
+<div class="table-wrap">
+    <table>
+        <thead><tr><th>Problem</th><th>Type</th><th>Raised</th>@if (ShowBooking) { <th>Booking</th> }</tr></thead>
+        <tbody>
+            @foreach (var item in Cases)
+            {
+                <tr>
+                    <td data-label="Problem">@StaffText.Words(item.Reason)</td>
+                    <td data-label="Type">@StaffText.Words(item.Category)</td>
+                    <td data-label="Raised">@StaffText.Time(item.CreatedAt)</td>
+                    @if (ShowBooking)
+                    {
+                        <td data-label="Booking">
+                            @if (item.CheckoutId is { } id)
+                            {
+                                <a href="@($"/staff/bookings/{id}")">Open booking</a>
+                            }
+                            else
+                            {
+                                <span>Not linked</span>
+                            }
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<StaffProblemCase> Cases { get; set; } = [];
+
+    [Parameter]
+    public bool ShowBooking { get; set; } = true;
+}

@@ -224,6 +224,30 @@ public sealed class LiveSupplierJourneyTests
     }
 
     [Fact]
+    public async Task StaffCanFindABookingAndItsProblemsButCustomersCannot()
+    {
+        await using var app = await LiveSupplierApplication.CreateAsync();
+        app.Supplier.PaidAmount = 100;
+        var checkout = await app.AcceptOfferAsync(hotel: true);
+        await app.OkAsync(HttpMethod.Post, $"{await app.OpenPaymentAsync(checkout)}/complete");
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.SendAsync(HttpMethod.Get, "/api/v1/staff/bookings")).Status);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.SendAsync(HttpMethod.Get, $"/api/v1/staff/bookings/{checkout.Id}")).Status);
+
+        app.SignInAs("staff-member");
+        var byComponent = await app.OkAsync(HttpMethod.Get, $"/api/v1/staff/bookings?query={checkout.ComponentId}");
+        Assert.Equal(checkout.Id, byComponent[0].GetProperty("checkoutId").GetGuid());
+        Assert.StartsWith("Novotel", byComponent[0].GetProperty("summary").GetString(), StringComparison.Ordinal);
+        Assert.Equal(0, (await app.OkAsync(HttpMethod.Get, "/api/v1/staff/bookings?query=Pemberton")).GetArrayLength());
+        Assert.Equal(1, (await app.OkAsync(HttpMethod.Get, "/api/v1/staff/bookings")).GetArrayLength());
+        var detail = await app.OkAsync(HttpMethod.Get, $"/api/v1/staff/bookings/{checkout.Id}");
+        Assert.StartsWith("Novotel", detail.GetProperty("components")[0].GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Equal("LiteAPI", detail.GetProperty("components")[0].GetProperty("supplier").GetString());
+        Assert.Equal(1, detail.GetProperty("problemCases").GetArrayLength());
+        var cases = await app.OkAsync(HttpMethod.Get, "/api/v1/staff/problem-cases");
+        Assert.Equal(checkout.Id, cases[0].GetProperty("checkoutId").GetGuid());
+    }
+
+    [Fact]
     public async Task UnknownPaymentLinksShowNothing()
     {
         await using var app = await LiveSupplierApplication.CreateAsync();
