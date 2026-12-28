@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Paper plane">
+<g id="plane">
+  <g class="fold"><path d="M17 29L15 42L26 34" fill="#43b9ff" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="wing-far"><path d="M44 6L31 41L17 29Z" fill="#d3e6f5" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="wing-near"><path d="M44 6L4 20L17 29Z" fill="#ffffff" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+</g>
+</svg>

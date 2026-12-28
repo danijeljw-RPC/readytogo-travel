@@ -1,0 +1,40 @@
+/* Ready To Go Travel design tokens. Shared by the websites and the admin portal.
+   This file is the source; each site keeps a copy at public/assets/css/tokens.css. */
+:root {
+  /* Ink and outline */
+  --ink: #071a35;          /* text */
+  --outline: #0a1f38;      /* every drawn outline and border */
+  --muted: #405873;        /* secondary text, AA on white, sky-pale and sky-light */
+
+  /* Colour, each with the shade used on its lower or right side */
+  --blue: #1479e8;         /* fills and illustration; not for small white text */
+  --blue-deep: #0f62c4;    /* links, white text on blue */
+  --blue-shade: #0a4a99;
+  --sky: #43b9ff;
+  --sky-light: #c7edff;
+  --sky-pale: #eef9ff;
+  --sun: #ffbd32;
+  --sun-shade: #ef9c14;
+  --green: #1fbd78;
+  --green-shade: #12925a;
+  --coral: #ff5068;        /* hearts and small accents; not for text */
+  --coral-shade: #d9344f;
+  --white: #ffffff;
+  --white-shade: #d3e6f5;
+
+  /* Status text */
+  --ok: #0b6b43;
+  --error: #a92336;
+
+  /* Shape */
+  --line: 3px;
+  --radius-s: 10px;
+  --radius-m: 18px;
+  --radius-l: 32px;
+
+  /* Type: Gabarito, one family, weight does the work */
+  --font: "Gabarito", ui-rounded, "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  --weight-text: 450;
+  --weight-strong: 700;
+  --weight-display: 900;
+}
