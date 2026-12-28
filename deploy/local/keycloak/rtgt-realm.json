@@ -67,6 +67,70 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "rtgt-local-cli",
+      "name": "RTGT local API examples",
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "protocolMappers": [
+        {
+          "name": "rtgt-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "rtgt-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "traveller@example.com",
+      "email": "traveller@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Marlowe",
+      "lastName": "Pemberton",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${RTGT_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-rtgt"
+      ]
+    },
+    {
+      "username": "staff@example.com",
+      "email": "staff@example.com",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Robin",
+      "lastName": "Ashdown",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${RTGT_DEMO_PASSWORD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-rtgt",
+        "support-agent",
+        "legal-hold-officer"
+      ]
     }
   ]
 }
