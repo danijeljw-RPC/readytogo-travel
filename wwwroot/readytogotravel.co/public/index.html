@@ -5,15 +5,22 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width,initial-scale=1" name="viewport"/>
 <meta content="#eaf7ff" name="theme-color"/>
-<meta content="Ready To Go Travel — coming soon." name="description"/>
-<meta content="Ready To Go Travel — Coming Soon" property="og:title"/>
-<meta content="We’re building a simpler way to discover, plan and book travel — without turning trip planning into another job." property="og:description"/>
+<meta content="We’re building the home of Ready To Go Travel. Company information, partnerships and launch updates will live here." name="description"/>
+<meta content="Ready To Go Travel — Company" property="og:title"/>
+<meta content="Ready To Go Travel" property="og:site_name"/>
+<meta content="https://readytogotravel.co/assets/img/social-card.png" property="og:image"/>
+<meta content="1200" property="og:image:width"/>
+<meta content="630" property="og:image:height"/>
+<meta content="Ready To Go Travel — Company" property="og:image:alt"/>
+<meta content="summary_large_image" name="twitter:card"/>
+<meta content="We’re building the home of Ready To Go Travel. Company information, partnerships and launch updates will live here." property="og:description"/>
 <meta content="website" property="og:type"/>
 <meta content="https://readytogotravel.co/" property="og:url"/>
 <link href="https://readytogotravel.co/" rel="canonical"/>
-<title>Ready To Go Travel — Coming Soon</title>
-
-<link href="./assets/css/styles.css" rel="stylesheet"/></head>
+<title>Ready To Go Travel — Company</title>
+<link href="/favicon.svg" rel="icon" type="image/svg+xml"/>
+<link href="./assets/css/styles.css" rel="stylesheet"/>
+</head>
 <body>
 <main class="page">
 <section class="shell">
@@ -25,22 +32,22 @@
 <span class="brandname">RTGT<small>READY TO GO TRAVEL</small></span>
 </a>
 <nav aria-label="Site" class="nav">
-<span class="pill desktop"><span class="statusdot"></span>Travel app</span>
-<a class="pill" href="https://repasscloud.com">RePass Cloud ↗</a>
+<a class="pill" href="https://readytogo.travel/">Travel app</a>
+<a class="pill desktop" href="https://repasscloud.com/">RePass Cloud ↗</a>
 </nav>
 </header>
 <section class="hero">
 <div class="copy">
-<div class="kicker">READY TO GO</div>
-<h1><span class="headline-line">Your next trip</span><span class="headline-line">is loading.</span></h1>
+<div class="kicker">THE COMPANY</div>
+<h1><span class="headline-line">We’re getting</span><span class="headline-line">ready to go.</span></h1>
 <p class="coders">Coders At Work</p>
-<p class="subtitle">We’re building a simpler way to discover, plan and book travel — without turning trip planning into another job.</p>
+<p class="subtitle">We’re building the home of Ready To Go Travel. Company information, partnerships and launch updates will live here.</p>
 <div class="formcard">
 <div class="formtitle">
 <span aria-hidden="true" class="formicon">
 <img alt="" aria-hidden="true" src="./assets/svg/mail.svg"/>
 </span>
-<span class="formcopy"><strong>Stay informed</strong><span>Be first to know when the app opens.</span></span>
+<span class="formcopy"><strong>Stay informed</strong><span>Get launch and company updates.</span></span>
 </div>
 <form id="notify-form" novalidate="">
 <label aria-hidden="true" class="hp">Company <input autocomplete="off" id="company" name="company" tabindex="-1" type="text"/></label>
@@ -60,14 +67,12 @@
 </div>
 <footer class="footer">
 <div class="features">
-<span class="feature"><i>✈</i>Explore</span>
-<span class="feature"><i>◫</i>Plan</span>
-<span class="feature"><i>✓</i>Book</span>
-<span class="feature"><i>♥</i>Go</span>
+<span class="feature">Company</span>
+<span class="feature">Partnerships</span>
+<span class="feature">Travel technology</span>
 </div>
 <div class="copyright">
-    © <span id="copyright-year"></span> RePass Cloud Pty Ltd<br/>
-    Company • Partnerships • Travel technology
+    © <span id="copyright-year"></span> <a href="https://repasscloud.com/">RePass Cloud Pty Ltd</a>
 </div>
 </footer>
 </section>
@@ -110,7 +115,7 @@
             body: JSON.stringify({
               email: email.value.trim(),
               company: company.value,
-              site: "app"
+              site: "corporate"
             })
           });
 

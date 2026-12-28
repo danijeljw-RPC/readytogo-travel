@@ -61,7 +61,7 @@ Required LiteAPI hosted payment JavaScript is isolated behind a narrow browser-i
 
 [ADR-0011](../../adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md), accepted on 2026-12-01, replaces the customer-web part of this decision:
 
-- The customer frontend is a single Flutter codebase for web (`app.readytogotravel.co`), iOS and Android.
+- The customer frontend is a single Flutter codebase for web (`app.readytogo.travel` under [ADR-0013](../../adr/accepted/ADR-0013-public-domain-allocation.md)), iOS and Android.
 - Blazor SSR is kept only for the staff admin, evolved from `src/ReadyToGoTravel.Web`. Its customer pages are retired.
 - Marketing and corporate pages stay static HTML.
 - The ASP.NET Core Web API boundary is unchanged.

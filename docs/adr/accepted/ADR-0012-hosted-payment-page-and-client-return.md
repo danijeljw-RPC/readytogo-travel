@@ -35,6 +35,8 @@ related_docs:
 
 Accepted on 2026-12-01.
 
+The web return hostname in decision 2 is replaced by [ADR-0013](ADR-0013-public-domain-allocation.md): it is now `app.readytogo.travel`. The rest of this ADR is unchanged.
+
 ## Context
 
 [ADR-0011](ADR-0011-flutter-customer-client-and-blazor-admin.md) made the customer app a single Flutter codebase for web, iOS and Android. Its payment clause (decision 5) had Flutter web host the provider component behind a browser-interoperability boundary, and mobile use a system-browser or provider-hosted flow.

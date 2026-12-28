@@ -1,51 +1,27 @@
-# Ready To Go Travel launch pages — v3
+# Ready To Go Travel launch pages
 
-Drop-in replacement for the v2 pack.
+Static launch pages served by Cloudflare Workers. Domain allocation is set by [ADR-0013](../docs/adr/accepted/ADR-0013-public-domain-allocation.md).
 
-## v3 visual fixes
+| Folder | Audience | Worker | Signup tag |
+| --- | --- | --- | --- |
+| `readytogo.travel/` | Travellers (app) | `rtgt-app-launch` | `app` |
+| `readytogotravel.co/` | Company and partners (corporate) | `rtgt-corporate-launch` | `corporate` |
 
-- Restores the full coder/traveller illustration on desktop.
-- Fixes external SVG `viewBox` casing so the artwork scales correctly when referenced as a file.
-- Reworks the desktop layout so the illustration owns the right side instead of being squeezed out by the copy column.
-- Locks each H1 to exactly two deliberate lines on desktop:
-  - `readytogo.travel`: `We’re getting` / `ready to go.`
-  - `readytogotravel.co`: `Your next trip` / `is loading.`
-- Keeps the headline tracking readable while retaining the heavy RTGT style.
-- Removes the hard horizontal colour split through the hero and uses a smoother sky gradient.
-- Fixes the Stay informed mail icon:
-  - explicit white SVG strokes;
-  - SVG geometry centred around the actual viewBox centre;
-  - container uses flex centring;
-  - the text selector no longer overrides the icon container's layout.
-- CSS and SVG files remain separate assets.
+Each folder is a self-contained site. The stylesheet, SVG files and `src/index.js` are the same in both, so apply shared changes to both folders.
 
-## Existing backend retained
+Both Workers write email signups to the `rtgt-launch-signups` D1 database through `POST /api/subscribe`. The table is defined in `schema.sql`.
 
-The Worker, D1 schema and signup endpoint are unchanged.
-
-Both projects are already configured with:
-
-- D1 binding: `DB`
-- D1 database: `rtgt-launch-signups`
-- D1 database ID: `7d70a93b-35a1-4a79-b9fd-d71d13637291`
-- compatibility date: `2026-08-08`
-
-## Replace in place
-
-Replace the contents of your existing folders with the matching v3 folders:
-
-```text
-readytogo.travel/
-readytogotravel.co/
-```
-
-If your existing `.wrangler/` local state contains test signups you want to keep, do not delete that hidden directory when replacing source files. It is not included in this ZIP.
-
-Then test either site with:
+## Run locally
 
 ```bash
 npm install
 npm run dev
 ```
 
-The remote D1 database does not need to be created again.
+## Deploy
+
+Run this in the folder of the site to deploy:
+
+```bash
+npm run deploy
+```

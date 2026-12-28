@@ -12,8 +12,8 @@ The client direction is accepted in [ADR-0011](../adr/accepted/ADR-0011-flutter-
 
 | Surface | Technology | Audience | Hosting |
 | --- | --- | --- | --- |
-| Customer app | Flutter, one codebase for web, iOS and Android | Customers and guests | Flutter web at `app.readytogotravel.co`; App Store and Google Play |
-| Marketing and corporate pages | Static HTML | Public and search engines | Cloudflare (`wwwroot/`): `readytogo.travel` and the `readytogotravel.co` landing page |
+| Customer app | Flutter, one codebase for web, iOS and Android | Customers and guests | Flutter web at `app.readytogo.travel`; App Store and Google Play |
+| Marketing and corporate pages | Static HTML | Public and search engines | Cloudflare (`wwwroot/`): the `readytogo.travel` landing page and the `readytogotravel.co` corporate site ([ADR-0013](../adr/accepted/ADR-0013-public-domain-allocation.md)) |
 | Admin and back office | .NET 10 Blazor SSR, evolved from `src/ReadyToGoTravel.Web` | Staff with a Keycloak staff role | Container workload alongside the API |
 
 ASP.NET Core Web API remains the supplier-neutral application boundary for every surface.
