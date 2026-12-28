@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using ReadyToGoTravel.Api.Endpoints;
 using ReadyToGoTravel.Api.Infrastructure;
 using ReadyToGoTravel.Booking;
+using ReadyToGoTravel.Booking.HostedPayment;
 using ReadyToGoTravel.Booking.Http;
 using ReadyToGoTravel.Booking.Webhooks;
 using ReadyToGoTravel.Consumer;
@@ -52,6 +53,12 @@ if (!Enum.TryParse<SearchEnvironment>(searchEnvironmentValue, true, out var sear
 builder.Services.AddSearchModule(
     searchEnvironment,
     builder.Configuration.GetValue<bool>("Search:EnableFixtures"));
+var liveSuppliers = builder.Services.AddSandboxSuppliers(searchEnvironment, builder.Configuration);
+if (liveSuppliers)
+{
+    builder.Services.AddLiveSupplierCheckout(builder.Configuration, completePayments: true);
+}
+
 var supportConnectionString = builder.Configuration.GetConnectionString("Support") ?? consumerConnectionString;
 builder.Services.AddSupportModule((_, options) => options.UseNpgsql(supportConnectionString));
 var retentionConnectionString = builder.Configuration.GetConnectionString("Retention") ?? consumerConnectionString;
@@ -84,7 +91,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.AddPolicy("public-api", context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            SupportRateLimitPartitions.CallerKey(context, internalCallerSecret),
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 100,
@@ -93,7 +100,7 @@ builder.Services.AddRateLimiter(options =>
             }));
     options.AddPolicy("search", context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            SupportRateLimitPartitions.CallerKey(context, internalCallerSecret),
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 30,
@@ -102,7 +109,7 @@ builder.Services.AddRateLimiter(options =>
             }));
     options.AddPolicy("checkout", context =>
         RateLimitPartition.GetFixedWindowLimiter(
-            context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            SupportRateLimitPartitions.CallerKey(context, internalCallerSecret),
             _ => new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 20,
@@ -159,6 +166,11 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
     Predicate = _ => false,
 });
 app.MapHealthChecks("/health/ready");
+
+if (liveSuppliers)
+{
+    app.MapHostedPaymentPages("public-api");
+}
 
 var api = app.MapGroup("/api/v1")
     .RequireRateLimiting("public-api");

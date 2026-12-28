@@ -15,6 +15,7 @@ public enum CheckoutStatus
     Failed,
     RequiresSupport,
     Expired,
+    Cancelled,
 }
 
 public enum CheckoutProduct
@@ -450,6 +451,40 @@ public sealed class CheckoutSession
         return DomainResult<CheckoutSession>.Success(this);
     }
 
+    /// <summary>
+    /// The supplier reported that no payment was completed. Nothing was charged, so the customer
+    /// goes back to paying instead of into the refund path.
+    /// </summary>
+    internal DomainResult<CheckoutSession> ReopenPayment(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        var attempt = paymentAttempts.LastOrDefault();
+        if (Status != CheckoutStatus.BookingPending || attempt is null || components.Count != 1 ||
+            attempt.Status != PaymentStatus.Authorised)
+        {
+            return DomainResult<CheckoutSession>.Failure("payment_cannot_be_reopened");
+        }
+
+        var now = timeProvider.GetUtcNow().ToUniversalTime();
+        attempt.Reopen(now);
+        components[0].MarkPaymentPending(now);
+        Status = CheckoutStatus.PaymentPending;
+        UpdatedAt = now;
+        return DomainResult<CheckoutSession>.Success(this);
+    }
+
+    /// <summary>Once the supplier has booked against an authorised payment, the money is taken.</summary>
+    internal void ConfirmPaymentCaptured(TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        if (paymentAttempts.LastOrDefault() is { Status: PaymentStatus.Authorised } attempt)
+        {
+            attempt.Record(
+                PaymentProviderResult.Captured(attempt.ProviderReturnReference ?? attempt.ProviderPaymentReference),
+                timeProvider.GetUtcNow().ToUniversalTime());
+        }
+    }
+
     public DomainResult<ComponentBooking> RecordBookingResult(
         Guid componentBookingId,
         BookingProviderResult result,
@@ -488,7 +523,12 @@ public sealed class CheckoutSession
             ?? throw new InvalidOperationException("Component booking was not found in its checkout.");
         component.ApplyRetrievedStatus(status, now);
 
-        if (components.Any(value => value.Status is
+        if (components.All(value => value.Status == ComponentBookingStatus.Cancelled) &&
+            Status is CheckoutStatus.Cancelled)
+        {
+            // A cancellation the customer asked for stays cancelled when reconciliation confirms it.
+        }
+        else if (components.Any(value => value.Status is
             ComponentBookingStatus.Cancelled or
             ComponentBookingStatus.Failed or
             ComponentBookingStatus.RefundRequired or
@@ -507,6 +547,26 @@ public sealed class CheckoutSession
         }
 
         UpdatedAt = now > UpdatedAt ? now : UpdatedAt.AddTicks(1);
+    }
+
+    internal DomainResult<ComponentBooking> RecordCustomerCancellation(Guid componentBookingId, TimeProvider timeProvider)
+    {
+        ArgumentNullException.ThrowIfNull(timeProvider);
+        var component = components.SingleOrDefault(value => value.Id == componentBookingId);
+        if (component is null || component.Status != ComponentBookingStatus.Confirmed)
+        {
+            return DomainResult<ComponentBooking>.Failure("booking_not_cancellable");
+        }
+
+        var now = timeProvider.GetUtcNow().ToUniversalTime();
+        component.ApplyRetrievedStatus(RetrievedBookingStatus.Cancelled, now);
+        if (components.All(value => value.Status == ComponentBookingStatus.Cancelled))
+        {
+            Status = CheckoutStatus.Cancelled;
+        }
+
+        UpdatedAt = now;
+        return DomainResult<ComponentBooking>.Success(component);
     }
 
     public DomainResult<BookingRecoveryCase> Recover(

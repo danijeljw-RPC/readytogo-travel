@@ -10,6 +10,9 @@ public enum IdempotencyOutcome
     Completed,
     Conflict,
     InProgress,
+
+    /// <summary>Nothing happened, so the key is released and the caller may correct and resend.</summary>
+    Released,
 }
 
 public sealed record IdempotentResponse<TResponse>(
@@ -22,6 +25,9 @@ public static class IdempotentResponse
 {
     public static IdempotentResponse<TResponse> Completed<TResponse>(int statusCode, TResponse value) =>
         new(IdempotencyOutcome.Completed, statusCode, value);
+
+    public static IdempotentResponse<TResponse> Released<TResponse>(int statusCode, TResponse value) =>
+        new(IdempotencyOutcome.Released, statusCode, value);
 
     public static IdempotentResponse<TResponse> InProgress<TResponse>(int statusCode, TResponse value) =>
         new(IdempotencyOutcome.InProgress, statusCode, value);
@@ -111,6 +117,12 @@ public static class IdempotencyFingerprint
 
 internal sealed class IdempotencyService(BookingDbContext context, TimeProvider timeProvider) : IIdempotencyService
 {
+    /// <summary>
+    /// How long an unfinished operation keeps its key. After this the process that began it is
+    /// presumed gone and one caller may resume, so a crash cannot strand a key.
+    /// </summary>
+    internal static readonly TimeSpan AbandonedOperationLease = TimeSpan.FromMinutes(5);
+
     private static readonly string[] ForbiddenResponseFields =
     [
         "accesstoken",
@@ -172,15 +184,16 @@ internal sealed class IdempotencyService(BookingDbContext context, TimeProvider 
         if (existing is not null)
         {
             var replay = Replay<TResponse>(existing, fingerprint);
-            if (replay.Outcome != IdempotencyOutcome.InProgress || !retryInProgress)
+            if (replay.Outcome != IdempotencyOutcome.InProgress)
             {
                 return replay;
             }
 
-            if (retryInProgressAfter.HasValue)
+            var lease = retryInProgress ? retryInProgressAfter : AbandonedOperationLease;
+            if (lease.HasValue)
             {
                 var leaseAcquiredAt = timeProvider.GetUtcNow().ToUniversalTime();
-                if (existing.UpdatedAt.Add(retryInProgressAfter.Value) > leaseAcquiredAt)
+                if (existing.UpdatedAt.Add(lease.Value) > leaseAcquiredAt)
                 {
                     return replay;
                 }
@@ -240,6 +253,13 @@ internal sealed class IdempotencyService(BookingDbContext context, TimeProvider 
         IdempotentResponse<TResponse> response,
         CancellationToken cancellationToken)
     {
+        if (response.Outcome == IdempotencyOutcome.Released)
+        {
+            context.IdempotencyRecords.Remove(record);
+            await context.SaveChangesAsync(cancellationToken);
+            return response;
+        }
+
         var responseBody = SerializeSafeResponse(response.Value);
         var now = timeProvider.GetUtcNow().ToUniversalTime();
         if (response.Outcome == IdempotencyOutcome.InProgress)

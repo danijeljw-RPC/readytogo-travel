@@ -4,6 +4,7 @@ using ReadyToGoTravel.Booking;
 using ReadyToGoTravel.BuildingBlocks.Hosting;
 using ReadyToGoTravel.Consumer;
 using ReadyToGoTravel.FlightReconciliation.Worker;
+using ReadyToGoTravel.Search;
 using ReadyToGoTravel.Search.Capabilities;
 
 var builder = Host.CreateApplicationBuilder(args);
@@ -25,6 +26,12 @@ builder.Services.AddBookingModule(
     (_, options) => options.UseNpgsql(connectionString),
     environment,
     builder.Configuration.GetValue<bool>("Booking:EnableFixtures"));
+if (builder.Services.AddSandboxSuppliers(environment, builder.Configuration))
+{
+    // Only the API finishes payments; workers just retrieve bookings.
+    builder.Services.AddLiveSupplierCheckout(builder.Configuration, completePayments: false);
+}
+
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();

@@ -18,6 +18,40 @@ internal sealed record AcceptCheckoutRequest(
 
 internal sealed record EmptyCheckoutCommandRequest();
 
+/// <summary>
+/// Supplier bookings need a contact, and flights need passenger details. They go straight to the
+/// supplier: they are never returned, and are erased from our side once the booking is placed.
+/// </summary>
+internal sealed record PreparePaymentRequest(
+    BookingContactRequest? Contact = null,
+    IReadOnlyList<PassengerDetailsRequest>? Passengers = null,
+    string? ReturnTo = null);
+
+internal sealed record BookingContactRequest(
+    string GivenName,
+    string FamilyName,
+    string Email,
+    string PhoneCountryCode,
+    string PhoneNumber);
+
+internal sealed record PassengerDetailsRequest(
+    Guid TravellerId,
+    DateOnly DateOfBirth,
+    string Gender,
+    string Nationality,
+    string? Title = null);
+
+internal sealed record CancellationQuoteResponse(
+    bool CanCancel,
+    bool IsEstimate,
+    decimal? RefundAmount,
+    decimal? CancellationFee,
+    string? Currency,
+    string? ReasonCode);
+
+/// <summary>Echo the quoted refund, so a changed quote is shown again instead of silently applied.</summary>
+internal sealed record CancelBookingRequest(decimal? AcceptedRefundAmount);
+
 internal sealed record PaymentReturnRequest(string CompletionReference);
 
 internal sealed record CheckoutResponse(
@@ -100,7 +134,8 @@ internal sealed record CheckoutPaymentResponse(
 internal sealed record HostedPaymentSessionResponse(
     string PaymentReference,
     string BrowserToken,
-    DateTimeOffset BrowserTokenExpiresAt);
+    DateTimeOffset BrowserTokenExpiresAt,
+    Uri? PaymentUrl = null);
 
 internal static class CheckoutResponseMapper
 {

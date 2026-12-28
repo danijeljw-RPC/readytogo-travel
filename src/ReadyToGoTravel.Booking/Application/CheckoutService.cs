@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using ReadyToGoTravel.Booking.Bookings;
 using ReadyToGoTravel.Booking.Checkout;
 using ReadyToGoTravel.Booking.Http;
@@ -9,8 +10,11 @@ using ReadyToGoTravel.Booking.Payments;
 using ReadyToGoTravel.Booking.Persistence;
 using ReadyToGoTravel.Booking.Providers;
 using ReadyToGoTravel.Booking.Reconciliation;
+using ReadyToGoTravel.Booking.Suppliers;
 using ReadyToGoTravel.Consumer.Application;
 using ReadyToGoTravel.Search.Checkout;
+using ReadyToGoTravel.Search.Offers;
+using ReadyToGoTravel.Search.Suppliers;
 
 namespace ReadyToGoTravel.Booking.Application;
 
@@ -47,6 +51,11 @@ internal sealed class CheckoutService(
         if (validationError is not null)
         {
             return Failure(StatusCodes.Status400BadRequest, validationError);
+        }
+
+        if (runtime.LiveSuppliers && request.OfferIds.Count > 1)
+        {
+            return Failure(StatusCodes.Status400BadRequest, "combined_checkout_unavailable");
         }
 
         var assignments = request.TravellerAssignments.Select(value => value with { OfferId = value.OfferId ?? request.OfferIds.SingleOrDefault() }).ToArray();
@@ -183,7 +192,7 @@ internal sealed class CheckoutService(
     public async Task<CheckoutServiceResult> PreparePaymentAsync(
         string subject,
         Guid checkoutId,
-        EmptyCheckoutCommandRequest request,
+        PreparePaymentRequest request,
         string idempotencyKey,
         CancellationToken cancellationToken)
     {
@@ -193,12 +202,19 @@ internal sealed class CheckoutService(
             return Failure(StatusCodes.Status404NotFound, "checkout_not_found");
         }
 
+        var (party, returnTo, partyError) = await ResolvePartyAsync(checkout, request, cancellationToken);
+        if (partyError is not null)
+        {
+            return Failure(StatusCodes.Status400BadRequest, partyError);
+        }
+
         var current = CheckoutResponseMapper.Map(checkout);
         var response = await idempotency.ExecuteAsync(
             checkout.CustomerId,
             $"checkout-payment-session:{checkout.Id:N}",
             idempotencyKey,
-            IdempotencyFingerprint.Create(request),
+            // Personal details must not leave a trace in the idempotency record, not even a hash.
+            IdempotencyFingerprint.Create(new EmptyCheckoutCommandRequest()),
             IdempotentResponse.InProgress(
                 StatusCodes.Status202Accepted,
                 new CheckoutStoredResponse(current, null, PendingRetryAfterSeconds)),
@@ -275,13 +291,37 @@ internal sealed class CheckoutService(
                                 "booking_capability_unavailable");
                         }
 
-                        var preparation = await paymentService.PrepareAsync(
-                            new CustomerPaymentPlan(
-                                checkout.CurrentRevision.Total,
-                                checkout.CurrentRevision.TransactionCurrency,
-                                checkout.Id.ToString("N")),
-                            $"checkout-payment:{checkout.Id:N}:{checkout.CurrentRevision.Number}",
-                            providerCancellationToken);
+                        PaymentPreparation preparation;
+                        try
+                        {
+                            preparation = await paymentService.PrepareAsync(
+                                new CustomerPaymentPlan(
+                                    checkout.CurrentRevision.Total,
+                                    checkout.CurrentRevision.TransactionCurrency,
+                                    checkout.Id.ToString("N"))
+                                {
+                                    Components = checkout.CurrentRevision.Components.Select(component =>
+                                        new CustomerPaymentComponent(
+                                            component.Product,
+                                            component.OfferId,
+                                            component.ProviderBinding,
+                                            component.MinimumTotal)).ToArray(),
+                                    Party = party,
+                                    ReturnTo = returnTo,
+                                },
+                                $"checkout-payment:{checkout.Id:N}:{checkout.CurrentRevision.Number}",
+                                providerCancellationToken);
+                        }
+                        catch (SupplierOfferChangedException)
+                        {
+                            return await RepriceAfterHoldAsync(checkout, offerIds, providerCancellationToken);
+                        }
+                        catch (SupplierRequestException exception)
+                        {
+                            // Holding an offer takes no money, so the customer may correct and retry.
+                            return HoldFailed(checkout, exception);
+                        }
+
                         checkout.SetPaymentPlan(preparation.Plan);
                         var payment = checkout.BeginPayment(
                             "hosted-payment",
@@ -299,7 +339,8 @@ internal sealed class CheckoutService(
                         var session = new HostedPaymentSessionResponse(
                             preparation.HostedSession.PaymentReference,
                             preparation.HostedSession.BrowserToken,
-                            preparation.HostedSession.BrowserTokenExpiresAt);
+                            preparation.HostedSession.BrowserTokenExpiresAt,
+                            preparation.HostedSession.PaymentUrl);
                         return Completed(
                             StatusCodes.Status200OK,
                             CheckoutResponseMapper.Map(checkout, session),
@@ -323,11 +364,17 @@ internal sealed class CheckoutService(
         CancellationToken cancellationToken)
     {
         var checkout = await FindOwnedAsync(subject, checkoutId, cancellationToken);
-        if (checkout is null)
-        {
-            return Failure(StatusCodes.Status404NotFound, "checkout_not_found");
-        }
+        return checkout is null
+            ? Failure(StatusCodes.Status404NotFound, "checkout_not_found")
+            : await ReturnPaymentAsync(checkout, request, idempotencyKey, cancellationToken);
+    }
 
+    private async Task<CheckoutServiceResult> ReturnPaymentAsync(
+        CheckoutSession checkout,
+        PaymentReturnRequest request,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(request.CompletionReference) || request.CompletionReference.Length > 512)
         {
             return Failure(StatusCodes.Status400BadRequest, "payment_completion_reference_invalid");
@@ -377,10 +424,19 @@ internal sealed class CheckoutService(
                         "booking_capability_unavailable");
                 }
 
-                var providerResult = await paymentService.VerifyReturnAsync(
-                    attempt.ProviderPaymentReference,
-                    request.CompletionReference,
-                    actionCancellationToken);
+                CustomerPaymentStatusResult providerResult;
+                try
+                {
+                    providerResult = await paymentService.VerifyReturnAsync(
+                        attempt.ProviderPaymentReference,
+                        request.CompletionReference,
+                        actionCancellationToken);
+                }
+                catch (SupplierRequestException)
+                {
+                    return Released(StatusCodes.Status502BadGateway, checkout, "payment_check_unavailable");
+                }
+
                 if (!string.Equals(
                         providerResult.PaymentReference,
                         attempt.ProviderPaymentReference,
@@ -460,11 +516,53 @@ internal sealed class CheckoutService(
         CancellationToken cancellationToken)
     {
         var checkout = await FindOwnedAsync(subject, checkoutId, cancellationToken);
-        if (checkout is null)
+        return checkout is null
+            ? Failure(StatusCodes.Status404NotFound, "checkout_not_found")
+            : await BookAsync(checkout, request, idempotencyKey, cancellationToken);
+    }
+
+    /// <summary>
+    /// Finishes a hosted payment on the customer's behalf, once, however many times the return page,
+    /// the client and the recovery sweep ask for it.
+    /// </summary>
+    internal async Task<CheckoutResponse?> CompleteHostedPaymentAsync(
+        Guid checkoutId,
+        string paymentReference,
+        string completionReference,
+        CancellationToken cancellationToken)
+    {
+        var checkout = await CheckoutGraph().SingleOrDefaultAsync(value => value.Id == checkoutId, cancellationToken);
+        if (checkout is null || LastPayment(checkout)?.ProviderPaymentReference != paymentReference)
         {
-            return Failure(StatusCodes.Status404NotFound, "checkout_not_found");
+            return null;
         }
 
+        if (checkout.Status == CheckoutStatus.PaymentPending)
+        {
+            await ReturnPaymentAsync(
+                checkout, new PaymentReturnRequest(completionReference), $"hosted-{Guid.CreateVersion7():N}", cancellationToken);
+            database.ChangeTracker.Clear();
+            checkout = await CheckoutGraph().SingleAsync(value => value.Id == checkoutId, cancellationToken);
+        }
+
+        if (checkout.Status is CheckoutStatus.PaymentPending or CheckoutStatus.BookingPending &&
+            LastPayment(checkout)?.Status is PaymentStatus.Authorised or PaymentStatus.Captured &&
+            checkout.Components.All(value => value.ProviderBookingReference is null))
+        {
+            await BookAsync(
+                checkout, new EmptyCheckoutCommandRequest(), $"hosted-{Guid.CreateVersion7():N}", cancellationToken);
+            database.ChangeTracker.Clear();
+        }
+
+        return CheckoutResponseMapper.Map(await LoadCheckoutSnapshotAsync(checkoutId, cancellationToken));
+    }
+
+    private async Task<CheckoutServiceResult> BookAsync(
+        CheckoutSession checkout,
+        EmptyCheckoutCommandRequest request,
+        string idempotencyKey,
+        CancellationToken cancellationToken)
+    {
         var response = await idempotency.ExecuteAsync(
             checkout.CustomerId,
             $"checkout-book:{checkout.Id:N}",
@@ -564,8 +662,17 @@ internal sealed class CheckoutService(
                                         checkout.TravellerSnapshots.Where(value => value.OfferId == component.OfferId)
                                             .Select(value => new BookingTravellerContext(value.TravellerId, value.GivenName,
                                                 value.FamilyName, value.IsMinor, value.AgeAtTravel)).ToArray(),
-                                        settlement.InstructionReference),
+                                        settlement.InstructionReference,
+                                        paymentAttempt.ProviderPaymentReference),
                                     providerCancellationToken);
+                                if (execution.ErrorCode == BookingProviderErrors.PaymentNotCompleted &&
+                                    checkout.ReopenPayment(timeProvider).IsSuccess)
+                                {
+                                    await database.SaveChangesAsync(providerCancellationToken);
+                                    return Released(
+                                        StatusCodes.Status409Conflict, checkout, BookingProviderErrors.PaymentNotCompleted);
+                                }
+
                                 if (execution.Status == BookingProviderStatus.Confirmed &&
                                     string.IsNullOrWhiteSpace(execution.ExternalReference))
                                 {
@@ -589,6 +696,11 @@ internal sealed class CheckoutService(
                                         timeProvider);
                                     await database.SaveChangesAsync(providerCancellationToken);
                                     break;
+                                }
+
+                                if (execution.Status == BookingProviderStatus.Confirmed && runtime.LiveSuppliers)
+                                {
+                                    checkout.ConfirmPaymentCaptured(timeProvider);
                                 }
 
                                 if (execution.Status == BookingProviderStatus.Unknown)
@@ -673,9 +785,16 @@ internal sealed class CheckoutService(
                     break;
                 }
 
-                var execution = await provider.RetrieveAsync(
-                    component.ProviderBookingReference,
-                    cancellationToken);
+                BookingProviderExecutionResult execution;
+                try
+                {
+                    execution = await provider.RetrieveAsync(component.ProviderBookingReference, cancellationToken);
+                }
+                catch (SupplierRequestException)
+                {
+                    return Failure(StatusCodes.Status502BadGateway, "supplier_unavailable");
+                }
+
                 if (execution.ExternalReference is not null &&
                     !string.Equals(
                         execution.ExternalReference,
@@ -725,9 +844,16 @@ internal sealed class CheckoutService(
                 return Failure(StatusCodes.Status503ServiceUnavailable, "booking_capability_unavailable");
             }
 
-            var providerResult = await paymentService.RetrieveAsync(
-                payment.ProviderPaymentReference,
-                cancellationToken);
+            CustomerPaymentStatusResult providerResult;
+            try
+            {
+                providerResult = await paymentService.RetrieveAsync(payment.ProviderPaymentReference, cancellationToken);
+            }
+            catch (SupplierRequestException)
+            {
+                return Failure(StatusCodes.Status502BadGateway, "payment_check_unavailable");
+            }
+
             if (!string.Equals(
                     providerResult.PaymentReference,
                     payment.ProviderPaymentReference,
@@ -790,6 +916,71 @@ internal sealed class CheckoutService(
                 retryAfterSeconds: pending ? PendingRetryAfterSeconds : null),
             pending ? PendingRetryAfterSeconds : null);
     }
+
+    /// <summary>Only live suppliers need a contact and passengers; fixtures accept an empty request.</summary>
+    private async Task<(BookingPartyDetails? Party, string? ReturnTo, string? ErrorCode)> ResolvePartyAsync(
+        CheckoutSession checkout,
+        PreparePaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!runtime.LiveSuppliers || checkout.Status != CheckoutStatus.ReadyForPayment)
+        {
+            return (null, null, null);
+        }
+
+        var targets = services.GetRequiredService<IOptions<HostedPaymentOptions>>().Value.ReturnTargets;
+        if (request.ReturnTo is { } returnTo && !targets.ContainsKey(returnTo))
+        {
+            return (null, null, "return_target_invalid");
+        }
+
+        var offer = await services.GetRequiredService<IIssuedOfferStore>()
+            .FindAsync(checkout.CurrentRevision.Components.Single().OfferId, cancellationToken);
+        if (offer is null)
+        {
+            return (null, null, "checkout_offer_not_found");
+        }
+
+        var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        var (details, errorCode) = PartyDetailsFactory.Create(checkout, offer, request, today);
+        return (details, request.ReturnTo, errorCode);
+    }
+
+    private async Task<IdempotentResponse<CheckoutStoredResponse>> RepriceAfterHoldAsync(
+        CheckoutSession checkout,
+        IReadOnlyCollection<string> offerIds,
+        CancellationToken cancellationToken)
+    {
+        var current = await ResolveOffersAsync(offerIds, cancellationToken);
+        if (current.ErrorCode is not null)
+        {
+            return Released(current.StatusCode, checkout, current.ErrorCode);
+        }
+
+        var reprice = checkout.ApplyResolvedOffers(current.Offers!, timeProvider);
+        await database.SaveChangesAsync(cancellationToken);
+        return Completed(
+            StatusCodes.Status409Conflict,
+            CheckoutResponseMapper.Map(checkout),
+            reprice.ErrorCode ?? "price_acceptance_required");
+    }
+
+    private static IdempotentResponse<CheckoutStoredResponse> HoldFailed(
+        CheckoutSession checkout,
+        SupplierRequestException exception) => exception.Kind switch
+        {
+            SupplierFailureKind.Rejected =>
+                Released(StatusCodes.Status400BadRequest, checkout, "supplier_rejected_details"),
+            SupplierFailureKind.NotFound or SupplierFailureKind.Conflict =>
+                Released(StatusCodes.Status409Conflict, checkout, "checkout_offer_unavailable"),
+            _ => Released(StatusCodes.Status502BadGateway, checkout, "supplier_unavailable"),
+        };
+
+    private static IdempotentResponse<CheckoutStoredResponse> Released(
+        int statusCode,
+        CheckoutSession checkout,
+        string errorCode) => IdempotentResponse.Released(
+            statusCode, new CheckoutStoredResponse(CheckoutResponseMapper.Map(checkout), errorCode));
 
     private async Task<CheckoutSession?> FindOwnedAsync(
         string subject,
@@ -910,8 +1101,9 @@ internal sealed class CheckoutService(
                 value.TravellerId == Guid.Empty || value.AgeAtTravel is < 0 or > 120) ||
             request.TravellerAssignments.Any(value => request.OfferIds.Count > 1 && string.IsNullOrWhiteSpace(value.OfferId) ||
                 value.OfferId is not null && !request.OfferIds.Contains(value.OfferId, StringComparer.Ordinal)) ||
-            request.TravellerAssignments.Select(value => new { value.OfferId, value.TravellerId }).Distinct().Count() != request.TravellerAssignments.Count ||
-            request.OfferIds.Any(offerId => request.TravellerAssignments.All(value => value.OfferId != offerId)))
+            request.TravellerAssignments.Select(value => new { OfferId = value.OfferId ?? request.OfferIds[0], value.TravellerId }).Distinct().Count() != request.TravellerAssignments.Count ||
+            request.OfferIds.Any(offerId => request.TravellerAssignments.All(value =>
+                (value.OfferId ?? (request.OfferIds.Count == 1 ? offerId : null)) != offerId)))
         {
             return "invalid_checkout_travellers";
         }

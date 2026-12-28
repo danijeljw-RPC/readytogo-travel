@@ -59,6 +59,12 @@ builder.Services
     .AddOpenIdConnect(options =>
     {
         options.Authority = authority;
+        // Set when this host reaches the identity server at a different address than browsers do.
+        if (builder.Configuration["Authentication:MetadataAddress"] is { Length: > 0 } metadataAddress)
+        {
+            options.MetadataAddress = metadataAddress;
+        }
+
         options.ClientId = clientId;
         options.ResponseType = OpenIdConnectResponseType.Code;
         options.UsePkce = true;
@@ -161,7 +167,8 @@ app.Run();
 static void ConfigureApiClient(HttpClient client, string baseUrl)
 {
     client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
-    client.Timeout = TimeSpan.FromSeconds(5);
+    // Live suppliers search and book in seconds, not milliseconds.
+    client.Timeout = TimeSpan.FromSeconds(60);
 }
 
 static bool HasSupportAgentRole(System.Security.Claims.ClaimsPrincipal user)
