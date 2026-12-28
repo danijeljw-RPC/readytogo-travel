@@ -4,6 +4,7 @@ using ReadyToGoTravel.Booking;
 using ReadyToGoTravel.BuildingBlocks.Hosting;
 using ReadyToGoTravel.Consumer;
 using ReadyToGoTravel.FlightReconciliation.Worker;
+using ReadyToGoTravel.Retention;
 using ReadyToGoTravel.Search;
 using ReadyToGoTravel.Search.Capabilities;
 
@@ -32,6 +33,9 @@ if (builder.Services.AddSandboxSuppliers(environment, builder.Configuration))
     builder.Services.AddLiveSupplierCheckout(builder.Configuration, completePayments: false);
 }
 
+// The booking and consumer modules need the legal hold check, although this host runs no deletions.
+var retentionConnectionString = builder.Configuration.GetConnectionString("Retention") ?? connectionString;
+builder.Services.AddRetentionModule((_, options) => options.UseNpgsql(retentionConnectionString));
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();
