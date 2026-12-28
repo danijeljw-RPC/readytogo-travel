@@ -30,6 +30,8 @@ related_docs:
 
 Accepted on 2026-07-28.
 
+[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces the .NET, container, Keycloak and Azure choices, and allows serverless functions. The module, data-ownership and failure-handling rules are unchanged.
+
 ## Context
 
 The project needs a small initial application and deployment baseline without preventing modules from being scaled or extracted later. Customer-facing requests, durable booking changes, supplier reconciliation and outbound activities have different runtime characteristics, but splitting them into microservices from the start would introduce distributed-system overhead before it is justified.

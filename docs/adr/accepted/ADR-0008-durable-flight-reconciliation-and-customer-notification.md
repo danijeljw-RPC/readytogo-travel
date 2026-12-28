@@ -35,6 +35,8 @@ related_docs:
 
 Accepted on 2026-07-28.
 
+[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces the dedicated .NET worker with a Cloudflare Cron Trigger. The reconciliation and notification rules are unchanged.
+
 ## Context
 
 Customers need timely notice when a supplier-visible flight itinerary changes. Webhooks can reduce latency but cannot be assumed complete, ordered or sufficient, and a container restart must not lose scheduled checks. The platform must also preserve ADR-0005's distinction between fulfilment-supplier booking data and live operational flight status.

@@ -32,6 +32,8 @@ related_docs:
 
 Accepted on 2026-07-28.
 
+[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces Keycloak with Better Auth. The ownership boundaries in this ADR are unchanged.
+
 ## Context
 
 Authentication, product data and supplier fulfilment have different ownership and security requirements.

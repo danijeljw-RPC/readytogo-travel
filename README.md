@@ -10,6 +10,7 @@ The repository contains the .NET 10 MVP foundation and its canonical product doc
 
 The solution currently produces four independently deployable processes and four internal feature modules:
 
+- [`server/`](server/) — TypeScript API and staff site on Cloudflare Workers, which replace the .NET applications below ([ADR-0014](docs/adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md)).
 - `ReadyToGoTravel.Api` — versioned ASP.NET Core Web API, health checks and OpenAPI.
 - `ReadyToGoTravel.Web` — Blazor SSR staff admin, plus temporary customer test screens, that consumes the public API.
 - `ReadyToGoTravel.Worker` — general durable background-work host.

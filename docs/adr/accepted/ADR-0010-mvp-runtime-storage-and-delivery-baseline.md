@@ -35,6 +35,8 @@ related_docs:
 
 Accepted on 2026-07-29.
 
+[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces the runtime, storage, secrets and telemetry choices. The attachment limits and safety rules, and the requirement for an Australian primary region, are unchanged.
+
 ## Context
 
 The target architecture left orchestration, Australian region, object storage, scanning, secrets, observability and delivery tooling for technical planning. These choices no longer require a product-scope decision and must be explicit before the first implementation plan.
