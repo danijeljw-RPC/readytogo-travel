@@ -14,7 +14,7 @@
     else
     {
         <h1>@StaffText.Words(ticket.Category)</h1>
-        <p class="card-label">@ticket.Status@(ticket.IsUrgent ? " · Urgent" : string.Empty)</p>
+        <p class="card-label">@StaffText.Words(ticket.Status)@(ticket.IsUrgent ? " · Urgent" : string.Empty)</p>
         <p class="list-meta">@ticket.ContactName · @ticket.ContactEmail</p>
         @if (!string.IsNullOrWhiteSpace(ticket.BookingReference))
         {

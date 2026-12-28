@@ -1,5 +1,4 @@
 @page "/search"
-@rendermode InteractiveServer
 @attribute [StreamRendering]
 @inject SearchApiClient SearchApi
 
@@ -33,7 +32,7 @@
     <div class="search-grid">
         <section class="search-panel" aria-labelledby="hotel-search-title">
             <h2 id="hotel-search-title">Stays</h2>
-            <EditForm Model="HotelFormModel" OnValidSubmit="SearchHotelsAsync">
+            <EditForm Model="HotelFormModel" FormName="hotel-search" OnValidSubmit="SearchHotelsAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
 
@@ -54,7 +53,7 @@
                 <label for="hotel-adults">Adults</label>
                 <InputNumber id="hotel-adults" @bind-Value="HotelFormModel.Adults" />
 
-                <button class="primary-action" type="submit" disabled="@searching">@(searching ? "Searching…" : "Search stays")</button>
+                <button class="primary-action" type="submit">Search stays</button>
             </EditForm>
 
             <div class="search-results" aria-live="polite">
@@ -91,7 +90,7 @@
 
         <section class="search-panel" aria-labelledby="flight-search-title">
             <h2 id="flight-search-title">Flights</h2>
-            <EditForm Model="FlightFormModel" OnValidSubmit="SearchFlightsAsync">
+            <EditForm Model="FlightFormModel" FormName="flight-search" OnValidSubmit="SearchFlightsAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
 
@@ -112,7 +111,7 @@
                 <label for="flight-adults">Adults</label>
                 <InputNumber id="flight-adults" @bind-Value="FlightFormModel.Adults" />
 
-                <button class="primary-action" type="submit" disabled="@searching">@(searching ? "Searching…" : "Search flights")</button>
+                <button class="primary-action" type="submit">Search flights</button>
             </EditForm>
 
             <div class="search-results" aria-live="polite">
@@ -156,11 +155,23 @@
     [SupplyParameterFromQuery(Name = "flightOfferId")]
     private string? FlightOfferId { get; set; }
 
-    private HotelForm HotelFormModel { get; } = new();
+    private HotelForm? hotelForm;
+    private FlightForm? flightForm;
 
-    private FlightForm FlightFormModel { get; } = new();
+    // The posted field names start with these properties' names, so the two must match.
+    [SupplyParameterFromForm(FormName = "hotel-search")]
+    private HotelForm HotelFormModel
+    {
+        get => hotelForm ??= new();
+        set => hotelForm = value;
+    }
 
-    private bool searching;
+    [SupplyParameterFromForm(FormName = "flight-search")]
+    private FlightForm FlightFormModel
+    {
+        get => flightForm ??= new();
+        set => flightForm = value;
+    }
     private IReadOnlyList<SearchCapabilitySummary> capabilities = [];
     private IReadOnlyList<HotelOfferSummary> hotelOffers = [];
     private IReadOnlyList<FlightOfferSummary> flightOffers = [];
@@ -174,7 +185,6 @@
 
     private async Task SearchHotelsAsync()
     {
-        searching = true;
         var result = await SearchApi.SearchHotelsAsync(new HotelSearchInput(
             HotelFormModel.Destination,
             HotelFormModel.CheckIn,
@@ -186,13 +196,11 @@
             "AU"));
 
         hotelOffers = result.Offers;
-        searching = false;
         hotelUnavailable = !result.Available;
     }
 
     private async Task SearchFlightsAsync()
     {
-        searching = true;
         var result = await SearchApi.SearchFlightsAsync(new FlightSearchInput(
             [new FlightLegInput(FlightFormModel.Origin, FlightFormModel.Destination, FlightFormModel.DepartureDate)],
             FlightFormModel.Adults,
@@ -203,7 +211,6 @@
             "AU"));
 
         flightOffers = result.Offers;
-        searching = false;
         flightUnavailable = !result.Available;
     }
 
