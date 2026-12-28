@@ -11,6 +11,7 @@ export interface Suppliers {
   airports: AirportCache;
   liteApi: LiteApiClient | null;
   duffel: DuffelClient | null;
+  fetcher: Fetcher;
 }
 
 /**
@@ -30,5 +31,6 @@ export function connectSuppliers(
     airports,
     liteApi: keys.liteApi ? createLiteApiClient(fetcher, keys.liteApi) : null,
     duffel: keys.duffel ? createDuffelClient(fetcher, keys.duffel) : null,
+    fetcher,
   };
 }

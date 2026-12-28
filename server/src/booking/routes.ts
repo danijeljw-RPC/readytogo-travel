@@ -1,0 +1,103 @@
+import { Hono } from "hono";
+import { type AppEnv, type Ctx, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
+import { Problem } from "../lib/problem.ts";
+import type { Checkout, Component } from "./checkout.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
+import { paymentBody } from "./party.ts";
+import * as service from "./service.ts";
+import { findBookings, getBooking, getHistory, listProblemCases } from "./views.ts";
+
+const titles: Record<string, string> = {
+  checkout_not_found: "Checkout not found",
+  booking_capability_unavailable: "Booking capability unavailable",
+  price_acceptance_required: "Price acceptance required",
+  idempotency_conflict: "Idempotency conflict",
+};
+const problem = ({ status, value, errorCode, retryAfterSeconds }: CheckoutResult) => {
+  const code = errorCode ?? "request_failed";
+  return new Problem(status, code, titles[code] ?? "Checkout request could not be completed", {
+    ...(value ? { checkout: value } : {}), ...(retryAfterSeconds === null ? {} : { retryAfterSeconds }),
+  });
+};
+
+const respond = (c: Ctx, result: CheckoutResult): Response => {
+  if (result.errorCode !== null || !result.value) throw problem(result);
+  return c.json(result.value, result.status as 200, result.status === 201 ? { location: `/api/v1/checkouts/${result.value.id}` } : {});
+};
+
+const idempotencyKey = (c: Ctx): string => {
+  const key = c.req.header("idempotency-key") ?? "";
+  if (!key.trim() || key.length > 255) throw new Problem(400, "idempotency_key_required", "Idempotency key required");
+  return key;
+};
+
+async function owned(c: Ctx): Promise<Checkout> {
+  const checkout = await service.findOwned(c.get("services"), signedIn(c).subject, pathId(c, "checkoutId"));
+  if (!checkout) throw problem(failure(404, "checkout_not_found"));
+  return checkout;
+}
+
+async function ownedComponent(c: Ctx): Promise<{ checkout: Checkout; component: Component }> {
+  const componentId = pathId(c, "componentId");
+  const checkout = await service.findOwned(c.get("services"), signedIn(c).subject, pathId(c, "checkoutId"));
+  const component = checkout?.components.find((item) => item.id === componentId);
+  if (!checkout || !component) throw problem(failure(404, "booking_not_found"));
+  return { checkout, component };
+}
+
+export const checkoutRoutes = new Hono<AppEnv>()
+  .use(requireUser)
+  .post("/", async (c) => {
+    const key = idempotencyKey(c);
+    return respond(c, await service.create(c.get("services"), signedIn(c).subject, await readBody(c, createBody), key));
+  })
+  .get("/:checkoutId", async (c) => c.json(toResponse(await owned(c))))
+  .get("/:checkoutId/history", async (c) => c.json(await getHistory(c.get("services").db, await owned(c))))
+  .post("/:checkoutId/acceptance", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, acceptanceBody)];
+    return respond(c, await service.accept(c.get("services"), await owned(c), body, key));
+  })
+  .post("/:checkoutId/payment-session", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, paymentBody)];
+    return respond(c, await service.openPayment(c.get("services"), await owned(c), body, key));
+  })
+  .post("/:checkoutId/payment-return", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, returnBody)];
+    return respond(c, await service.returnPayment(c.get("services"), await owned(c), body.completionReference, key));
+  })
+  .post("/:checkoutId/book", async (c) => {
+    const key = idempotencyKey(c);
+    await readBody(c, emptyBody);
+    return respond(c, await service.book(c.get("services"), await owned(c), key));
+  })
+  .post("/:checkoutId/recover", async (c) => {
+    await readBody(c, emptyBody);
+    return respond(c, await service.recover(c.get("services"), await owned(c)));
+  })
+  .get("/:checkoutId/components/:componentId/cancellation-quote", async (c) => {
+    const { component } = await ownedComponent(c);
+    const quote = await service.quoteCancellation(c.get("services"), component);
+    if ("errorCode" in quote) throw problem(failure(502, quote.errorCode));
+    return c.json(quote);
+  })
+  .post("/:checkoutId/components/:componentId/cancellation", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, cancellationBody)];
+    const { checkout, component } = await ownedComponent(c);
+    return respond(c, await service.cancel(c.get("services"), checkout, component, body.acceptedRefundAmount ?? null, key));
+  });
+
+export const staffBookingRoutes = new Hono<AppEnv>()
+  .use("/bookings/*", requireRole("support-agent"))
+  .use("/problem-cases", requireRole("support-agent"))
+  .get("/bookings", async (c) => {
+    const query = c.req.query("query") ?? "";
+    if (query.length > 200) throw new Problem(400, "booking_query_invalid", "Bad Request");
+    return c.json(await findBookings(c.get("services").db, query.trim()));
+  })
+  .get("/bookings/:checkoutId", async (c) => {
+    const booking = await getBooking(c.get("services").db, pathId(c, "checkoutId"));
+    if (!booking) throw new Problem(404, "booking_not_found", "Not Found");
+    console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
+    return c.json(booking);
+  })
+  .get("/problem-cases", async (c) => c.json(await listProblemCases(c.get("services").db)));

@@ -1,0 +1,135 @@
+import { randomBytes } from "node:crypto";
+import type { Services } from "../lib/api.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import { fromCents, toCents } from "../lib/money.ts";
+import { findOffer, limitDetail, parseBinding, replaceOffer } from "../search/offers.ts";
+import { callSupplier, SupplierError } from "../suppliers/http.ts";
+import type { Suppliers } from "../suppliers/index.ts";
+import { type Json, number, text } from "../suppliers/json.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
+import type { PaymentReport, RevisionComponent } from "./checkout.ts";
+import type { Party } from "./party.ts";
+import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, type Prebook, protect, readDetails } from "./prebooks.ts";
+import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
+
+/** What booking code needs from outside. */
+export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments">;
+
+export interface PaymentSession {
+  paymentReference: string;
+  browserToken: string;
+  browserTokenExpiresAt: string;
+  paymentUrl: string;
+}
+
+const paymentWindowMs = 30 * 60_000;
+
+/**
+ * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",
+ * after saving the supplier's new price, when that is not what the customer accepted.
+ */
+export async function preparePayment(
+  services: BookingServices, checkoutId: string, component: RevisionComponent, party: Party, returnTo: string, operationKey: string,
+): Promise<PaymentSession | "offer_changed"> {
+  const { db, suppliers, payments } = services;
+  const sessionFor = (prebook: Prebook): PaymentSession | null => {
+    const token = readDetails(payments.detailsKey, prebook)?.browserToken;
+    return token ? {
+      paymentReference: prebook.paymentReference, browserToken: token, browserTokenExpiresAt: prebook.expiresAt.toISOString(),
+      paymentUrl: new URL(`/pay/${token}`, payments.baseUrl).href,
+    } : null;
+  };
+  const existing = await findPrebookByOperation(db, operationKey);
+  const waiting = existing && sessionFor(existing);
+  if (waiting) return waiting;
+
+  const { provider, offerId } = parseBinding(component.providerBinding)!;
+  const offer = await findOffer(db, offerId);
+  if (!offer) throw new SupplierError(provider, "offer lookup", "NotFound", null);
+  const hold = await supplierCheckout(suppliers, provider).hold(offer, party).catch((error: unknown) => {
+    if (error instanceof SupplierError) logSupplierFailure(error);
+    throw error;
+  });
+  const total = fromCents(toCents(hold.total));
+  if (total !== offer.total || hold.currency !== offer.currency || hold.terms !== offer.terms) {
+    await replaceOffer(db, {
+      ...offer, total, currency: hold.currency, terms: hold.terms,
+      productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
+    });
+    return "offer_changed";
+  }
+  const canCheck = hold.paymentSecret === null ? suppliers.environment !== "Production" : paymentIntentId(hold.paymentSecret) !== null;
+  if (!canCheck) {
+    // Without a payment we can check, booking would spend our money or take the customer's unsafely.
+    throw new SupplierError(provider, "payment preparation", "Unavailable", null, "unsupported_payment_form");
+  }
+
+  const now = services.now();
+  const browserToken = randomBytes(32).toString("hex");
+  const paymentReference = `rtgtpay_${uuidv7(now).replaceAll("-", "")}`;
+  const prebook: Prebook = {
+    id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, provider, product: component.product,
+    supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
+    protectedDetails: protect(payments.detailsKey, paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
+    browserTokenHash: hashToken(browserToken), returnTo, amount: total, currency: hold.currency, status: "AwaitingPayment",
+    bookingReference: null, createdAt: now, expiresAt: new Date(now.getTime() + paymentWindowMs),
+  };
+  // If another request got there first, both customers' tabs must show its page.
+  const kept = (await addPrebook(db, prebook)) ? prebook : await findPrebookByOperation(db, operationKey);
+  const session = kept && sessionFor(kept);
+  if (!session) throw new SupplierError(provider, "payment preparation", "Unavailable", null, "payment_details_erased");
+  return session;
+}
+
+/**
+ * Asks the supplier what happened to a payment. What the browser says is never trusted, except for
+ * suppliers without a payment form, where sending back the page's own token confirms the booking.
+ */
+export async function checkPayment(services: BookingServices, paymentReference: string, completionReference: string | null): Promise<PaymentReport> {
+  const prebook = await findPrebookByPayment(services.db, paymentReference);
+  const details = prebook && readDetails(services.payments.detailsKey, prebook);
+  if (!prebook || !details) return { status: "OutcomeUnknown", returnReference: null, errorCode: null };
+  const status = details.paymentSecret !== null
+    ? await verifyPayment(services.suppliers, details.paymentSecret, prebook.amount, prebook.currency)
+    : completionReference === details.browserToken ? "Captured" : "ActionRequired";
+  return status === "Failed"
+    ? { status, returnReference: null, errorCode: "payment_cancelled" }
+    : { status, returnReference: prebook.supplierTransactionId ?? paymentReference, errorCode: null };
+}
+
+const zeroDecimalCurrencies = new Set(
+  ["BIF", "CLP", "DJF", "GNF", "JPY", "KMF", "KRW", "MGA", "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF"]);
+const statuses: Record<string, PaymentReport["status"]> = {
+  succeeded: "Captured", requires_capture: "Authorised", processing: "Processing", canceled: "Failed",
+  requires_payment_method: "ActionRequired", requires_confirmation: "ActionRequired", requires_action: "ActionRequired",
+};
+const paymentIntentId = (secret: string): string | null => /^(pi_[A-Za-z0-9_]+?)_secret_[A-Za-z0-9_]*$/.exec(secret)?.[1] ?? null;
+
+/**
+ * Reads the real state of a supplier-hosted payment before anything is booked, using the same
+ * publishable key and secret as the payment form. The supplier's own check is not relied on: its
+ * sandbox accepted a flight booking whose payment was never completed.
+ */
+async function verifyPayment(suppliers: Suppliers, secret: string, amount: number, currency: string): Promise<PaymentReport["status"]> {
+  const read = (method: "GET" | "POST", url: string, headers: Record<string, string>, body?: unknown): Promise<Json> =>
+    callSupplier(suppliers.fetcher, {
+      provider: LITEAPI, operation: "payment check", method, url, headers, body, timeoutMs: 20_000,
+      explain: () => ({ kind: "Unavailable", code: null, description: null }),
+    });
+  const id = paymentIntentId(secret);
+  const config = await read("POST", "https://payment-wrapper.liteapi.travel/config", {}, { publicKey: paymentFormEnvironment(suppliers) });
+  const publicKey = text(config, "publicKey");
+  if (!id || text(config, "provider", "origin") !== "stripe" || !publicKey) {
+    throw new SupplierError(LITEAPI, "payment check", "Unavailable", null, "unsupported_payment_form");
+  }
+  const intent = await read("GET", `https://api.stripe.com/v1/payment_intents/${id}?client_secret=${encodeURIComponent(secret)}`,
+    { authorization: `Bearer ${publicKey}` });
+  const status = statuses[text(intent, "status") ?? ""] ?? "OutcomeUnknown";
+  const expected = zeroDecimalCurrencies.has(currency) ? amount : toCents(amount);
+  const matches = text(intent, "currency")?.toUpperCase() === currency && number(intent, "amount") === expected;
+  return (status === "Captured" || status === "Authorised") && !matches ? "OutcomeUnknown" : status;
+}
+
+/** The supplier payment form's own name for where it takes payments. */
+export const paymentFormEnvironment = (suppliers: Suppliers): "sandbox" | "live" =>
+  suppliers.environment === "Production" ? "live" : "sandbox";

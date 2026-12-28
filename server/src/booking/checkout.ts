@@ -1,0 +1,364 @@
+import { sha256Hex, uuidv7 } from "../lib/ids.ts";
+import { fromCents, toCents } from "../lib/money.ts";
+
+// The rules of a checkout. Each function changes the checkout and returns null, or leaves it alone
+// and returns the code of the rule that stopped it. Times are ISO strings in UTC.
+
+export type Product = "Hotel" | "Flight";
+export type CheckoutStatus =
+  | "AwaitingAcceptance" | "ReadyForPayment" | "PaymentPending" | "BookingPending"
+  | "Completed" | "Failed" | "RequiresSupport" | "Expired" | "Cancelled";
+export type PaymentStatus =
+  | "ActionRequired" | "Processing" | "Authorised" | "Captured" | "Failed" | "OutcomeUnknown" | "RefundRequired";
+export type ComponentStatus =
+  | "OfferSelected" | "PaymentPending" | "BookingPending" | "Confirmed" | "Failed"
+  | "RefundRequired" | "RequiresSupport" | "Cancelled" | "Completed";
+
+/** An offer as the supplier last confirmed it. */
+export interface CheckoutOffer {
+  product: Product;
+  offerId: string;
+  providerBinding: string;
+  productDetail: string;
+  minimumTotal: number;
+  currency: string;
+  termsHash: string;
+  providerRevision: string;
+  expiresAt: string;
+}
+export type RevisionComponent = Omit<CheckoutOffer, "currency"> & { id: string; resolvedAt: string };
+export interface Revision {
+  id: string;
+  number: number;
+  total: number;
+  transactionCurrency: string;
+  termsHash: string;
+  expiresAt: string;
+  resolvedAt: string;
+  components: RevisionComponent[];
+}
+export interface Acceptance {
+  revisionNumber: number;
+  acceptedTotal: number;
+  currency: string;
+  termsHash: string;
+  policyVersion: string;
+  acceptedAt: string;
+}
+export interface TravellerSnapshot {
+  id: string;
+  offerId: string;
+  travellerId: string;
+  givenName: string;
+  familyName: string;
+  isMinor: boolean;
+  guardianAuthorityConfirmedAt: string | null;
+  ageAtTravel: number | null;
+}
+export interface Component {
+  id: string;
+  product: Product;
+  offerId: string;
+  providerBinding: string;
+  status: ComponentStatus;
+  providerBookingReference: string | null;
+  failureCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+  currentCanonicalHash: string | null;
+  currentVersionNumber: number;
+  lastReconciledAt: string | null;
+  nextDepartureAt: string | null;
+}
+export interface Payment {
+  id: string;
+  provider: string;
+  providerPaymentReference: string;
+  amount: number;
+  currency: string;
+  status: PaymentStatus;
+  providerReturnReference: string | null;
+  failureCode: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface RecoveryCase {
+  id: string;
+  componentBookingId: string | null;
+  dedupeKey: string;
+  reason: string;
+  createdAt: string;
+}
+export interface Checkout {
+  id: string;
+  customerId: string;
+  tripId: string;
+  status: CheckoutStatus;
+  customerLocale: string;
+  notificationTimeZoneId: string;
+  createdAt: string;
+  updatedAt: string;
+  expiresAt: string;
+  /** Oldest first. */
+  revisions: Revision[];
+  acceptance: Acceptance | null;
+  travellers: TravellerSnapshot[];
+  components: Component[];
+  /** Oldest first. */
+  payments: Payment[];
+  recoveryCases: RecoveryCase[];
+}
+
+/** What a supplier says about a payment. */
+export interface PaymentReport {
+  status: Exclude<PaymentStatus, "RefundRequired">;
+  returnReference: string | null;
+  errorCode: string | null;
+}
+/** What a supplier says about a booking attempt. */
+export interface BookingReport {
+  status: "Confirmed" | "Pending" | "Failed" | "Unknown";
+  reference: string | null;
+  errorCode: string | null;
+}
+export type RetrievedStatus = "Pending" | "Confirmed" | "Cancelled" | "Failed" | "Completed";
+
+export const acceptancePolicy = "checkout-v1";
+const maximumCents = 999_999_999_999_999;
+const productOrder: Product[] = ["Hotel", "Flight"];
+const byProduct = (a: { product: Product }, b: { product: Product }) => productOrder.indexOf(a.product) - productOrder.indexOf(b.product);
+
+export const currentRevision = (checkout: Checkout): Revision => checkout.revisions.reduce((a, b) => (b.number > a.number ? b : a));
+export const lastPayment = (checkout: Checkout): Payment | undefined => checkout.payments.at(-1);
+export const isPaid = (payment: Payment | undefined): boolean => payment?.status === "Authorised" || payment?.status === "Captured";
+
+export function createCheckout(
+  owner: { customerId: string; tripId: string; locale: string },
+  offers: readonly CheckoutOffer[], travellers: readonly Omit<TravellerSnapshot, "id">[], now: Date,
+): { ok: true; checkout: Checkout } | { ok: false; code: string } {
+  const at = now.toISOString();
+  const people = new Set(travellers.map((traveller) => `${traveller.offerId} ${traveller.travellerId}`));
+  const code = !validComposition(offers) ? "invalid_checkout_composition"
+    : travellers.length === 0 || people.size !== travellers.length
+      || offers.some((offer) => travellers.every((traveller) => traveller.offerId !== offer.offerId)) ? "invalid_checkout_travellers"
+    : offers.some((offer) => offer.expiresAt <= at) ? "checkout_offer_expired"
+    : moneyError(offers);
+  if (code) return { ok: false, code };
+  const revision = createRevision(1, offers, now);
+  return {
+    ok: true,
+    checkout: {
+      id: uuidv7(now), customerId: owner.customerId, tripId: owner.tripId, status: "AwaitingAcceptance",
+      customerLocale: owner.locale, notificationTimeZoneId: "Australia/Sydney",
+      createdAt: at, updatedAt: at, expiresAt: revision.expiresAt, revisions: [revision], acceptance: null,
+      travellers: travellers.map((traveller) => ({ ...traveller, id: uuidv7(now) })).sort((a, b) => (a.id < b.id ? -1 : 1)),
+      components: revision.components.map((component) => ({
+        id: uuidv7(now), product: component.product, offerId: component.offerId, providerBinding: component.providerBinding,
+        status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
+        currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
+      })),
+      payments: [], recoveryCases: [],
+    },
+  };
+}
+
+/** Any change to what the customer accepted makes a new revision that must be accepted again. */
+export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOffer[], now: Date): string | null {
+  if (checkout.status !== "AwaitingAcceptance" && checkout.status !== "ReadyForPayment") return "checkout_cannot_be_repriced";
+  const code = validComposition(offers) ? moneyError(offers) : "invalid_checkout_composition";
+  if (code) return code;
+  if (offers.some((offer) => offer.expiresAt <= now.toISOString())) return "checkout_offer_expired";
+  const current = currentRevision(checkout);
+  const candidate = createRevision(current.number + 1, offers, now);
+  if (essence(candidate) === essence(current)) return null;
+  checkout.revisions.push(candidate);
+  checkout.expiresAt = candidate.expiresAt;
+  checkout.acceptance = null;
+  move(checkout, "AwaitingAcceptance", now);
+  return null;
+}
+
+export type AcceptanceRequest = Omit<Acceptance, "acceptedAt">;
+export const isSameAcceptance = (accepted: Acceptance | null, request: AcceptanceRequest): boolean =>
+  accepted !== null && accepted.revisionNumber === request.revisionNumber && accepted.acceptedTotal === request.acceptedTotal
+  && accepted.currency === request.currency && accepted.termsHash === request.termsHash && accepted.policyVersion === request.policyVersion;
+
+export function acceptRevision(checkout: Checkout, request: AcceptanceRequest, now: Date): string | null {
+  if (checkout.status !== "AwaitingAcceptance") return "checkout_not_awaiting_acceptance";
+  const { number, total, transactionCurrency, termsHash } = currentRevision(checkout);
+  const offered: Acceptance = {
+    revisionNumber: number, acceptedTotal: total, currency: transactionCurrency, termsHash,
+    policyVersion: acceptancePolicy, acceptedAt: now.toISOString(),
+  };
+  if (!isSameAcceptance(offered, request)) return "checkout_acceptance_mismatch";
+  if (now.toISOString() >= checkout.expiresAt) return "checkout_expired";
+  checkout.acceptance = offered;
+  move(checkout, "ReadyForPayment", now);
+  return null;
+}
+
+export function beginPayment(checkout: Checkout, providerPaymentReference: string, now: Date): string | null {
+  if (checkout.status !== "ReadyForPayment" || !checkout.acceptance) return "checkout_not_ready_for_payment";
+  const at = now.toISOString();
+  if (at >= checkout.expiresAt) return "checkout_expired";
+  const { total, transactionCurrency } = currentRevision(checkout);
+  checkout.payments.push({
+    id: uuidv7(now), provider: "hosted-payment", providerPaymentReference, amount: total, currency: transactionCurrency,
+    status: "ActionRequired", providerReturnReference: null, failureCode: null, createdAt: at, updatedAt: at,
+  });
+  for (const component of checkout.components) move(component, "PaymentPending", now);
+  move(checkout, "PaymentPending", now);
+  return null;
+}
+
+const paymentSteps: Partial<Record<PaymentStatus, PaymentStatus[]>> = {
+  ActionRequired: ["Processing", "Authorised", "Captured", "Failed", "OutcomeUnknown"],
+  Processing: ["Authorised", "Captured", "Failed", "OutcomeUnknown"],
+  Authorised: ["Captured", "OutcomeUnknown"],
+};
+
+export function recordPayment(checkout: Checkout, report: PaymentReport, now: Date): string | null {
+  const payment = lastPayment(checkout);
+  if (checkout.status !== "PaymentPending" || !payment) return "payment_not_pending";
+  const unchanged = payment.status === "Processing" && report.status === "Processing"
+    && payment.providerReturnReference === report.returnReference && payment.failureCode === report.errorCode;
+  if (!unchanged) {
+    if (!paymentSteps[payment.status]?.includes(report.status)) return "invalid_payment_transition";
+    payment.providerReturnReference = report.returnReference;
+    payment.failureCode = report.errorCode;
+    move(payment, report.status, now);
+  }
+  move(checkout, payment.status === "Failed" ? "Failed" : payment.status === "OutcomeUnknown" ? "RequiresSupport" : "PaymentPending", now);
+  return null;
+}
+
+export function beginBooking(checkout: Checkout, now: Date): string | null {
+  if (checkout.status !== "PaymentPending" || !isPaid(lastPayment(checkout))) return "checkout_not_ready_for_booking";
+  for (const component of checkout.components) move(component, "BookingPending", now);
+  move(checkout, "BookingPending", now);
+  return null;
+}
+
+/** The supplier found no completed payment. Nothing was charged, so the customer goes back to paying. */
+export function reopenPayment(checkout: Checkout, now: Date): string | null {
+  const payment = lastPayment(checkout);
+  if (checkout.status !== "BookingPending" || payment?.status !== "Authorised" || checkout.components.length !== 1) {
+    return "payment_cannot_be_reopened";
+  }
+  payment.providerReturnReference = null;
+  payment.failureCode = "payment_not_completed";
+  move(payment, "ActionRequired", now);
+  move(checkout.components[0]!, "PaymentPending", now);
+  move(checkout, "PaymentPending", now);
+  return null;
+}
+
+/** Once the supplier has booked against an authorised payment, the money is taken. */
+export function confirmPaymentCaptured(checkout: Checkout, now: Date): void {
+  const payment = lastPayment(checkout);
+  if (payment?.status !== "Authorised") return;
+  payment.providerReturnReference ??= payment.providerPaymentReference;
+  move(payment, "Captured", now);
+}
+
+export function recordBooking(checkout: Checkout, componentId: string, report: BookingReport, now: Date): string | null {
+  if (checkout.status !== "BookingPending") return "checkout_not_booking_pending";
+  const component = checkout.components.find((item) => item.id === componentId);
+  if (!component) return "component_booking_not_found";
+  if (component.status !== "BookingPending") return "component_not_ready_for_booking";
+  if (report.status === "Confirmed" && !report.reference?.trim()) return "booking_confirmation_reference_required";
+
+  if (report.status === "Failed") {
+    component.failureCode = report.errorCode ?? "booking_failed";
+    move(component, "Failed", now);
+  } else {
+    component.providerBookingReference = report.reference;
+    component.failureCode = report.status === "Unknown" ? "booking_outcome_unknown" : null;
+    move(component, report.status === "Unknown" ? "RequiresSupport" : report.status === "Pending" ? "BookingPending" : "Confirmed", now);
+  }
+
+  const payment = lastPayment(checkout);
+  const any = (status: ComponentStatus) => checkout.components.some((item) => item.status === status);
+  const all = (status: ComponentStatus) => checkout.components.every((item) => item.status === status);
+  if (any("Failed") && payment && isPaid(payment)) {
+    for (const item of checkout.components) if (item.status === "Failed") move(item, "RefundRequired", now);
+    move(payment, "RefundRequired", now);
+    move(checkout, "RequiresSupport", now);
+  } else if (any("RequiresSupport") || (any("Confirmed") && any("Failed"))) {
+    move(checkout, "RequiresSupport", now);
+  } else {
+    move(checkout, all("Confirmed") ? "Completed" : all("Failed") ? "Failed" : "BookingPending", now);
+  }
+  return null;
+}
+
+/** Applies what a later check with the supplier found. */
+export function applyRetrievedStatus(checkout: Checkout, component: Component, status: RetrievedStatus, now: Date): void {
+  // A supplier still working on a change does not undo a booking it already confirmed.
+  const keeps = status === "Pending" && (component.status === "Confirmed" || component.status === "Completed");
+  move(component, keeps ? component.status : status === "Pending" ? "BookingPending" : status, now);
+  const statuses = checkout.components.map((item) => item.status);
+  const problem = statuses.some((item) => ["Cancelled", "Failed", "RefundRequired", "RequiresSupport"].includes(item));
+  // A cancellation the customer asked for stays cancelled when the supplier confirms it.
+  const next = checkout.status === "Cancelled" && statuses.every((item) => item === "Cancelled") ? "Cancelled"
+    : problem ? "RequiresSupport"
+    : statuses.every((item) => item === "Confirmed" || item === "Completed") ? "Completed" : "BookingPending";
+  move(checkout, next, now);
+}
+
+export function recordCancellation(checkout: Checkout, component: Component, now: Date): void {
+  move(component, "Cancelled", now);
+  move(checkout, checkout.components.every((item) => item.status === "Cancelled") ? "Cancelled" : checkout.status, now);
+}
+
+/** Opens a problem case for staff, once per reason. A confirmed booking stays confirmed. */
+export function openRecoveryCase(checkout: Checkout, componentBookingId: string | null, reason: string, now: Date): void {
+  if (checkout.status === "Completed" || checkout.status === "Expired") return;
+  if (checkout.recoveryCases.some((item) => item.componentBookingId === componentBookingId && item.reason === reason)) return;
+  checkout.recoveryCases.push({
+    id: uuidv7(now), componentBookingId, reason, createdAt: now.toISOString(),
+    dedupeKey: componentBookingId?.replaceAll("-", "") ?? "payment",
+  });
+  const component = checkout.components.find((item) => item.id === componentBookingId);
+  if (component && component.status !== "Confirmed") {
+    component.failureCode = reason;
+    move(component, "RequiresSupport", now);
+  }
+  move(checkout, "RequiresSupport", now);
+}
+
+function move<S>(item: { status: S; updatedAt: string }, status: S, now: Date): void {
+  item.status = status;
+  item.updatedAt = now.toISOString();
+}
+
+const validComposition = (offers: readonly CheckoutOffer[]): boolean =>
+  offers.length >= 1 && offers.length <= 2 && new Set(offers.map((offer) => offer.product)).size === offers.length;
+
+const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
+  if (new Set(offers.map((offer) => offer.currency)).size !== 1) return "checkout_currency_mismatch";
+  const cents = offers.map((offer) => toCents(offer.minimumTotal));
+  const exact = offers.every((offer, index) => cents[index]! > 0 && fromCents(cents[index]!) === offer.minimumTotal);
+  return exact && cents.reduce((a, b) => a + b, 0) <= maximumCents ? null : "checkout_price_invalid";
+};
+
+function createRevision(number: number, offers: readonly CheckoutOffer[], now: Date): Revision {
+  const resolvedAt = now.toISOString();
+  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, resolvedAt }));
+  return {
+    id: uuidv7(now), number, components, resolvedAt,
+    total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0)),
+    transactionCurrency: offers[0]!.currency,
+    termsHash: sha256Hex(components.map((component) => component.termsHash).join("|")).toUpperCase(),
+    expiresAt: components.map((component) => component.expiresAt).sort()[0]!,
+  };
+}
+
+/** Everything the customer agreed to, for comparing two revisions. */
+const essence = (revision: Revision): string => JSON.stringify([
+  revision.total, revision.transactionCurrency,
+  ...revision.components.toSorted(byProduct).map((component) => [
+    component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
+    component.providerRevision, component.termsHash, component.expiresAt,
+  ]),
+]);

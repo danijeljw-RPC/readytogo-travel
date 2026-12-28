@@ -6,6 +6,12 @@ import { createPool, type Db, fromPool } from "../src/lib/db.ts";
 import { connectSuppliers } from "../src/suppliers/index.ts";
 import { asAdmin, template, urlFor } from "./database.ts";
 
+export const testPayments: Services["payments"] = {
+  baseUrl: "http://localhost",
+  detailsKey: "test-only-details-key",
+  returnTargets: { default: "https://app.example.test/return", app: "rtgt://trips/{checkoutId}" },
+};
+
 /** Gives the test file its own migrated Postgres database. */
 export function useDatabase() {
   const name = `rtgt_test_${randomBytes(6).toString("hex")}`;
@@ -37,9 +43,10 @@ export function testClient(db: Db, overrides: Partial<Services> = {}): TestClien
         suppliers: connectSuppliers({}),
         authenticate: async () => principal,
         allow: async (_: LimitName) => true,
+        payments: testPayments,
         ...overrides,
       });
-      const response = await app.request(path.startsWith("/health") ? path : `/api/v1${path}`, {
+      const response = await app.request(/^\/(health|pay)/.test(path) ? path : `/api/v1${path}`, {
         method,
         headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
         ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),

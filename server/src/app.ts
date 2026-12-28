@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { payPages } from "./booking/pay-pages.ts";
+import { checkoutRoutes, staffBookingRoutes } from "./booking/routes.ts";
 import { consumerRoutes } from "./consumer/routes.ts";
 import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
 import { uuidv7 } from "./lib/ids.ts";
@@ -6,7 +8,7 @@ import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
 import { searchRoutes } from "./search/routes.ts";
 
 /** Each area has its own allowance; everything else shares the general one. */
-const areaLimits: Record<string, LimitName> = { search: "SEARCH" };
+const areaLimits: Record<string, LimitName> = { search: "SEARCH", checkouts: "CHECKOUT", staff: "SUPPORT" };
 
 const correlationPattern = /^[!-~]{1,128}$/;
 
@@ -50,6 +52,9 @@ export const createApp = (services: Services) => {
   api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" }));
   api.route("/", consumerRoutes);
   api.route("/search", searchRoutes);
+  api.route("/checkouts", checkoutRoutes);
+  api.route("/staff", staffBookingRoutes);
   app.route("/api/v1", api);
+  app.route("/pay", payPages);
   return app;
 };

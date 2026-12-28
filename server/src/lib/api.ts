@@ -16,12 +16,25 @@ export type LimitName =
   | "PUBLIC_API" | "SEARCH" | "CHECKOUT" | "WEBHOOK" | "SUPPORT"
   | "SUPPORT_GUEST" | "SUPPORT_GUEST_ADDRESS" | "TICKET_CREATE" | "SIGN_IN";
 
+export interface PaymentSettings {
+  /** Where the hosted payment page is served. */
+  baseUrl: string;
+  /** Encrypts what a waiting payment still needs. */
+  detailsKey: string;
+  /**
+   * Named places a customer may be sent after paying; "{checkoutId}" is replaced. Clients pick a
+   * name, never an address, so the payment page cannot be used to send people elsewhere.
+   */
+  returnTargets: Record<string, string>;
+}
+
 /** Everything a request needs from outside. Built per request, so nothing leaks between callers. */
 export interface Services {
   db: Db;
   now: () => Date;
   authenticate: (headers: Headers) => Promise<Principal | null>;
   suppliers: Suppliers;
+  payments: PaymentSettings;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

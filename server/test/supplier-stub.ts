@@ -19,17 +19,38 @@ export const duffelOffer = {
   }],
 };
 
+export const duffelOrder = {
+  id: "ord_example", booking_reference: "RZPNX8", total_amount: "119.36", total_currency: "AUD", slices: duffelOffer.slices,
+};
+
 /** Answers supplier calls by method and path. A call nobody expected gets a 404. */
 export class SupplierStub {
   readonly calls: { route: string; body: any; url: string; headers: Headers }[] = [];
   private readonly routes = new Map<string, () => Response>();
+  /** What the payment processor reports for every payment. */
+  paymentStatus = "succeeded";
+  paidAmount: number | null = null;
 
   constructor() {
     this.reply("POST /v3.0/hotels/rates", recording("hotel-rates"));
     this.reply("POST /v3.0/flights/rates", recording("flight-rates"));
     this.reply("GET /v3.0/data/flights/airports/iatas/SYD", { data: [{ iata: "SYD", name: "Sydney", tz: "Australia/Sydney" }] });
     this.reply("GET /v3.0/data/flights/airports/iatas/AVV", { data: [{ iata: "AVV", name: "Avalon", tz: "Australia/Melbourne" }] });
+    this.reply("POST /v3.0/rates/prebook", recording("hotel-prebook"));
+    this.reply("POST /v3.0/rates/book", recording("hotel-booking"));
+    this.reply("GET /v3.0/bookings/hotel-booking-1", recording("hotel-booking"));
+    this.reply("POST /v3.0/flights/prebooks", recording("flight-prebook"));
+    this.reply("POST /v3.0/flights/bookings/", recording("flight-booking"));
+    this.reply("GET /v3.0/flights/bookings/flight-booking-1", recording("flight-booking"));
+    this.reply("POST /config", { provider: { origin: "stripe" }, publicKey: "pk_test_example" });
+    for (const [id, amount] of [["pi_test1", 73481], ["pi_test2", 11936]] as const) {
+      this.routes.set(`GET /v1/payment_intents/${id}`, () =>
+        Response.json({ status: this.paymentStatus, currency: "aud", amount: this.paidAmount ?? amount }));
+    }
     this.reply("POST /air/offer_requests", { data: { offers: [duffelOffer] } });
+    this.reply("GET /air/offers/off_example", { data: duffelOffer });
+    this.reply("POST /air/orders", { data: duffelOrder });
+    this.reply("GET /air/orders/ord_example", { data: duffelOrder });
   }
 
   reply(route: string, body: unknown, status = 200) {

@@ -1,10 +1,19 @@
 import { createApp } from "./app.ts";
 import { authenticateBearer, createAuth } from "./auth.ts";
+import { sweepCheckouts } from "./booking/sweep.ts";
+import type { BookingServices } from "./booking/payment.ts";
 import { createPool, fromPool } from "./lib/db.ts";
 import type { AirportCache } from "./search/places.ts";
 import { connectSuppliers } from "./suppliers/index.ts";
 
 const airports: AirportCache = new Map();
+
+const bookingServices = (env: Env, pool: ReturnType<typeof createPool>, baseUrl: string): BookingServices => ({
+  db: fromPool(pool),
+  now: () => new Date(),
+  suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN }, airports),
+  payments: { baseUrl, detailsKey: env.PAYMENT_DETAILS_KEY, returnTargets: {} },
+});
 
 export default {
   async fetch(request, env, ctx) {
@@ -19,12 +28,22 @@ export default {
       return auth.handler(request);
     }
     const app = createApp({
-      db: fromPool(pool),
-      now: () => new Date(),
-      suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN }, airports),
+      ...bookingServices(env, pool, url.origin),
       authenticate: (headers) => authenticateBearer(auth, headers),
       allow: async (limit, key) => (await env[`LIMIT_${limit}`].limit({ key })).success,
     });
-    return app.fetch(request, env, ctx);
+    const response = Promise.resolve(app.fetch(request, env, ctx));
+    // Closing the browser must not stop a paid booking half way. The sweep finishes anything cut short.
+    if (request.method !== "GET") ctx.waitUntil(response);
+    return response;
+  },
+
+  async scheduled(_controller, env) {
+    const pool = createPool(env.HYPERDRIVE.connectionString);
+    try {
+      await sweepCheckouts(bookingServices(env, pool, "https://api.readytogo.travel"));
+    } finally {
+      await pool.end();
+    }
   },
 } satisfies ExportedHandler<Env>;

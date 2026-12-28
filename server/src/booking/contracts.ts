@@ -1,0 +1,64 @@
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { z } from "zod";
+import { type Checkout, currentRevision } from "./checkout.ts";
+import type { PaymentSession } from "./payment.ts";
+
+export const createBody = z.strictObject({
+  tripId: z.guid().toLowerCase(),
+  offerIds: z.array(z.string()),
+  travellerAssignments: z.array(z.strictObject({
+    travellerId: z.guid().toLowerCase(), ageAtTravel: z.int().nullish(), offerId: z.string().nullish(),
+  })),
+});
+export type CreateRequest = z.output<typeof createBody>;
+export const acceptanceBody = z.strictObject({
+  revisionNumber: z.int(), acceptedTotal: z.number(), currency: z.string(), termsHash: z.string(), policyVersion: z.string(),
+});
+export const returnBody = z.strictObject({ completionReference: z.string() });
+export const emptyBody = z.strictObject({});
+/** The customer sends back the quoted refund, so a changed quote is shown again, never silently applied. */
+export const cancellationBody = z.strictObject({ acceptedRefundAmount: z.number().nullish() });
+
+/** The checkout as customers see it. Supplier names, references and bindings are left out. */
+export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
+  const revision = currentRevision(checkout);
+  return {
+    id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
+    currentRevision: {
+      number: revision.number, total: revision.total, currency: revision.transactionCurrency,
+      termsHash: revision.termsHash, expiresAt: revision.expiresAt,
+      components: revision.components.map((component) => ({
+        product: component.product, offerId: component.offerId, productDetail: component.productDetail,
+        minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
+      })),
+    },
+    acceptance: checkout.acceptance,
+    travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel }) =>
+      ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
+    components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({ id, product, offerId, status, failureCode })),
+    payments: checkout.payments.map(({ id, amount, currency, status, failureCode }) => ({ id, amount, currency, status, failureCode })),
+    paymentSession, recoveryCaseCount: checkout.recoveryCases.length,
+    createdAt: checkout.createdAt, updatedAt: checkout.updatedAt, expiresAt: checkout.expiresAt, retryAfterSeconds,
+  };
+}
+export type CheckoutResponse = ReturnType<typeof toResponse>;
+
+/** What a repeated request sees while the first one is still creating the checkout. */
+export const creationPending = (tripId: string) => {
+  const never = "0001-01-01T00:00:00.000Z";
+  return {
+    id: "00000000-0000-0000-0000-000000000000", tripId, status: "CreationPending",
+    currentRevision: { number: 0, total: 0, currency: "", termsHash: "", expiresAt: never, components: [] },
+    acceptance: null, travellers: [], components: [], payments: [], paymentSession: null, recoveryCaseCount: 0,
+    createdAt: never, updatedAt: never, expiresAt: never, retryAfterSeconds: null,
+  } satisfies CheckoutResponse;
+};
+
+export interface CheckoutResult {
+  status: ContentfulStatusCode;
+  value: CheckoutResponse | null;
+  errorCode: string | null;
+  retryAfterSeconds: number | null;
+}
+export const failure = (status: ContentfulStatusCode, errorCode: string): CheckoutResult =>
+  ({ status, value: null, errorCode, retryAfterSeconds: null });

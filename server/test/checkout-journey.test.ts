@@ -1,0 +1,460 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sweepCheckouts } from "../src/booking/sweep.ts";
+import type { Db } from "../src/lib/db.ts";
+import { useDatabase } from "./harness.ts";
+import { acceptanceOf, paymentRequest, startJourney } from "./journey.ts";
+import { recording } from "./supplier-stub.ts";
+
+vi.spyOn(console, "warn").mockImplementation(() => {});
+
+const bookHotel = "POST /v3.0/rates/book";
+const bookFlight = "POST /v3.0/flights/bookings/";
+
+/** The recorded replies reuse supplier references, which the database rightly allows only once. */
+const forgetBookings = (db: Db) =>
+  db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records cascade");
+
+describe("paying and booking", () => {
+  const database = useDatabase();
+  beforeEach(() => forgetBookings(database.db));
+  const start = (options?: Parameters<typeof startJourney>[1]) => startJourney(database.db, options);
+  const prebookOf = (checkoutId: string) => database.db.one<{ protected_details: string | null }>(
+    "select protected_details from booking.supplier_prebooks where checkout_id = $1", [checkoutId]);
+
+  it("pays for a hotel, books it once and cancels at the quoted refund", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    const html = await app.page(page);
+    expect(html.status).toBe(200);
+    expect(html.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    expect(html.body).toContain("AUD 734.81");
+    expect(html.body).not.toMatch(/Pemberton|traveller@example\.com/);
+
+    const completed = await app.ok("POST", `${page}/complete`);
+    expect(completed).toEqual({ status: "confirmed", location: `https://app.example.test/return?checkoutId=${checkout.id}&status=confirmed` });
+    expect(await app.get(checkout)).toMatchObject({ status: "Completed", payments: [{ status: "Captured", amount: 734.81 }] });
+    expect(app.supplier.last(bookHotel).body).toMatchObject({
+      payment: { transactionId: "transaction-1" }, holder: { phone: "+61491570156" },
+      guests: [{ occupancyNumber: 1, firstName: "Marlowe", lastName: "Pemberton" }],
+    });
+
+    // Coming back to the page must not book twice, and the stored personal details are gone.
+    await app.ok("POST", `${page}/complete`);
+    expect(app.supplier.count(bookHotel)).toBe(1);
+    expect((await prebookOf(checkout.id))!.protected_details).toBeNull();
+    expect((await app.page(page)).body).toContain("Your trip is booked");
+
+    const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: true, refundAmount: 0, cancellationFee: 734.81 });
+    const wrong = await app.send("POST", `${path}/cancellation`, { acceptedRefundAmount: 734.81 });
+    expect([wrong.status, wrong.body.code]).toEqual([409, "cancellation_quote_changed"]);
+    expect(app.supplier.count("PUT /v3.0/bookings/hotel-booking-1")).toBe(0);
+
+    app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", {
+      data: { bookingId: "hotel-booking-1", status: "CANCELLED_WITH_CHARGES", cancellation_fee: 734.81, refund_amount: 0, currency: "AUD" },
+    });
+    const cancelled = await app.ok("POST", `${path}/cancellation`, { acceptedRefundAmount: 0 });
+    expect(cancelled).toMatchObject({ status: "Cancelled", components: [{ status: "Cancelled" }] });
+    expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: false, reasonCode: "booking_not_cancellable" });
+  });
+
+  it("refunds what the hotel's policy allows today", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+    const booking = JSON.parse(recording("hotel-booking"));
+    booking.data.cancellationPolicies = { refundableTag: "RFN", cancelPolicyInfos: [
+      { cancelTime: "2027-02-01 00:00:00", amount: 734.81 }, { cancelTime: "2026-12-01 00:00:00", amount: 100 },
+    ] };
+    app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", booking);
+    expect(await app.ok("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation-quote`))
+      .toMatchObject({ canCancel: true, isEstimate: false, refundAmount: 634.81, cancellationFee: 100, currency: "AUD" });
+  });
+
+  it("pays for a flight and waits for the airline", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(false);
+    const page = await app.openPayment(checkout, { returnTo: "app" });
+    expect(app.supplier.last("POST /v3.0/flights/prebooks").body.passengers).toEqual([{
+      passengerType: 0, firstName: "Marlowe", lastName: "Pemberton", birthday: "1990-04-12", gender: "X", nationality: "AU",
+    }]);
+    expect(await app.ok("POST", `${page}/complete`)).toEqual({ status: "pending", location: `rtgt://trips/${checkout.id}?status=pending` });
+    expect((await app.get(checkout)).status).toBe("BookingPending");
+    expect(app.supplier.count(bookFlight)).toBe(1);
+    expect((await app.page(page)).body).toContain("Your booking is being confirmed");
+
+    const flight = JSON.parse(recording("flight-booking"));
+    flight.data[0].booking.status = "CONFIRMED";
+    app.supplier.reply("GET /v3.0/flights/bookings/flight-booking-1", flight);
+    expect((await app.ok("POST", `/checkouts/${checkout.id}/recover`, {})).status).toBe("Completed");
+  });
+
+  // The supplier's sandbox booked a flight that was never paid for, so the payment is checked here.
+  it.each([
+    ["requires_payment_method", null, "unpaid"], ["requires_action", null, "unpaid"],
+    ["processing", null, "pending"], ["succeeded", 100, "support"],
+  ])("books nothing while the payment is %s (paid %s)", async (status, paid, expected) => {
+    const app = start();
+    app.supplier.paymentStatus = status;
+    app.supplier.paidAmount = paid;
+    const checkout = await app.acceptOffer(false);
+    const page = await app.openPayment(checkout);
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe(expected);
+    expect(app.supplier.count(bookFlight)).toBe(0);
+  });
+
+  it("lets a customer pay after a failed first attempt", async () => {
+    const app = start();
+    app.supplier.paymentStatus = "requires_payment_method";
+    const page = await app.openPayment(await app.acceptOffer(true));
+    expect(await app.ok("POST", `${page}/complete`)).toEqual({ status: "unpaid", location: `${page}?unpaid=1` });
+    expect((await app.page(`${page}?unpaid=1`)).body).toContain("not completed");
+    app.supplier.paymentStatus = "succeeded";
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe("confirmed");
+  });
+
+  it("reopens payment when the supplier finds none", async () => {
+    const app = start();
+    app.supplier.paymentStatus = "requires_capture";
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    app.supplier.reply(bookHotel, { error: { code: 2014, description: "payment not completed" } }, 400);
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe("unpaid");
+    app.supplier.reply(bookHotel, recording("hotel-booking"));
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe("confirmed");
+    expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "Captured" }] });
+  });
+
+  it("asks for a refund when the supplier declines a paid booking", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    app.supplier.reply(bookHotel, { error: { code: 2001, description: "sold out" } }, 400);
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe("support");
+    expect(await app.get(checkout)).toMatchObject({
+      status: "RequiresSupport", payments: [{ status: "RefundRequired" }],
+      components: [{ status: "RefundRequired", failureCode: "supplier_declined_booking" }],
+    });
+    expect((await prebookOf(checkout.id))!.protected_details).toBeNull();
+  });
+
+  it("books for a customer who paid and closed the page", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    await app.openPayment(checkout);
+    await sweepCheckouts(app.services);
+    expect(app.supplier.count(bookHotel)).toBe(0);
+    app.advance(4);
+    await sweepCheckouts(app.services);
+    expect((await app.get(checkout)).status).toBe("Completed");
+  });
+
+  it("erases abandoned details and offers after a day", async () => {
+    const app = start();
+    app.supplier.paymentStatus = "requires_payment_method";
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    const stored = (await prebookOf(checkout.id))!.protected_details;
+    expect(stored).toBeTruthy();
+    expect(Buffer.from(stored!, "base64").toString("latin1")).not.toContain("Pemberton");
+    app.advance(26 * 60);
+    await sweepCheckouts(app.services);
+    expect((await prebookOf(checkout.id))!.protected_details).toBeNull();
+    expect(await database.db.query("select 1 from booking.supplier_offers")).toEqual([]);
+    expect((await app.page(page)).status).toBe(410);
+  });
+
+  it("asks again when the supplier's final price differs", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    app.supplier.reply("POST /v3.0/rates/prebook", recording("hotel-prebook").replace("734.81", "750.00"));
+    const changed = await app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout));
+    expect([changed.status, changed.body.code]).toEqual([409, "price_acceptance_required"]);
+    const current = await app.get(checkout);
+    expect(current).toMatchObject({ status: "AwaitingAcceptance", acceptance: null, currentRevision: { number: 2, total: 750 } });
+    await app.accept(current);
+    expect(await app.openPayment(checkout)).toMatch(/^\/pay\/[0-9a-f]{64}$/);
+  });
+
+  it("retries a supplier outage with the same key", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const path = `/checkouts/${checkout.id}/payment-session`;
+    app.supplier.fail("POST /v3.0/rates/prebook");
+    const failed = await app.send("POST", path, paymentRequest(checkout), "same-key");
+    expect([failed.status, failed.body.code]).toEqual([502, "supplier_unavailable"]);
+    app.supplier.reply("POST /v3.0/rates/prebook", recording("hotel-prebook"));
+    const opened = await app.send("POST", path, paymentRequest(checkout), "same-key");
+    expect(opened.status).toBe(200);
+    // The same page comes back, whichever key asks for it, without a second hold.
+    for (const key of ["same-key", "another-key"]) {
+      expect((await app.send("POST", path, paymentRequest(checkout), key)).body.paymentSession).toEqual(opened.body.paymentSession);
+    }
+    expect(app.supplier.count("POST /v3.0/rates/prebook")).toBe(2);
+    const kept = await database.db.query<{ response_body: string }>("select response_body from booking.idempotency_records");
+    expect(JSON.stringify(kept)).not.toMatch(/traveller@example\.com|491570156|1990-04-12/);
+  });
+
+  it("looks up a hotel booking whose reply was lost instead of booking again", async () => {
+    const app = start();
+    const page = await app.openPayment(await app.acceptOffer(true));
+    app.supplier.fail(bookHotel);
+    app.supplier.reply("GET /v3.0/bookings", { data: [{ bookingId: "hotel-booking-1" }] });
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe("confirmed");
+    expect(app.supplier.count(bookHotel)).toBe(1);
+  });
+
+  it("opens one problem case when a booking's outcome is unknown", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    app.supplier.fail(bookHotel);
+    expect((await app.ok("POST", `${page}/complete`)).status).toBe("support");
+    await Promise.all([1, 2, 3].map(() => app.ok("POST", `/checkouts/${checkout.id}/recover`, {})));
+    expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", recoveryCaseCount: 1, components: [{ status: "RequiresSupport" }] });
+  });
+
+  it.each([["2020-04-12", "traveller_party_mismatch"], ["2030-04-12", "passenger_details_invalid"]])(
+    "reports a wrong birth date (%s) before calling the supplier", async (dateOfBirth, code) => {
+      const app = start();
+      const checkout = await app.acceptOffer(false);
+      const reply = await app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout, { dateOfBirth }));
+      expect([reply.status, reply.body.code]).toEqual([400, code]);
+      expect(app.supplier.count("POST /v3.0/flights/prebooks")).toBe(0);
+    });
+
+  it("checks the contact, the passengers and where to return", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(false);
+    const request = paymentRequest(checkout);
+    for (const [body, code] of [
+      [{}, "booking_contact_required"],
+      [{ ...request, contact: { ...request.contact, email: "not an address" } }, "booking_contact_invalid"],
+      [{ ...request, contact: { ...request.contact, phoneNumber: "0491 570 156" } }, "booking_contact_invalid"],
+      [{ ...request, passengers: [] }, "passenger_details_required"],
+      [{ ...request, passengers: [{ ...request.passengers[0], nationality: "AUS" }] }, "passenger_details_invalid"],
+      [{ ...request, returnTo: "https://elsewhere.example" }, "return_target_invalid"],
+    ] as const) {
+      const reply = await app.send("POST", `/checkouts/${checkout.id}/payment-session`, body);
+      expect([reply.status, reply.body.code]).toEqual([400, code]);
+    }
+  });
+
+  it("shows nothing for unknown payment links", async () => {
+    const app = start();
+    expect((await app.page("/pay/0000")).status).toBe(404);
+    expect((await app.everyone.send("POST", "/pay/0000/complete")).status).toBe(404);
+  });
+
+  it("keeps the payment page looking finished", async () => {
+    for (const duffel of [false, true]) {
+      const app = start({ duffel });
+      const page = await app.openPayment(await app.acceptOffer(!duffel), { gender: "M" });
+      for (const path of [page, `${page}/return`]) expect((await app.page(path)).body).not.toMatch(/\btest\b|no money|card is needed/i);
+    }
+  });
+
+  it("falls back to its own confirmation when there is nowhere to return to", async () => {
+    const app = start({ payments: { returnTargets: {} } });
+    const page = await app.openPayment(await app.acceptOffer(true));
+    expect(await app.ok("POST", `${page}/complete`)).toEqual({ status: "confirmed", location: page });
+  });
+
+  it.each([["M", null, "mr"], ["F", null, "ms"], ["F", "dr", "dr"]])(
+    "books a Duffel flight once the customer confirms (%s, %s)", async (gender, title, sentTitle) => {
+      const app = start({ duffel: true });
+      const page = await app.openPayment(await app.acceptOffer(false), { gender, title });
+      expect((await app.ok("POST", `${page}/complete`)).status).toBe("unpaid");
+      expect(app.supplier.count("POST /air/orders")).toBe(0);
+      expect((await app.ok("POST", `${page}/complete?confirmed=true`)).status).toBe("confirmed");
+      expect(app.supplier.last("POST /air/orders").body.data).toMatchObject({
+        type: "instant", selected_offers: ["off_example"], payments: [{ type: "balance", currency: "AUD", amount: "119.36" }],
+        passengers: [{ id: "pas_example", gender: gender.toLowerCase(), title: sentTitle, born_on: "1990-04-12" }],
+      });
+    });
+
+  it("reports Duffel's gender limit before payment", async () => {
+    const app = start({ duffel: true });
+    const checkout = await app.acceptOffer(false);
+    const reply = await app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout));
+    expect([reply.status, reply.body.code]).toEqual([400, "passenger_gender_unsupported"]);
+    expect(app.supplier.count("GET /air/offers/off_example")).toBe(0);
+  });
+
+  it("quotes and confirms a Duffel cancellation", async () => {
+    const app = start({ duffel: true });
+    const checkout = await app.acceptOffer(false);
+    await app.ok("POST", `${await app.openPayment(checkout, { gender: "M" })}/complete?confirmed=true`);
+    app.supplier.reply("POST /air/order_cancellations", { data: { id: "ore_1", refund_amount: "90.80", refund_currency: "AUD" } });
+    app.supplier.reply("POST /air/order_cancellations/ore_1/actions/confirm",
+      { data: { id: "ore_1", confirmed_at: "2026-12-28T08:01:00Z", refund_amount: "90.80", refund_currency: "AUD" } });
+    const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: true, isEstimate: false, refundAmount: 90.8 });
+    expect((await app.ok("POST", `${path}/cancellation`, { acceptedRefundAmount: 90.8 })).status).toBe("Cancelled");
+  });
+
+  it("lets staff find a booking and its problems, but not customers", async () => {
+    const app = start();
+    app.supplier.paidAmount = 100;
+    const checkout = await app.acceptOffer(true);
+    await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+    for (const path of ["/staff/bookings", `/staff/bookings/${checkout.id}`, "/staff/problem-cases"]) {
+      expect((await app.customer.send("GET", path)).status).toBe(403);
+      expect((await app.everyone.send("GET", path)).status).toBe(401);
+    }
+    const staff = async (path: string) => (await app.everyone.as("staff", ["support-agent"]).send("GET", `/staff/${path}`)).body;
+    expect(await staff(`bookings?query=${checkout.componentId}`)).toMatchObject([
+      { checkoutId: checkout.id, summary: expect.stringMatching(/^Novotel/), total: 734.81, problemCaseCount: 1 }]);
+    expect(await staff("bookings?query=Pemberton")).toEqual([]);
+    expect((await staff("bookings")).length).toBeGreaterThan(0);
+    expect(await staff(`bookings/${checkout.id}`)).toMatchObject({
+      travellers: [{ name: "Marlowe Pemberton", isMinor: false }],
+      components: [{ detail: expect.stringMatching(/^Novotel/), supplier: "LiteAPI", changes: [] }],
+      payments: [{ status: "OutcomeUnknown" }], problemCases: [{ category: "Checkout", reason: "payment_outcome_unknown" }],
+    });
+    expect((await staff("problem-cases")).map((item: any) => item.checkoutId)).toContain(checkout.id);
+    expect((await staff(`bookings?query=${"x".repeat(201)}`)).code).toBe("booking_query_invalid");
+    expect((await staff("bookings/00000000-0000-0000-0000-000000000000")).code).toBe("booking_not_found");
+  });
+});
+
+describe("checkout API", () => {
+  const database = useDatabase();
+  beforeEach(() => forgetBookings(database.db));
+
+  it("belongs to one signed-in customer", async () => {
+    const app = startJourney(database.db);
+    const other = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    await other.ok("PUT", "/me", { preferredLocale: "en-AU", adultConfirmed: true });
+    for (const path of ["", "/history"]) {
+      expect((await app.everyone.send("GET", `/checkouts/${checkout.id}${path}`)).status).toBe(401);
+      const hidden = await other.send("GET", `/checkouts/${checkout.id}${path}`);
+      expect([hidden.status, hidden.body.code]).toEqual([404, "checkout_not_found"]);
+    }
+    expect((await other.send("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation-quote`)).body.code).toBe("booking_not_found");
+    expect(await app.ok("GET", `/checkouts/${checkout.id}/history`)).toMatchObject({
+      checkoutId: checkout.id, components: [{ componentId: checkout.componentId, product: "Hotel", currentVersionNumber: 0, versions: [] }],
+    });
+  });
+
+  it("creates once per key", async () => {
+    const app = startJourney(database.db);
+    const input = await app.prepare(true);
+    const missing = await app.customer.send("POST", "/checkouts", app.createBody(input));
+    expect([missing.status, missing.body.code]).toEqual([400, "idempotency_key_required"]);
+    const first = await app.send("POST", "/checkouts", app.createBody(input), "create-1");
+    expect([first.status, first.headers.get("location")]).toEqual([201, `/api/v1/checkouts/${first.body.id}`]);
+    expect(first.body).toMatchObject({
+      status: "AwaitingAcceptance", acceptance: null, payments: [], paymentSession: null, recoveryCaseCount: 0,
+      travellers: [{ givenName: "Marlowe", isMinor: false, ageAtTravel: null }], components: [{ status: "OfferSelected" }],
+      currentRevision: { number: 1, total: 734.81, currency: "AUD", termsHash: expect.stringMatching(/^[0-9A-F]{64}$/) },
+    });
+    expect(JSON.stringify(first.body)).not.toMatch(/supplier-hotel-offer|LiteAPI/);
+    const again = await app.send("POST", "/checkouts", app.createBody(input), "create-1");
+    expect([again.status, again.body]).toEqual([200, first.body]);
+    const changed = await app.send("POST", "/checkouts",
+      { ...app.createBody(input), travellerAssignments: [{ travellerId: input.travellerId, ageAtTravel: 40 }] }, "create-1");
+    expect([changed.status, changed.body.code]).toEqual([409, "idempotency_conflict"]);
+  });
+
+  it("checks what a checkout is made of", async () => {
+    const app = startJourney(database.db);
+    const input = await app.prepare(true);
+    const body = app.createBody(input);
+    const [assignment] = body.travellerAssignments;
+    const nobody = "11111111-1111-4111-8111-111111111111";
+    for (const [change, status, code] of [
+      [{ tripId: "00000000-0000-0000-0000-000000000000" }, 400, "trip_id_required"],
+      [{ offerIds: [] }, 400, "invalid_checkout_composition"],
+      [{ offerIds: [input.offerId, input.offerId] }, 400, "invalid_checkout_composition"],
+      [{ offerIds: [input.offerId, "off_other"], travellerAssignments: [{ ...assignment, offerId: input.offerId }, { ...assignment, offerId: "off_other" }] },
+        400, "combined_checkout_unavailable"],
+      [{ travellerAssignments: [] }, 400, "invalid_checkout_travellers"],
+      [{ travellerAssignments: [assignment, assignment] }, 400, "invalid_checkout_travellers"],
+      [{ travellerAssignments: [{ ...assignment, ageAtTravel: 121 }] }, 400, "invalid_checkout_travellers"],
+      [{ travellerAssignments: [{ ...assignment, offerId: "off_other" }] }, 400, "invalid_checkout_travellers"],
+      [{ travellerAssignments: [{ travellerId: nobody }] }, 404, "traveller_not_found"],
+      [{ tripId: nobody }, 404, "trip_not_found"],
+      [{ offerIds: ["off_unknown"] }, 400, "checkout_offer_not_found"],
+      [{ total: 1 }, 400, "request_failed"],
+    ] as const) {
+      const reply = await app.send("POST", "/checkouts", { ...body, ...change });
+      expect([reply.status, reply.body.code]).toEqual([status, code]);
+    }
+    app.advance(31);
+    expect((await app.send("POST", "/checkouts", body)).body.code).toBe("checkout_offer_expired");
+  });
+
+  it("refuses to sell when no supplier is connected", async () => {
+    const app = startJourney(database.db);
+    const input = await app.prepare(true);
+    const closed = app.everyone.as(app.subject);
+    const { capabilities } = app.services.suppliers;
+    app.services.suppliers.capabilities = [];
+    const reply = await closed.send("POST", "/checkouts", app.createBody(input), { "idempotency-key": "closed" });
+    app.services.suppliers.capabilities = capabilities;
+    expect([reply.status, reply.body.code]).toEqual([503, "booking_capability_unavailable"]);
+  });
+
+  it("accepts exactly the price and terms shown", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.ok("POST", "/checkouts", app.createBody(await app.prepare(true)));
+    const path = `/checkouts/${checkout.id}/acceptance`;
+    const acceptance = acceptanceOf(checkout);
+    for (const change of [{ acceptedTotal: 1 }, { currency: "USD" }, { termsHash: "x" }, { policyVersion: "checkout-v0" }, { revisionNumber: 2 }]) {
+      const reply = await app.send("POST", path, { ...acceptance, ...change });
+      expect([reply.status, reply.body.code]).toEqual([409, "checkout_acceptance_mismatch"]);
+      expect(reply.body.checkout.status).toBe("AwaitingAcceptance");
+    }
+    expect((await app.send("POST", path, { ...acceptance, currency: " " })).body.code).toBe("checkout_acceptance_invalid");
+    expect((await app.send("POST", `/checkouts/${checkout.id}/payment-session`, {})).body.code).toBe("checkout_not_ready_for_payment");
+    expect((await app.send("POST", path, acceptance, "accept")).body).toMatchObject({ status: "ReadyForPayment", acceptance: { acceptedTotal: 734.81 } });
+    expect((await app.send("POST", path, acceptance, "accept")).status).toBe(200);
+    expect((await app.send("POST", path, acceptance, "accept-again")).status).toBe(200);
+    expect((await app.send("POST", path, { ...acceptance, acceptedTotal: 1 }, "accept")).body.code).toBe("idempotency_conflict");
+  });
+
+  it("keeps the checkout after its traveller and trip are gone", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    await app.ok("DELETE", `/travellers/${checkout.travellerId}`);
+    expect((await app.get(checkout)).travellers).toMatchObject([{ givenName: "Marlowe" }]);
+  });
+
+  it("settles a payment once however many returns arrive together", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    await app.openPayment(checkout);
+    const path = `/checkouts/${checkout.id}`;
+    expect((await app.send("POST", `${path}/payment-return`, { completionReference: " " })).body.code).toBe("payment_completion_reference_invalid");
+    expect((await app.send("POST", `${path}/payment-return`, { completionReference: "x", status: "Captured" })).status).toBe(400);
+    expect((await app.send("POST", `${path}/book`, {})).body.code).toBe("checkout_not_ready_for_booking");
+    const returns = await Promise.all([1, 2, 3, 4].map(() => app.send("POST", `${path}/payment-return`, { completionReference: "done" })));
+    expect(returns.map((reply) => reply.status)).toEqual([200, 200, 200, 200]);
+    expect((await app.get(checkout)).payments).toMatchObject([{ status: "Captured" }]);
+
+    const books = await Promise.all([1, 2, 3, 4].map(() => app.send("POST", `${path}/book`, {})));
+    expect(books.every((reply) => reply.status < 300)).toBe(true);
+    expect(app.supplier.count(bookHotel)).toBe(1);
+    expect((await app.get(checkout)).status).toBe("Completed");
+    const work = await database.db.query("select product, status, source from booking.reconciliation_work where component_booking_id = $1", [checkout.componentId]);
+    expect(work).toEqual([{ product: "Hotel", status: "Pending", source: "Booking" }]);
+  });
+
+  it("reports a payment check that could not be made and lets the same key try again", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    const { paymentSession: session } = await app.ok("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout));
+    app.supplier.fail("POST /config");
+    const path = `/checkouts/${checkout.id}/payment-return`;
+    const failed = await app.send("POST", path, { completionReference: "done" }, "return");
+    expect([failed.status, failed.body.code]).toEqual([502, "payment_check_unavailable"]);
+    // The page keeps trying; it must not tell a customer who paid that they did not.
+    const page = `/pay/${session.browserToken}/complete`;
+    expect((await app.send("POST", page)).status).toBe(502);
+    app.supplier.reply("POST /config", { provider: { origin: "stripe" }, publicKey: "pk_test_example" });
+    expect((await app.send("POST", path, { completionReference: "done" }, "return")).status).toBe(200);
+  });
+});
