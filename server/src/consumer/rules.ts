@@ -1,0 +1,54 @@
+export type Outcome<T> = { ok: true; value: T } | { ok: false; code: string };
+const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
+const fail = (code: string): Outcome<never> => ({ ok: false, code });
+
+const locales = ["en-AU"];
+
+export const normaliseLocale = (locale: string): Outcome<string> => {
+  const match = locales.find((value) => value.toLowerCase() === locale.toLowerCase());
+  return match ? ok(match) : fail("unsupported_locale");
+};
+
+export const checkNewCustomer = (locale: string, adultConfirmed: boolean): Outcome<string> =>
+  adultConfirmed ? normaliseLocale(locale) : fail("adult_confirmation_required");
+
+const optional = (value: string | null | undefined): string | null => value?.trim() || null;
+
+export interface TripInput {
+  title: string;
+  primaryDestination?: string | null | undefined;
+  startDate?: string | null | undefined;
+  endDate?: string | null | undefined;
+}
+
+export const checkTrip = (input: TripInput) => {
+  const title = input.title.trim();
+  if (!title || title.length > 120) return fail("invalid_trip_title");
+  const primaryDestination = optional(input.primaryDestination);
+  if (primaryDestination && primaryDestination.length > 160) return fail("invalid_trip_destination");
+  const startDate = input.startDate ?? null;
+  const endDate = input.endDate ?? null;
+  // ISO dates sort in date order.
+  if (startDate && endDate && endDate < startDate) return fail("invalid_trip_dates");
+  return ok({ title, primaryDestination, startDate, endDate });
+};
+
+export interface TravellerInput {
+  givenName: string;
+  familyName: string;
+  relationshipLabel?: string | null | undefined;
+  isMinor: boolean;
+  guardianAuthorityConfirmed: boolean;
+}
+
+export const checkTraveller = (input: TravellerInput) => {
+  const givenName = input.givenName.trim();
+  const familyName = input.familyName.trim();
+  if (!givenName || givenName.length > 100 || !familyName || familyName.length > 100) {
+    return fail("invalid_traveller_name");
+  }
+  const relationshipLabel = optional(input.relationshipLabel);
+  if (relationshipLabel && relationshipLabel.length > 60) return fail("invalid_relationship_label");
+  if (input.isMinor && !input.guardianAuthorityConfirmed) return fail("guardian_authority_required");
+  return ok({ givenName, familyName, relationshipLabel, isMinor: input.isMinor });
+};

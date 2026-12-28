@@ -1,0 +1,26 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rtgt-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-28",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  // Next to the database. Change this with the database when it moves to Sydney.
+  "placement": { "region": "aws:us-east-1" },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "277901ee742f474a980c2091e7644108" }],
+  "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "rtgt-support-attachments" }],
+  "secrets": { "required": ["AUTH_SECRET"] },
+  "ratelimits": [
+    { "name": "LIMIT_PUBLIC_API", "namespace_id": "7301", "simple": { "limit": 100, "period": 60 } },
+    { "name": "LIMIT_SEARCH", "namespace_id": "7302", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LIMIT_CHECKOUT", "namespace_id": "7303", "simple": { "limit": 20, "period": 60 } },
+    { "name": "LIMIT_WEBHOOK", "namespace_id": "7304", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LIMIT_SUPPORT", "namespace_id": "7305", "simple": { "limit": 60, "period": 60 } },
+    { "name": "LIMIT_SUPPORT_GUEST", "namespace_id": "7306", "simple": { "limit": 20, "period": 60 } },
+    { "name": "LIMIT_SUPPORT_GUEST_ADDRESS", "namespace_id": "7307", "simple": { "limit": 200, "period": 60 } },
+    { "name": "LIMIT_TICKET_CREATE", "namespace_id": "7308", "simple": { "limit": 5, "period": 60 } },
+    { "name": "LIMIT_SIGN_IN", "namespace_id": "7309", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

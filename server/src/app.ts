@@ -1,0 +1,50 @@
+import { Hono } from "hono";
+import { consumerRoutes } from "./consumer/routes.ts";
+import { type AppEnv, limited, type Services } from "./lib/api.ts";
+import { uuidv7 } from "./lib/ids.ts";
+import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
+
+const correlationPattern = /^[!-~]{1,128}$/;
+
+export const createApp = (services: Services) => {
+  const app = new Hono<AppEnv>();
+
+  app.use(async (c, next) => {
+    const requested = c.req.header("x-correlation-id") ?? "";
+    const correlationId = correlationPattern.test(requested) ? requested : uuidv7(new Date()).replaceAll("-", "");
+    c.set("correlationId", correlationId);
+    c.set("services", services);
+    c.set("principal", null);
+    await next();
+    c.res.headers.set("x-correlation-id", correlationId);
+  });
+
+  app.onError((error, c) => {
+    const correlationId = c.get("correlationId");
+    if (error instanceof Problem) return problemResponse(error, correlationId);
+    console.error(JSON.stringify({ message: "request failed", correlationId, error: error.message, stack: error.stack }));
+    return problemResponse(requestFailed(500), correlationId);
+  });
+  app.notFound((c) => problemResponse(new Problem(404, "route_not_found", "Route not found"), c.get("correlationId")));
+
+  app.get("/health/live", (c) => c.text("Healthy"));
+  app.get("/health/ready", async (c) => {
+    try {
+      await services.db.query("select 1");
+      return c.text("Healthy");
+    } catch {
+      return c.text("Unhealthy", 503);
+    }
+  });
+
+  const api = new Hono<AppEnv>();
+  api.use(async (c, next) => {
+    c.set("principal", await services.authenticate(c.req.raw.headers));
+    await next();
+  });
+  api.use(limited("PUBLIC_API"));
+  api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" }));
+  api.route("/", consumerRoutes);
+  app.route("/api/v1", api);
+  return app;
+};

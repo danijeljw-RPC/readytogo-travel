@@ -1,0 +1,51 @@
+import { randomBytes } from "node:crypto";
+import { afterAll, beforeAll } from "vitest";
+import { createApp } from "../src/app.ts";
+import type { LimitName, Principal, Services } from "../src/lib/api.ts";
+import { createPool, type Db, fromPool } from "../src/lib/db.ts";
+import { asAdmin, template, urlFor } from "./database.ts";
+
+/** Gives the test file its own migrated Postgres database. */
+export function useDatabase() {
+  const name = `rtgt_test_${randomBytes(6).toString("hex")}`;
+  const holder = {} as { db: Db; pool: ReturnType<typeof createPool> };
+  beforeAll(async () => {
+    await asAdmin("select pg_advisory_lock(1)", `create database ${name} template ${template}`);
+    holder.pool = createPool(urlFor(name));
+    holder.db = fromPool(holder.pool);
+  });
+  afterAll(async () => {
+    await holder.pool.end();
+    await asAdmin(`drop database if exists ${name} with (force)`);
+  });
+  return holder;
+}
+
+export interface TestClient {
+  as(subject: string | null, roles?: string[]): TestClient;
+  send(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: any; headers: Headers }>;
+}
+
+export function testClient(db: Db, overrides: Partial<Services> = {}): TestClient {
+  const client = (principal: Principal | null): TestClient => ({
+    as: (subject, roles = []) => client(subject === null ? null : { subject, email: `${subject}@example.com`, roles }),
+    async send(method, path, body, headers = {}) {
+      const app = createApp({
+        db,
+        now: () => new Date(),
+        authenticate: async () => principal,
+        allow: async (_: LimitName) => true,
+        ...overrides,
+      });
+      const response = await app.request(path.startsWith("/health") ? path : `/api/v1${path}`, {
+        method,
+        headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+        ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+      });
+      const text = await response.text();
+      const json = /json/.test(response.headers.get("content-type") ?? "");
+      return { status: response.status, body: json ? JSON.parse(text) : text, headers: response.headers };
+    },
+  });
+  return client(null);
+}

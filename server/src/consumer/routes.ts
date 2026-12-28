@@ -1,0 +1,166 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import { Problem } from "../lib/problem.ts";
+import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
+import { checkNewCustomer, checkTraveller, checkTrip, normaliseLocale, type Outcome } from "./rules.ts";
+
+const customerColumns = `id, status, preferred_locale as "preferredLocale", display_currency as "displayCurrency",
+  adult_confirmed_at as "adultConfirmedAt"`;
+const tripColumns = `id, title, primary_destination as "primaryDestination", start_date as "startDate",
+  end_date as "endDate", status, created_at as "createdAt", updated_at as "updatedAt"`;
+const travellerColumns = `id, given_name as "givenName", family_name as "familyName",
+  relationship_label as "relationshipLabel", is_minor as "isMinor",
+  guardian_authority_confirmed_at as "guardianAuthorityConfirmedAt", created_at as "createdAt"`;
+
+const profileBody = z.strictObject({ preferredLocale: z.string(), adultConfirmed: z.boolean() });
+const tripBody = z.strictObject({
+  title: z.string(),
+  primaryDestination: z.string().nullish(),
+  startDate: z.iso.date().nullish(),
+  endDate: z.iso.date().nullish(),
+});
+const travellerBody = z.strictObject({
+  givenName: z.string(),
+  familyName: z.string(),
+  relationshipLabel: z.string().nullish(),
+  isMinor: z.boolean(),
+  guardianAuthorityConfirmed: z.boolean(),
+});
+
+const accepted = <T>(outcome: Outcome<T>, title: string): T => {
+  if (!outcome.ok) throw new Problem(400, outcome.code, title);
+  return outcome.value;
+};
+
+const activeCustomer = async (c: Ctx): Promise<ActiveCustomer> => {
+  const customer = await findActiveCustomer(c.get("services").db, signedIn(c).subject);
+  if (!customer) throw new Problem(409, "profile_required", "An active customer profile is required");
+  return customer;
+};
+
+const profileNotFound = () => new Problem(404, "profile_not_found", "Profile not found");
+const tripNotFound = () => new Problem(404, "trip_not_found", "Trip not found");
+
+export const consumerRoutes = new Hono<AppEnv>()
+  .get("/locales", (c) => c.json([{ code: "en-AU", displayName: "English (Australia)", defaultCurrency: "AUD" }]))
+  .get("/privacy/sensitive-traveller-storage", (c) =>
+    c.json({ enabled: false, categories: ["dateOfBirth", "identityDocuments"] }))
+
+  .use("/me/*", requireUser)
+  .use("/trips/*", requireUser)
+  .use("/travellers/*", requireUser)
+
+  .get("/me", async (c) => {
+    const { subject, email } = signedIn(c);
+    const customer = await c.get("services").db.one<object>(
+      `select ${customerColumns} from consumer.customers where subject = $1`, [subject]);
+    if (!customer) throw profileNotFound();
+    return c.json({ ...customer, email });
+  })
+  .put("/me", async (c) => {
+    const { subject, email } = signedIn(c);
+    const { db, now } = c.get("services");
+    const body = await readBody(c, profileBody);
+    const existing = await db.one<{ status: string }>("select status from consumer.customers where subject = $1", [subject]);
+    if (existing && existing.status !== "Active") throw new Problem(403, "profile_inactive", "Profile is not active");
+    const locale = existing
+      ? accepted(normaliseLocale(body.preferredLocale), "Profile could not be updated")
+      : accepted(checkNewCustomer(body.preferredLocale, body.adultConfirmed), "Profile could not be created");
+    const at = now();
+    // Two first requests at once end up sharing one profile.
+    const customer = await db.one<object>(
+      `insert into consumer.customers
+         (id, subject, status, preferred_locale, display_currency, adult_confirmed_at, adult_policy_version, created_at, updated_at)
+       values ($1, $2, 'Active', $3, 'AUD', $4, '2026-07', $4, $4)
+       on conflict (subject) do update set preferred_locale = excluded.preferred_locale, updated_at = excluded.updated_at
+         where customers.status = 'Active'
+       returning ${customerColumns}`,
+      [uuidv7(at), subject, locale, at],
+    );
+    if (!customer) throw new Problem(403, "profile_inactive", "Profile is not active");
+    return c.json({ ...customer, email });
+  })
+  .post("/me/close", async (c) => {
+    const { db, now } = c.get("services");
+    // Closing twice is fine and keeps the first closing time.
+    const known = await db.one(
+      `update consumer.customers
+          set updated_at = case when status = 'Closed' then updated_at else $2 end,
+              closed_at = case when status = 'Closed' then closed_at else $2 end,
+              status = 'Closed'
+        where subject = $1 returning id`,
+      [signedIn(c).subject, now()],
+    );
+    if (!known) throw profileNotFound();
+    return c.body(null, 204);
+  })
+
+  .get("/trips", async (c) => {
+    const customer = await activeCustomer(c);
+    return c.json(await c.get("services").db.query<object>(
+      `select ${tripColumns} from consumer.trips where customer_id = $1 order by trips.start_date, trips.created_at limit 100`,
+      [customer.id]));
+  })
+  .post("/trips", async (c) => {
+    const body = await readBody(c, tripBody);
+    const customer = await activeCustomer(c);
+    const trip = accepted(checkTrip(body), "Trip could not be created");
+    const { db, now } = c.get("services");
+    const at = now();
+    const created = await db.one<{ id: string }>(
+      `insert into consumer.trips
+         (id, customer_id, title, primary_destination, start_date, end_date, status, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, 'Planning', $7, $7) returning ${tripColumns}`,
+      [uuidv7(at), customer.id, trip.title, trip.primaryDestination, trip.startDate, trip.endDate, at],
+    );
+    return c.json(created!, 201, { location: `/api/v1/trips/${created!.id}` });
+  })
+  .get("/trips/:tripId", async (c) => {
+    const id = pathId(c, "tripId");
+    const customer = await activeCustomer(c);
+    const trip = await c.get("services").db.one<object>(
+      `select ${tripColumns} from consumer.trips where id = $1 and customer_id = $2`, [id, customer.id]);
+    if (!trip) throw tripNotFound();
+    return c.json(trip);
+  })
+  .post("/trips/:tripId/archive", async (c) => {
+    const id = pathId(c, "tripId");
+    const customer = await activeCustomer(c);
+    const { db, now } = c.get("services");
+    const trip = await db.one<object>(
+      `update consumer.trips set status = 'Archived', updated_at = $3 where id = $1 and customer_id = $2 returning ${tripColumns}`,
+      [id, customer.id, now()]);
+    if (!trip) throw tripNotFound();
+    return c.json(trip);
+  })
+
+  .get("/travellers", async (c) => {
+    const customer = await activeCustomer(c);
+    return c.json(await c.get("services").db.query<object>(
+      `select ${travellerColumns} from consumer.travellers where customer_id = $1
+        order by travellers.family_name, travellers.given_name limit 100`,
+      [customer.id]));
+  })
+  .post("/travellers", async (c) => {
+    const body = await readBody(c, travellerBody);
+    const customer = await activeCustomer(c);
+    const traveller = accepted(checkTraveller(body), "Traveller could not be created");
+    const { db, now } = c.get("services");
+    const at = now();
+    const created = await db.one<{ id: string }>(
+      `insert into consumer.travellers
+         (id, customer_id, given_name, family_name, relationship_label, is_minor, guardian_authority_confirmed_at, created_at, updated_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $8) returning ${travellerColumns}`,
+      [uuidv7(at), customer.id, traveller.givenName, traveller.familyName, traveller.relationshipLabel,
+        traveller.isMinor, traveller.isMinor ? at : null, at],
+    );
+    return c.json(created!, 201, { location: `/api/v1/travellers/${created!.id}` });
+  })
+  .delete("/travellers/:travellerId", async (c) => {
+    const id = pathId(c, "travellerId");
+    const customer = await activeCustomer(c);
+    await c.get("services").db.run("delete from consumer.travellers where id = $1 and customer_id = $2", [id, customer.id]);
+    return c.body(null, 204);
+  });
