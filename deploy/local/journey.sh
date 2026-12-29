@@ -94,7 +94,7 @@ for _ in $(seq 1 180); do
   sleep 5
   state="$(call GET "/checkouts/$id")"
   case "$(jq -r .status <<< "$state")" in
-    PaymentPending | ReadyForPayment) ;;
+    PaymentPending | ReadyForPayment | BookingPending) ;;
     *) jq '{status,booking:.components[0],payment:.payments[-1]}' <<< "$state"; exit 0 ;;
   esac
 done
