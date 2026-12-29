@@ -1,8 +1,7 @@
-import type { BookingChangeMessage, SendBookingChange } from "../booking/change-messages.ts";
-import type { Difference } from "../booking/versions.ts";
-import type { Db } from "../lib/db.ts";
+import { words } from "../admin/layout.ts";
+import type { SendStaffAlert, StaffAlert } from "../support/alerts.ts";
 import type { SendSupportMessage, SupportMessage } from "../support/notifications.ts";
-import type { Email } from "./layout.ts";
+import { contact, type Email } from "./layout.ts";
 import type { SendAnEmail } from "./send.ts";
 
 export const codeMinutes = 10;
@@ -19,6 +18,24 @@ export const passwordChangedEmail = (to: string): Email => ({
   to, subject: "Your password was changed",
   paragraphs: ["The password for your Ready To Go Travel account was changed, and every device was signed out.",
     "If this was not you, reset your password now."],
+});
+
+export const accountExistsEmail = (to: string): Email => ({
+  to, subject: "You already have an account",
+  paragraphs: ["Someone tried to sign up to Ready To Go Travel with this email address, which already has an account.",
+    "If it was you, sign in with your password, or reset it if you have forgotten it."],
+  closing: ["If it was not you, ignore this email. Nothing has changed."],
+});
+
+export const twoStepOnEmail = (to: string): Email => ({
+  to, subject: "Two-step sign-in is on",
+  paragraphs: ["Your staff account now asks for a code from your authenticator app each time you sign in.",
+    "If this was not you, reset your password now and tell another member of the team."],
+});
+export const backupCodeUsedEmail = (to: string): Email => ({
+  to, subject: "A backup code was used",
+  paragraphs: ["Someone signed in to your account with your password and one of your backup codes. That code no longer works.",
+    "If this was not you, reset your password now and reply to this email."],
 });
 
 export function supportEmail({ recipientEmail, template, payload }: SupportMessage, siteUrl: string): Email {
@@ -44,38 +61,26 @@ export function supportEmail({ recipientEmail, template, payload }: SupportMessa
         closing: ["Anyone with the link can read and answer your request, and it works for 30 days."] };
   }
 }
-export const supportSender = (send: SendAnEmail, siteUrl: string): SendSupportMessage => (message) => send(supportEmail(message, siteUrl));
-
-const changes: Record<string, string> = {
-  schedule: "The flight times have changed.", itinerary: "The flights in your booking have changed.", airport: "An airport has changed.",
-  "flight-number": "A flight number has changed.", room: "The room has changed.", inclusion: "What is included in your stay has changed.",
-  policy: "The cancellation terms have changed.", relocation: "The hotel has changed.", status: "The status of your booking has changed.",
-};
-
-export function bookingChangeEmail(to: string, message: BookingChangeMessage, booked: string | null): Email {
-  const { product, flags, diff } = message.payload as { product: "Hotel" | "Flight"; flags: string[]; diff: Difference[] };
-  const isCancelled = diff.some(({ path, newValue }) => path === "status" && newValue === "Cancelled");
-  const what = flags.flatMap((flag) => changes[flag] ?? []);
+const total = (items: { count: number }[]) => items.reduce((sum, { count }) => sum + count, 0);
+const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
+const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);
+/** Says what is new for staff, never who it is about. */
+export function staffAlertEmail({ requests, problems }: StaffAlert, staffUrl: string): Email {
+  const [requestCount, problemCount] = [total(requests), total(problems)];
+  const subject = [
+    ...(requestCount > 0 ? [newOf(requestCount, "support request")] : []), ...(problemCount > 0 ? [newOf(problemCount, "problem case")] : []),
+  ].join(" and ");
+  const path = problemCount === 0 ? "/staff/support" : requestCount === 0 ? "/staff/problem-cases" : "/";
   return {
-    to, subject: isCancelled ? "Your booking has been cancelled" : `Your ${product === "Hotel" ? "stay" : "flight"} has changed`,
-    paragraphs: [
-      ...(booked ? [`You booked: ${booked}`] : []),
-      ...(isCancelled ? [] : what.length > 0 ? what : ["Some details of your booking have changed."]),
-      "Sign in to Ready To Go Travel to see your booking or ask for help.",
+    to: contact, subject, paragraphs: [],
+    facts: [
+      ...(requestCount > 0 ? [{ label: "Support requests",
+        value: requests.map(({ category, isUrgent, count }) => counted(`${words(category)}${isUrgent ? " (urgent)" : ""}`, count)) }] : []),
+      ...(problemCount > 0 ? [{ label: "Problem cases", value: problems.map(({ reason, count }) => counted(words(reason), count)) }] : []),
     ],
+    button: { label: "Open the staff site", url: staffUrl + path },
   };
 }
+export const alertSender = (send: SendAnEmail, staffUrl: string): SendStaffAlert => (alert) => send(staffAlertEmail(alert, staffUrl));
 
-/** Customers are written to at the address they sign in with. */
-export const bookingChangeSender = (send: SendAnEmail, db: Db): SendBookingChange => async (message) => {
-  const account = await db.one<{ email: string }>(
-    `select u.email from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
-  if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
-  const booked = await db.one<{ detail: string }>(
-    `select r.product_detail as detail
-       from booking.component_bookings c
-       join booking.checkout_revisions v on v.checkout_session_id = c.checkout_session_id
-       join booking.checkout_revision_components r on r.checkout_revision_id = v.id and r.offer_id = c.offer_id
-      where c.id = $1 order by v.number desc limit 1`, [message.componentBookingId]);
-  return send(bookingChangeEmail(account.email, message, booked?.detail ?? null));
-};
+export const supportSender = (send: SendAnEmail, siteUrl: string): SendSupportMessage => (message) => send(supportEmail(message, siteUrl));

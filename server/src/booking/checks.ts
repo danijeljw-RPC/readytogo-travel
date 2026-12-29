@@ -4,12 +4,13 @@ import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
 import { parseBinding } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { openCase } from "./cases.ts";
-import { enqueueBookingChange } from "./change-messages.ts";
-import { applyRetrievedStatus, type Component, type Product } from "./checkout.ts";
+import { isCustomersOwn, readCancellation } from "./cancellations.ts";
+import { applyRetrievedStatus, type Component, type Product, recordCancellation } from "./checkout.ts";
+import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import type { BookingServices } from "./payment.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { loadCheckouts, saveCheckout } from "./store.ts";
-import { canonicalSnapshot, canonicalVersion, describeChange, snapshotHash } from "./versions.ts";
+import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf } from "./versions.ts";
 
 // Asks suppliers how our bookings stand, on a schedule and whenever something suggests a change.
 // A webhook only triggers a check: what is stored always comes from the supplier's own answer.
@@ -21,7 +22,7 @@ interface Work {
   id: string; component_booking_id: string; attempts: number; consecutive_failures: number; source: string; correlation_id: string;
 }
 type Outcome = "Succeeded" | "IgnoredStale" | "Retrying" | "Failed";
-interface Previous { id: string; canonical_snapshot_json: string; effective_at: Date | null }
+interface Previous { id: string; canonical_snapshot_json: string; metadata_json: string; effective_at: Date | null }
 
 export async function checkBookings(services: BookingServices, limit = 25): Promise<void> {
   for (let count = 0; count < limit; count++) {
@@ -87,7 +88,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     const [checkout] = await loadCheckouts(tx, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1", [componentId]);
     const component = checkout!.components.find((item) => item.id === componentId)!;
     const previous = await tx.one<Previous>(
-      `select id, canonical_snapshot_json, effective_at from booking.booking_versions
+      `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
     const now = services.now();
     if (isStale(state, component, previous?.effective_at ?? null)) {
@@ -103,7 +104,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       component.currentCanonicalHash = hash;
       component.currentVersionNumber += 1;
     }
-    applyRetrievedStatus(checkout!, component, state.status, now);
+    const before = component.status;
+    const isOwnCancellation = state.status === "Cancelled" && isCustomersOwn(await readCancellation(tx, componentId), now);
+    if (isOwnCancellation) recordCancellation(checkout!, component, now);
+    else applyRetrievedStatus(checkout!, component, state.status, now);
     await saveCheckout(tx, checkout!);
 
     if (isChanged) {
@@ -111,6 +115,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       const change = describeChange(previous?.canonical_snapshot_json ?? null, snapshot);
       const metadata = {
         status: state.status, flightSegmentCount: state.flightSegments.length, hasHotel: state.hotel !== null, hasMeaningfulChange: change.flags.length > 0,
+        trip: tripOf(state),
       };
       await tx.run(
         `insert into booking.booking_versions
@@ -120,18 +125,24 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         [versionId, componentId, component.currentVersionNumber, now, state.supplierObservedAt, work.source, canonicalVersion, snapshot, hash,
           JSON.stringify(metadata), JSON.stringify(change.flags), JSON.stringify(change.diff), change.severity, work.correlation_id,
           component.nextDepartureAt]);
-      if (previous && change.tellCustomer) {
-        await enqueueBookingChange(tx, now, checkout!, componentId, versionId, change.severity, {
-          componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous.id, versionId,
-          flags: change.flags, diff: change.diff,
+      // The first description of a booking changes nothing, unless it says the booking is gone.
+      const hasStopped = isStopped(component.status) && !isStopped(before);
+      const statusDiff: Difference[] = [{ path: "status", changeType: "replaced", oldValue: before, newValue: state.status }];
+      if (!isOwnCancellation && isBooked(before) && (previous ? change.tellCustomer : hasStopped)) {
+        await enqueueBookingChange(tx, now, checkout!, componentId, versionId, previous ? change.severity : "TravelBlocking", {
+          componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous?.id ?? null, versionId,
+          flags: previous ? change.flags : ["status"], diff: previous ? change.diff : statusDiff,
+          before: previous ? (JSON.parse(previous.metadata_json) as { trip?: Trip }).trip ?? null : null, after: tripOf(state),
         });
-        if (change.severity === "TravelBlocking" && checkout!.status !== "Cancelled") {
-          await openCase(tx, now, {
-            scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
-          });
-        }
+      }
+      if (!isOwnCancellation && checkout!.status !== "Cancelled" && (hasStopped || (previous && change.severity === "TravelBlocking"))) {
+        await openCase(tx, now, {
+          scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
+        });
       }
     }
+    if (isBooked(component.status)) await scheduleReminder(tx, now, checkout!, componentId, tripOf(state));
+    if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
     await finish(tx, "Succeeded", null, nextCheck(component, now));
   });
 }

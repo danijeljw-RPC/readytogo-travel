@@ -1,3 +1,4 @@
+import { enqueueAccountClosed } from "../booking/customer-messages.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
@@ -84,16 +85,16 @@ export const consumerRoutes = new Hono<AppEnv>()
   })
   .post("/me/close", async (c) => {
     const { db, now } = c.get("services");
-    // Closing twice is fine and keeps the first closing time.
-    const known = await db.one(
-      `update consumer.customers
-          set updated_at = case when status = 'Closed' then updated_at else $2 end,
-              closed_at = case when status = 'Closed' then closed_at else $2 end,
-              status = 'Closed'
-        where subject = $1 returning id`,
-      [signedIn(c).subject, now()],
-    );
-    if (!known) throw profileNotFound();
+    const { subject } = signedIn(c);
+    await db.transaction(async (tx) => {
+      const at = now();
+      const closed = await tx.one<{ id: string; locale: string }>(
+        `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2
+          where subject = $1 and status <> 'Closed' returning id, preferred_locale as locale`, [subject, at]);
+      if (closed) await enqueueAccountClosed(tx, at, closed.id, closed.locale);
+      // Closing twice is fine and keeps the first closing time.
+      else if (!(await tx.one("select id from consumer.customers where subject = $1", [subject]))) throw profileNotFound();
+    });
     return c.body(null, 204);
   })
 

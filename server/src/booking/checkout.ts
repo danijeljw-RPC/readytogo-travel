@@ -89,6 +89,20 @@ export interface RecoveryCase {
   reason: string;
   createdAt: string;
 }
+/** What a customer is owed for a booking that stopped after they paid. */
+export interface Refund {
+  id: string;
+  componentBookingId: string;
+  /** Null while the supplier has not said. */
+  amount: number | null;
+  fee: number | null;
+  currency: string;
+  isEstimate: boolean;
+  createdAt: string;
+  paidAmount: number | null;
+  paidBy: string | null;
+  paidAt: string | null;
+}
 export interface Checkout {
   id: string;
   customerId: string;
@@ -107,6 +121,7 @@ export interface Checkout {
   /** Oldest first. */
   payments: Payment[];
   recoveryCases: RecoveryCase[];
+  refunds: Refund[];
 }
 
 /** What a supplier says about a payment. */
@@ -131,6 +146,8 @@ const byProduct = (a: { product: Product }, b: { product: Product }) => productO
 export const currentRevision = (checkout: Checkout): Revision => checkout.revisions.reduce((a, b) => (b.number > a.number ? b : a));
 export const lastPayment = (checkout: Checkout): Payment | undefined => checkout.payments.at(-1);
 export const isPaid = (payment: Payment | undefined): boolean => payment?.status === "Authorised" || payment?.status === "Captured";
+/** Whether we hold the customer's money, including any we have to give back. */
+export const hasPaid = (payment: Payment | undefined): boolean => isPaid(payment) || payment?.status === "RefundRequired";
 
 export function createCheckout(
   owner: { customerId: string; tripId: string; locale: string },
@@ -157,7 +174,7 @@ export function createCheckout(
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
         currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
       })),
-      payments: [], recoveryCases: [],
+      payments: [], recoveryCases: [], refunds: [],
     },
   };
 }
@@ -313,6 +330,45 @@ export function applyRetrievedStatus(checkout: Checkout, component: Component, s
 export function recordCancellation(checkout: Checkout, component: Component, now: Date): void {
   move(component, "Cancelled", now);
   move(checkout, checkout.components.every((item) => item.status === "Cancelled") ? "Cancelled" : checkout.status, now);
+}
+
+/** One refund for each booking. What is owed can change until it is paid. */
+export function oweRefund(
+  checkout: Checkout, componentBookingId: string, owed: Pick<Refund, "amount" | "fee" | "currency" | "isEstimate">, now: Date,
+): void {
+  const known = refundOf(checkout, componentBookingId);
+  if (known?.paidAt) return;
+  if (known) Object.assign(known, owed);
+  else {
+    checkout.refunds.push({
+      id: uuidv7(now), componentBookingId, ...owed, createdAt: now.toISOString(), paidAmount: null, paidBy: null, paidAt: null,
+    });
+  }
+}
+export const refundOf = (checkout: Checkout, componentBookingId: string): Refund | undefined =>
+  checkout.refunds.find((refund) => refund.componentBookingId === componentBookingId);
+
+/** Records money already sent back. It never moves any. */
+export function recordRefundPaid(checkout: Checkout, componentBookingId: string, amount: number, paidBy: string, now: Date): string | null {
+  const refund = refundOf(checkout, componentBookingId);
+  if (!refund || refund.amount === 0) return "refund_not_owed";
+  if (refund.paidAt) return "refund_already_paid";
+  const { components, transactionCurrency } = currentRevision(checkout);
+  const { offerId } = checkout.components.find((item) => item.id === componentBookingId)!;
+  const charged = components.find((item) => item.offerId === offerId)?.minimumTotal ?? 0;
+  const isTooMuch = refund.currency === transactionCurrency && toCents(amount) > toCents(charged);
+  if (!(amount > 0) || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
+  Object.assign(refund, { paidAmount: amount, paidBy, paidAt: now.toISOString() });
+  move(checkout, checkout.status, now);
+  return null;
+}
+
+/** A payment as people see it, with what has gone back to the customer. */
+export function refundedPayment(checkout: Checkout, payment: Payment): { status: PaymentStatus | "PartlyRefunded" | "Refunded"; refundedAmount: number } {
+  const cents = payment !== lastPayment(checkout) ? 0
+    : checkout.refunds.reduce((sum, refund) => sum + (refund.currency === payment.currency ? toCents(refund.paidAmount ?? 0) : 0), 0);
+  const status = cents === 0 ? payment.status : cents >= toCents(payment.amount) ? "Refunded" : "PartlyRefunded";
+  return { status, refundedAmount: fromCents(cents) };
 }
 
 /** Opens a problem case for staff, once per reason. A confirmed booking stays confirmed. */

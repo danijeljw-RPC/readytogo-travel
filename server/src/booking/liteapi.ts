@@ -95,7 +95,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
           paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation), currency,
-          terms: hotelTerms(rates.length > 0 && refundable, freeUntil, board, payAtProperty, currency),
+          terms: hotelTerms(rates.length > 0 && refundable, freeUntil, offer.timeZone ?? null, board, payAtProperty, currency),
         };
       }
       const operation = "flight prebook";

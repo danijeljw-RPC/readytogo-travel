@@ -8,9 +8,11 @@
     "types": "wrangler types --strict-vars=false",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "migrate": "node db/migrate.ts"
+    "migrate": "node db/migrate.ts",
+    "emails": "node scripts/email-previews.ts"
   },
   "dependencies": {
+    "@photostructure/tz-lookup": "^11.8.0",
     "better-auth": "^1.7.32",
     "hono": "^5.0.6",
     "kysely": "^0.29.10",

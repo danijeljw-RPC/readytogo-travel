@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { withOffset } from "../src/lib/dates.ts";
+import { localTime, withOffset } from "../src/lib/dates.ts";
 import { capabilitiesFor } from "../src/search/capabilities.ts";
 import { findOffer, offerRevision, offerTermsHash, resolveOffer } from "../src/search/offers.ts";
 import { supplierPrice } from "../src/search/price.ts";
@@ -56,9 +56,19 @@ describe("search rules", () => {
     expect(withOffset("2027-02-11T21:45:00", null)).toBeNull();
   });
 
-  it("words hotel terms", () => {
-    expect(hotelTerms(true, new Date("2027-02-09T13:00:00Z"), "Breakfast", 12.5, "AUD"))
-      .toBe("Breakfast. Free cancellation until 9 Feb 2027 13:00 UTC. AUD 12.50 is payable at the property.");
+  it("turns a moment into the local time somewhere, across daylight saving, and never guesses", () => {
+    expect(localTime(new Date("2027-02-09T13:00:00Z"), "Australia/Melbourne")).toBe("2027-02-10T00:00:00");
+    expect(localTime(new Date("2027-07-09T13:00:00Z"), "Australia/Melbourne")).toBe("2027-07-09T23:00:00");
+    expect(localTime(new Date("2027-02-09T03:00:00Z"), "America/New_York")).toBe("2027-02-08T22:00:00");
+    expect(localTime(new Date("2027-02-09T13:00:00Z"), "Nowhere/Known")).toBeNull();
+    expect(localTime(new Date("2027-02-09T13:00:00Z"), null)).toBeNull();
+  });
+
+  it("words hotel terms in the hotel's own time, or in UTC when that is unknown", () => {
+    const terms = (timeZone: string | null) => hotelTerms(true, new Date("2027-02-09T13:00:00Z"), timeZone, "Breakfast", 12.5, "AUD");
+    expect(terms("Australia/Melbourne"))
+      .toBe("Breakfast. Free cancellation until 10 Feb 2027 00:00 local time at the hotel. AUD 12.50 is payable at the property.");
+    expect(terms(null)).toBe("Breakfast. Free cancellation until 9 Feb 2027 13:00 UTC. AUD 12.50 is payable at the property.");
   });
 
   it("keeps production off and refuses live supplier keys", () => {
@@ -113,6 +123,20 @@ describe("search API", () => {
     rate.retailRate.taxesAndFees[1].currency = "USD";
     supplier.reply("POST /v3.0/hotels/rates", rates);
     expect((await client.send("POST", "/search/hotels", hotels)).body.offers).toEqual([]);
+  });
+
+  it.each([
+    [{ latitude: -37.8245, longitude: 144.9529 }, "10 Feb 2027 00:00 local time at the hotel"],
+    [{}, "9 Feb 2027 13:00 UTC"], [{ latitude: 0, longitude: 0 }, "9 Feb 2027 13:00 UTC"], [{ latitude: 999, longitude: 144 }, "9 Feb 2027 13:00 UTC"],
+  ])("gives the free cancellation deadline for a hotel at %j", async (position, expected) => {
+    const { client, supplier } = setup();
+    const rates = JSON.parse(recording("hotel-rates"));
+    Object.assign(rates.hotels[0], position);
+    rates.data[0].roomTypes[0].rates[0].cancellationPolicies = { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: "2027-02-09 13:00:00" }] };
+    supplier.reply("POST /v3.0/hotels/rates", rates);
+    const [offer] = (await client.send("POST", "/search/hotels", hotels)).body.offers;
+    expect(offer.freeCancellationUntil).toBe("2027-02-09T13:00:00.000Z");
+    expect((await findOffer(database.db, offer.offerId))!.productDetail).toContain(`Free cancellation until ${expected}.`);
   });
 
   it("prefers the customer's own country and splits people between rooms", async () => {

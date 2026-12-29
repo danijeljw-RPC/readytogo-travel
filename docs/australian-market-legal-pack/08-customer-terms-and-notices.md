@@ -18,7 +18,7 @@ owners:
 | --- | --- |
 | Website/app Terms of Use | Account, acceptable use, intellectual property, platform availability and general rules. |
 | Booking Terms and Conditions | Contracting role, supplier terms, pricing, confirmation, changes, cancellations, refunds, fees and servicing. |
-| Privacy Policy | APP 1 policy and broader privacy transparency. |
+| [Privacy Policy (draft)](12-privacy-policy.md) | APP 1 policy and broader privacy transparency; pending approval. |
 | Collection Notices | Contextual APP 5 notices for account, traveller, booking, payment, minors and sensitive data. |
 | Cookie/Analytics Notice | Cookies, analytics, session replay, preferences and controls. |
 | Payment and Refund Notice | Merchant, descriptor, payment state, booking failure, refunds, disputes and chargebacks. |

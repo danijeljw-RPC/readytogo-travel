@@ -97,12 +97,12 @@ describe("sign-in", () => {
 
   it("limits the codes sent to one address, however the request is written", async () => {
     isAllowed = (limit) => limit !== "EMAIL_CODE";
-    for (const path of ["email-otp/request-password-reset", "email-otp/send-verification-otp"]) {
+    for (const path of ["email-otp/request-password-reset", "email-otp/send-verification-otp", "sign-up/email"]) {
       expect((await post(path, { email: "TRAVELLER@example.com", type: "email-verification" })).status).toBe(429);
       expect((await post(path, { email }, { type: "application/x-www-form-urlencoded" })).status).toBe(415);
       expect((await post(path, { email: [email] })).status).toBe(400);
     }
-    expect(limits.filter(([limit]) => limit === "EMAIL_CODE")).toEqual([["EMAIL_CODE", email], ["EMAIL_CODE", email]]);
+    expect(limits.filter(([limit]) => limit === "EMAIL_CODE")).toEqual([["EMAIL_CODE", email], ["EMAIL_CODE", email], ["EMAIL_CODE", email]]);
     isAllowed = () => false;
     expect((await signIn()).status).toBe(429);
   });
@@ -114,5 +114,31 @@ describe("sign-in", () => {
     expect(mail.emails).toMatchObject([{ to: "new@example.com", subject: "Confirm your email address" }]);
     expect((await post("email-otp/verify-email", { email: "new@example.com", otp: mail.emails[0]!.code })).status).toBe(200);
     expect((await signIn(password, "new@example.com")).status).toBe(200);
+  });
+
+  it("sends no code for an account that somebody else may have started", async () => {
+    await database.db.run(`update auth."user" set "emailVerified" = false`);
+    await post("sign-up/email", { email, password: "another long password", name: "Again" }, { allowSignUp: true });
+    expect(mail.emails).toMatchObject([{ to: email, subject: "You already have an account" }]);
+    // Resetting the password confirms the address too.
+    await post("email-otp/request-password-reset", { email });
+    expect((await post("email-otp/reset-password", { email, otp: mail.emails[1]!.code, password: "another long password" })).status).toBe(200);
+    expect((await signIn("another long password")).status).toBe(200);
+  });
+
+  it("tells only the owner when someone signs up with an address that has an account", async () => {
+    const signUp = (address: string) => post("sign-up/email", { email: address, password: "another long password", name: "Again" }, { allowSignUp: true });
+    const [again, fresh] = [await signUp("Traveller@Example.com"), await signUp("new@example.com")];
+    const shape = async (response: Response) => {
+      const { token, user } = await response.json() as { token: unknown; user: Record<string, unknown> };
+      return { status: response.status, token, fields: Object.keys(user).sort(), headers: [...response.headers.keys()].sort() };
+    };
+    expect(await shape(again)).toEqual(await shape(fresh));
+    expect(mail.emails).toMatchObject([
+      { to: email, subject: "You already have an account" }, { to: "new@example.com", subject: "Confirm your email address" },
+    ]);
+    // The account is as it was.
+    expect((await signIn()).status).toBe(200);
+    expect((await signIn("another long password")).status).toBe(401);
   });
 });

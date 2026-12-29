@@ -59,6 +59,20 @@ describe("paying and booking", () => {
     expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: false, reasonCode: "booking_not_cancellable" });
   });
 
+  it("words the deadline the same way at search and at the final check, so the offer has not changed", async () => {
+    const app = start();
+    const policies = { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: "2027-02-09 13:00:00", amount: 734.81 }] };
+    const [rates, prebook] = [JSON.parse(recording("hotel-rates")), JSON.parse(recording("hotel-prebook"))];
+    Object.assign(rates.hotels[0], { latitude: -37.8245, longitude: 144.9529 });
+    rates.data[0].roomTypes[0].rates[0].cancellationPolicies = policies;
+    prebook.data.roomTypes[0].rates[0].cancellationPolicies = policies;
+    app.supplier.reply("POST /v3.0/hotels/rates", rates);
+    app.supplier.reply("POST /v3.0/rates/prebook", prebook);
+    const checkout = await app.acceptOffer(true);
+    expect((await app.get(checkout)).currentRevision.components[0].productDetail).toContain("10 Feb 2027 00:00 local time at the hotel");
+    expect(await app.openPayment(checkout)).toMatch(/^\//);
+  });
+
   it("refunds what the hotel's policy allows today", async () => {
     const app = start();
     const checkout = await app.acceptOffer(true);

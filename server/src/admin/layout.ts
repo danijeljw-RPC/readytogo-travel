@@ -50,7 +50,7 @@ ${main}
 
 /** "BookingPending" and "supplier_declined_booking" both become plain words. */
 export function words(code: string | null): string {
-  const text = (code ?? "").replace(/[_-]+/g, " ").replace(/([^ ])([A-Z])/g, "$1 $2").trim().toLowerCase();
+  const text = (code ?? "").replace(/[_-]+/g, " ").replace(/([^ ])([A-Z])/g, "$1 $2").replace(/([a-z])(\d)/g, "$1 $2").trim().toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -63,7 +63,7 @@ export function time(value: Date | string): string {
 }
 
 const tones: Record<string, string> = {
-  Completed: "good", Confirmed: "good", Captured: "good", Closed: "good",
+  Completed: "good", Confirmed: "good", Captured: "good", Closed: "good", Refunded: "good", PartlyRefunded: "good",
   Failed: "bad", RequiresSupport: "bad", OutcomeUnknown: "bad", Urgent: "bad", HasAProblem: "bad",
   BookingPending: "wait", PaymentPending: "wait", RefundRequired: "wait", Authorised: "wait", Processing: "wait", WaitingOnSupport: "wait", Active: "wait",
 };
