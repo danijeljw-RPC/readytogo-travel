@@ -345,5 +345,19 @@
   "clear": "Clear",
   "change": "Change",
   "saved": "Saved",
-  "saveToAccount": "Save to my account"
+  "saveToAccount": "Save to my account",
+  "archivedRequests": "Archived ({count})",
+  "@archivedRequests": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "currentRequests": "Current requests",
+  "archive": "Archive",
+  "restore": "Restore",
+  "closeRequest": "Close request",
+  "howDidWeDo": "How did we do?",
+  "stillNeedHelp": "Still need help?"
 }

@@ -202,8 +202,9 @@ class CancellationQuote {
 
 class Message {
   Message.fromJson(Json json)
-      : body = json['body'] as String, isOurs = json['authorType'] == 'Support', isFromSystem = json['authorType'] == 'System', at = _moment(json['createdAt'])!;
+      : id = json['id'] as String, body = json['body'] as String, isOurs = json['authorType'] == 'Support', isFromSystem = json['authorType'] == 'System', at = _moment(json['createdAt'])!;
 
+  final String id;
   final String body;
   final bool isOurs;
   final bool isFromSystem;
@@ -213,6 +214,8 @@ class Message {
 class HelpRequest {
   HelpRequest.fromJson(Json json)
       : id = json['id'] as String, category = json['category'] as String, status = json['status'] as String, updated = _moment(json['updatedAt'])!,
+        latest = json['latestMessage'] as String? ?? '', rating = json['rating'] as int?, isArchived = json['archivedAt'] != null,
+        bookingId = json['bookingReference'] as String?,
         messages = [for (final message in json['messages'] as List? ?? const []) Message.fromJson(message as Json)];
 
   final String id;
@@ -220,6 +223,12 @@ class HelpRequest {
   final String status;
   final DateTime updated;
   final List<Message> messages;
+
+  /// The start of the newest message. Only the list has it.
+  final String latest;
+  final int? rating;
+  final bool isArchived;
+  final String? bookingId;
 }
 
 extension BookingApi on Api {
@@ -282,6 +291,10 @@ extension BookingApi on Api {
       HelpRequest.fromJson(await post('v1/support/tickets', {
         'contactName': name, 'category': category, 'message': message, 'bookingReference': bookingId,
       }) as Json);
+  /// [action] is close, archive or restore.
+  Future<HelpRequest> changeRequest(String id, String action) async => HelpRequest.fromJson(await post('v1/support/tickets/$id/$action') as Json);
+  Future<HelpRequest> rateRequest(String id, int stars) async =>
+      HelpRequest.fromJson(await put('v1/support/tickets/$id/rating', {'stars': stars}) as Json);
   Future<HelpRequest> addMessage(String id, String message) async =>
       HelpRequest.fromJson(await post('v1/support/tickets/$id/messages', {'body': message}) as Json);
 }

@@ -226,5 +226,12 @@
   "clear": "清除",
   "change": "更改",
   "saved": "已保存",
-  "saveToAccount": "保存到我的账户"
+  "saveToAccount": "保存到我的账户",
+  "archivedRequests": "已归档（{count}）",
+  "currentRequests": "当前请求",
+  "archive": "归档",
+  "restore": "恢复",
+  "closeRequest": "关闭请求",
+  "howDidWeDo": "您对我们的服务满意吗？",
+  "stillNeedHelp": "还需要帮助吗？"
 }

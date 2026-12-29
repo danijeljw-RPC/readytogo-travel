@@ -226,5 +226,12 @@
   "clear": "مسح",
   "change": "تغيير",
   "saved": "تم الحفظ",
-  "saveToAccount": "حفظ في حسابي"
+  "saveToAccount": "حفظ في حسابي",
+  "archivedRequests": "المؤرشفة ({count})",
+  "currentRequests": "الطلبات الحالية",
+  "archive": "أرشفة",
+  "restore": "استعادة",
+  "closeRequest": "إغلاق الطلب",
+  "howDidWeDo": "كيف كانت خدمتنا؟",
+  "stillNeedHelp": "هل ما زلت بحاجة إلى المساعدة؟"
 }

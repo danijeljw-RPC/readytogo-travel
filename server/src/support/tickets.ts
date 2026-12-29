@@ -12,10 +12,12 @@ export const isUrgent = (category: Category) => category !== "General" && catego
 export type Author = "Customer" | "Guest" | "Support" | "System";
 interface TicketRow {
   id: string; customerSubject: string | null; contactName: string; contactEmail: string; category: Category; bookingReference: string | null;
+  rating: number | null; archivedAt: Date | null;
   status: "New" | "WaitingOnSupport" | "WaitingOnCustomer" | "Closed"; createdAt: Date; updatedAt: Date; closedAt: Date | null;
 }
 const columns = `id, customer_subject as "customerSubject", contact_name as "contactName", contact_email as "contactEmail", category,
-  booking_reference as "bookingReference", status, created_at as "createdAt", updated_at as "updatedAt", closed_at as "closedAt"`;
+  booking_reference as "bookingReference", status, created_at as "createdAt", updated_at as "updatedAt", closed_at as "closedAt",
+  rating, archived_at as "archivedAt"`;
 
 /** Finds a ticket, or only one that belongs to the given customer. */
 export const findTicket = (db: Db, id: string, customerSubject: string | null = null) => db.one<TicketRow>(
@@ -33,9 +35,13 @@ export async function ticketResponse(db: Db, id: string) {
   return { ...visible, isUrgent: isUrgent(visible.category), messages, attachments: [] };
 }
 
-export const listTickets = async (db: Db, customerSubject: string | null = null) => (await db.query<Pick<TicketRow, "id" | "category" | "status" | "updatedAt">>(
-  `select id, category, status, updated_at as "updatedAt" from support.support_tickets
-    where $1::text is null or customer_subject = $1 order by support_tickets.updated_at desc, id desc`, [customerSubject]))
+type ListedTicket = Pick<TicketRow, "id" | "category" | "status" | "updatedAt" | "rating" | "archivedAt"> & { latestMessage: string };
+export const listTickets = async (db: Db, customerSubject: string | null = null) => (await db.query<ListedTicket>(
+  `select t.id, t.category, t.status, t.updated_at as "updatedAt", t.rating, t.archived_at as "archivedAt",
+          coalesce(left(regexp_replace(trim(m.body), '\\s+', ' ', 'g'), 160), '') as "latestMessage"
+     from support.support_tickets t left join lateral (
+       select body from support.support_ticket_messages where ticket_id = t.id and author_type <> 'System' order by sequence_number desc limit 1) m on true
+    where $1::text is null or t.customer_subject = $1 order by t.updated_at desc, t.id desc`, [customerSubject]))
   .map((ticket) => ({ ...ticket, isUrgent: isUrgent(ticket.category) }));
 
 /** Adds a message to a ticket that the caller's transaction has just created or locked. */
@@ -74,7 +80,7 @@ const change = <T>(db: Db, ticketId: string, action: (tx: Db, ticket: TicketRow)
 });
 const setStatus = (db: Db, now: Date, ticketId: string, status: TicketRow["status"], closedAt: Date | null) => db.run(
   `update support.support_tickets
-      set status = $2, closed_at = $3, updated_at = greatest($4, updated_at + interval '1 millisecond') where id = $1`,
+      set status = $2, closed_at = $3, rating = null, archived_at = null, updated_at = greatest($4, updated_at + interval '1 millisecond') where id = $1`,
   [ticketId, status, closedAt, now]);
 
 /** Returns false when support replies to a closed ticket. A customer's or guest's reply reopens it. */
@@ -90,9 +96,18 @@ export const reply = (
   return true;
 });
 
-export const closeTicket = (db: Db, now: Date, ticketId: string, staffSubject: string): Promise<void> => change(db, ticketId, async (tx, ticket) => {
+export const closeTicket = (
+  db: Db, now: Date, ticketId: string, subject: string, by: "support" | "customer" = "support",
+): Promise<void> => change(db, ticketId, async (tx, ticket) => {
   if (ticket.status === "Closed") return;
-  const messageId = await append(tx, now, ticketId, "System", staffSubject, "Ticket closed by support.");
+  const messageId = await append(tx, now, ticketId, "System", subject, `Ticket closed by ${by}.`);
   await setStatus(tx, now, ticketId, "Closed", now);
-  await enqueueMessage(tx, now, ticket, messageId, "SupportTicketClosed");
+  // Customers know when they closed it themselves.
+  if (by === "support") await enqueueMessage(tx, now, ticket, messageId, "SupportTicketClosed");
 });
+
+/** Both return false while the ticket is open. Neither counts as an update to it. */
+export const rateTicket = async (db: Db, ticketId: string, stars: number): Promise<boolean> =>
+  (await db.run("update support.support_tickets set rating = $2 where id = $1 and status = 'Closed'", [ticketId, stars])) > 0;
+export const archiveTicket = async (db: Db, ticketId: string, at: Date | null): Promise<boolean> =>
+  (await db.run("update support.support_tickets set archived_at = $2 where id = $1 and status = 'Closed'", [ticketId, at])) > 0;

@@ -44,6 +44,10 @@ main > * { min-width: 0; }
 .lookup { padding: 1.25rem; border: var(--line) solid var(--outline); border-radius: var(--radius-m); background: var(--sky-light); }
 .lookup > div { display: flex; gap: .75rem; }
 .lookup input { flex: 1; min-width: 0; }
+.views { display: flex; flex-wrap: wrap; gap: .75rem; }
+.views a { padding: .55rem 1.1rem; border: 2px solid var(--outline); border-radius: var(--radius-m); color: var(--ink); text-decoration: none; }
+.views a:hover { background: var(--sky-pale); }
+.views a[aria-current] { background: var(--sky-light); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
 .tiles a { padding: 1.25rem; border: var(--line) solid var(--outline); border-radius: var(--radius-m); color: var(--ink); font-size: 1.25rem; text-decoration: none; }
 .tiles a:hover { background: var(--sky-pale); }

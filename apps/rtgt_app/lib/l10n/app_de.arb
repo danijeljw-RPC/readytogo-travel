@@ -226,5 +226,12 @@
   "clear": "Löschen",
   "change": "Ändern",
   "saved": "Gespeichert",
-  "saveToAccount": "In meinem Konto speichern"
+  "saveToAccount": "In meinem Konto speichern",
+  "archivedRequests": "Archiviert ({count})",
+  "currentRequests": "Aktuelle Anfragen",
+  "archive": "Archivieren",
+  "restore": "Wiederherstellen",
+  "closeRequest": "Anfrage schließen",
+  "howDidWeDo": "Wie waren wir?",
+  "stillNeedHelp": "Brauchst du noch Hilfe?"
 }

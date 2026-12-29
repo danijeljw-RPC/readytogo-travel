@@ -28,12 +28,25 @@
     element.textContent = text;
     return element;
   };
+  // An address is only a link when what it shows is where it leads.
+  const withLinks = (element) => {
+    const parts = element.textContent.split(/(\bhttps?:\/\/[\x21-\x7e]+)/i);
+    element.replaceChildren(...parts.flatMap((part, index) => {
+      const address = part.replace(/[.,;:!?]+$/, "");
+      const host = /^https?:\/\/([^/?#:]*)/i.exec(address);
+      if (index % 2 === 0 || !URL.canParse(address) || host[1].toLowerCase() !== new URL(address).hostname || new URL(address).username) return [part];
+      const link = document.createElement("a");
+      Object.assign(link, { href: address, textContent: address, target: "_blank", rel: "noopener noreferrer nofollow" });
+      return [link, part.slice(address.length)];
+    }));
+    return element;
+  };
   const show = (ticket) => {
     $("status").textContent = statuses[ticket.status];
     $("messages").replaceChildren(...ticket.messages.map((message) => {
       const article = document.createElement("article");
       article.className = message.authorType.toLowerCase();
-      article.append(paragraph("meta", names[message.authorType] + ", " + time.format(new Date(message.createdAt))), paragraph("body", message.body));
+      article.append(paragraph("meta", names[message.authorType] + ", " + time.format(new Date(message.createdAt))), withLinks(paragraph("body", message.body)));
       return article;
     }));
     $("ticket").hidden = false;

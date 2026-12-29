@@ -9,8 +9,10 @@ import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/language.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
+import 'package:rtgt_app/screens/help.dart';
 import 'package:rtgt_app/screens/search.dart';
 import 'package:rtgt_app/session.dart';
+import 'package:rtgt_app/theme.dart';
 import 'package:rtgt_app/widgets.dart';
 
 import 'fake_api.dart';
@@ -23,6 +25,7 @@ void main() {
   });
 
   final opened = <Uri>[];
+  final links = <Uri>[];
   const phone = Size(360, 740);
   const desktop = Size(1280, 800);
 
@@ -31,7 +34,7 @@ void main() {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add, openPage: (page) async => opened.add(page));
+    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add, openPage: (page) async => opened.add(page), openLink: (link) async => links.add(link));
     await tester.pumpWidget(RtgtApp(session: session, initialLocation: at));
     await tester.pumpAndSettle();
     return session;
@@ -449,7 +452,7 @@ void main() {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'BookingPending'));
       tester.view..physicalSize = phone..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), openPage: (_) async {});
+      final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), openPage: (_) async {}, openLink: (_) async {});
       await tester.pumpWidget(RtgtApp(session: session, initialLocation: '/bookings/b1'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -491,13 +494,75 @@ void main() {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
       await open(tester, api, at: '/bookings/b1');
       await press(tester, 'Get help');
+      await tester.pumpAndSettle();
+      expect(find.text('Harbour Hotel'), findsOneWidget);
       await type(tester, {'Message': 'Late arrival'});
       await press(tester, 'Send');
       expect(api.sent['POST v1/support/tickets'], {'contactName': 'Sam Taylor', 'category': 'General', 'message': 'Late arrival', 'bookingReference': 'b1'});
+      expect(find.text('Harbour Hotel'), findsOneWidget);
       await type(tester, {'Message': 'After ten'});
       await press(tester, 'Send');
       expect(find.text('After ten'), findsOneWidget);
       expect(find.text('Late arrival'), findsOneWidget);
+    });
+  });
+
+  group('requests', () {
+    testWidgets('lists each request with its latest message, and marks the ones we answered', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.addAll([
+        FakeApi.ticket(id: 'h1', status: 'WaitingOnCustomer', latest: 'We have moved you'), FakeApi.ticket(id: 'h2', category: 'TravellerSafety', latest: 'Please hurry'),
+        FakeApi.ticket(id: 'h3', status: 'Closed', latest: 'Thank you', archivedAt: '2027-01-03T00:00:00Z'),
+      ]);
+      await open(tester, api, at: '/help');
+      expect(find.text('We have moved you'), findsOneWidget);
+      expect(find.text('Please hurry'), findsOneWidget);
+      expect(tester.widget<Tag>(find.widgetWithText(Tag, 'We have replied')).fill, Brand.sun);
+      expect(find.text('Thank you'), findsNothing);
+      await press(tester, 'Archived (1)');
+      expect(find.text('Thank you'), findsOneWidget);
+      expect(find.text('Please hurry'), findsNothing);
+      await press(tester, 'Current requests');
+      expect(find.text('Please hurry'), findsOneWidget);
+    });
+
+    testWidgets('puts each side of a conversation on its own side, with working links', (tester) async {
+      final ticket = FakeApi.ticket(latest: 'Can I check in late?');
+      (ticket['messages']! as List).add({'id': 'm2', 'authorType': 'Support', 'body': 'Yes. See https://example.com/late. Not https://bank.example@evil.example/', 'createdAt': '2027-01-02T01:00:00Z'});
+      await open(tester, FakeApi(isSignedIn: true)..tickets.add(ticket), at: '/help/h1');
+      double left(Pattern text) => tester.getTopLeft(find.textContaining(text)).dx;
+      expect(left('late?'), greaterThan(left('Yes.')));
+      links.clear();
+      await tester.tapOnText(find.textRange.ofSubstring('https://example.com/late'));
+      expect(links, [Uri.parse('https://example.com/late')]);
+      await tester.tapOnText(find.textRange.ofSubstring('evil.example'));
+      expect(links, hasLength(1));
+    });
+
+    testWidgets('can be closed, rated, put away and opened again', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket());
+      await open(tester, api, at: '/help/h1');
+      expect(find.text('How did we do?'), findsNothing);
+      await press(tester, 'Close request');
+      expect(find.text('How did we do?'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('4 stars'));
+      await tester.tap(find.byTooltip('4 stars'));
+      await tester.pumpAndSettle();
+      expect(api.sent['PUT v1/support/tickets/h1/rating'], {'stars': 4});
+      expect(find.byIcon(Icons.star), findsNWidgets(4));
+      await press(tester, 'Archive');
+      await press(tester, 'Restore');
+      expect(api.tickets.last['archivedAt'], isNull);
+      await type(tester, {'Still need help?': 'It happened again'});
+      await press(tester, 'Send');
+      expect(find.text('With our team'), findsOneWidget);
+      expect(find.text('How did we do?'), findsNothing);
+    });
+
+    test('link only to where they say they lead', () {
+      List<String> found(String text) => [for (final part in linkParts(text)) if (part.link != null) part.text];
+      expect(found('See https://example.com/a?b=1&c=2. And (http://example.com/x).'), ['https://example.com/a?b=1&c=2', 'http://example.com/x']);
+      expect(found('https://bank.example@evil.example/ https://b\u0430nk.example/ javascript:alert(1) https://'), isEmpty);
+      expect(linkParts('a https://example.com b').map((part) => part.text).join(), 'a https://example.com b');
     });
   });
 
@@ -529,8 +594,7 @@ void main() {
     });
 
     testWidgets('fits every page on a small phone in every language', (tester) async {
-      final ticket = {'id': 'h1', 'category': 'SupplierCancellationOrRelocation', 'status': 'WaitingOnCustomer', 'updatedAt': '2027-01-02T00:00:00Z', 'messages': [
-        {'authorType': 'Support', 'body': 'Hello', 'createdAt': '2027-01-02T00:00:00Z'}]};
+      final ticket = FakeApi.ticket(category: 'SupplierCancellationOrRelocation', status: 'Closed', latest: 'See https://example.com/a-rather-long-address-that-has-to-wrap-somewhere', booking: 'b1');
       for (final language in Language.values) {
         final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': dayOf(DateTime.now().add(const Duration(days: 20))), 'endDate': dayOf(DateTime.now().add(const Duration(days: 23))), 'status': 'Planning'};
         for (final (path, isSignedIn) in [('/sign-in', false), ('/register', false), ('/reset-password', false), ('/trips', true), ('/trips/a', true),

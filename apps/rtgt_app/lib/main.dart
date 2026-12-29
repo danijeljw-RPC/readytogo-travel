@@ -20,6 +20,7 @@ Future<void> main() async {
       Api(http.Client(), Uri.base),
       language: Language.of(saved.getString('language')) ?? Language.forDevice(WidgetsBinding.instance.platformDispatcher.locales),
       openPage: (page) => launchUrl(page, webOnlyWindowName: '_self'),
+      openLink: (link) => launchUrl(link, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank'),
       saveLanguage: (language) => saved.setString('language', language.code),
     ),
   ));

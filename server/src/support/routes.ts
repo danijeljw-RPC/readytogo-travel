@@ -6,12 +6,13 @@ import { sha256Hex } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { audit, openGuestLink, revokeGuestLink } from "./guest-links.ts";
 import { replaceGuestLink } from "./notifications.ts";
-import { categories, closeTicket, createTicket, findTicket, listTickets, reply, ticketResponse } from "./tickets.ts";
+import { archiveTicket, categories, closeTicket, createTicket, findTicket, listTickets, rateTicket, reply, ticketResponse } from "./tickets.ts";
 
 const ticketBody = z.strictObject({
   contactName: z.string().nullish(), contactEmail: z.string().nullish(), category: z.string(), bookingReference: z.string().nullish(), message: z.string(),
 });
 const messageBody = z.strictObject({ body: z.string() });
+const ratingBody = z.strictObject({ stars: z.int().min(1).max(5) });
 const maximumMessage = 4000;
 
 const problem = (status: ContentfulStatusCode, code: string) => new Problem(status, code, requestFailed(status).title);
@@ -51,6 +52,11 @@ const refuseDownload = async (c: Ctx, ticketId: string, actor: string | null): P
   throw problem(404, "attachment_not_available");
 };
 
+const whenClosed = async (c: Ctx, id: string, isDone: boolean) => {
+  if (!isDone) throw problem(409, "ticket_open");
+  return c.json(await ticketResponse(c.get("services").db, id));
+};
+
 const customer = new Hono<AppEnv>()
   .use(requireUser, limited("SUPPORT"))
   .get("/", async (c) => c.json(await listTickets(c.get("services").db, signedIn(c).subject)))
@@ -61,6 +67,26 @@ const customer = new Hono<AppEnv>()
     const { db, now } = c.get("services");
     await reply(db, now(), id, "Customer", signedIn(c).subject, body);
     return c.json(await ticketResponse(db, id));
+  })
+  .post("/:ticketId/close", async (c) => {
+    const { id } = await customerTicket(c);
+    const { db, now } = c.get("services");
+    await closeTicket(db, now(), id, signedIn(c).subject, "customer");
+    return c.json(await ticketResponse(db, id));
+  })
+  .put("/:ticketId/rating", async (c) => {
+    const { id } = await customerTicket(c);
+    const { stars } = await readBody(c, ratingBody);
+    return whenClosed(c, id, await rateTicket(c.get("services").db, id, stars));
+  })
+  .post("/:ticketId/archive", async (c) => {
+    const { id } = await customerTicket(c);
+    const { db, now } = c.get("services");
+    return whenClosed(c, id, await archiveTicket(db, id, now()));
+  })
+  .post("/:ticketId/restore", async (c) => {
+    const { id } = await customerTicket(c);
+    return whenClosed(c, id, await archiveTicket(c.get("services").db, id, null));
   })
   .post("/:ticketId/attachments", async (c) => {
     await customerTicket(c);

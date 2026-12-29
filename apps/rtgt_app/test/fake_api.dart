@@ -55,6 +55,11 @@ class FakeApi {
         'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
       };
 
+  static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt}) => {
+        'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt,
+        'bookingReference': booking, 'messages': <Map<String, Object?>>[{'id': 'm1', 'authorType': 'Customer', 'body': latest, 'createdAt': '2027-01-02T00:00:00Z'}],
+      };
+
   static Map<String, Object?> stay({
     String id = 'o1', String name = 'Harbour Hotel', String? freeUntil, num price = 450.5, num stars = 4, num? score = 8.6, bool hasBreakfast = true,
   }) => {
@@ -181,11 +186,16 @@ class FakeApi {
       case ['GET v1', 'support', 'tickets']:
         return (200, tickets);
       case ['POST v1', 'support', 'tickets']:
-        tickets.add({'id': 'h1', 'category': body['category'], 'status': 'Open', 'updatedAt': '2027-01-02T00:00:00Z', 'messages': [
-          {'authorType': 'Customer', 'body': body['message'], 'createdAt': '2027-01-02T00:00:00Z'}]});
+        tickets.add(ticket(category: body['category'] as String, latest: body['message'] as String, booking: body['bookingReference'] as String?));
         return (201, tickets.last);
       case ['POST v1', 'support', 'tickets', _, 'messages']:
-        (tickets.last['messages']! as List).add({'authorType': 'Customer', 'body': body['body'], 'createdAt': '2027-01-02T00:00:00Z'});
+        tickets.last.addAll({'status': 'WaitingOnSupport', 'rating': null, 'archivedAt': null});
+        (tickets.last['messages']! as List).add({'id': 'm${(tickets.last['messages']! as List).length + 1}', 'authorType': 'Customer', 'body': body['body'], 'createdAt': '2027-01-02T00:00:00Z'});
+        return (200, tickets.last);
+      case [_, 'support', 'tickets', _, final action] when const {'close', 'rating', 'archive', 'restore'}.contains(action):
+        tickets.last.addAll(switch (action) {
+          'close' => {'status': 'Closed'}, 'rating' => {'rating': body['stars']}, 'archive' => {'archivedAt': '2027-01-03T00:00:00Z'}, _ => {'archivedAt': null},
+        });
         return (200, tickets.last);
       case ['GET v1', 'support', 'tickets', _]:
         return tickets.isEmpty ? refused(404, 'ticket_not_found') : (200, tickets.last);

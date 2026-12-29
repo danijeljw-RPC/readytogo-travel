@@ -21,7 +21,7 @@ class TwoStepSetup {
 
 /// Who is signed in. The router follows it.
 class Session extends ChangeNotifier {
-  Session(this.api, {this.language = Language.english, this.saveLanguage, required this.openPage}) {
+  Session(this.api, {this.language = Language.english, this.saveLanguage, required this.openPage, required this.openLink}) {
     api
       ..onSignedOut = _ended
       ..language = language.code;
@@ -31,6 +31,9 @@ class Session extends ChangeNotifier {
 
   /// Leaves the app for a page of ours, such as the payment page.
   final Future<void> Function(Uri page) openPage;
+
+  /// Opens someone else's page, and leaves the app where it is.
+  final Future<void> Function(Uri link) openLink;
 
   /// Remembers the choice on this device.
   final void Function(Language language)? saveLanguage;

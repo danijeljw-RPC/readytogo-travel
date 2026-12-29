@@ -226,5 +226,12 @@
   "clear": "Cancella dati",
   "change": "Modifica",
   "saved": "Salvato",
-  "saveToAccount": "Salva nel mio account"
+  "saveToAccount": "Salva nel mio account",
+  "archivedRequests": "Archiviate ({count})",
+  "currentRequests": "Richieste attuali",
+  "archive": "Archivia",
+  "restore": "Ripristina",
+  "closeRequest": "Chiudi richiesta",
+  "howDidWeDo": "Come è andata?",
+  "stillNeedHelp": "Ti serve ancora aiuto?"
 }

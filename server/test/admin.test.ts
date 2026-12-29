@@ -267,6 +267,45 @@ describe("the staff site", () => {
     expect(closed).not.toContain('name="body"');
   });
 
+  it("splits open and closed tickets, with the stars customers gave", async () => {
+    const customer = testClient(database.db).as("rater");
+    const body = { contactName: "Sam", category: "General", message: "Hi" };
+    const [open, first, second] = [(await customer.send("POST", "/support/tickets", body)).body.id,
+      (await customer.send("POST", "/support/tickets", body)).body.id, (await customer.send("POST", "/support/tickets", body)).body.id];
+    for (const [id, stars] of [[first, 5], [second, 4]] as const) {
+      await agent().post(`/staff/support/${id}/close`);
+      await customer.send("PUT", `/support/tickets/${id}/rating`, { stars });
+      await customer.send("POST", `/support/tickets/${id}/archive`);
+    }
+    const openView = (await agent().get("/staff/support")).html;
+    expect(openView).toContain(open);
+    expect(openView).not.toContain(first);
+    const closedView = (await agent().get("/staff/support?view=closed")).html;
+    expect(closedView).not.toContain(open);
+    expect(closedView).toContain(first);
+    expect(closedView).toContain("4.5 out of 5");
+    expect(closedView).toContain("5 stars");
+    expect((await agent().get(`/staff/support/${first}`)).html).toContain("5 stars");
+  });
+
+  it("makes web addresses clickable, and shows where they really lead", async () => {
+    const message = "See https://example.com/a?b=1&c=2. Not https://bank.example@evil.example/ or https://b\u0430nk.example/ or javascript:alert(1)";
+    const { html } = await agent().get(`/staff/support/${await ticket({ message })}`);
+    expect(html).toContain('<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">https://example.com/a?b=1&amp;c=2</a>. Not');
+    expect(html).not.toMatch(/href="[^"]*(evil|\u0430|javascript)/);
+  });
+
+  it("shows a customer's own booking on their ticket, and nobody else's", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    const mine = (await app.everyone.as(app.subject).send("POST", "/support/tickets", { contactName: "M", category: "General", message: "Hi", bookingReference: checkout.id })).body.id;
+    const theirs = (await app.everyone.as("stranger").send("POST", "/support/tickets", { contactName: "S", category: "General", message: "Hi", bookingReference: checkout.id })).body.id;
+    const { html } = await agent().get(`/staff/support/${mine}`);
+    expect(html).toContain("Novotel Melbourne South Wharf");
+    expect(html).toContain("<dt>Check-in</dt><dd>11 Feb 2027</dd>");
+    expect((await agent().get(`/staff/support/${theirs}`)).html).not.toContain("Novotel");
+  });
+
   it("replaces a guest's link without showing it", async () => {
     const id = await ticket();
     const sent: SupportMessage[] = [];

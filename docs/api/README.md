@@ -91,7 +91,8 @@ Authenticated consumer routes (ownership from the signed-in account, another cus
 
 - `GET /api/v1/support/tickets` lists the caller's own tickets;
 - `GET /api/v1/support/tickets/{ticketId}` returns the owned ticket, its immutable message thread and attachment metadata;
-- `POST /api/v1/support/tickets/{ticketId}/messages` appends an owned reply and applies the ticket state transition; and
+- `POST /api/v1/support/tickets/{ticketId}/messages` appends an owned reply and applies the ticket state transition;
+- `POST .../close`, `PUT .../rating` (1 to 5 stars), `POST .../archive` and `POST .../restore` close a ticket, and rate or put away a closed one. A new message opens the ticket again, brings it back from the archive and clears the rating; and
 - `POST /api/v1/support/tickets/{ticketId}/attachments` and `GET .../attachments/{attachmentId}/download` upload and retrieve an owned attachment.
 
 Guest routes (`/api/v1/support/guest/ticket...`) carry no `ticketId` route or query parameter. The caller presents the magic-link token as `Authorization: Bearer <token>`; the server resolves the token to its ticket by hashing and looking up the stored hash, so the token is the only input that can ever select a ticket. A missing, malformed, expired or revoked token returns `401 guest_link_invalid` without distinguishing the reason. Guest tokens are multi-use until they expire (30 days from issuance) or are explicitly revoked or rotated; rotation and revocation are staff-only and immediately invalidate the prior token.

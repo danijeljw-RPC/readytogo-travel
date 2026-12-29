@@ -57,6 +57,7 @@ describe("support", () => {
       expect(ticket).toEqual({
         id: expect.any(String), contactName: "Gale Guest", contactEmail: "gale@example.com", category: "General", isUrgent: false,
         bookingReference: null, status: "WaitingOnSupport", createdAt: now.toISOString(), updatedAt: now.toISOString(), closedAt: null, attachments: [],
+        rating: null, archivedAt: null,
         messages: [{ id: expect.any(String), sequenceNumber: 1, authorType: "Guest", body: guestTicket.message, createdAt: now.toISOString() }],
       });
     });
@@ -82,7 +83,7 @@ describe("support", () => {
       const owner = client().as("customer-1");
       const { id } = await create(owner);
       expect((await owner.send("GET", "/support/tickets")).body).toEqual([
-        { id, category: "General", isUrgent: false, status: "WaitingOnSupport", updatedAt: now.toISOString() }]);
+        { id, category: "General", isUrgent: false, status: "WaitingOnSupport", updatedAt: now.toISOString(), latestMessage: guestTicket.message, rating: null, archivedAt: null }]);
       expect((await client().send("GET", "/support/tickets")).status).toBe(401);
       const other = client().as("customer-2");
       expect((await other.send("GET", "/support/tickets")).body).toEqual([]);
@@ -120,6 +121,50 @@ describe("support", () => {
       expect((await queue()).map((item) => item.template).sort()).toEqual([
         "SupportTicketAcknowledgementCustomer", "SupportTicketClosed", "SupportTicketClosed",
         "SupportTicketMessageAdded", "SupportTicketMessageAdded", "SupportTicketMessageAdded"]);
+    });
+
+    it("shows the start of the newest message in the list, but not our own notes", async () => {
+      const owner = client().as("customer-1");
+      const { id } = await create(owner);
+      await staff().send("POST", `/support/staff/tickets/${id}/messages`, { body: `Two\n\nlines ${"x".repeat(300)}` });
+      await staff().send("POST", `/support/staff/tickets/${id}/close`);
+      const [listed] = (await owner.send("GET", "/support/tickets")).body;
+      expect(listed.latestMessage).toMatch(/^Two lines x+$/);
+      expect(listed.latestMessage).toHaveLength(160);
+    });
+
+    it("lets the customer close, rate, put away and bring back a request", async () => {
+      const owner = client().as("customer-1");
+      const { id } = await create(owner);
+      const path = `/support/tickets/${id}`;
+      const at = async (action: string, body: object = {}, method = "POST") => {
+        const { status, body: answer } = await owner.send(method, `${path}/${action}`, body);
+        return [status, answer.code];
+      };
+      expect(await at("rating", { stars: 5 }, "PUT")).toEqual([409, "ticket_open"]);
+      expect(await at("archive")).toEqual([409, "ticket_open"]);
+
+      for (const _ of [1, 2]) expect((await owner.send("POST", `${path}/close`)).body).toMatchObject({ status: "Closed", closedAt: now.toISOString() });
+      expect((await owner.send("GET", path)).body.messages.at(-1)).toMatchObject({ authorType: "System", body: "Ticket closed by customer." });
+      // They closed it themselves, so there is no email to say so.
+      expect((await queue()).map((item) => item.template)).toEqual(["SupportTicketAcknowledgementCustomer"]);
+
+      const { updatedAt } = (await owner.send("GET", path)).body;
+      for (const stars of [0, 6, 2.5, "5"]) expect((await at("rating", { stars }, "PUT"))[0]).toBe(400);
+      expect((await owner.send("PUT", `${path}/rating`, { stars: 4 })).body).toMatchObject({ rating: 4, updatedAt });
+      expect((await owner.send("POST", `${path}/archive`)).body.archivedAt).toBe(now.toISOString());
+      expect((await staff().send("GET", "/support/staff/tickets")).body).toMatchObject([{ id, rating: 4, archivedAt: now.toISOString() }]);
+      expect((await owner.send("POST", `${path}/restore`)).body.archivedAt).toBeNull();
+
+      // A new message brings it back, and how it ends this time is a new question.
+      await owner.send("POST", `${path}/archive`);
+      expect((await owner.send("POST", `${path}/messages`, { body: "One more thing" })).body).toMatchObject({ status: "WaitingOnSupport", rating: null, archivedAt: null });
+
+      const other = client().as("customer-2");
+      for (const [method, action] of [["POST", "close"], ["PUT", "rating"], ["POST", "archive"], ["POST", "restore"]] as const) {
+        expect((await other.send(method, `${path}/${action}`, { stars: 1 })).status).toBe(404);
+        expect((await client().send(method, `${path}/${action}`, { stars: 1 })).status).toBe(401);
+      }
     });
 
     it("keeps every message when many people write at once", async () => {

@@ -226,5 +226,12 @@
   "clear": "Xóa",
   "change": "Thay đổi",
   "saved": "Đã lưu",
-  "saveToAccount": "Lưu vào tài khoản của tôi"
+  "saveToAccount": "Lưu vào tài khoản của tôi",
+  "archivedRequests": "Đã lưu trữ ({count})",
+  "currentRequests": "Yêu cầu hiện tại",
+  "archive": "Lưu trữ",
+  "restore": "Khôi phục",
+  "closeRequest": "Đóng yêu cầu",
+  "howDidWeDo": "Chúng tôi phục vụ thế nào?",
+  "stillNeedHelp": "Vẫn cần trợ giúp?"
 }
