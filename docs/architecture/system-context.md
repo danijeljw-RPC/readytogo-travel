@@ -8,11 +8,11 @@
 | --- | --- |
 | Customer | Uses web and later mobile clients to manage trips and bookings. |
 | Support user | Reviews bookings and manages first-party customer tickets through privileged platform capability. |
-| Web/mobile client | Presents platform data, authenticates with Keycloak and calls the platform API. |
+| Web/mobile client | Presents platform data, signs in through the platform API and calls it. |
 | Platform API | Enforces ownership, business rules, pricing, idempotency and supplier orchestration. |
-| Keycloak | Owns credentials, authentication flows, sessions and token issuance. |
+| Better Auth, inside the Worker | Owns credentials, authentication flows, sessions and token issuance. |
 | PostgreSQL | Stores platform customer, trip, booking, pricing, reconciliation and audit records. |
-| Private workers | Process durable general work and dedicated flight reconciliation without public application traffic. |
+| Scheduled jobs | Process durable work and booking checks every minute, without public traffic. |
 | S3-compatible object storage | Stores private ticket attachments and approved customer/supplier documents. |
 | LiteAPI/Nuitee Connect | Initial supplier candidate for inventory, payment and fulfilment. |
 | Notification provider | Delivers email and later push/SMS messages. |
@@ -20,7 +20,7 @@
 
 ## Primary Flow
 
-The customer authenticates with Keycloak. The client sends the resulting access token to the platform API. The platform authorises platform resources, reads or writes PostgreSQL, calls suppliers using backend credentials, and returns supplier-neutral platform models. Durable workers reconcile supplier state and dispatch notifications. Guest ticket access uses a ticket-scoped secret token rather than customer authentication, while attachments remain private behind ticket authorisation.
+The customer signs in through the platform API. The client sends the resulting token to the platform API. The platform authorises platform resources, reads or writes PostgreSQL, calls suppliers using backend credentials, and returns supplier-neutral platform models. Scheduled jobs reconcile supplier state and dispatch notifications. Guest ticket access uses a ticket-scoped secret token rather than customer authentication, while attachments remain private behind ticket authorisation.
 
 ## Boundary Rule
 

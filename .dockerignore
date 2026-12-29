@@ -1,8 +1,0 @@
-.git
-.github
-.idea
-.vscode
-**/bin
-**/obj
-domain-results
-magic-spells.txt

@@ -4,19 +4,16 @@
 
 ## Status
 
-Accepted. See [ADR-0006](../adr/accepted/ADR-0006-application-and-deployment-baseline.md).
+Accepted. See [ADR-0014](../adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md), which replaced the .NET, Keycloak and Azure baseline.
 
 ## Foundation
 
-- .NET 10.
-- ASP.NET Core Web API as the public application boundary.
-- Azure Database for PostgreSQL as managed application persistence.
-- Containerised Keycloak for authentication and token issuance.
-- Responsive web client first, with later Android and iOS clients using the same API.
-- Server-side LiteAPI and later Duffel adapters with backend-only credentials, platform-owned contracts and environment-specific provider activation. Duffel is disabled by default for the initial launch.
+- One TypeScript Worker on Cloudflare as the API, payment page, staff site and background jobs. No containers.
+- PlanetScale PostgreSQL in Sydney, reached through Hyperdrive.
+- Better Auth inside the Worker for sign-in and sessions.
+- A Flutter customer app for web, iOS and Android on the same API.
+- Server-side LiteAPI and Duffel adapters with backend-only credentials and platform-owned contracts.
 - Modular monolith for transactional application behaviour.
-- A containerised public API, one general-purpose private worker container and a dedicated private flight-reconciliation worker container.
-- No serverless functions.
 
 ## Logical Modules
 
@@ -36,16 +33,16 @@ Introduce distributed caching only when measurements justify it. Suitable candid
 
 ## Background Work
 
-Reconciliation, webhook processing, notification delivery, scheduled reminders, retryable supplier operations and cleanup do not extend customer-facing request latency unnecessarily. The general worker processes shared durable work through transactional outbox and inbox patterns with idempotency, bounded concurrency and inspectable failure states.
+Reconciliation, webhook processing, notification delivery, scheduled reminders, retryable supplier operations and cleanup do not extend customer-facing request latency unnecessarily. A Cron Trigger runs every minute and processes durable work through transactional outbox and inbox tables, with idempotency and inspectable failure states.
 
-The dedicated flight-reconciliation worker uses durable PostgreSQL work records rather than an operating-system crontab. It checks active future flight bookings at least daily outside the final 24 hours before departure and at least hourly during the final 24 hours before each affected segment. Authenticated webhooks may enqueue immediate checks. Meaningful changes create immutable versions and notification outbox events under [ADR-0008](../adr/accepted/ADR-0008-durable-flight-reconciliation-and-customer-notification.md).
+Booking checks use durable PostgreSQL work records, so a failed run loses nothing. They check active future flight bookings at least daily outside the final 24 hours before departure and at least hourly during the final 24 hours before each affected segment. Authenticated webhooks may enqueue immediate checks. Meaningful changes create immutable versions and notification outbox events under [ADR-0008](../adr/accepted/ADR-0008-durable-flight-reconciliation-and-customer-notification.md).
 
 ## Deployment Boundary
 
-The frontend, API, workers and Keycloak are container workloads. Workers accept no public application traffic but can use controlled outbound connections. The Australia-first production environment uses Azure Container Apps and Azure Database for PostgreSQL in Australia East. Any later regional installation is isolated and has its own PostgreSQL data boundary. See [ADR-0010](../adr/accepted/ADR-0010-mvp-runtime-storage-and-delivery-baseline.md).
+The Worker runs next to the database in Sydney. Secrets are Cloudflare secrets and attachments are private R2 objects. Any later regional installation is isolated and has its own PostgreSQL data boundary.
 
 ## Scaling Direction
 
-Search is high-volume and replaceable; booking is low-volume, durable and financially sensitive. Monitor and scale them according to their different risk profiles. Split worker deployments or extract a microservice only for measured scaling, isolation, security, availability or ownership needs, and only after establishing exclusive data ownership and a versioned contract.
+Search is high-volume and replaceable; booking is low-volume, durable and financially sensitive. Monitor and scale them according to their different risk profiles. Extract a separate service only for measured scaling, isolation, security, availability or ownership needs, and only after establishing exclusive data ownership and a versioned contract.
 
 Supplier APIs remain external, fallible fulfilment systems. The platform contract must remain stable through supplier field changes, expired offers, pending outcomes, duplicate webhooks, unexpected payloads, provider outages and the introduction of another supplier.

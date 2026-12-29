@@ -6,9 +6,7 @@ This directory contains the planning and design documentation for `readytogo.tra
 
 ## Product Direction
 
-The accepted direction is a web-first consumer experience organised around trips and bookings. The technical foundation is a containerised .NET 10 modular monolith with an ASP.NET Core Web API, managed Azure PostgreSQL, containerised Keycloak, private background work, server-side supplier integrations, with every client using the same platform API. ADR-0011 sets a single Flutter customer app for web, iOS and Android, plus a Blazor SSR staff admin.
-
-[ADR-0014](adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces that foundation with one TypeScript Worker on Cloudflare. The .NET code stays until the new API passes every acceptance check.
+The accepted direction is a web-first consumer experience organised around trips and bookings. The backend is one TypeScript Worker on Cloudflare with PlanetScale PostgreSQL ([ADR-0014](adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md)), and every client uses the same platform API. ADR-0011 sets a single Flutter customer app for web, iOS and Android.
 
 ## Documentation Map
 
@@ -28,7 +26,7 @@ The accepted direction is a web-first consumer experience organised around trips
 | [Security](security/README.md) | Identity, privacy, payment scope, retention, legal hold and data protection. |
 | [Operations](operations/README.md) | Reliability, reconciliation, observability and recovery. |
 | [Applications](applications/README.md) | Customer app (Flutter web and mobile), marketing pages and admin client responsibilities. |
-| [Deployment](deployment/README.md) | Local runtime, migrations and later environment/release runbooks. |
+| [Deployment](deployment/README.md) | Cloudflare deployment, migrations and checks. |
 | [Delivery](delivery/README.md) | Completed slice outcome reports, verification evidence and handoffs. |
 
 ## Decision State
