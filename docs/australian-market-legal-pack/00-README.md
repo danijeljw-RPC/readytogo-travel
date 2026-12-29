@@ -70,6 +70,7 @@ Closure does not mean that external legal advice has been received or that produ
 | [09-legal-approval-checklist.md](09-legal-approval-checklist.md) | Evidence and sign-off required before launch. |
 | [10-source-register.md](10-source-register.md) | Primary sources and supplier references used by the pack. |
 | [11-liteapi-and-existing-oi-mapping.md](11-liteapi-and-existing-oi-mapping.md) | Mapping to the existing LiteAPI OI evidence and production gates. |
+| [12-privacy-policy.md](12-privacy-policy.md) | Draft customer-facing RTGT privacy policy for factual, operational and legal approval before publication. |
 
 ## How to use this pack
 
