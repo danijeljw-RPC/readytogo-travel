@@ -6066,7 +6066,8 @@
         "required": [
           "product",
           "shortcode",
-          "apiVersion"
+          "apiVersion",
+          "registrationOpen"
         ],
         "type": "object",
         "properties": {
@@ -6078,6 +6079,10 @@
           },
           "apiVersion": {
             "type": "string"
+          },
+          "registrationOpen": {
+            "type": "boolean",
+            "description": "Whether new customers can create an account at the address that was asked."
           }
         },
         "additionalProperties": false

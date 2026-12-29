@@ -18,11 +18,13 @@ export interface AuthSettings {
   sendEmail?: SendAnEmail;
   /** Keeps work going after the answer, so that its timing does not show whether an account exists. */
   waitUntil?: (work: Promise<unknown>) => void;
+  /** Sessions held in the customer web app's cookie, instead of the public API's tokens. */
+  isWebApp?: boolean;
 }
 
 export const minimumPassword = 12;
 
-export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail, waitUntil }: AuthSettings) => {
+export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail, waitUntil, isWebApp }: AuthSettings) => {
   /** Sent after the change is made, so a failure to send never undoes it. */
   const notify = async (email: Email) => {
     const sent = sendEmail?.(email);
@@ -59,6 +61,8 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
         if (path === "/two-factor/verify-backup-code" && context.newSession) await notify(backupCodeUsedEmail(context.newSession.user.email));
       }),
     },
+    // The web app signs people out after two hours without use.
+    ...(isWebApp ? { session: { expiresIn: 2 * 60 * 60, updateAge: 5 * 60 } } : {}),
     user: {
       additionalFields: {
         // Comma-separated. "input: false" means nobody can grant themselves a role.
@@ -67,6 +71,11 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
     },
     advanced: {
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+      // Browsers accept a "__Host-" cookie only from the exact address that set it, over HTTPS. The library would add its own prefix.
+      ...(isWebApp ? {
+        useSecureCookies: false, cookiePrefix: "__Host-rtgt",
+        defaultCookieAttributes: { secure: true, httpOnly: true, sameSite: "strict" as const, path: "/" },
+      } : {}),
       ...(waitUntil ? { backgroundTasks: { handler: waitUntil } } : {}),
     },
     plugins: [
@@ -93,6 +102,8 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
 
 export type Auth = ReturnType<typeof createAuth>;
 
+export const createCustomerAuth = (pool: Pool, settings: Omit<AuthSettings, "isWebApp">) => createAuth(pool, { ...settings, isWebApp: true });
+
 /**
  * What the public may call. The library has more, such as signing in with an emailed code alone,
  * which would get past two-step sign-in.
@@ -103,11 +114,13 @@ const publicPaths = new Set([
 ]);
 /** These email whatever address they are given. */
 const sendsEmail = new Set(["email-otp/send-verification-otp", "email-otp/request-password-reset", "sign-up/email"]);
+/** Also needed by the web app, whose customers manage two-step sign-in themselves. */
+const webAppPaths = new Set([...publicPaths, "two-factor/enable", "two-factor/disable", "two-factor/generate-backup-codes"]);
 const refusal = (status: number, message: string) => Response.json({ message }, { status });
 
-export async function answerPublicAuth(auth: Auth, request: Request, allow: Services["allow"]): Promise<Response> {
+export async function answerPublicAuth(auth: Auth, request: Request, allow: Services["allow"], paths = publicPaths): Promise<Response> {
   const path = new URL(request.url).pathname.slice("/api/auth/".length);
-  if (!publicPaths.has(path)) return refusal(404, "Not found");
+  if (!paths.has(path)) return refusal(404, "Not found");
   const tooMany = () => refusal(429, "Too many attempts. Try again in a minute.");
   if (request.method === "POST" && !(await allow("SIGN_IN", request.headers.get("cf-connecting-ip") ?? "unknown"))) return tooMany();
   if (request.method === "POST" && sendsEmail.has(path)) {
@@ -118,6 +131,48 @@ export async function answerPublicAuth(auth: Auth, request: Request, allow: Serv
     if (!(await allow("EMAIL_CODE", body.email.toLowerCase()))) return tooMany();
   }
   return auth.handler(request);
+}
+
+/** The same for the web app. The session token stays in the cookie, where scripts cannot read it. */
+export async function answerWebAppAuth(auth: Auth, request: Request, allow: Services["allow"]): Promise<Response> {
+  const path = new URL(request.url).pathname.slice("/api/auth/".length);
+  const headers = cookieOnly(request.headers);
+  const before = path.startsWith("two-factor/") ? await auth.api.getSession({ headers, query: { disableRefresh: true } }) : null;
+  // Without two-step sign-in, a staff account's password alone would be enough to set it up on another phone.
+  if (path === "two-factor/disable" && before?.user.roles) return refusal(403, "Staff accounts need two-step sign-in");
+  const response = await answerPublicAuth(auth, new Request(request, { headers }), allow, webAppPaths);
+  if (path === "two-factor/verify-totp" && before && response.ok) {
+    // Any other session was opened with the password alone, and would now count as fully signed in.
+    const cookie = cookiesOf(response).map((value) => value.split(";")[0]).join("; ");
+    await auth.api.revokeOtherSessions({ headers: new Headers({ cookie: cookie || headers.get("cookie")! }) });
+  }
+  return withoutToken(response);
+}
+
+const cookieOnly = (headers: Headers): Headers => {
+  const kept = new Headers(headers);
+  kept.delete("authorization");
+  return kept;
+};
+
+async function withoutToken(response: Response): Promise<Response> {
+  const headers = new Headers(response.headers);
+  headers.delete("set-auth-token");
+  headers.delete("access-control-expose-headers");
+  headers.delete("content-length");
+  const text = await response.text();
+  if (!text || !/json/.test(headers.get("content-type") ?? "")) return new Response(text || null, { status: response.status, headers });
+  const body = JSON.parse(text) as { token?: string; session?: { token?: string } } | null;
+  delete body?.token;
+  delete body?.session?.token;
+  return new Response(JSON.stringify(body), { status: response.status, headers });
+}
+
+/** Who a web app cookie belongs to, and the cookies that keep a session in use alive. Staff roles do not count here. */
+export async function authenticateWebApp(auth: Auth, headers: Headers): Promise<{ principal: Principal | null; cookies: string[] }> {
+  if (!headers.has("cookie")) return { principal: null, cookies: [] };
+  const { response: session, headers: answer } = await auth.api.getSession({ headers: cookieOnly(headers), returnHeaders: true });
+  return { principal: session && { subject: session.user.id, email: session.user.email, roles: [] }, cookies: answer.getSetCookie() };
 }
 
 /** API calls must carry a bearer token. Cookies are ignored, so another website cannot act for a visitor. */

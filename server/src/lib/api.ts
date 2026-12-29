@@ -52,6 +52,8 @@ export interface Services {
   sendAlert: SendStaffAlert | null;
   /** Without its secret, a supplier's webhook address does not exist. */
   webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; duffelSecret: string | null };
+  /** Whether new customers can create an account here. */
+  registrationOpen: boolean;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

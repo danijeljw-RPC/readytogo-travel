@@ -16,8 +16,16 @@
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "775ffe0ef966419cb5b35a04233f01d4" }],
   "assets": { "directory": "./public" },
   "triggers": { "crons": ["* * * * *", "17 15 * * *"] },
-  // Deleting old records starts once the retention schedule has its legal approval.
-  "vars": { "RETENTION_ENABLED": "false" },
+  "vars": {
+    // Deleting old records starts once the retention schedule has its legal approval.
+    "RETENTION_ENABLED": "false",
+    // Where payment and support links lead.
+    "API_ORIGIN": "https://api.readytogo.travel",
+    // The customer web app. Its cookies work at this address alone.
+    "APP_ORIGIN": "https://app.readytogo.travel",
+    // New customers can create an account.
+    "REGISTRATION_OPEN": "false"
+  },
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@readytogo.travel"] }],
   "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "rtgt-support-attachments" }],
   "secrets": { "required": ["AUTH_SECRET", "LITEAPI_PRIVATE_KEY", "DUFFEL_ACCESS_TOKEN", "DATA_KEY"] },

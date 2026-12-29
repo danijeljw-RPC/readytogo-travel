@@ -34,6 +34,7 @@ export const testServices = (db: Db): Services => ({
   suppliers: connectSuppliers({}),
   authenticate: async () => null,
   allow: async (_: LimitName) => true,
+  registrationOpen: false,
   payments: testPayments,
   support: { linkKey: "test-only-link-key", send: null },
   sendCustomerMessage: null,
