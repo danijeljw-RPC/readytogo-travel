@@ -45,6 +45,43 @@ public sealed class IdempotencyTests
         Assert.Equal(1, executions);
     }
 
+    /// <summary>Issue #22: a crash part way through must not lock the customer out of their key.</summary>
+    [Fact]
+    public async Task InterruptedOperationKeepsItsKeyThenCanBeResumed()
+    {
+        await using var fixture = await BookingDatabaseFixture.CreateAsync();
+        var clock = new MovableClock(new DateTimeOffset(2026, 12, 28, 8, 0, 0, TimeSpan.Zero));
+        var customerId = Guid.CreateVersion7();
+        Task<IdempotentResponse<string>> RunAsync(Func<CancellationToken, Task<IdempotentResponse<string>>> action)
+        {
+            fixture.Context.ChangeTracker.Clear();
+            return new IdempotencyService(fixture.Context, clock).ExecuteAsync(
+                customerId, "acceptance", "key-1", "hash-a", IdempotentResponse.InProgress(202, "working"), action, default);
+        }
+
+        Task<IdempotentResponse<string>> Finish() => RunAsync(_ => Task.FromResult(IdempotentResponse.Completed(200, "done")));
+        await Assert.ThrowsAsync<IOException>(() => RunAsync(_ => throw new IOException("process stopped")));
+
+        Assert.Equal(IdempotencyOutcome.InProgress, (await Finish()).Outcome);
+        clock.Advance(IdempotencyService.AbandonedOperationLease);
+        Assert.Equal("done", (await Finish()).Value);
+    }
+
+    [Fact]
+    public async Task ReleasedOperationCanBeSentAgainWithTheSameKey()
+    {
+        await using var fixture = await BookingDatabaseFixture.CreateAsync();
+        var customerId = Guid.CreateVersion7();
+        Task<IdempotentResponse<string>> RunAsync(string fingerprint, IdempotentResponse<string> response) =>
+            fixture.Idempotency.ExecuteAsync(
+                customerId, "payment-session", "key-1", fingerprint, IdempotentResponse.InProgress(202, "working"),
+                _ => Task.FromResult(response), default);
+
+        await RunAsync("hash-a", IdempotentResponse.Released(400, "fix your details"));
+
+        Assert.Equal("done", (await RunAsync("hash-b", IdempotentResponse.Completed(200, "done"))).Value);
+    }
+
     [Fact]
     public async Task SameKeyWithDifferentFingerprintConflicts()
     {

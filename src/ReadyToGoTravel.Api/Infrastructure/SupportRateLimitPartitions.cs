@@ -52,6 +52,18 @@ internal static class SupportRateLimitPartitions
         return string.IsNullOrEmpty(subject) ? $"anon:{context.Connection.RemoteIpAddress}" : $"sub:{subject}";
     }
 
+    /// <summary>
+    /// One bucket per signed-in customer, otherwise per browser. Many customers can share one
+    /// address (the Web host, an office, a mobile network) and must not use up each other's limit.
+    /// </summary>
+    public static string CallerKey(HttpContext context, string? internalCallerSecret)
+    {
+        var subject = context.User.FindFirst("sub")?.Value;
+        return string.IsNullOrEmpty(subject)
+            ? ResolveConnectionKey(context, internalCallerSecret)
+            : $"sub:{subject}";
+    }
+
     // A guest bearer credential is itself the identity: hashing it (never logging or storing the
     // raw value) naturally partitions per guest link rather than per network peer, so it survives
     // being proxied and limits abuse per credential instead of collapsing every guest behind one

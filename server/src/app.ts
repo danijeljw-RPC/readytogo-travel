@@ -1,0 +1,71 @@
+import { Hono } from "hono";
+import { payPages } from "./booking/pay-pages.ts";
+import { checkoutRoutes, staffBookingRoutes } from "./booking/routes.ts";
+import { consumerRoutes } from "./consumer/routes.ts";
+import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
+import { uuidv7 } from "./lib/ids.ts";
+import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
+import { retentionRoutes } from "./retention/routes.ts";
+import { searchRoutes } from "./search/routes.ts";
+import { supportRoutes } from "./support/routes.ts";
+import { webhookRoutes } from "./webhooks/routes.ts";
+
+/** Each area has its own allowance; everything else shares the general one. Null means the area's own routes set theirs. */
+const areaLimits: Record<string, LimitName | null> = { search: "SEARCH", checkouts: "CHECKOUT", staff: "SUPPORT", support: null };
+
+const correlationPattern = /^[!-~]{1,128}$/;
+
+export const createApp = (services: Services) => {
+  const app = new Hono<AppEnv>();
+
+  app.use(async (c, next) => {
+    const requested = c.req.header("x-correlation-id") ?? "";
+    const correlationId = correlationPattern.test(requested) ? requested : uuidv7(new Date()).replaceAll("-", "");
+    c.set("correlationId", correlationId);
+    c.set("services", services);
+    c.set("principal", null);
+    await next();
+    c.res.headers.set("x-correlation-id", correlationId);
+  });
+
+  app.onError((error, c) => {
+    const correlationId = c.get("correlationId");
+    if (error instanceof Problem) return problemResponse(error, correlationId);
+    console.error(JSON.stringify({ message: "request failed", correlationId, error: error.message, stack: error.stack }));
+    return problemResponse(requestFailed(500), correlationId);
+  });
+  app.notFound((c) => problemResponse(new Problem(404, "route_not_found", "Route not found"), c.get("correlationId")));
+
+  app.get("/health/live", (c) => c.text("Healthy"));
+  app.get("/health/ready", async (c) => {
+    try {
+      await services.db.query("select 1");
+      return c.text("Healthy");
+    } catch {
+      return c.text("Unhealthy", 503);
+    }
+  });
+
+  // Suppliers prove who they are with a secret or signature, not by signing in.
+  app.route("/api/v1/webhooks", webhookRoutes);
+
+  const api = new Hono<AppEnv>();
+  api.use(async (c, next) => {
+    c.set("principal", await services.authenticate(c.req.raw.headers));
+    await next();
+  });
+  api.use((c, next) => {
+    const limit = areaLimits[c.req.path.split("/")[3] ?? ""];
+    return limit === null ? next() : limited(limit ?? "PUBLIC_API")(c, next);
+  });
+  api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" }));
+  api.route("/", consumerRoutes);
+  api.route("/search", searchRoutes);
+  api.route("/checkouts", checkoutRoutes);
+  api.route("/staff", staffBookingRoutes);
+  api.route("/support", supportRoutes);
+  api.route("/retention", retentionRoutes);
+  app.route("/api/v1", api);
+  app.route("/pay", payPages);
+  return app;
+};

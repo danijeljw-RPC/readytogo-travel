@@ -1,0 +1,33 @@
+@page "/staff/problem-cases"
+@attribute [Authorize(Policy = "support-agent")]
+@attribute [StreamRendering]
+@inject StaffApiClient StaffApi
+
+<PageTitle>Problem cases · Ready To Go Travel admin</PageTitle>
+
+<main class="content-shell">
+    <h1>Problem cases</h1>
+    <p>Payments and bookings the system could not finish or explain by itself. Newest first.</p>
+    @if (result is null)
+    {
+        <p role="status">Loading problem cases…</p>
+    }
+    else if (result.ErrorCode is not null)
+    {
+        <p class="notice error-notice" role="alert">Problem cases could not be loaded. Refresh the page to try again.</p>
+    }
+    else if (result.Value is not { Count: > 0 } cases)
+    {
+        <div class="empty"><img src="/images/empty.svg" alt="" /><p>No problem cases. Everything went through on its own.</p></div>
+    }
+    else
+    {
+        <ProblemCaseTable Cases="cases" />
+    }
+</main>
+
+@code {
+    private StaffResult<IReadOnlyList<StaffProblemCase>>? result;
+
+    protected override async Task OnInitializedAsync() => result = await StaffApi.GetProblemCasesAsync();
+}

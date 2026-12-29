@@ -60,6 +60,9 @@ public interface ICapabilityRegistry
 
 public sealed class CapabilityRegistry : ICapabilityRegistry
 {
+    /// <summary>A capability that applies to every carrier the supplier returns.</summary>
+    public const string AnyCarrier = "*";
+
     private readonly IReadOnlyList<SearchCapability> capabilities;
 
     private CapabilityRegistry(IReadOnlyList<SearchCapability> capabilities)
@@ -172,6 +175,56 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
         return new CapabilityRegistry(capabilities);
     }
 
+    /// <summary>
+    /// Capabilities for live supplier sandboxes. Production stays off for every product until its
+    /// evidence is recorded, whatever suppliers are configured.
+    /// </summary>
+    public static CapabilityRegistry CreateForSandboxSuppliers(bool liteApi, bool duffel, string pointOfSale = "AU")
+    {
+        var capabilities = new List<SearchCapability>();
+        if (liteApi)
+        {
+            capabilities.AddRange(Build(
+                "LiteAPI",
+                SearchProduct.Accommodation,
+                null,
+                [SearchOperation.HotelSearch, SearchOperation.PriceVerification, SearchOperation.Booking],
+                "Live supplier sandbox; hotel prebook, book, retrieve and cancel observed on 2026-12-28."));
+            capabilities.AddRange(Build(
+                "LiteAPI",
+                SearchProduct.Flight,
+                AnyCarrier,
+                [SearchOperation.FlightSearch, SearchOperation.PriceVerification, SearchOperation.Booking],
+                "Live supplier sandbox; flight prebook and pending booking observed on 2026-12-28. Ticketing is not proven."));
+        }
+
+        if (duffel)
+        {
+            capabilities.AddRange(Build(
+                "Duffel",
+                SearchProduct.Flight,
+                AnyCarrier,
+                [SearchOperation.FlightSearch, SearchOperation.PriceVerification, SearchOperation.Booking],
+                "Supplier test mode; built from published documentation."));
+        }
+
+        return new CapabilityRegistry(capabilities);
+
+        IEnumerable<SearchCapability> Build(
+            string provider,
+            SearchProduct product,
+            string? carrier,
+            IReadOnlyList<SearchOperation> operations,
+            string evidence) => operations.SelectMany(operation => new[]
+            {
+                new SearchCapability(provider, SearchEnvironment.Sandbox, pointOfSale, product, operation, carrier,
+                    true, false, CapabilityEvidenceStatus.ObservedSearchOnly, evidence),
+                new SearchCapability(provider, SearchEnvironment.Production, pointOfSale, product, operation, carrier,
+                    false, false, CapabilityEvidenceStatus.ProductionEvidenceRequired,
+                    "Production access, booking and settlement evidence remain required."),
+            });
+    }
+
     public static CapabilityRegistry Create(IReadOnlyList<SearchCapability> capabilities)
     {
         ArgumentNullException.ThrowIfNull(capabilities);
@@ -193,7 +246,7 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
             capability.Operation == operation
             && capability.Enabled
             && (carrierCode is null
-                || string.Equals(capability.CarrierCode, carrierCode, StringComparison.OrdinalIgnoreCase)));
+                || MatchesCarrier(capability, carrierCode)));
 
     public bool IsEnabled(
         string provider,
@@ -211,5 +264,9 @@ public sealed class CapabilityRegistry : ICapabilityRegistry
             && capability.Enabled
             && (carrierCode is null
                 ? capability.CarrierCode is null
-                : string.Equals(capability.CarrierCode, carrierCode, StringComparison.OrdinalIgnoreCase)));
+                : MatchesCarrier(capability, carrierCode)));
+
+    private static bool MatchesCarrier(SearchCapability capability, string carrierCode) =>
+        capability.CarrierCode == AnyCarrier
+        || string.Equals(capability.CarrierCode, carrierCode, StringComparison.OrdinalIgnoreCase);
 }

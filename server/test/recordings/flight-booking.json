@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "booking": {
+        "bookingId": "flight-booking-1",
+        "status": "PENDING_CONFIRMATION",
+        "bookingRef": "TESTREF",
+        "pricing": {
+          "totalAmount": 119.36,
+          "currency": "AUD"
+        },
+        "journey": {
+          "segments": [
+            {
+              "originCode": "SYD",
+              "destinationCode": "AVV",
+              "departureTime": "2027-02-11T21:45:00",
+              "arrivalTime": "2027-02-11T23:15:00",
+              "carrier": {
+                "marketingCode": "JQ",
+                "marketingName": "Jetstar Airways",
+                "operatingCode": "JQ"
+              },
+              "flight": {
+                "marketingNumber": "613"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

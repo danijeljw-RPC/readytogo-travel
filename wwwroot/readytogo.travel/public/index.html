@@ -1,152 +1,215 @@
 <!DOCTYPE html>
-
-<html lang="en">
+<html lang="en-AU">
 <head>
-<meta charset="utf-8"/>
-<meta content="width=device-width,initial-scale=1" name="viewport"/>
-<meta content="#eaf7ff" name="theme-color"/>
-<meta content="We’re building a simpler way to discover, plan and book travel — without turning trip planning into another job." name="description"/>
-<meta content="Ready To Go Travel — Your next trip is loading" property="og:title"/>
-<meta content="Ready To Go Travel" property="og:site_name"/>
-<meta content="https://readytogo.travel/assets/img/social-card.png" property="og:image"/>
-<meta content="1200" property="og:image:width"/>
-<meta content="630" property="og:image:height"/>
-<meta content="Ready To Go Travel — Your next trip is loading" property="og:image:alt"/>
-<meta content="summary_large_image" name="twitter:card"/>
-<meta content="We’re building a simpler way to discover, plan and book travel — without turning trip planning into another job." property="og:description"/>
-<meta content="website" property="og:type"/>
-<meta content="https://readytogo.travel/" property="og:url"/>
-<link href="https://readytogo.travel/" rel="canonical"/>
-<title>Ready To Go Travel — Your next trip is loading</title>
-<link href="/favicon.svg" rel="icon" type="image/svg+xml"/>
-<link href="./assets/css/styles.css" rel="stylesheet"/>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ready To Go Travel: your next trip is loading</title>
+<meta name="description" content="A new place to find flights and stays, see the total price before you pay, and keep the whole trip together. Sign up for launch news.">
+<meta name="theme-color" content="#c7edff">
+<link rel="canonical" href="https://readytogo.travel/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ready To Go Travel">
+<meta property="og:locale" content="en_AU">
+<meta property="og:title" content="Ready To Go Travel: your next trip is loading">
+<meta property="og:description" content="A new place to find flights and stays, see the total price before you pay, and keep the whole trip together. Sign up for launch news.">
+<meta property="og:url" content="https://readytogo.travel/">
+<meta property="og:image" content="https://readytogo.travel/assets/img/home.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Your next trip is loading. Beside the words, the blue-haired traveller waves next to a yellow suitcase and a grey cat.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/gabarito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/tokens.css">
+<link rel="stylesheet" href="/assets/css/styles.css">
+<script>document.documentElement.classList.add("js")</script>
+<script src="/assets/js/site.js" defer></script>
 </head>
 <body>
-<main class="page">
-<section class="shell">
-<header class="topbar">
-<a aria-label="Ready To Go Travel home" class="brand" href="/">
-<span aria-hidden="true" class="brandmark">
-<img alt="" aria-hidden="true" src="./assets/svg/brand-mark.svg"/>
-</span>
-<span class="brandname">RTGT<small>READY TO GO TRAVEL</small></span>
-</a>
-<nav aria-label="Site" class="nav">
-<a class="pill" href="https://readytogotravel.co/">Company</a>
-<a class="pill desktop" href="https://repasscloud.com/">RePass Cloud ↗</a>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header">
+<div class="wrap">
+<a class="brand" href="/" aria-label="Ready To Go Travel, home"><span class="brand-mark"><img src="/assets/svg/brand-mark.svg" alt="" width="28" height="28"></span>Ready To Go Travel</a>
+<button class="menu-button" type="button" aria-expanded="false" aria-controls="site-nav"><span class="menu-icon" aria-hidden="true"></span>Menu</button>
+<nav class="nav" id="site-nav" aria-label="Main">
+<ul>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/help/">Help</a></li>
+<li><a href="/about/">About</a></li>
+<li><a class="button" href="#signup">Get launch news</a></li>
+</ul>
 </nav>
+</div>
 </header>
+<main id="main" tabindex="-1">
 <section class="hero">
-<div class="copy">
-<div class="kicker">READY TO GO TRAVEL</div>
-<h1><span class="headline-line">Your next trip</span><span class="headline-line">is loading.</span></h1>
-<p class="subtitle">We’re building a simpler way to discover, plan and book travel — without turning trip planning into another job.</p>
-<div class="formcard">
-<div class="formtitle">
-<span aria-hidden="true" class="formicon">
-<img alt="" aria-hidden="true" src="./assets/svg/mail.svg"/>
-</span>
-<span class="formcopy"><strong>Stay informed</strong><span>Be first to know when the app opens.</span></span>
+<div class="wrap hero-copy">
+<h1>Your next trip is loading.</h1>
+<p class="lead">Ready To Go Travel will be one place to find flights and stays, see the full price, and keep the whole trip together.</p>
+<form class="signup" action="/api/subscribe" method="post" data-site="app">
+<div class="hp" aria-hidden="true"><label for="hero-company">Company</label><input id="hero-company" name="company" type="text" tabindex="-1" autocomplete="off"></div>
+<label class="signup-label" for="hero-email">Get an email when it opens</label>
+<div class="signup-row">
+<input id="hero-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="Your email address" aria-describedby="hero-note" required>
+<button class="button" type="submit">Keep me updated</button>
 </div>
-<form id="notify-form" novalidate="">
-<label aria-hidden="true" class="hp">Company <input autocomplete="off" id="company" name="company" tabindex="-1" type="text"/></label>
-<input aria-label="Email address" autocomplete="email" id="email" inputmode="email" maxlength="254" name="email" placeholder="Enter your email address" required="" type="email"/>
-<button id="submit" type="submit">Keep me updated</button>
+<div class="form-note" id="hero-note" role="status" aria-live="polite"></div>
+<noscript><small>Signing up needs JavaScript turned on.</small></noscript>
+<small>We’ll only use your address for Ready To Go Travel launch updates. You can unsubscribe at any time.</small>
 </form>
-<div aria-live="polite" class="formnote" id="form-note" role="status"></div>
-<p class="micro">We’ll only use your address for Ready To Go Travel launch updates. You can unsubscribe at any time.</p>
 </div>
+<div class="hero-art">
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/hero.svg#still">
+<img src="/assets/illustrations/hero.svg" alt="A traveller with blue hair and sunglasses waves from a beach, one hand on a yellow suitcase, with a grey cat alongside and a paper plane overhead." width="1600" height="680" data-moves>
+</picture>
 </div>
-<div aria-hidden="true" class="art">
-<span class="cloud"></span>
-<span class="cloud c2"></span>
-<span class="flightpath"></span>
-<img alt="" aria-hidden="true" class="plane" src="./assets/svg/plane.svg"/>
-<img alt="" aria-hidden="true" class="artwork" src="./assets/svg/hero-artwork.svg"/>
-</div>
-<footer class="footer">
-<div class="features">
-<span class="feature"><i>✈</i>Explore</span>
-<span class="feature"><i>◫</i>Plan</span>
-<span class="feature"><i>✓</i>Book</span>
-<span class="feature"><i>♥</i>Go</span>
-</div>
-<div class="copyright">
-    © <span id="copyright-year"></span> <a href="https://repasscloud.com/">RePass Cloud Pty Ltd</a>
-</div>
-</footer>
 </section>
+<section class="band" aria-labelledby="search-title">
+<div class="wrap">
+<div class="split wide-art">
+<div class="stack">
+<h2 id="search-title">Search flights, stays, or both at once.</h2>
+<p class="lead">Tell it where, when and who’s coming. Look for a flight, a hotel, or the pair together, without copying dates from one tab to another.</p>
+</div>
+<picture class="art" data-reveal>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/search.svg#still">
+<img src="/assets/illustrations/search.svg" alt="The traveller searches on a laptop while a flight card and a hotel card float above the desk." width="800" height="600" data-moves loading="lazy">
+</picture>
+</div>
+<div class="pair">
+<div>
+<div>
+<h3>Flights with the fine print up front</h3>
+<p>Fare rules and cancellation terms sit with the flight you’re looking at, so you read them before you choose, not after.</p>
+</div>
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/flight.svg#still">
+<img src="/assets/illustrations/flight.svg" alt="The traveller smiles out of the window of a round white and blue plane." width="800" height="600" data-moves loading="lazy">
+</picture>
+</div>
+<div>
+<div>
+<h3>Stays that say what you’re agreeing to</h3>
+<p>Each room rate shows whether you can cancel, and until when.</p>
+</div>
+<picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/hotel.svg#still">
+<img src="/assets/illustrations/hotel.svg" alt="The traveller arrives at a small hotel with a striped awning." width="800" height="600" data-moves loading="lazy">
+</picture>
+</div>
+</div>
+</div>
+</section>
+<section class="band sun" aria-labelledby="price-title">
+<div class="wrap split">
+<div class="stack">
+<h2 id="price-title">See the total before you pay.</h2>
+<p class="lead">You’ll get one itemised total, with taxes and fees listed. Anything left to pay at the hotel is shown on its own line.</p>
+<p class="lead">Prices can move while you’re deciding. So we’ll check again just before payment, and if yours has changed you’ll see the new total and choose whether to go ahead.</p>
+</div>
+<div class="paper receipt tilt">
+<p class="paper-label">Example</p>
+<dl>
+<div><dt>Return flights</dt><dd>$418.00</dd></div>
+<div><dt>Flight taxes and charges</dt><dd>$96.40</dd></div>
+<div><dt>Hotel, 3 nights</dt><dd>$540.00</dd></div>
+<div><dt>Hotel taxes and fees</dt><dd>$54.00</dd></div>
+<div class="total"><dt>Total to pay now</dt><dd>A$1,108.40</dd></div>
+<div class="later"><dt>To pay at the hotel: local levy</dt><dd>$12.00</dd></div>
+</dl>
+</div>
+</div>
+</section>
+<section class="band" aria-labelledby="trip-title">
+<div class="wrap split wide-art flip">
+<picture data-reveal>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/trip.svg#still">
+<img src="/assets/illustrations/trip.svg" alt="The traveller points to a tall itinerary board with a flight, a stay and a flight home joined by a dotted line." width="800" height="600" data-moves loading="lazy">
+</picture>
+<div class="stack">
+<h2 id="trip-title">The whole trip lives in one place.</h2>
+<p class="lead">Flights, stays, dates and booking details in the order you’ll need them. If a flight time changes, the trip changes too, and we email you.</p>
+<div class="paper itinerary">
+<p class="paper-label">Example trip</p>
+<ol>
+<li><img src="/assets/icons/plane.svg" alt="" width="48" height="48"><strong>Friday: fly to Hobart</strong><span>Leaves 9:10 am, booking confirmed</span></li>
+<li><img src="/assets/icons/bed.svg" alt="" width="48" height="48"><strong>Friday to Monday: hotel</strong><span>Free to cancel until Wednesday</span></li>
+<li><img src="/assets/icons/plane.svg" alt="" width="48" height="48"><strong>Monday: fly home</strong><span>Leaves 4:45 pm, booking confirmed</span></li>
+</ol>
+</div>
+</div>
+</div>
+</section>
+<section class="band sky" aria-labelledby="support-title">
+<div class="wrap split art-last">
+<div class="stack">
+<h2 id="support-title">Stuck? Open a ticket.</h2>
+<p class="lead">Write to us once and the whole conversation stays in one thread. We’ll reply there and by email, so you won’t have to explain it all again.</p>
+<ul class="facts">
+<li><img src="/assets/icons/check.svg" alt="" width="48" height="48">You can ask for help without an account.</li>
+<li><img src="/assets/icons/check.svg" alt="" width="48" height="48">You can attach a file, such as a confirmation or a photo.</li>
+<li><img src="/assets/icons/check.svg" alt="" width="48" height="48">Reply to a closed ticket and it opens again.</li>
+</ul>
+<p><a href="/help/">Questions you might have now</a></p>
+</div>
+<picture class="art" data-reveal>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/support.svg#still">
+<img src="/assets/illustrations/support.svg" alt="The traveller hands a yellow ticket to the cat, who is working the help desk in a headset." width="800" height="600" data-moves loading="lazy">
+</picture>
+</div>
+</section>
+<section class="band pale" id="signup" aria-labelledby="signup-title">
+<div class="wrap split art-last">
+<picture class="art" data-reveal>
+<source media="(prefers-reduced-motion: reduce)" srcset="/assets/illustrations/packing.svg#still">
+<img src="/assets/illustrations/packing.svg" alt="The traveller packs a yellow suitcase, with the cat already sitting in it." width="800" height="600" data-moves loading="lazy">
+</picture>
+<div class="stack">
+<h2 id="signup-title">Pack slowly. We’ll email you.</h2>
+<p class="lead">Leave your address and we’ll tell you when Ready To Go Travel opens.</p>
+<form class="signup" action="/api/subscribe" method="post" data-site="app">
+<div class="hp" aria-hidden="true"><label for="launch-company">Company</label><input id="launch-company" name="company" type="text" tabindex="-1" autocomplete="off"></div>
+<label class="signup-label" for="launch-email">Email address</label>
+<div class="signup-row">
+<input id="launch-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" placeholder="Your email address" aria-describedby="launch-note" required>
+<button class="button" type="submit">Keep me updated</button>
+</div>
+<div class="form-note" id="launch-note" role="status" aria-live="polite"></div>
+<noscript><small>Signing up needs JavaScript turned on.</small></noscript>
+<small>We’ll only use your address for Ready To Go Travel launch updates. You can unsubscribe at any time.</small>
+</form>
+</div>
+</div>
 </section>
 </main>
-<script>
-    (() => {
-      // Automatically keep the copyright year current.
-      document.getElementById("copyright-year").textContent =
-        new Date().getFullYear();
-
-      const form = document.getElementById("notify-form");
-      const email = document.getElementById("email");
-      const company = document.getElementById("company");
-      const button = document.getElementById("submit");
-      const note = document.getElementById("form-note");
-
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        note.className = "formnote";
-
-        if (!email.validity.valid) {
-          note.textContent = "Enter a valid email address.";
-          note.classList.add("error");
-          email.focus();
-          return;
-        }
-
-        button.disabled = true;
-        button.textContent = "Saving…";
-        note.textContent = "";
-
-        try {
-          const response = await fetch("/api/subscribe", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "Accept": "application/json"
-            },
-            body: JSON.stringify({
-              email: email.value.trim(),
-              company: company.value,
-              site: "app"
-            })
-          });
-
-          let payload = {};
-          try {
-            payload = await response.json();
-          } catch { }
-
-          if (!response.ok) {
-            throw new Error(payload.message || "Could not save your email.");
-          }
-
-          note.textContent =
-            payload.message ||
-            "You’re on the list. We’ll let you know when we launch.";
-
-          note.classList.add("ok");
-          form.reset();
-        } catch (error) {
-          note.textContent =
-            error instanceof Error && error.message
-              ? error.message
-              : "Signup is not connected yet. Please try again later.";
-
-          note.classList.add("error");
-        } finally {
-          button.disabled = false;
-          button.textContent = "Keep me updated";
-        }
-      });
-    })();
-</script>
+<footer class="site-footer">
+<div class="wrap">
+<div>
+<a class="brand" href="/" aria-label="Ready To Go Travel, home"><span class="brand-mark"><img src="/assets/svg/brand-mark.svg" alt="" width="28" height="28"></span>Ready To Go Travel</a>
+<p>Flights, stays and the whole trip in one place.</p>
+</div>
+<nav aria-label="Travellers">
+<h2>Travellers</h2>
+<ul>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/help/">Help</a></li>
+<li><a href="/about/">About</a></li>
+</ul>
+</nav>
+<nav aria-label="Company">
+<h2>Company</h2>
+<ul>
+<li><a href="https://readytogotravel.co/">Company site</a></li>
+<li><a href="https://readytogotravel.co/contact/">Partnerships</a></li>
+<li><a href="https://repasscloud.com/">RePass Cloud</a></li>
+</ul>
+</nav>
+<div class="legal">
+<p>© <span data-year>2026</span> <a href="https://repasscloud.com/">RePass Cloud Pty Ltd</a></p>
+<button class="motion-toggle" type="button" hidden>Stop animations</button>
+</div>
+</div>
+</footer>
 </body>
 </html>

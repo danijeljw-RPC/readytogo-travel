@@ -16,7 +16,7 @@
         Prices, terms, payment and supplier confirmation shown here come from the platform API.
     </p>
     <p class="capability-notice sandbox-notice">
-        Development uses sanitized LiteAPI fixtures. Production payment and booking are not enabled.
+        Temporary test screen. It uses supplier sandboxes when a sandbox key is set, and canned data otherwise. No real booking or payment is made.
     </p>
 
     @if (!string.IsNullOrWhiteSpace(message))
@@ -127,17 +127,49 @@
                 <p class="notice">This journey is not fully confirmed. Review each component state separately.</p>
             }
 
+            @if (details is not null)
+            {
+                <EditForm Model="details" OnValidSubmit="PreparePaymentAsync" class="item-list" aria-labelledby="details-title">
+                    <h3 id="details-title">Who should the supplier contact?</h3>
+                    <div class="form-grid">
+                        <div><label for="contact-given">Given name</label><InputText id="contact-given" autocomplete="given-name" @bind-Value="details.GivenName" /></div>
+                        <div><label for="contact-family">Family name</label><InputText id="contact-family" autocomplete="family-name" @bind-Value="details.FamilyName" /></div>
+                        <div><label for="contact-email">Email</label><InputText id="contact-email" type="email" autocomplete="email" @bind-Value="details.Email" /></div>
+                        <div><label for="contact-phone">Australian mobile, without the first 0</label><InputText id="contact-phone" inputmode="numeric" @bind-Value="details.Phone" /></div>
+                    </div>
+                    @foreach (var passenger in details.Passengers)
+                    {
+                        <h3>@passenger.Name</h3>
+                        <div class="form-grid">
+                            <div><label for="@($"dob-{passenger.TravellerId}")">Date of birth</label><InputDate id="@($"dob-{passenger.TravellerId}")" @bind-Value="passenger.DateOfBirth" /></div>
+                            <div>
+                                <label for="@($"gender-{passenger.TravellerId}")">Gender on passport or licence</label>
+                                <InputSelect id="@($"gender-{passenger.TravellerId}")" @bind-Value="passenger.Gender">
+                                    <option value="X">X</option><option value="F">F</option><option value="M">M</option>
+                                </InputSelect>
+                            </div>
+                            <div><label for="@($"nationality-{passenger.TravellerId}")">Nationality, two letters</label><InputText id="@($"nationality-{passenger.TravellerId}")" maxlength="2" @bind-Value="passenger.Nationality" /></div>
+                        </div>
+                    }
+                    <button class="primary-action" type="submit" disabled="@busy">Continue to payment</button>
+                </EditForm>
+            }
+
             <div class="checkout-actions">
                 @if (NeedsAcceptance)
                 {
                     <button class="primary-action" type="button" disabled="@busy" @onclick="AcceptRevisionAsync">Accept this exact price and terms</button>
                 }
-                else if (CanPreparePayment)
+                else if (CanPreparePayment && details is null)
                 {
                     <button class="primary-action" type="button" disabled="@busy" @onclick="PreparePaymentAsync">Continue to hosted payment</button>
                 }
 
-                @if (ActivePaymentSession is not null)
+                @if (ActivePaymentSession?.PaymentUrl is { } paymentUrl)
+                {
+                    <a class="primary-action" href="@paymentUrl">Pay on the payment page</a>
+                }
+                else if (ActivePaymentSession is not null)
                 {
                     <div id="hosted-payment" class="hosted-payment"></div>
                     <button class="primary-action" type="button" disabled="@(busy || !hostedPaymentReady)" @onclick="CompletePaymentAndBookAsync">Complete sandbox payment and book</button>
@@ -189,6 +221,7 @@
     private bool initializeHostedPayment;
     private bool hostedPaymentReady;
     private HostedPaymentSessionView? activePaymentSession;
+    private DetailsForm? details;
 
     private IReadOnlyList<string> SelectedOfferIds =>
         new[] { HotelOfferId, FlightOfferId }
@@ -242,7 +275,7 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!initializeHostedPayment || ActivePaymentSession is null)
+        if (!initializeHostedPayment || ActivePaymentSession is null or { PaymentUrl: not null })
         {
             return;
         }
@@ -336,10 +369,23 @@
         var result = await ApplyAsync(
             BookingApi.CreatePaymentSessionAsync(
                 checkout.Id,
-                KeyFor($"payment-session:{checkout.Id}:{checkout.CurrentRevision.Number}")),
-            "Hosted payment is ready.");
+                KeyFor($"payment-session:{checkout.Id}:{checkout.CurrentRevision.Number}"),
+                details?.ToInput()),
+            "Payment is ready.",
+            code =>
+            {
+                // Only live suppliers ask for these, so canned test data skips the form.
+                if (code is "booking_contact_required" or "passenger_details_required")
+                {
+                    details = DetailsForm.For(checkout);
+                    return "The supplier needs a few details before payment.";
+                }
+
+                return null;
+            });
         if (result?.PaymentSession is not null)
         {
+            details = null;
             activePaymentSession = result.PaymentSession;
             hostedPaymentReady = false;
             initializeHostedPayment = true;
@@ -427,7 +473,8 @@
 
     private async Task<CheckoutView?> ApplyAsync(
         Task<BookingClientResult> operation,
-        string? successMessage)
+        string? successMessage,
+        Func<string?, string?>? messageFor = null)
     {
         busy = true;
         message = null;
@@ -435,7 +482,7 @@
         {
             var result = await operation;
             UpdateFrom(result);
-            message = result.IsSuccess ? successMessage : MessageFor(result.ErrorCode);
+            message = result.IsSuccess ? successMessage : messageFor?.Invoke(result.ErrorCode) ?? MessageFor(result.ErrorCode);
             return result.Checkout;
         }
         finally
@@ -479,11 +526,59 @@
     private static string MessageFor(string? code) => code switch
     {
         "price_acceptance_required" => "The price or terms changed. Review and accept the new revision before payment.",
+        "booking_contact_invalid" => "Check the contact name, email and mobile number.",
+        "passenger_details_invalid" => "Check each date of birth, gender and two-letter nationality.",
+        "passenger_gender_unsupported" => "This airline's booking system only accepts M or F. For a traveller with X, choose a different flight.",
+        "traveller_party_mismatch" => "The travellers don't match the number and ages you searched for.",
+        "supplier_rejected_details" => "The supplier did not accept these details. Check them and try again.",
+        "supplier_unavailable" => "The supplier is not answering. Try again in a minute.",
+        "combined_checkout_unavailable" => "Live suppliers take one payment per booking. Book the stay and the flight separately.",
         "booking_capability_unavailable" => "Checkout is unavailable in this environment.",
         "checkout_not_found" => "This checkout was not found.",
         "idempotency_conflict" => "This action changed while a retry was in progress. Start the action again.",
         _ => "Checkout could not be updated. Retry this same action safely.",
     };
+
+    private sealed class DetailsForm
+    {
+        public string GivenName { get; set; } = string.Empty;
+        public string FamilyName { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public IReadOnlyList<PassengerForm> Passengers { get; private init; } = [];
+
+        public static DetailsForm For(CheckoutView checkout)
+        {
+            var lead = checkout.Travellers.FirstOrDefault(traveller => !traveller.IsMinor);
+            return new DetailsForm
+            {
+                GivenName = lead?.GivenName ?? string.Empty,
+                FamilyName = lead?.FamilyName ?? string.Empty,
+                Passengers = checkout.CurrentRevision.Components.All(component => component.Product != "Flight")
+                    ? []
+                    : checkout.Travellers.DistinctBy(traveller => traveller.TravellerId)
+                        .Select(traveller => new PassengerForm
+                        {
+                            TravellerId = traveller.TravellerId,
+                            Name = $"{traveller.GivenName} {traveller.FamilyName}",
+                        }).ToArray(),
+            };
+        }
+
+        public PaymentDetailsInput ToInput() => new(
+            new BookingContactInput(GivenName, FamilyName, Email, "61", Phone.Replace(" ", string.Empty, StringComparison.Ordinal)),
+            Passengers.Count == 0 ? null : Passengers.Select(passenger => new PassengerInput(
+                passenger.TravellerId, passenger.DateOfBirth, passenger.Gender, passenger.Nationality, null)).ToArray());
+    }
+
+    private sealed class PassengerForm
+    {
+        public Guid TravellerId { get; init; }
+        public string Name { get; init; } = string.Empty;
+        public DateOnly DateOfBirth { get; set; } = new(1990, 1, 1);
+        public string Gender { get; set; } = "X";
+        public string Nationality { get; set; } = "AU";
+    }
 
     public ValueTask DisposeAsync() => HostedPayment.DisposeAsync();
 }

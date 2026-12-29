@@ -1,0 +1,117 @@
+import type { Db } from "../lib/db.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import type { Checkout, Component, Product } from "./checkout.ts";
+
+/** Someone else changed the checkout after it was read. Read it again before deciding anything. */
+export class StaleCheckout extends Error {}
+
+/** When each loaded checkout was last saved, so a save can tell whether it is still current. */
+const versions = new WeakMap<Checkout, string>();
+
+/** Database times arrive in the server's own format; everything here compares ISO strings in UTC. */
+const parse = <T>(json: string): T => JSON.parse(json, (name, value: unknown) =>
+  name.endsWith("At") && typeof value === "string" ? new Date(value).toISOString() : value) as T;
+
+const rows = (columns: string, from: string, order: string) =>
+  `(select coalesce(json_agg(json_build_object(${columns.split(" ").map((name) => `'${name}', x.${snake(name)}`).join(", ")}) order by ${order}), '[]')
+      from ${from} x`;
+const snake = (name: string): string => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
+
+const loadSql = `
+  select json_build_object(
+    'id', s.id, 'customerId', s.customer_id, 'tripId', s.trip_id, 'status', s.status, 'customerLocale', s.customer_locale,
+    'notificationTimeZoneId', s.notification_time_zone_id, 'createdAt', s.created_at, 'updatedAt', s.updated_at, 'expiresAt', s.expires_at,
+    'revisions', (select json_agg(json_build_object(
+        'id', r.id, 'number', r.number, 'total', r.total, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
+        'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
+        'components', ${rows("id product offerId providerBinding productDetail minimumTotal providerRevision termsHash expiresAt resolvedAt",
+          "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
+      ) order by r.number) from booking.checkout_revisions r where r.checkout_session_id = s.id),
+    'acceptance', (select json_build_object('revisionNumber', a.revision_number, 'acceptedTotal', a.accepted_total, 'currency', a.currency,
+        'termsHash', a.terms_hash, 'policyVersion', a.policy_version, 'acceptedAt', a.accepted_at)
+      from booking.checkout_acceptances a where a.checkout_session_id = s.id),
+    'travellers', ${rows("id offerId travellerId givenName familyName isMinor guardianAuthorityConfirmedAt ageAtTravel",
+      "booking.traveller_snapshots", "x.id")} where x.checkout_session_id = s.id),
+    'components', ${rows("id product offerId providerBinding status providerBookingReference failureCode createdAt updatedAt currentCanonicalHash currentVersionNumber lastReconciledAt nextDepartureAt",
+      "booking.component_bookings", "x.product desc")} where x.checkout_session_id = s.id),
+    'payments', ${rows("id provider providerPaymentReference amount currency status providerReturnReference failureCode createdAt updatedAt",
+      "booking.payment_attempts", "x.created_at, x.id")} where x.checkout_session_id = s.id),
+    'recoveryCases', ${rows("id componentBookingId dedupeKey reason createdAt",
+      "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id)
+  )::text as checkout
+  from booking.checkout_sessions s`;
+
+export async function loadCheckouts(db: Db, filter: string, values: unknown[]): Promise<Checkout[]> {
+  const found = await db.query<{ checkout: string }>(`${loadSql} ${filter}`, values);
+  return found.map((row) => {
+    const checkout = parse<Checkout>(row.checkout);
+    versions.set(checkout, checkout.updatedAt);
+    return checkout;
+  });
+}
+
+export const loadCheckout = async (db: Db, id: string): Promise<Checkout | undefined> =>
+  (await loadCheckouts(db, "where s.id = $1", [id]))[0];
+
+/** Saves the whole checkout, or throws StaleCheckout and saves nothing. */
+export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
+  const version = versions.get(checkout);
+  // Every save moves the time on, so two saves in one millisecond can never look the same.
+  if (version && checkout.updatedAt <= version) checkout.updatedAt = new Date(Date.parse(version) + 1).toISOString();
+  await db.transaction(async (tx) => {
+    const saved = version
+      ? await tx.run("update booking.checkout_sessions set status = $3, updated_at = $4, expires_at = $5 where id = $1 and updated_at = $2",
+        [checkout.id, version, checkout.status, checkout.updatedAt, checkout.expiresAt])
+      : await tx.run(
+        `insert into booking.checkout_sessions
+           (id, customer_id, trip_id, status, customer_locale, notification_time_zone_id, created_at, updated_at, expires_at)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [checkout.id, checkout.customerId, checkout.tripId, checkout.status, checkout.customerLocale, checkout.notificationTimeZoneId,
+          checkout.createdAt, checkout.updatedAt, checkout.expiresAt]);
+    if (!saved) throw new StaleCheckout();
+
+    const checkoutSessionId = checkout.id;
+    const owned = <T extends object>(items: readonly T[]) => items.map((item) => ({ ...item, checkoutSessionId }));
+    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, ...revision }) => revision)));
+    await upsert(tx, "checkout_revision_components",
+      checkout.revisions.flatMap((revision) => revision.components.map((component) => ({ ...component, checkoutRevisionId: revision.id }))));
+    if (!version) await upsert(tx, "traveller_snapshots", owned(checkout.travellers));
+    if (checkout.acceptance) {
+      await upsert(tx, "checkout_acceptances", owned([checkout.acceptance]), "checkout_session_id",
+        ["revision_number", "accepted_total", "currency", "terms_hash", "policy_version", "accepted_at"]);
+    } else if (version) {
+      await tx.run("delete from booking.checkout_acceptances where checkout_session_id = $1", [checkout.id]);
+    }
+    await upsert(tx, "component_bookings", owned(checkout.components), "id",
+      ["status", "provider_booking_reference", "failure_code", "updated_at", "current_canonical_hash", "current_version_number",
+        "last_reconciled_at", "next_departure_at"]);
+    await upsert(tx, "payment_attempts", owned(checkout.payments), "id",
+      ["status", "provider_return_reference", "failure_code", "updated_at"]);
+    await upsert(tx, "booking_recovery_cases", owned(checkout.recoveryCases));
+  });
+  versions.set(checkout, checkout.updatedAt);
+}
+
+/** Writes rows whose property names match the table's columns. Without columns to update, existing rows are left alone. */
+async function upsert(db: Db, table: string, items: readonly object[], key = "id", updates: readonly string[] = []): Promise<void> {
+  if (items.length === 0) return;
+  const records = items.map((item) => Object.fromEntries(Object.entries(item).map(([name, value]) => [snake(name), value])));
+  const columns = Object.keys(records[0]!).join(", ");
+  await db.run(
+    `insert into booking.${table} (${columns}) select ${columns} from json_populate_recordset(null::booking.${table}, $1)
+     on conflict (${key}) do ${updates.length ? `update set ${updates.map((name) => `${name} = excluded.${name}`).join(", ")}` : "nothing"}`,
+    [JSON.stringify(records)]);
+}
+
+/** Asks for a booking to be checked with its supplier now. Repeated requests share one piece of work. */
+export const enqueueCheck = (
+  db: Db, component: Pick<Component, "id"> & { product: Product }, source: string, correlationId: string, now: Date,
+): Promise<number> => db.run(
+  `insert into booking.reconciliation_work as work
+     (id, component_booking_id, product, status, due_at, attempts, consecutive_failures, source, correlation_id, created_at, updated_at)
+   values ($1, $2, $3, 'Pending', $4, 0, 0, $5, $6, $4, $4)
+   on conflict (component_booking_id) do update set
+     due_at = case when work.status = 'Completed' then excluded.due_at else least(work.due_at, excluded.due_at) end,
+     status = 'Pending', source = excluded.source, correlation_id = excluded.correlation_id, lease_owner = null,
+     lease_expires_at = null, last_error_code = null, updated_at = excluded.updated_at`,
+  [uuidv7(now), component.id, component.product, now, source, correlationId]);

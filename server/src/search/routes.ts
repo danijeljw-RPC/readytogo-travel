@@ -1,0 +1,105 @@
+import { Hono } from "hono";
+import { type AppEnv, type Ctx, readBody } from "../lib/api.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import { Problem } from "../lib/problem.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import type { LiteApiClient } from "../suppliers/liteapi.ts";
+import { type Capability, canSearch } from "./capabilities.ts";
+import { searchDuffelFlights } from "./duffel-flights.ts";
+import type { SearchContext } from "./flights.ts";
+import { searchLiteApiFlights } from "./liteapi-flights.ts";
+import { searchLiteApiHotels } from "./liteapi-hotels.ts";
+import { type IssuedOffer, saveOffers } from "./offers.ts";
+import { findAirports, findDestinations } from "./places.ts";
+import type { OfferPrice } from "./price.ts";
+import { checkFlightSearch, checkHotelSearch, flightSearchBody, hotelSearchBody, isCountry } from "./requests.ts";
+
+const invalidSearch = (code: string) => new Problem(400, code, "The search request is invalid.");
+const unavailable = () => new Problem(503, "search_capability_unavailable", "Search is not available for this market.");
+const camel = (value: string) => value.charAt(0).toLowerCase() + value.slice(1);
+
+const logFailure = (c: Ctx, error: SupplierError) =>
+  console.warn(JSON.stringify({ message: "supplier search failed", correlationId: c.get("correlationId"), error: error.message }));
+
+/** Supplier failures become an answer the customer can act on. */
+async function askSupplier<T>(c: Ctx, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (!(error instanceof SupplierError)) throw error;
+    logFailure(c, error);
+    if (error.kind === "Rejected") throw invalidSearch("search_rejected_by_supplier");
+    throw new Problem(502, "search_supplier_unavailable", "Our travel supplier did not answer. Try the search again shortly.");
+  }
+}
+
+async function lookup<T>(c: Ctx, find: (client: LiteApiClient, query: string) => Promise<T[]>): Promise<T[]> {
+  const query = (c.req.query("query") ?? "").trim();
+  if (query.length < 2 || query.length > 120) throw invalidSearch("invalid_query");
+  const { liteApi } = c.get("services").suppliers;
+  if (!liteApi) throw unavailable();
+  return askSupplier(c, () => find(liteApi, query));
+}
+
+/** Stores what is needed to book each offer, then returns the public part, cheapest first. */
+async function publish<T extends { price: OfferPrice }>(
+  c: Ctx, prefix: string, context: SearchContext, found: { offer: T; issued: IssuedOffer }[],
+) {
+  await saveOffers(c.get("services").db, found.map((value) => value.issued));
+  return c.json({
+    searchId: `${prefix}_${uuidv7(context.searchedAt).replaceAll("-", "")}`,
+    environment: camel(context.environment),
+    searchedAt: context.searchedAt.toISOString(),
+    sandboxObservation: context.environment === "Sandbox",
+    offers: found.map((value) => value.offer).sort((left, right) => left.price.minimumTotal - right.price.minimumTotal),
+  });
+}
+
+export const searchRoutes = new Hono<AppEnv>()
+  .get("/capabilities", (c) => {
+    const pointOfSale = c.req.query("pointOfSale") ?? "AU";
+    if (!isCountry(pointOfSale)) {
+      throw new Problem(400, "invalid_point_of_sale", "Point of sale must be a two-letter uppercase country code.");
+    }
+    const { capabilities, environment } = c.get("services").suppliers;
+    return c.json(capabilities
+      .filter((capability) => capability.environment === environment && capability.pointOfSale === pointOfSale)
+      .map((capability: Capability) => ({
+        ...capability,
+        environment: camel(capability.environment), product: camel(capability.product),
+        operation: camel(capability.operation), evidenceStatus: camel(capability.evidenceStatus),
+      })));
+  })
+  .get("/destinations", async (c) => c.json(await lookup(c, findDestinations)))
+  .get("/airports", async (c) => c.json(await lookup(c, findAirports)))
+
+  .post("/hotels", async (c) => {
+    const search = checkHotelSearch(await readBody(c, hotelSearchBody));
+    const { suppliers, now } = c.get("services");
+    const { liteApi, environment, capabilities } = suppliers;
+    if (!liteApi || !canSearch(capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
+    const context = { environment, searchedAt: now() };
+    return publish(c, "hs", context, await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context)));
+  })
+
+  .post("/flights", async (c) => {
+    const search = checkFlightSearch(await readBody(c, flightSearchBody));
+    const { suppliers, now } = c.get("services");
+    const { liteApi, duffel, airports, environment, capabilities } = suppliers;
+    if (!canSearch(capabilities, environment, search.pointOfSale, "FlightSearch")) throw unavailable();
+    const context = { environment, searchedAt: now() };
+    const results = await Promise.allSettled([
+      ...(liteApi ? [searchLiteApiFlights(liteApi, airports, search, context)] : []),
+      ...(duffel ? [searchDuffelFlights(duffel, search, context)] : []),
+    ]);
+    // One supplier failing never hides the others.
+    const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
+    const unexpected = failures.find((error) => !(error instanceof SupplierError));
+    if (unexpected) throw unexpected;
+    if (failures.length === results.length) await askSupplier(c, () => Promise.reject(failures.at(-1)));
+    failures.forEach((error) => logFailure(c, error as SupplierError));
+    const found = results
+      .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+      .filter(({ offer }) => canSearch(capabilities, environment, search.pointOfSale, "FlightSearch", offer.marketingCarrier));
+    return publish(c, "fs", context, found);
+  });

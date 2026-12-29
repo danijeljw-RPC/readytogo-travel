@@ -4,11 +4,18 @@
 
 ## Status
 
-Planned supplier adapter, disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
+On 2026-12-28 the flight adapter ran against Duffel's test API through the local stack: search, order, and cancellation with a refund, for one adult on a one-way flight with Duffel's test airline (ZZ). Return trips, children, infants and real airlines have not been tried.
+
+That run showed two rules that the adapter now follows:
+
+- Duffel accepts only `m` or `f` for gender. A traveller with X is told so before payment (`passenger_gender_unsupported`), not after.
+- Duffel requires a title. If none was given, the adapter sends `mr` or `ms` to match the gender.
+
+It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
 
 ## Integration Boundary
 
-Duffel will be implemented behind the same platform-owned supplier, payment and settlement contracts as other providers. Its credentials and provider objects remain server-side. A runtime provider configuration controls activation so enabling Duffel later does not require a new public API or a redesign of trips, travellers, bookings or payments.
+Duffel is implemented behind the same platform-owned supplier, payment and settlement contracts as other providers. Its credentials and provider objects remain server-side. A runtime provider configuration controls activation so enabling Duffel later does not require a new public API or a redesign of trips, travellers, bookings or payments.
 
 Development, sandbox and internal discovery may exercise Duffel independently of customer-facing activation. Search capability alone is not sufficient to enable the provider: any offer shown to a customer must have an approved and operational booking, payment, refund and support route.
 

@@ -16,10 +16,16 @@ public sealed record HotelSearchRequest(
     IReadOnlyList<int> ChildAges,
     int Rooms,
     string RequestedCurrency,
-    string PointOfSale)
+    string PointOfSale,
+    string? DestinationId = null)
 {
     public SearchResult<HotelSearchRequest> Validate()
     {
+        if (DestinationId is { Length: 0 or > 512 })
+        {
+            return SearchResult.Failure<HotelSearchRequest>("invalid_destination");
+        }
+
         if (string.IsNullOrWhiteSpace(Destination) || Destination.Trim().Length > 120)
         {
             return SearchResult.Failure<HotelSearchRequest>("invalid_destination");

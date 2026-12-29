@@ -1,0 +1,346 @@
+import { Hono, type MiddlewareHandler } from "hono";
+import { html } from "hono/html";
+import { findBookings, getBooking, listProblemCases } from "../booking/views.ts";
+import { type AppEnv, clientAddress, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
+import { isUuid, uuidv7 } from "../lib/ids.ts";
+import { displayMoney } from "../lib/money.ts";
+import { Problem, requestFailed } from "../lib/problem.ts";
+import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
+import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
+import { revokeGuestLink } from "../support/guest-links.ts";
+import { replaceGuestLink } from "../support/notifications.ts";
+import { checkMessage } from "../support/routes.ts";
+import { closeTicket, findTicket, listTickets, reply, ticketResponse } from "../support/tickets.ts";
+import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, table, time, words } from "./layout.ts";
+
+// The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
+
+export interface StaffSignIn {
+  /** Returns the cookies that sign the person in, or null when the email or password is wrong. */
+  signIn: (email: string, password: string, headers: Headers) => Promise<string[] | null>;
+  /** Returns the cookies that sign the person out. */
+  signOut: (headers: Headers) => Promise<string[]>;
+}
+
+const field = async (c: Ctx, name: string): Promise<string> => {
+  const value = (await c.req.parseBody())[name];
+  return typeof value === "string" ? value.trim() : "";
+};
+/** Only ever a page of this site. */
+const localPath = (path: string): string => (/^\/staff\/[\w/?=%.-]*$/.test(path) ? path : "/");
+const uuidParam = (c: Ctx): string => {
+  const id = c.req.param("id") ?? "";
+  if (!isUuid(id)) throw requestFailed(404);
+  return id.toLowerCase();
+};
+
+const requireAccess = (has: (c: Ctx) => boolean): MiddlewareHandler<AppEnv> => async (c, next) => {
+  if (!c.get("principal")) {
+    const { pathname, search } = new URL(c.req.url);
+    return c.redirect(c.req.method === "GET" ? `/?next=${encodeURIComponent(pathname + search)}` : "/", 303);
+  }
+  if (!has(c)) return noAccess(c);
+  await next();
+};
+const noAccess = (c: Ctx) => page(c, "No access", html`<h1>You don't have access to this page</h1>
+<p>Ask an administrator to add the role you need, or sign out and use another account.</p>`, 403);
+
+const signInPage = (c: Ctx, next: string, error = "", email = "", status: 200 | 401 | 429 = 200) => page(c, "Sign in", html`<div class="welcome">
+<form class="panel" method="post" action="/sign-in">
+<h1>Staff sign in</h1>
+${error ? html`<p class="notice error" role="alert">${error}</p>` : ""}
+<input type="hidden" name="next" value="${next}">
+<div><label for="email">Email</label><input id="email" name="email" type="email" value="${email}" autocomplete="username" required></div>
+<div><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+<button class="primary" type="submit">Sign in</button>
+</form>
+<img src="/admin/assets/support.svg" alt="" width="640" height="480">
+</div>`, status);
+
+const bookingSearch = (query: string) => html`<form class="lookup" method="get" action="/staff/bookings" role="search">
+<label for="query">Supplier reference, checkout ID, booking ID or customer ID</label>
+<div><input id="query" name="query" value="${query}" maxlength="200" autocomplete="off" spellcheck="false"><button class="primary" type="submit">Find</button></div>
+</form>`;
+
+function home(c: Ctx) {
+  if (!c.get("principal")) return signInPage(c, localPath(c.req.query("next") ?? ""));
+  const areas = areasFor(c);
+  if (areas.length === 0) return noAccess(c);
+  return page(c, "Admin", html`<h1>Admin</h1>
+${isAgent(c) ? bookingSearch("") : ""}
+<nav class="tiles" aria-label="Staff areas">${areas.map(([path, name]) => html`<a href="${path}">${name}</a>`)}</nav>`);
+}
+
+const problemTable = (cases: Awaited<ReturnType<typeof listProblemCases>>, withBooking: boolean) => table(
+  ["Problem", "Type", "Raised", ...(withBooking ? ["Booking"] : [])],
+  cases.map((item) => [words(item.reason), words(item.category), time(item.createdAt),
+    ...(withBooking ? [item.checkoutId ? html`<a href="/staff/bookings/${item.checkoutId}">Open booking</a>` : "Not linked"] : [])]));
+
+async function showBookings(c: Ctx) {
+  const query = (c.req.query("query") ?? "").trim().slice(0, 200);
+  const bookings = await findBookings(c.get("services").db, query);
+  return page(c, "Bookings", html`<h1>Bookings</h1>
+${bookingSearch(query)}
+${bookings.length === 0 ? empty(query ? "Nothing matches exactly. Check the reference, including capital letters." : "No one has started a booking yet.")
+    : html`<h2>${query ? `${bookings.length} found` : "Most recent"}</h2>
+${table(["Trip", "Status", "Total", "Supplier reference", "Started"], bookings.map((booking) => [
+      html`<a href="/staff/bookings/${booking.checkoutId}">${booking.summary}</a>`,
+      html`${pill(booking.status)} ${booking.problemCaseCount > 0 ? pill("HasAProblem") : ""}`,
+      displayMoney(booking.currency, booking.total), code(booking.supplierReferences.join(", ") || "None yet"), time(booking.createdAt),
+    ]))}`}`);
+}
+
+async function showBooking(c: Ctx) {
+  const booking = await getBooking(c.get("services").db, uuidParam(c));
+  if (!booking) throw requestFailed(404);
+  console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
+  return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
+<div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
+<p>Started ${time(booking.createdAt)}. Last changed ${time(booking.updatedAt)}.</p>
+${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(booking.problemCases, false)}</section>`}
+${booking.components.map((component) => html`<section class="panel">
+<div class="title"><h2>${component.product}</h2>${pill(component.status)}</div>
+<p>${component.detail}</p>
+${facts([
+    ["Supplier", component.supplier], ["Supplier reference", code(component.supplierReference ?? "None yet")],
+    ["Booking ID", code(component.componentBookingId)],
+    ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
+    ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
+  ])}
+${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
+    time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
+</section>`)}
+<section class="panel"><h2>Payments</h2>
+${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
+    : table(["Amount", "Status", "Our reference", "Started"], booking.payments.map((payment) => [
+      displayMoney(payment.currency, payment.amount), html`${pill(payment.status)} ${words(payment.failureCode)}`,
+      code(payment.paymentReference), time(payment.createdAt),
+    ]))}
+</section>
+<section class="panel"><h2>Travellers</h2>
+<ul>${booking.travellers.map((traveller) => html`<li>${traveller.name}${traveller.isMinor ? " (child)" : ""}</li>`)}</ul>
+${facts([["Checkout ID", code(booking.checkoutId)], ["Customer ID", code(booking.customerId)]])}
+</section>`);
+}
+
+async function showProblemCases(c: Ctx) {
+  const cases = await listProblemCases(c.get("services").db);
+  return page(c, "Problem cases", html`<h1>Problem cases</h1>
+${cases.length === 0 ? empty("No problem cases.") : problemTable(cases, true)}`);
+}
+
+async function showQueue(c: Ctx) {
+  const tickets = await listTickets(c.get("services").db);
+  return page(c, "Support queue", html`<h1>Support queue</h1>
+${tickets.length === 0 ? empty("No support tickets.") : table(["Ticket", "Status", "Updated"], tickets.map((ticket) => [
+    html`<a href="/staff/support/${ticket.id}">${words(ticket.category)}</a>`,
+    html`${pill(ticket.status)} ${ticket.isUrgent ? pill("Urgent") : ""}`, time(ticket.updatedAt),
+  ]))}`);
+}
+
+const ticketNotices: Record<string, [text: string, isError?: boolean]> = {
+  replied: ["Your reply was added."],
+  closed: ["The ticket is closed."],
+  "already-closed": ["The ticket was closed before your reply was sent. Your reply was not added.", true],
+  "link-sent": ["A new link was sent to the customer. The old one no longer works."],
+  "link-not-sent": ["The old link no longer works, but the new one could not be sent.", true],
+  "link-revoked": ["The customer's link no longer works."],
+};
+const notice = ([text, isError]: [string, boolean?]) =>
+  html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
+
+const staffTicket = async (c: Ctx) => {
+  const ticket = await findTicket(c.get("services").db, uuidParam(c));
+  if (!ticket) throw requestFailed(404);
+  return ticket;
+};
+async function showTicket(c: Ctx, draft = "", shown = ticketNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
+  const { id, customerSubject } = await staffTicket(c);
+  const ticket = await ticketResponse(c.get("services").db, id);
+  const path = `/staff/support/${id}`;
+  return page(c, "Support ticket", html`<p><a href="/staff/support">Support queue</a></p>
+<div class="title"><h1>${words(ticket.category)}</h1><span>${pill(ticket.status)} ${ticket.isUrgent ? pill("Urgent") : ""}</span></div>
+${shown ? notice(shown) : ""}
+${facts([
+    ["Name", ticket.contactName], ["Email", ticket.contactEmail],
+    ...(ticket.bookingReference ? [["Booking reference",
+      html`<a href="/staff/bookings?query=${encodeURIComponent(ticket.bookingReference)}">${ticket.bookingReference}</a>`] as [string, Html]] : []),
+    ["Ticket ID", code(id)],
+  ])}
+<section class="thread"><h2>Messages</h2>
+${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${message.body}</p></article>`)}
+</section>
+${ticket.status === "Closed" ? "" : html`<form class="panel" method="post" action="${path}/reply">
+<label for="body">Reply</label><textarea id="body" name="body" rows="5" maxlength="4000" required>${draft}</textarea>
+<button class="primary" type="submit">Send reply</button>
+</form>
+<form method="post" action="${path}/close"><button type="submit">Close ticket</button></form>`}
+${customerSubject ? "" : html`<section class="panel"><h2>Customer's link</h2><div class="actions">
+<form method="post" action="${path}/new-link"><button type="submit">Send a new link</button></form>
+<form method="post" action="${path}/revoke-link"><button type="submit">Turn off the link</button></form>
+</div></section>`}`, status);
+}
+
+async function replyToTicket(c: Ctx) {
+  const { id } = await staffTicket(c);
+  const body = await field(c, "body");
+  const { db, now } = c.get("services");
+  try {
+    checkMessage(body);
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+    return showTicket(c, body, [body ? "Shorten the reply to 4,000 characters." : "Write a reply first.", true], 400);
+  }
+  const isAdded = await reply(db, now(), id, "Support", signedIn(c).subject, body);
+  return c.redirect(`/staff/support/${id}?done=${isAdded ? "replied" : "already-closed"}`, 303);
+}
+
+const subjectNames: Record<Subject, string> = { supportTicket: "Support ticket ID", componentBooking: "Booking ID", customer: "Customer ID" };
+/** The records that something deletes, and so can be held. */
+const holdable: Partial<Record<RecordClass, string>> = {
+  BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
+  SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
+  WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
+  AbandonedCheckoutState: "Unfinished checkouts", CustomerAccountClosure: "Closed customer account",
+};
+const holdNotices: Record<string, [string]> = { placed: ["The hold is in place."], released: ["The hold is released."] };
+interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }
+
+async function showHolds(c: Ctx, form?: HoldForm, shown: [string, boolean?] | undefined = holdNotices[c.req.query("done") ?? ""], status: 200 | 400 = 200) {
+  const { db, now } = c.get("services");
+  const inSixMonths = now();
+  inSixMonths.setUTCMonth(inSixMonths.getUTCMonth() + 6);
+  const { matter, reason, review, records, subject } = form
+    ?? { matter: "", reason: "", review: inSixMonths.toISOString().slice(0, 10), records: "BookingRelatedSupportTicket", subject: "" };
+  const holds = await listHolds(db);
+  const options = Object.entries(holdable) as [RecordClass, string][];
+  return page(c, "Legal holds", html`<h1>Legal holds</h1>
+${shown ? notice(shown) : ""}
+<form class="panel grid" method="post" action="/staff/legal-holds">
+<h2 class="wide">Place a hold</h2>
+<div><label for="matter">Matter reference</label><input id="matter" name="matter" value="${matter}" maxlength="200" required></div>
+<div><label for="review">Review by</label><input id="review" name="review" type="date" value="${review}" required></div>
+<div><label for="records">Records to keep</label><select id="records" name="records">
+${(Object.entries(subjectNames) as [Subject, string][]).map(([kind, name]) => html`<optgroup label="By ${name.charAt(0).toLowerCase()}${name.slice(1)}">
+${options.filter(([recordClass]) => policies[recordClass].subject === kind).map(([recordClass, label]) =>
+    html`<option value="${recordClass}"${recordClass === records ? html` selected` : ""}>${label}</option>`)}
+</optgroup>`)}
+</select></div>
+<div><label for="subject">ID of the ticket, booking or customer</label><input id="subject" name="subject" value="${subject}" autocomplete="off" spellcheck="false" required></div>
+<div class="wide"><label for="reason">Reason</label><textarea id="reason" name="reason" rows="3" maxlength="2000" required>${reason}</textarea></div>
+<button class="primary" type="submit">Place hold</button>
+</form>
+<h2>Holds</h2>
+${holds.length === 0 ? html`<p>No holds have been placed.</p>` : holds.map((hold) => html`<section class="panel">
+<div class="title"><h3>${hold.matterReference}</h3>${pill(hold.isActive ? "Active" : "Released")}</div>
+<p>${hold.reason}</p>
+<ul>${hold.scopes.map((scope) => html`<li>${holdable[scope.recordClass] ?? words(scope.recordClass)}: ${
+    code(scope.customerId ?? scope.componentBookingId ?? scope.supportTicketId ?? "")}</li>`)}</ul>
+<p>Placed ${time(hold.createdAtUtc)}. Review by ${time(hold.reviewByUtc)}.</p>
+${hold.releasedAtUtc ? html`<p>Released ${time(hold.releasedAtUtc)}: ${hold.releaseReason}</p>`
+    : html`<details><summary>Release this hold</summary><form method="post" action="/staff/legal-holds/${hold.id}/release">
+<label for="release-${hold.id}">Reason for release</label><input id="release-${hold.id}" name="reason" maxlength="900" required>
+<button class="primary" type="submit">Release hold</button></form></details>`}
+</section>`)}`, status);
+}
+
+async function placeHoldFromForm(c: Ctx) {
+  const form: HoldForm = {
+    matter: await field(c, "matter"), reason: await field(c, "reason"), review: await field(c, "review"),
+    records: await field(c, "records"), subject: await field(c, "subject"),
+  };
+  const again = (text: string) => showHolds(c, form, [text, true], 400);
+  if (!form.matter || !form.reason) return again("Enter the matter reference and the reason.");
+  if (!isUuid(form.subject)) return again("Paste the full ID.");
+  const kind = Object.hasOwn(holdable, form.records) ? policies[form.records as RecordClass].subject : null;
+  if (!kind) return again("Choose which records to keep.");
+  const input = holdBody.safeParse({
+    matterReference: form.matter, reason: form.reason, reviewByUtc: `${form.review}T00:00:00Z`,
+    scopes: [{ recordClass: form.records, [`${kind}Id`]: form.subject }],
+  });
+  if (!input.success) return again("Check the review date and the length of each answer.");
+  const { db, now } = c.get("services");
+  await placeHold(db, now(), signedIn(c).subject, input.data);
+  return c.redirect("/staff/legal-holds?done=placed", 303);
+}
+
+async function releaseHoldFromForm(c: Ctx) {
+  const input = releaseBody.safeParse({ releaseReason: await field(c, "reason") });
+  if (!input.success || !input.data.releaseReason) return showHolds(c, undefined, ["Enter the reason for the release.", true], 400);
+  const { db, now } = c.get("services");
+  await releaseHold(db, now(), signedIn(c).subject, uuidParam(c), input.data.releaseReason);
+  return c.redirect("/staff/legal-holds?done=released", 303);
+}
+
+export const createAdminApp = (services: Services, { signIn, signOut }: StaffSignIn) => {
+  const app = new Hono<AppEnv>();
+  app.use(async (c, next) => {
+    c.set("correlationId", uuidv7(new Date()));
+    c.set("services", services);
+    c.set("principal", null);
+    // Browsers name the site a form was sent from, so another website cannot act for someone signed in here.
+    if (c.req.method !== "GET" && c.req.method !== "HEAD" && c.req.header("origin") !== new URL(c.req.url).origin) throw requestFailed(403);
+    c.set("principal", await services.authenticate(c.req.raw.headers));
+    await next();
+  });
+  app.onError((error, c) => {
+    const status = error instanceof Problem ? error.status : 500;
+    if (status === 404) return notFound(c);
+    if (status === 429) return page(c, "Too many requests", html`<h1>Too many requests</h1><p>Wait a minute, then try again.</p>`, 429);
+    if (status === 403) return noAccess(c);
+    console.error(JSON.stringify({ message: "staff page failed", correlationId: c.get("correlationId"), error: String(error), stack: error.stack }));
+    return page(c, "Something went wrong", html`<h1>Something went wrong</h1><p>Go back and try again.</p>`, 500);
+  });
+  const notFound = (c: Ctx) => page(c, "Page not found", html`<h1>Page not found</h1><p>It may have been removed, or the link is wrong.</p>`, 404);
+  app.notFound(notFound);
+
+  app.get("/", home);
+  app.post("/sign-in", async (c) => {
+    const email = await field(c, "email");
+    const next = localPath(await field(c, "next"));
+    if (!(await services.allow("SIGN_IN", clientAddress(c)))) return signInPage(c, next, "Too many attempts. Try again in a minute.", email, 429);
+    // A password may begin or end with a space.
+    const password = (await c.req.parseBody())["password"];
+    const cookies = typeof password === "string" ? await signIn(email, password, c.req.raw.headers) : null;
+    if (!cookies) return signInPage(c, next, "The email or password is wrong.", email, 401);
+    for (const cookie of cookies) c.header("set-cookie", cookie, { append: true });
+    return c.redirect(next, 303);
+  });
+  app.post("/sign-out", async (c) => {
+    for (const cookie of await signOut(c.req.raw.headers)) c.header("set-cookie", cookie, { append: true });
+    return c.redirect("/", 303);
+  });
+
+  const agents = new Hono<AppEnv>()
+    .use(requireAccess(isAgent), limited("SUPPORT"))
+    .get("/bookings", showBookings)
+    .get("/bookings/:id", showBooking)
+    .get("/problem-cases", showProblemCases)
+    .get("/support", showQueue)
+    .get("/support/:id", (c) => showTicket(c))
+    .post("/support/:id/reply", replyToTicket)
+    .post("/support/:id/close", async (c) => {
+      const { id } = await staffTicket(c);
+      await closeTicket(services.db, services.now(), id, signedIn(c).subject);
+      return c.redirect(`/staff/support/${id}?done=closed`, 303);
+    })
+    .post("/support/:id/new-link", async (c) => {
+      const ticket = await staffTicket(c);
+      const isSent = await replaceGuestLink(services, ticket, signedIn(c).subject);
+      return c.redirect(`/staff/support/${ticket.id}?done=${isSent ? "link-sent" : "link-not-sent"}`, 303);
+    })
+    .post("/support/:id/revoke-link", async (c) => {
+      const { id } = await staffTicket(c);
+      await revokeGuestLink(services.db, services.now(), id, signedIn(c).subject);
+      return c.redirect(`/staff/support/${id}?done=link-revoked`, 303);
+    });
+  const officers = new Hono<AppEnv>()
+    .use(requireAccess(isOfficer), limited("SUPPORT"))
+    .get("/", (c) => showHolds(c))
+    .post("/", placeHoldFromForm)
+    .post("/:id/release", releaseHoldFromForm);
+  // Before the agents' pages, whose check would otherwise apply to it too.
+  app.route("/staff/legal-holds", officers);
+  app.route("/staff", agents);
+  return app;
+};

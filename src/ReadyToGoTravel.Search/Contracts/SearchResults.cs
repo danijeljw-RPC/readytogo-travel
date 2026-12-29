@@ -12,7 +12,21 @@ public sealed record HotelSearchOffer(
     bool Refundable,
     OfferPrice Price,
     DateTimeOffset ExpiresAt,
-    bool RequiresRevalidation);
+    bool RequiresRevalidation)
+{
+    public string? Address { get; init; }
+
+    public string? ImageUrl { get; init; }
+
+    public decimal? StarRating { get; init; }
+
+    public decimal? GuestRating { get; init; }
+
+    public DateTimeOffset? FreeCancellationUntil { get; init; }
+
+    /// <summary>The part of the total the property collects on arrival, not charged at checkout.</summary>
+    public decimal PayAtProperty { get; init; }
+}
 
 public sealed record FlightSegment(
     string Origin,
@@ -32,7 +46,16 @@ public sealed record FlightSearchOffer(
     IReadOnlyList<FlightSegment> Segments,
     OfferPrice Price,
     DateTimeOffset ExpiresAt,
-    bool RequiresRevalidation);
+    bool RequiresRevalidation)
+{
+    public string? CarrierName { get; init; }
+
+    public string? FareName { get; init; }
+
+    public bool? Refundable { get; init; }
+
+    public bool? Changeable { get; init; }
+}
 
 public sealed record SearchResponse<TOffer>(
     string SearchId,

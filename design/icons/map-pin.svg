@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Map pin">
+<g id="map-pin">
+  <g class="pin"><path d="M24 44C19 35 9 29 9 19C9 10 16 4 24 4C32 4 39 10 39 19C39 29 29 35 24 44Z" fill="#ff5068" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="hole"><circle cx="24" cy="18.5" r="5.5" fill="#ffffff" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+</g>
+</svg>

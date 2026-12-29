@@ -1,0 +1,40 @@
+const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** "2027-02-11" becomes "11 Feb 2027". */
+export const formatDate = (isoDate: string): string =>
+  `${Number(isoDate.slice(8, 10))} ${months[Number(isoDate.slice(5, 7)) - 1]} ${isoDate.slice(0, 4)}`;
+
+/** "2027-02-11T21:45:00…" becomes "11 Feb 2027 21:45". */
+export const formatDateTime = (iso: string): string => `${formatDate(iso)} ${iso.slice(11, 16)}`;
+
+/** Drops fractions of a second, so a stored time always compares equal to the original. */
+export const wholeSecond = (value: Date): Date => new Date(Math.floor(value.getTime() / 1000) * 1000);
+
+const offsetMinutes = (instant: number, timeZone: string): number => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric",
+      hour: "numeric", minute: "numeric", second: "numeric",
+    }).formatToParts(instant).map((part) => [part.type, Number(part.value)]),
+  );
+  return (Date.UTC(parts.year!, parts.month! - 1, parts.day, parts.hour, parts.minute, parts.second) - instant) / 60_000;
+};
+
+/**
+ * Suppliers quote airport-local times without an offset. Returns the same wall-clock time with the
+ * airport's real offset, or null when the time zone is unknown, so callers never guess.
+ */
+export function withOffset(localTime: string, timeZone: string | null): string | null {
+  if (!timeZone) return null;
+  const wall = Date.parse(`${localTime}Z`);
+  let offset: number;
+  try {
+    // The second pass corrects a first guess that lands across a daylight-saving change.
+    offset = offsetMinutes(wall - offsetMinutes(wall, timeZone) * 60_000, timeZone);
+  } catch {
+    return null;
+  }
+  const size = Math.abs(offset);
+  const pad = (value: number) => String(Math.trunc(value)).padStart(2, "0");
+  return `${localTime}${offset < 0 ? "-" : "+"}${pad(size / 60)}:${pad(size % 60)}`;
+}

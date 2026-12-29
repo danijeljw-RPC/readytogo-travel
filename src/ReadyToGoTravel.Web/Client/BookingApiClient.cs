@@ -41,11 +41,12 @@ public sealed class BookingApiClient(HttpClient client)
     public Task<BookingClientResult> CreatePaymentSessionAsync(
         Guid checkoutId,
         string idempotencyKey,
+        PaymentDetailsInput? details = null,
         CancellationToken cancellationToken = default) =>
         SendAsync(
             HttpMethod.Post,
             $"/api/v1/checkouts/{checkoutId}/payment-session",
-            EmptyCheckoutCommand.Instance,
+            details is null ? EmptyCheckoutCommand.Instance : details,
             idempotencyKey,
             cancellationToken);
 
@@ -137,6 +138,17 @@ public sealed class BookingApiClient(HttpClient client)
         int? RetryAfterSeconds);
 }
 
+public sealed record PaymentDetailsInput(BookingContactInput Contact, IReadOnlyList<PassengerInput>? Passengers);
+
+public sealed record BookingContactInput(
+    string GivenName,
+    string FamilyName,
+    string Email,
+    string PhoneCountryCode,
+    string PhoneNumber);
+
+public sealed record PassengerInput(Guid TravellerId, DateOnly DateOfBirth, string Gender, string Nationality, string? Title);
+
 public sealed record CreateCheckoutInput(
     Guid TripId,
     IReadOnlyList<string> OfferIds,
@@ -223,4 +235,5 @@ public sealed record CheckoutPaymentView(
 public sealed record HostedPaymentSessionView(
     string PaymentReference,
     string BrowserToken,
-    DateTimeOffset BrowserTokenExpiresAt);
+    DateTimeOffset BrowserTokenExpiresAt,
+    Uri? PaymentUrl = null);

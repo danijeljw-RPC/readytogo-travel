@@ -1,0 +1,463 @@
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
+import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import { fromCents, toCents } from "../lib/money.ts";
+import { Problem } from "../lib/problem.ts";
+import { findOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import {
+  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, type Checkout, type CheckoutOffer, type Component,
+  confirmPaymentCaptured, createCheckout, currentRevision, isPaid, isSameAcceptance, lastPayment, openRecoveryCase, recordBooking,
+  recordCancellation, recordPayment, reopenPayment, repriceCheckout,
+} from "./checkout.ts";
+import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
+import { createParty, type Party, type PaymentRequest } from "./party.ts";
+import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
+import { eraseDetails, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails } from "./prebooks.ts";
+import { enqueueCheck, loadCheckout, saveCheckout, StaleCheckout } from "./store.ts";
+import { type CancellationQuote, type Execution, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
+
+/** What an idempotency record keeps. */
+type Stored = Omit<CheckoutResult, "status">;
+type Reply = OnceReply<Stored>;
+
+const pendingRetrySeconds = 15;
+/** Longer than any supplier may take to answer, so a second attempt never overlaps the first. */
+const holdLeaseMs = 2 * 60_000;
+const bookLeaseMs = 5 * 60_000;
+
+const completed = (status: number, checkout: Checkout | null, errorCode: string | null = null, session: PaymentSession | null = null): Reply =>
+  ({ outcome: "Completed", status, value: { value: checkout && toResponse(checkout, session), errorCode, retryAfterSeconds: null } });
+/** Nothing was charged or booked, so the same key may be used again. */
+const released = (status: number, checkout: Checkout, errorCode: string): Reply =>
+  ({ ...completed(status, checkout, errorCode), outcome: "Released" });
+const waitingValue = (checkout: Checkout): Stored =>
+  ({ value: toResponse(checkout, null, pendingRetrySeconds), errorCode: null, retryAfterSeconds: pendingRetrySeconds });
+const waiting = (checkout: Checkout): Reply => ({ outcome: "Completed", status: 202, value: waitingValue(checkout) });
+/** 202 while the supplier or the payment is still deciding, otherwise 200. */
+const settled = (checkout: Checkout, pending: boolean): Reply => (pending ? waiting(checkout) : completed(200, checkout));
+
+const resultOf = (result: OnceResult<Stored>): CheckoutResult => result.outcome === "Conflict" || !result.value
+  ? failure(409, "idempotency_conflict") : { ...result.value, status: result.status as ContentfulStatusCode };
+
+const compact = (id: string) => id.replaceAll("-", "");
+
+/** Another customer's checkout looks exactly like one that does not exist. */
+export async function findOwned(services: BookingServices, subject: string, checkoutId: string): Promise<Checkout | null> {
+  const customer = await findActiveCustomer(services.db, subject);
+  const checkout = customer && await loadCheckout(services.db, checkoutId);
+  return checkout && checkout.customerId === customer.id ? checkout : null;
+}
+
+async function resolveCheckoutOffer(
+  { db, suppliers, now }: BookingServices, offerId: string,
+): Promise<{ ok: true; offer: CheckoutOffer } | { ok: false; status: 400 | 503; code: string }> {
+  const found = await resolveOffer(db, suppliers.capabilities, suppliers.environment, now(), offerId);
+  if (!found.ok) return { ok: false, status: found.code === "booking_capability_unavailable" ? 503 : 400, code: found.code };
+  const { offer } = found;
+  return {
+    ok: true,
+    offer: {
+      product: offer.product, offerId, providerBinding: providerBinding(offer), productDetail: offer.productDetail,
+      minimumTotal: offer.total, currency: offer.currency, termsHash: offerTermsHash(offer), providerRevision: offerRevision(offer),
+      expiresAt: new Date(offer.expiresAt).toISOString(),
+    },
+  };
+}
+
+function checkCreateRequest({ tripId, offerIds, travellerAssignments }: CreateRequest): string | null {
+  if (/^[0-]+$/.test(tripId)) return "trip_id_required";
+  if (offerIds.length < 1 || offerIds.length > 2 || offerIds.some((id) => !id.trim()) || new Set(offerIds).size !== offerIds.length) {
+    return "invalid_checkout_composition";
+  }
+  // Suppliers take one card payment per booking, so a trip with a hotel and a flight is two checkouts.
+  if (offerIds.length > 1) return "combined_checkout_unavailable";
+  const people = new Set(travellerAssignments.map((assignment) => assignment.travellerId));
+  return travellerAssignments.length === 0 || people.size !== travellerAssignments.length
+    || travellerAssignments.some(({ travellerId, ageAtTravel, offerId }) =>
+      /^[0-]+$/.test(travellerId) || (ageAtTravel != null && (ageAtTravel < 0 || ageAtTravel > 120)) || (offerId != null && offerId !== offerIds[0]))
+    ? "invalid_checkout_travellers" : null;
+}
+
+export async function create(services: BookingServices, subject: string, request: CreateRequest, key: string): Promise<CheckoutResult> {
+  const invalid = checkCreateRequest(request);
+  if (invalid) return failure(400, invalid);
+  const context = await resolveBookingContext(services.db, subject, request.tripId, request.travellerAssignments.map((item) => item.travellerId));
+  if (!context.ok) return failure(context.code === "profile_required" ? 409 : 404, context.code);
+  const { customerId, tripId, travellers, preferredLocale } = context.value;
+  const offerId = request.offerIds[0]!;
+
+  const result = await once<Stored>(services.db, {
+    customerId, operation: "checkout-create", key, fingerprint: fingerprint(request), now: services.now,
+    pending: { status: 202, value: { value: creationPending(tripId), errorCode: null, retryAfterSeconds: null } },
+  }, async () => {
+    const resolved = await resolveCheckoutOffer(services, offerId);
+    if (!resolved.ok) return completed(resolved.status, null, resolved.code);
+    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [resolved.offer],
+      request.travellerAssignments.map(({ travellerId, ageAtTravel }) => {
+        const traveller = travellers.find((item) => item.travellerId === travellerId)!;
+        return {
+          offerId, travellerId, givenName: traveller.givenName, familyName: traveller.familyName, isMinor: traveller.isMinor,
+          guardianAuthorityConfirmedAt: traveller.guardianAuthorityConfirmedAt?.toISOString() ?? null, ageAtTravel: ageAtTravel ?? null,
+        };
+      }), services.now());
+    if (!created.ok) return completed(400, null, created.code);
+    await saveCheckout(services.db, created.checkout);
+    return completed(201, created.checkout);
+  });
+  const replayed = result.isReplay && result.status === 201;
+  return resultOf(replayed ? { ...result, status: 200 } : result);
+}
+
+export async function accept(services: BookingServices, checkout: Checkout, request: AcceptanceRequest, key: string): Promise<CheckoutResult> {
+  return resultOf(await once<Stored>(services.db, {
+    customerId: checkout.customerId, operation: `checkout-acceptance:${compact(checkout.id)}`, key, fingerprint: fingerprint(request),
+    now: services.now, pending: { status: 202, value: waitingValue(checkout) }, leaseMs: 0,
+  }, async () => {
+    if (!request.currency.trim() || !request.termsHash.trim() || !request.policyVersion.trim()) {
+      return completed(400, checkout, "checkout_acceptance_invalid");
+    }
+    if (isSameAcceptance(checkout.acceptance, request)) return completed(200, checkout);
+    const code = acceptRevision(checkout, request, services.now());
+    if (code) return completed(409, checkout, code);
+    try {
+      await saveCheckout(services.db, checkout);
+      return completed(200, checkout);
+    } catch (error) {
+      if (!(error instanceof StaleCheckout)) throw error;
+      const winner = (await loadCheckout(services.db, checkout.id))!;
+      return isSameAcceptance(winner.acceptance, request) ? completed(200, winner) : completed(409, winner, "checkout_not_awaiting_acceptance");
+    }
+  }));
+}
+
+/** Holds the accepted price with the supplier and opens the payment page. */
+export async function openPayment(services: BookingServices, checkout: Checkout, request: PaymentRequest, key: string): Promise<CheckoutResult> {
+  const { db, now, payments } = services;
+  let party: Party | null = null;
+  if (checkout.status === "ReadyForPayment") {
+    if (request.returnTo != null && !Object.hasOwn(payments.returnTargets, request.returnTo)) return failure(400, "return_target_invalid");
+    const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
+    if (!offer) return failure(400, "checkout_offer_not_found");
+    const created = createParty(checkout, offer, request, now().toISOString().slice(0, 10));
+    if (!created.ok) return failure(400, created.code);
+    party = created.party;
+  }
+  const pending = { status: 202, value: waitingValue(checkout) };
+  const { customerId } = checkout;
+  const { number, termsHash } = currentRevision(checkout);
+
+  return resultOf(await once<Stored>(db, {
+    customerId, operation: `checkout-payment-session:${compact(checkout.id)}`, key, now, pending, leaseMs: 0,
+    // Personal details must not leave a trace in the idempotency record, not even a hash.
+    fingerprint: fingerprint({}),
+  }, async () => {
+    if (!checkout.acceptance) return completed(409, checkout, "checkout_not_ready_for_payment");
+    // Whatever key asks, one accepted price is held once.
+    return once<Stored>(db, {
+      customerId, operation: `provider-payment-session:${compact(checkout.id)}:${number}`, key: "single-operation", now, pending,
+      fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: holdLeaseMs,
+    }, () => holdAndPay(services, checkout, party, request.returnTo ?? ""));
+  }));
+}
+
+async function holdAndPay(services: BookingServices, checkout: Checkout, party: Party | null, returnTo: string): Promise<Reply> {
+  const { db, now } = services;
+  if (!party) return completed(409, checkout, "checkout_not_ready_for_payment");
+  const accepted = currentRevision(checkout);
+  const component = accepted.components[0]!;
+  const reprice = async (): Promise<Reply | null> => {
+    const resolved = await resolveCheckoutOffer(services, component.offerId);
+    if (!resolved.ok) return completed(resolved.status, null, resolved.code);
+    const code = repriceCheckout(checkout, [resolved.offer], now());
+    if (code) return completed(409, checkout, code);
+    if (checkout.acceptance) return null;
+    await saveCheckout(db, checkout);
+    return completed(409, checkout, "price_acceptance_required");
+  };
+  const changed = await reprice();
+  if (changed) return changed;
+
+  let session: PaymentSession | "offer_changed";
+  try {
+    session = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`);
+  } catch (error) {
+    if (!(error instanceof SupplierError)) throw error;
+    // Holding an offer takes no money, so the customer may correct and retry.
+    if (error.kind === "Rejected") return released(400, checkout, "supplier_rejected_details");
+    return error.kind === "NotFound" || error.kind === "Conflict"
+      ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
+  }
+  if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
+  const code = beginPayment(checkout, session.paymentReference, now());
+  if (code) return completed(409, checkout, code);
+  await saveCheckout(db, checkout);
+  return completed(200, checkout, null, session);
+}
+
+/** Records how the customer's payment ended. */
+export async function returnPayment(services: BookingServices, checkout: Checkout, completionReference: string, key: string): Promise<CheckoutResult> {
+  if (!completionReference.trim() || completionReference.length > 512) return failure(400, "payment_completion_reference_invalid");
+  const { db, now } = services;
+  return resultOf(await once<Stored>(db, {
+    customerId: checkout.customerId, operation: `checkout-payment-return:${compact(checkout.id)}`, key,
+    fingerprint: fingerprint({ completionReference }), now, pending: { status: 202, value: waitingValue(checkout) },
+  }, async () => {
+    const payment = lastPayment(checkout);
+    if (payment && (isPaid(payment) || payment.status === "RefundRequired")) return completed(200, checkout);
+    if (!payment || checkout.status !== "PaymentPending") return completed(409, checkout, "payment_not_pending");
+    let report;
+    try {
+      report = await checkPayment(services, payment.providerPaymentReference, completionReference);
+    } catch (error) {
+      if (error instanceof SupplierError) return released(502, checkout, "payment_check_unavailable");
+      throw error;
+    }
+    if (report.status === "ActionRequired") return waiting(checkout);
+    const code = recordPayment(checkout, report, now());
+    if (code) return completed(409, checkout, code);
+    if (report.status === "OutcomeUnknown") openRecoveryCase(checkout, null, "payment_outcome_unknown", now());
+    const current = await saveOrReload(services, checkout);
+    return settled(current, ["ActionRequired", "Processing"].includes(lastPayment(current)!.status));
+  }));
+}
+
+/** Saves, or returns the checkout as someone else has just saved it. */
+async function saveOrReload({ db }: BookingServices, checkout: Checkout): Promise<Checkout> {
+  try {
+    await saveCheckout(db, checkout);
+    return checkout;
+  } catch (error) {
+    if (error instanceof StaleCheckout) return (await loadCheckout(db, checkout.id))!;
+    throw error;
+  }
+}
+
+const isUndecided = (checkout: Checkout) => checkout.status === "PaymentPending" || checkout.status === "BookingPending";
+
+/** Books a paid checkout with its supplier, once however often it is asked. */
+export async function book(services: BookingServices, checkout: Checkout, key: string): Promise<CheckoutResult> {
+  const { db, now } = services;
+  const { customerId } = checkout;
+  const pending = { status: 202, value: waitingValue(checkout) };
+  return resultOf(await once<Stored>(db, {
+    customerId, operation: `checkout-book:${compact(checkout.id)}`, key, fingerprint: fingerprint({}), now, pending, leaseMs: 0,
+  }, async () => {
+    const payment = lastPayment(checkout);
+    if (!payment) return completed(409, checkout, "checkout_not_ready_for_booking");
+    return once<Stored>(db, {
+      customerId, operation: `provider-book:${compact(checkout.id)}:${compact(payment.id)}`, key: "single-operation", now, pending,
+      fingerprint: fingerprint({ checkoutId: checkout.id, paymentId: payment.id }), leaseMs: bookLeaseMs,
+    }, async () => {
+      // The checkout may have moved on while this request waited for its turn.
+      const current = (await loadCheckout(db, checkout.id))!;
+      try {
+        return await bookComponents(services, current);
+      } catch (error) {
+        if (!(error instanceof StaleCheckout)) throw error;
+        const winner = (await loadCheckout(db, checkout.id))!;
+        return settled(winner, isUndecided(winner));
+      }
+    });
+  }));
+}
+
+async function bookComponents(services: BookingServices, checkout: Checkout): Promise<Reply> {
+  const { db, now } = services;
+  if (checkout.status === "PaymentPending") {
+    const code = beginBooking(checkout, now());
+    // The payment may still complete, so this answer must not be kept as the final one.
+    if (code) return released(409, checkout, code);
+    await saveCheckout(db, checkout);
+  } else if (checkout.status !== "BookingPending") {
+    return completed(409, checkout, "checkout_not_ready_for_booking");
+  }
+  for (const component of checkout.components) {
+    if (checkout.status !== "BookingPending") break;
+    if (component.status !== "BookingPending" || component.providerBookingReference) continue;
+    const execution = await bookWithSupplier(services, checkout, component);
+    if (execution.errorCode === "payment_not_completed" && reopenPayment(checkout, now()) === null) {
+      await saveCheckout(db, checkout);
+      return released(409, checkout, "payment_not_completed");
+    }
+    const code = recordBooking(checkout, component.id, execution, now());
+    if (code) openRecoveryCase(checkout, component.id, code, now());
+    else if (execution.status === "Confirmed") confirmPaymentCaptured(checkout, now());
+    else if (execution.status === "Unknown") openRecoveryCase(checkout, component.id, "booking_outcome_unknown", now());
+    await saveAndCheckSoon(services, checkout, component, "Booking");
+  }
+  return settled(checkout, checkout.status === "BookingPending");
+}
+
+const saveAndCheckSoon = ({ db, now }: BookingServices, checkout: Checkout, component: Component, source: string) =>
+  db.transaction(async (tx) => {
+    await saveCheckout(tx, checkout);
+    if (component.providerBookingReference) await enqueueCheck(tx, component, source, `checkout:${compact(checkout.id)}`, now());
+  });
+
+async function bookWithSupplier(services: BookingServices, checkout: Checkout, component: Component): Promise<Execution> {
+  const { db, suppliers, payments } = services;
+  const prebook = await findPrebookByPayment(db, lastPayment(checkout)!.providerPaymentReference);
+  // An earlier attempt booked this but stopped before the checkout recorded it.
+  if (prebook?.bookingReference) return retrieveBooking(services, prebook.bookingReference);
+  const offer = prebook && await findOffer(db, prebook.offerId);
+  const details = prebook && readDetails(payments.detailsKey, prebook);
+  if (!prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
+  const execution = await supplierCheckout(suppliers, prebook.provider)
+    .book({ prebook, offer, party: details.party, reference: `rtgt-${compact(component.id)}` });
+  if (execution.reference) await markBooked(db, prebook.id, execution.reference);
+  else if (execution.status === "Failed" && execution.errorCode !== "payment_not_completed") await eraseDetails(db, prebook.id);
+  return execution;
+}
+
+async function bookedWith({ db, suppliers }: BookingServices, reference: string) {
+  const prebook = await findPrebookByBooking(db, reference);
+  if (!prebook) throw new SupplierError("unknown", "booking lookup", "NotFound", null);
+  return { supplier: supplierCheckout(suppliers, prebook.provider), product: prebook.product };
+}
+export async function retrieveBooking(services: BookingServices, reference: string): Promise<Execution> {
+  const { supplier, product } = await bookedWith(services, reference);
+  return supplier.retrieve(product, reference);
+}
+
+/**
+ * Finishes a payment on the customer's behalf, once, however many times the payment page, the
+ * client and the recovery sweep ask for it. Returns null when the payment is no longer the current one.
+ */
+export async function completePayment(
+  services: BookingServices, checkoutId: string, paymentReference: string, completionReference: string,
+): Promise<Checkout | null> {
+  const load = () => loadCheckout(services.db, checkoutId);
+  const key = () => `hosted-${compact(uuidv7(services.now()))}`;
+  let checkout = await load();
+  if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (checkout.status === "PaymentPending") {
+    const returned = await returnPayment(services, checkout, completionReference, key());
+    // Not knowing is different from not paid, and must never be shown as a failed payment.
+    if (returned.errorCode === "payment_check_unavailable") throw new Problem(502, returned.errorCode, "Payment check unavailable");
+    checkout = (await load())!;
+  }
+  if (isUndecided(checkout) && isPaid(lastPayment(checkout)) && checkout.components.every((component) => !component.providerBookingReference)) {
+    await book(services, checkout, key());
+    checkout = (await load())!;
+  }
+  return checkout;
+}
+
+/**
+ * Asks suppliers for the current state and opens problem cases for anything unexplained. Needs no
+ * idempotency key, because it never charges or books.
+ */
+export async function recover(services: BookingServices, checkout: Checkout): Promise<CheckoutResult> {
+  const { now } = services;
+  const checks: Component[] = [];
+  try {
+    if (checkout.status === "BookingPending") {
+      for (const component of checkout.components.filter((item) => item.status === "BookingPending")) {
+        const reference = component.providerBookingReference;
+        if (!reference) {
+          openRecoveryCase(checkout, component.id, "booking_reference_unavailable", now());
+          break;
+        }
+        const execution = await retrieveBooking(services, reference);
+        const code = execution.reference !== null && execution.reference !== reference ? "booking_reference_mismatch"
+          : recordBooking(checkout, component.id, execution, now()) ?? (execution.status === "Unknown" ? "booking_outcome_unknown" : null);
+        if (code) {
+          openRecoveryCase(checkout, component.id, code, now());
+          break;
+        }
+        checks.push(component);
+      }
+    } else if (checkout.status === "PaymentPending") {
+      const report = await checkPayment(services, lastPayment(checkout)!.providerPaymentReference, null);
+      if (report.status !== "ActionRequired") {
+        const code = recordPayment(checkout, report, now()) ?? (report.status === "OutcomeUnknown" ? "payment_outcome_unknown" : null);
+        if (code) openRecoveryCase(checkout, null, code, now());
+      }
+    } else if (checkout.status === "RequiresSupport") {
+      for (const component of checkout.components.filter((item) => item.status === "RequiresSupport")) {
+        if (checkout.recoveryCases.every((item) => item.componentBookingId !== component.id)) {
+          openRecoveryCase(checkout, component.id, "booking_outcome_unknown", now());
+        }
+      }
+      if (lastPayment(checkout)?.status === "OutcomeUnknown") openRecoveryCase(checkout, null, "payment_outcome_unknown", now());
+    } else if (checkout.status !== "Completed") {
+      return failure(409, "checkout_recovery_not_available");
+    }
+  } catch (error) {
+    if (error instanceof SupplierError) {
+      return failure(502, checkout.status === "PaymentPending" ? "payment_check_unavailable" : "supplier_unavailable");
+    }
+    throw error;
+  }
+  const current = await saveOrReload(services, checkout);
+  for (const component of checks) await enqueueCheck(services.db, component, "BookingRecovery", `checkout:${compact(checkout.id)}`, now());
+  const reply = settled(current, isUndecided(current));
+  return { ...reply.value, status: reply.status as ContentfulStatusCode };
+}
+
+/** What cancelling would refund right now, or the code of what stopped the quote. */
+export async function quoteCancellation(services: BookingServices, component: Component): Promise<CancellationQuote | { errorCode: string }> {
+  const reference = component.providerBookingReference;
+  if (component.status !== "Confirmed" || !reference) return notCancellable("booking_not_cancellable");
+  try {
+    const { supplier, product } = await bookedWith(services, reference);
+    return await supplier.quote(product, reference, services.now());
+  } catch (error) {
+    if (error instanceof SupplierError) return { errorCode: "supplier_unavailable" };
+    throw error;
+  }
+}
+
+/** Cancels only at the refund the customer agreed to. */
+export async function cancel(
+  services: BookingServices, checkout: Checkout, component: Component, acceptedRefund: number | null, key: string,
+): Promise<CheckoutResult> {
+  const { db, now } = services;
+  const cents = (amount: number | null) => (amount === null ? null : toCents(amount));
+  return resultOf(await once<Stored>(db, {
+    customerId: checkout.customerId, operation: `component-cancellation:${compact(component.id)}`, key, now,
+    fingerprint: fingerprint({ acceptedRefund: acceptedRefund === null ? null : fromCents(toCents(acceptedRefund)) }),
+    pending: { status: 202, value: { value: toResponse(checkout), errorCode: null, retryAfterSeconds: null } },
+  }, async () => {
+    const reference = component.providerBookingReference;
+    if (component.status === "Cancelled") return completed(200, checkout);
+    if (component.status !== "Confirmed" || !reference) return released(409, checkout, "booking_not_cancellable");
+    const checkSoon = () => enqueueCheck(db, component, "CustomerCancellation", `checkout:${compact(checkout.id)}`, now());
+    let finished: boolean;
+    try {
+      const { supplier, product } = await bookedWith(services, reference);
+      const quote = await supplier.quote(product, reference, now());
+      if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
+      if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
+      finished = await supplier.cancel(product, reference);
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      await checkSoon();
+      return released(502, checkout, "supplier_unavailable");
+    }
+    if (!finished) {
+      await checkSoon();
+      return completed(202, checkout);
+    }
+    return completed(200, await recordCancelled(services, checkout, component.id));
+  }));
+}
+
+/** The supplier has cancelled, so this must be recorded even if a background check saved in between. */
+async function recordCancelled({ db, now }: BookingServices, checkout: Checkout, componentId: string): Promise<Checkout> {
+  for (let current = checkout, attempt = 1; ; attempt++) {
+    const component = current.components.find((item) => item.id === componentId)!;
+    recordCancellation(current, component, now());
+    try {
+      await saveCheckout(db, current);
+      return current;
+    } catch (error) {
+      if (!(error instanceof StaleCheckout) || attempt === 5) throw error;
+      current = (await loadCheckout(db, checkout.id))!;
+    }
+  }
+}
+
+export type { CheckoutResponse };

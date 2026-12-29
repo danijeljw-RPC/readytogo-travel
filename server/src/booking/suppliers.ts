@@ -1,0 +1,104 @@
+import type { FlightSegment } from "../search/flights.ts";
+import type { IssuedOffer } from "../search/offers.ts";
+import { DUFFEL } from "../suppliers/duffel.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import type { Suppliers } from "../suppliers/index.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
+import type { BookingReport, Product, RetrievedStatus } from "./checkout.ts";
+import { duffelCheckout } from "./duffel.ts";
+import { liteApiCheckout } from "./liteapi.ts";
+import type { Party } from "./party.ts";
+import type { Prebook } from "./prebooks.ts";
+
+/** What a supplier returned when it held the offer for payment. */
+export interface Hold {
+  prebookId: string | null;
+  transactionId: string | null;
+  /** Null when the supplier has no payment form of its own. */
+  paymentSecret: string | null;
+  total: number;
+  currency: string;
+  terms: string;
+}
+
+export interface BookingSegment {
+  identity: string;
+  marketingCarrier: string;
+  flightNumber: string;
+  origin: string;
+  destination: string;
+  scheduledDeparture: string;
+  scheduledArrival: string;
+}
+
+/** A booking as the supplier describes it, for noticing later changes. */
+export interface RetrievedState {
+  product: Product;
+  status: RetrievedStatus;
+  customerConfirmation: string | null;
+  hotel: {
+    propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string;
+  } | null;
+  flightSegments: BookingSegment[];
+  total: number | null;
+  currency: string | null;
+  supplierObservedAt: Date | null;
+}
+export type Execution = BookingReport & { state: RetrievedState | null };
+
+export interface CancellationQuote {
+  canCancel: boolean;
+  isEstimate: boolean;
+  refundAmount: number | null;
+  cancellationFee: number | null;
+  currency: string | null;
+  reasonCode: string | null;
+}
+
+export interface BookingRequest {
+  prebook: Prebook;
+  offer: IssuedOffer;
+  party: Party;
+  /** Our own reference, the same on every attempt at one booking. */
+  reference: string;
+}
+
+export interface SupplierCheckout {
+  hold(offer: IssuedOffer, party: Party): Promise<Hold>;
+  book(request: BookingRequest): Promise<Execution>;
+  retrieve(product: Product, reference: string): Promise<Execution>;
+  quote(product: Product, reference: string, now: Date): Promise<CancellationQuote>;
+  /** Returns whether the supplier has finished cancelling. */
+  cancel(product: Product, reference: string): Promise<boolean>;
+}
+
+export function supplierCheckout(suppliers: Suppliers, provider: string): SupplierCheckout {
+  if (provider === LITEAPI && suppliers.liteApi) return liteApiCheckout(suppliers.liteApi, suppliers.airports);
+  if (provider === DUFFEL && suppliers.duffel) return duffelCheckout(suppliers.duffel);
+  throw new SupplierError(provider, "booking", "Unavailable", null, "supplier_disabled");
+}
+
+export const notBooked = (status: "Failed" | "Unknown", errorCode: string): Execution =>
+  ({ status, reference: null, errorCode, state: null });
+
+export const notCancellable = (reasonCode: string): CancellationQuote =>
+  ({ canCancel: false, isEstimate: false, refundAmount: null, cancellationFee: null, currency: null, reasonCode });
+
+export const executionOf = (reference: string, status: RetrievedStatus, state: RetrievedState | null): Execution => ({
+  status: status === "Confirmed" || status === "Completed" ? "Confirmed" : status === "Pending" ? "Pending" : "Failed",
+  reference, state,
+  errorCode: status === "Cancelled" || status === "Failed" ? "supplier_booking_not_active" : null,
+});
+
+export const toBookingSegment = (segment: FlightSegment): BookingSegment => ({
+  identity: `${segment.marketingCarrier}${segment.flightNumber}-${segment.origin}-${segment.destination}-${segment.departure.slice(0, 10).replaceAll("-", "")}`,
+  marketingCarrier: segment.marketingCarrier, flightNumber: segment.flightNumber, origin: segment.origin,
+  destination: segment.destination, scheduledDeparture: segment.departure, scheduledArrival: segment.arrival,
+});
+
+export const incomplete = (provider: string, operation: string): SupplierError =>
+  new SupplierError(provider, operation, "Unavailable", 200, "incomplete_response");
+
+/** Supplier errors never hold credentials or customer details, so the message is safe to log. */
+export const logSupplierFailure = (error: SupplierError): void =>
+  console.warn(JSON.stringify({ message: "supplier request failed", error: error.message, description: error.supplierDescription }));

@@ -33,6 +33,8 @@ related_docs:
 
 Accepted on 2026-07-29.
 
+[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces the .NET projects with one TypeScript Worker. The API contract is unchanged.
+
 ## Context
 
 The accepted product and supplier-neutral architecture are detailed enough to begin implementation, but the repository still needs exact solution, module, API compatibility and error-contract conventions.

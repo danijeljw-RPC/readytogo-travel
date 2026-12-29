@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Shield">
+<g id="shield">
+  <g class="shield"><path d="M24 4L41 10V22C41 33 34 40 24 44C14 40 7 33 7 22V10Z" fill="#1479e8" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="keyhole"><path d="M24 20V29" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="19" r="4.5" fill="#ffffff"/></g>
+</g>
+</svg>

@@ -27,12 +27,13 @@ Ownership comes only from the validated `sub` claim. A resource owned by another
 Public, capability-gated discovery:
 
 - `GET /api/v1/search/capabilities?pointOfSale=AU`;
+- `GET /api/v1/search/destinations?query=` and `GET /api/v1/search/airports?query=`, which need a live supplier;
 - `POST /api/v1/search/hotels`; and
 - `POST /api/v1/search/flights`.
 
 Search requests and results are platform-owned. Results expose opaque offer IDs, expiry, required revalidation, minimum total, returned and requested currencies, currency provenance, base amount, included taxes and included fees. They do not expose supplier references or payloads.
 
-Development uses sanitized deterministic LiteAPI sandbox fixtures. Default production configuration contains no search provider and returns `503 search_capability_unavailable`. Qantas, Jetstar and Virgin Australia appear only as observed sandbox search capability; production booking, ticketing and servicing remain disabled.
+Development uses sanitized deterministic LiteAPI sandbox fixtures, or the Nuitee sandbox when a sandbox key is configured. Default production configuration contains no search provider and returns `503 search_capability_unavailable`. Qantas, Jetstar and Virgin Australia appear only as observed sandbox search capability; production booking, ticketing and servicing remain disabled.
 
 ## Implemented Checkout and Booking Surface
 
@@ -44,12 +45,23 @@ All checkout routes require an authenticated active customer. Ownership comes fr
 - `POST /api/v1/checkouts/{checkoutId}/acceptance` accepts the exact current price and terms revision;
 - `POST /api/v1/checkouts/{checkoutId}/payment-session` revalidates the offer and prepares provider-hosted payment;
 - `POST /api/v1/checkouts/{checkoutId}/payment-return` submits one opaque browser completion reference for server-side verification;
-- `POST /api/v1/checkouts/{checkoutId}/book` submits eligible component bookings; and
+- `POST /api/v1/checkouts/{checkoutId}/book` submits eligible component bookings;
+- `GET` `/api/v1/checkouts/{checkoutId}/components/{componentId}/cancellation-quote` returns the refund and fee, and `POST` `.../cancellation` cancels only at that quoted refund; and
 - `POST /api/v1/checkouts/{checkoutId}/recover` retrieves pending or unknown provider state without issuing a new charge or booking.
 
-`Idempotency-Key` is required on checkout creation, acceptance, payment-session, payment-return and booking submission. A replay with the same request returns the durable response, while changed input under the same key returns `409 idempotency_conflict`. Recovery is retrieval-only and does not require a key.
+`Idempotency-Key` is required on checkout creation, acceptance, payment-session, payment-return, booking submission and cancellation. A replay with the same request returns the durable response, while changed input under the same key returns `409 idempotency_conflict`. Recovery is retrieval-only and does not require a key.
 
 Development uses sanitized deterministic LiteAPI fixtures and the checkout endpoint limit is 20 requests per minute per source. Fixture searches issue cryptographically random opaque offer handles held only in the current server process with immutable expiries. A server restart invalidates outstanding sandbox handles, which then fail closed as `checkout_offer_not_found`; a new search issues new handles. Production registers no payment or booking provider and returns `503 booking_capability_unavailable`; credentials alone cannot enable it.
+
+When live suppliers are configured, `payment-session` also needs the contact and passenger details and returns a `paymentUrl` for the hosted payment page. The API then verifies the payment and books by itself, so clients do not call `payment-return` or `book`. Live checkouts hold one stay or one flight.
+
+## Implemented Staff Booking Surface
+
+These routes need the `support-agent` role and only read data:
+
+- `GET /api/v1/staff/bookings?query=` finds bookings by exact ID or supplier reference, or lists the latest 50;
+- `GET /api/v1/staff/bookings/{checkoutId}` returns one booking with its payments, supplier changes and problem cases, and logs who viewed it; and
+- `GET /api/v1/staff/problem-cases` lists payments and bookings that need a person.
 
 ## Implemented Webhook and Reconciliation Surface
 

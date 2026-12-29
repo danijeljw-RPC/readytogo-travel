@@ -2,7 +2,9 @@
 
 # Local Development
 
-This runbook starts the Slice 7 development dependencies without live supplier, notification, object-storage, malware-scanning or retention-sweep production access or committed secrets. PostgreSQL 17.10 is the product-data store. Keycloak 26.7.0 owns local credentials and issues an API audience to the public PKCE web client; the imported realm also defines a `support-agent` realm role for the privileged staff console and a `legal-hold-officer` realm role for the privileged legal-hold API. The imported realm contains no users, passwords or production configuration. MinIO and ClamAV are optional local dependencies for exercising private support-ticket attachments; support-ticket creation, correspondence and ticket status work without them. Search, hosted payment, booking and retrieval use sanitized deterministic fixtures only in Development. Retention sweeps and the legal-hold API are implemented but default disabled (`Retention:Enabled=false`); see [Retention and Legal Hold](../domain/retention-and-legal-hold.md).
+To run everything in Docker with one command, use the [Local Review Guide](local-review.md). This page is for running the hosts from source with `dotnet run`.
+
+This runbook starts the Slice 7 development dependencies without live supplier, notification, object-storage, malware-scanning or retention-sweep production access or committed secrets. PostgreSQL 17.10 is the product-data store. Keycloak 26.7.0 owns local credentials and issues an API audience to the public PKCE web client; the imported realm also defines a `support-agent` realm role for the privileged staff console and a `legal-hold-officer` realm role for the privileged legal-hold API. The imported realm contains two demo users, whose password comes from `RTGT_DEMO_PASSWORD`, and no production configuration. MinIO and ClamAV are optional local dependencies for exercising private support-ticket attachments; support-ticket creation, correspondence and ticket status work without them. Search, hosted payment, booking and retrieval use sanitized deterministic fixtures only in Development. Retention sweeps and the legal-hold API are implemented but default disabled (`Retention:Enabled=false`); see [Retention and Legal Hold](../domain/retention-and-legal-hold.md).
 
 ## Prerequisites
 
@@ -94,7 +96,7 @@ ConnectionStrings__Booking="Host=localhost;Port=5432;Database=rtgt;Username=rtgt
 
 Open `http://localhost:5081`. The API is at `http://localhost:5080`; its development OpenAPI document is `/openapi/v1.json`, liveness is `/health/live` and database-aware readiness is `/health/ready`.
 
-Choose **Sign in** and register the first local account in Keycloak. Local self-registration is intentional; the imported realm never ships a known customer password. The first account profile still requires the RTGT adult-purchaser attestation.
+Choose **Sign in** and register the first local account in Keycloak. Local self-registration is intentional; the imported realm never ships a known password. The first account profile still requires the RTGT adult-purchaser attestation.
 
 ## Exercise Sandbox Checkout
 

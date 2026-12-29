@@ -1,0 +1,90 @@
+import { z } from "zod";
+import type { IssuedOffer } from "../search/offers.ts";
+import { DUFFEL } from "../suppliers/duffel.ts";
+import type { Checkout } from "./checkout.ts";
+
+export const paymentBody = z.strictObject({
+  contact: z.strictObject({
+    givenName: z.string(), familyName: z.string(), email: z.string(), phoneCountryCode: z.string(), phoneNumber: z.string(),
+  }).nullish(),
+  passengers: z.array(z.strictObject({
+    travellerId: z.guid().toLowerCase(), dateOfBirth: z.iso.date(), gender: z.string(), nationality: z.string(), title: z.string().nullish(),
+  })).nullish(),
+  returnTo: z.string().nullish(),
+});
+export type PaymentRequest = z.output<typeof paymentBody>;
+
+export interface Contact { givenName: string; familyName: string; email: string; phoneCountryCode: string; phoneNumber: string }
+export interface Passenger {
+  givenName: string; familyName: string; dateOfBirth: string; gender: string; nationality: string; title: string | null;
+}
+/**
+ * Details suppliers need for one booking only. Never stored on the checkout, logged or kept in
+ * idempotency records. Passengers carry identity details and are only filled in for flights.
+ */
+export interface Party { contact: Contact; passengers: Passenger[]; guests: { givenName: string; familyName: string; isMinor: boolean }[] }
+
+export type PassengerType = "adult" | "child" | "infant";
+
+/** Age is counted on the day of travel, as airlines do. Someone born on 29 February ages on 28 February. */
+export function passengerTypeOn(dateOfBirth: string, date: string): PassengerType {
+  const [year, month, day] = dateOfBirth.split("-").map(Number) as [number, number, number];
+  const travelYear = Number(date.slice(0, 4));
+  const lastDay = new Date(Date.UTC(travelYear, month, 0)).getUTCDate();
+  const birthday = `${date.slice(0, 4)}-${dateOfBirth.slice(5, 7)}-${String(Math.min(day, lastDay)).padStart(2, "0")}`;
+  const age = travelYear - year - (birthday > date ? 1 : 0);
+  return age < 2 ? "infant" : age < 12 ? "child" : "adult";
+}
+
+const isName = (value: string) => value.trim().length >= 1 && value.trim().length <= 100;
+const isEmail = (value: string) => value.length <= 254 && z.email().safeParse(value).success;
+
+/**
+ * Checks the details a supplier needs before a payment session starts, so mistakes are reported
+ * while the customer can still fix them. Names always come from the accepted checkout.
+ */
+export function createParty(
+  checkout: Checkout, offer: IssuedOffer, request: PaymentRequest, today: string,
+): { ok: true; party: Party } | { ok: false; code: string } {
+  const fail = (code: string) => ({ ok: false as const, code });
+  if (!request.contact) return fail("booking_contact_required");
+  const contact: Contact = {
+    ...request.contact, givenName: request.contact.givenName.trim(), familyName: request.contact.familyName.trim(), email: request.contact.email.trim(),
+  };
+  if (!isName(contact.givenName) || !isName(contact.familyName) || !isEmail(contact.email)
+    || !/^\d{1,3}$/.test(contact.phoneCountryCode) || !/^\d{5,14}$/.test(contact.phoneNumber)) {
+    return fail("booking_contact_invalid");
+  }
+  const travellers = checkout.travellers.filter((traveller) => traveller.offerId === offer.offerId);
+  const guests = travellers.map(({ givenName, familyName, isMinor }) => ({ givenName, familyName, isMinor }));
+  const { adults, childAges, infants } = offer.party;
+  if (offer.product === "Hotel") {
+    // Hotels do not need birth dates, so none are asked for.
+    return guests.length > adults + childAges.length + infants || guests.every((guest) => guest.isMinor)
+      ? fail("traveller_party_mismatch") : { ok: true, party: { contact, passengers: [], guests } };
+  }
+
+  const supplied = request.passengers ?? [];
+  if (supplied.length === 0) return fail("passenger_details_required");
+  const oldest = `${Number(today.slice(0, 4)) - 120}${today.slice(4)}`;
+  const passengers = supplied.flatMap((details): Passenger[] => {
+    const traveller = travellers.find((item) => item.travellerId === details.travellerId);
+    const gender = details.gender.toUpperCase();
+    const title = details.title?.toLowerCase() ?? null;
+    const valid = details.dateOfBirth <= today && details.dateOfBirth > oldest && /^[MFX]$/.test(gender)
+      && /^[a-z]{2}$/i.test(details.nationality) && (title === null || ["mr", "ms", "mrs", "miss", "dr"].includes(title));
+    return traveller && valid ? [{
+      givenName: traveller.givenName, familyName: traveller.familyName, dateOfBirth: details.dateOfBirth, gender,
+      nationality: details.nationality.toUpperCase(), title,
+    }] : [];
+  });
+  if (passengers.length !== supplied.length || supplied.length !== travellers.length
+    || new Set(supplied.map((details) => details.travellerId)).size !== supplied.length) {
+    return fail("passenger_details_invalid");
+  }
+  // Duffel accepts only M and F. Say so now: after payment it would mean a refund.
+  if (offer.provider === DUFFEL && passengers.some((passenger) => passenger.gender === "X")) return fail("passenger_gender_unsupported");
+  const count = (type: PassengerType) => passengers.filter((passenger) => passengerTypeOn(passenger.dateOfBirth, offer.travelDate) === type).length;
+  return count("adult") !== adults || count("child") !== childAges.length || count("infant") !== infants
+    ? fail("traveller_party_mismatch") : { ok: true, party: { contact, passengers, guests } };
+}

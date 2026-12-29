@@ -25,7 +25,7 @@
     else
     {
         <p class="capability-notice sandbox-notice">
-            Development uses sanitized LiteAPI sandbox fixtures. Qantas, Jetstar and Virgin Australia are observed search carriers only; production booking is not enabled.
+            Temporary test screen. It searches supplier sandboxes when a sandbox key is set, and canned data otherwise. Nothing here can be bought for real.
         </p>
     }
 
@@ -35,7 +35,6 @@
             <EditForm Model="HotelFormModel" FormName="hotel-search" OnValidSubmit="SearchHotelsAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
-                <AntiforgeryToken />
 
                 <label for="hotel-destination">Destination</label>
                 <InputText id="hotel-destination" @bind-Value="HotelFormModel.Destination" />
@@ -94,7 +93,6 @@
             <EditForm Model="FlightFormModel" FormName="flight-search" OnValidSubmit="SearchFlightsAsync">
                 <DataAnnotationsValidator />
                 <ValidationSummary />
-                <AntiforgeryToken />
 
                 <div class="airport-grid">
                     <div>
@@ -157,16 +155,23 @@
     [SupplyParameterFromQuery(Name = "flightOfferId")]
     private string? FlightOfferId { get; set; }
 
+    private HotelForm? hotelForm;
+    private FlightForm? flightForm;
+
+    // The posted field names start with these properties' names, so the two must match.
     [SupplyParameterFromForm(FormName = "hotel-search")]
-    private HotelForm? Hotel { get; set; }
+    private HotelForm HotelFormModel
+    {
+        get => hotelForm ??= new();
+        set => hotelForm = value;
+    }
 
     [SupplyParameterFromForm(FormName = "flight-search")]
-    private FlightForm? Flight { get; set; }
-
-    private HotelForm HotelFormModel => Hotel ??= new();
-
-    private FlightForm FlightFormModel => Flight ??= new();
-
+    private FlightForm FlightFormModel
+    {
+        get => flightForm ??= new();
+        set => flightForm = value;
+    }
     private IReadOnlyList<SearchCapabilitySummary> capabilities = [];
     private IReadOnlyList<HotelOfferSummary> hotelOffers = [];
     private IReadOnlyList<FlightOfferSummary> flightOffers = [];
@@ -233,13 +238,13 @@
         public string Destination { get; set; } = "Melbourne";
 
         [Required]
-        public DateOnly CheckIn { get; set; } = new(2026, 10, 10);
+        public DateOnly CheckIn { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(45);
 
         [Required]
-        public DateOnly CheckOut { get; set; } = new(2026, 10, 12);
+        public DateOnly CheckOut { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(47);
 
         [Range(1, 16)]
-        public int Adults { get; set; } = 2;
+        public int Adults { get; set; } = 1;
     }
 
     private sealed class FlightForm
@@ -251,7 +256,7 @@
         public string Destination { get; set; } = "MEL";
 
         [Required]
-        public DateOnly DepartureDate { get; set; } = new(2026, 10, 10);
+        public DateOnly DepartureDate { get; set; } = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(45);
 
         [Range(1, 9)]
         public int Adults { get; set; } = 1;

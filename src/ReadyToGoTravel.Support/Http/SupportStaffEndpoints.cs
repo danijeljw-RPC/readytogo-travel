@@ -16,13 +16,36 @@ public static class SupportStaffEndpoints
         var staff = group.MapGroup("/support/staff")
             .RequireAuthorization("support-agent")
             .RequireRateLimiting("support");
-        staff.MapGet("/tickets", ListTicketsAsync);
-        staff.MapGet("/tickets/{ticketId:guid}", GetTicketAsync);
-        staff.MapPost("/tickets/{ticketId:guid}/messages", AddMessageAsync);
-        staff.MapPost("/tickets/{ticketId:guid}/close", CloseAsync);
-        staff.MapGet("/tickets/{ticketId:guid}/attachments/{attachmentId:guid}/download", DownloadAttachmentAsync);
-        staff.MapPost("/tickets/{ticketId:guid}/guest-link/rotate", RotateGuestLinkAsync);
-        staff.MapPost("/tickets/{ticketId:guid}/guest-link/revoke", RevokeGuestLinkAsync);
+        staff.MapGet("/tickets", ListTicketsAsync)
+            .WithName("ListStaffTickets")
+            .Produces<IReadOnlyList<TicketSummaryResponse>>();
+        staff.MapGet("/tickets/{ticketId:guid}", GetTicketAsync)
+            .WithName("GetStaffTicket")
+            .Produces<TicketResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        staff.MapPost("/tickets/{ticketId:guid}/messages", AddMessageAsync)
+            .WithName("ReplyAsStaff")
+            .Produces<TicketResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        staff.MapPost("/tickets/{ticketId:guid}/close", CloseAsync)
+            .WithName("CloseStaffTicket")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        staff.MapGet("/tickets/{ticketId:guid}/attachments/{attachmentId:guid}/download", DownloadAttachmentAsync)
+            .WithName("GetStaffAttachmentLink")
+            .Produces<DownloadUrlResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        staff.MapPost("/tickets/{ticketId:guid}/guest-link/rotate", RotateGuestLinkAsync)
+            .WithName("RotateGuestLink")
+            .Produces<RotateGuestLinkResponse>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        staff.MapPost("/tickets/{ticketId:guid}/guest-link/revoke", RevokeGuestLinkAsync)
+            .WithName("RevokeGuestLink")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return group;
     }
 

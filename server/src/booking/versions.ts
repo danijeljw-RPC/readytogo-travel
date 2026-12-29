@@ -1,0 +1,87 @@
+import { sha256Hex } from "../lib/ids.ts";
+import type { RetrievedState } from "./suppliers.ts";
+
+// Each time a supplier's description of a booking changes, we keep a new version of it. To compare
+// two versions, a booking is first written in one fixed form, so mere reordering is not a change.
+
+export const canonicalVersion = "booking-v1";
+export type Severity = "Informational" | "Minor" | "Material" | "TravelBlocking";
+export interface Difference { path: string; changeType: "added" | "removed" | "replaced"; oldValue: unknown; newValue: unknown }
+export interface Change { diff: Difference[]; flags: string[]; severity: Severity; tellCustomer: boolean }
+
+const optional = (value: string | null): string | null => value?.trim() || null;
+const utc = (value: string): string => new Date(value).toISOString();
+const ascending = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The booking as JSON in its fixed form. */
+export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringify({
+  product: state.product,
+  status: state.status,
+  customerConfirmation: optional(state.customerConfirmation),
+  hotel: state.hotel && {
+    propertyName: state.hotel.propertyName.trim(),
+    checkIn: state.hotel.checkIn,
+    checkOut: state.hotel.checkOut,
+    room: state.hotel.room.trim(),
+    inclusions: state.hotel.inclusions.map((item) => item.trim()).filter(Boolean).sort(ascending),
+    cancellationPolicy: state.hotel.cancellationPolicy.trim(),
+  },
+  flightSegments: state.flightSegments.toSorted((a, b) => ascending(a.identity, b.identity)).map((segment) => ({
+    identity: segment.identity.trim(),
+    marketingCarrier: segment.marketingCarrier.trim().toUpperCase(),
+    flightNumber: segment.flightNumber.trim().toUpperCase(),
+    origin: segment.origin.trim().toUpperCase(),
+    destination: segment.destination.trim().toUpperCase(),
+    scheduledDeparture: utc(segment.scheduledDeparture),
+    scheduledArrival: utc(segment.scheduledArrival),
+  })),
+  total: state.total,
+  currency: optional(state.currency)?.toUpperCase() ?? null,
+});
+export const snapshotHash = (snapshot: string): string => sha256Hex(snapshot).toUpperCase();
+
+/** What changed since the previous version, how much it matters and whether the customer should hear about it. */
+export function describeChange(previous: string | null, current: string): Change {
+  if (previous === null) return { diff: [], flags: ["initial"], severity: "Informational", tellCustomer: false };
+  const diff = compare(JSON.parse(previous), JSON.parse(current), "");
+  const severity = severityOf(diff);
+  return { diff, flags: [...new Set(diff.map((entry) => flagFor(entry.path)))].sort(ascending), severity, tellCustomer: severity !== "Informational" };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function compare(before: unknown, after: unknown, path: string): Difference[] {
+  if (isRecord(before) && isRecord(after)) {
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])].sort(ascending).flatMap((name): Difference[] => {
+      const child = path ? `${path}.${name}` : name;
+      if (!(name in before)) return [{ path: child, changeType: "added", oldValue: null, newValue: after[name] }];
+      if (!(name in after)) return [{ path: child, changeType: "removed", oldValue: before[name], newValue: null }];
+      return compare(before[name], after[name], child);
+    });
+  }
+  if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
+    return before.flatMap((item, index) => compare(item, after[index], `${path}[${index}]`));
+  }
+  return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ path, changeType: "replaced", oldValue: before, newValue: after }];
+}
+
+/** The first match wins. */
+const flags: [pattern: RegExp, flag: string][] = [
+  [/scheduled(Departure|Arrival)/, "schedule"], [/^flightSegments$/, "itinerary"], [/origin|destination/, "airport"],
+  [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions/, "inclusion"], [/cancellationPolicy/, "policy"],
+  [/propertyName/, "relocation"], [/status/, "status"],
+];
+const flagFor = (path: string): string => flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
+
+const material = new Set(["itinerary", "airport", "flight-number", "room", "inclusion", "policy"]);
+const materialDelayMs = 30 * 60_000;
+
+function severityOf(diff: readonly Difference[]): Severity {
+  const withFlag = (flag: string) => diff.filter((entry) => flagFor(entry.path) === flag);
+  const stopped = withFlag("status").some((entry) => entry.newValue === "Cancelled" || entry.newValue === "Failed");
+  if (stopped || withFlag("relocation").length > 0) return "TravelBlocking";
+  if (diff.some((entry) => material.has(flagFor(entry.path)))) return "Material";
+  const moved = withFlag("schedule").map((entry) => Math.abs(Date.parse(String(entry.newValue)) - Date.parse(String(entry.oldValue))));
+  if (moved.length === 0) return "Informational";
+  return Math.max(...moved) >= materialDelayMs ? "Material" : "Minor";
+}

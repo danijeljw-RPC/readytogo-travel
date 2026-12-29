@@ -1,6 +1,132 @@
 name: rtgt-local
 
+# Start everything with deploy/local/start.sh, which fills in the passwords this file needs.
+
+x-host: &host
+  image: rtgt-local-host
+  build:
+    context: ../..
+    dockerfile: deploy/local/Dockerfile
+    target: host
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  volumes:
+    - payment-keys:/keys
+
+x-suppliers: &suppliers
+  # Fixtures are replaced by the live sandboxes as soon as one is enabled.
+  Suppliers__LiteApi__Enabled: ${RTGT_NUITEE_ENABLED:-false}
+  Suppliers__LiteApi__PrivateKey: ${NUITEE_PRIVATE_KEY:-}
+  Suppliers__Duffel__Enabled: ${RTGT_DUFFEL_ENABLED:-false}
+  Suppliers__Duffel__AccessToken: ${DUFFEL_API_KEY:-}
+  HostedPayment__KeyDirectory: /keys
+
+x-attachments: &attachments
+  Support__Storage__Enabled: ${RTGT_ATTACHMENTS_ENABLED:-false}
+  Support__Storage__AccessKey: ${MINIO_ROOT_USER:?Run deploy/local/start.sh}
+  Support__Storage__SecretKey: ${MINIO_ROOT_PASSWORD:?Run deploy/local/start.sh}
+  Support__Scanning__ClamAv__Enabled: ${RTGT_ATTACHMENTS_ENABLED:-false}
+  Support__Scanning__ClamAv__Host: clamav
+
 services:
+  migrate:
+    image: rtgt-local-migrate
+    build:
+      context: ../..
+      dockerfile: deploy/local/Dockerfile
+      target: migrate
+    environment:
+      DATABASE_CONNECTION: Host=postgres;Database=rtgt;Username=rtgt;Password=${RTGT_POSTGRES_PASSWORD:?Run deploy/local/start.sh}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *host
+    working_dir: /app/Api
+    entrypoint: ["dotnet", "ReadyToGoTravel.Api.dll"]
+    environment:
+      <<: [*suppliers, *attachments]
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:5080
+      ConnectionStrings__Consumer: Host=postgres;Database=rtgt;Username=rtgt;Password=${RTGT_POSTGRES_PASSWORD:?Run deploy/local/start.sh}
+      Authentication__MetadataAddress: http://keycloak:8080/realms/rtgt/.well-known/openid-configuration
+      HostedPayment__PublicBaseUrl: http://localhost:5080/
+      HostedPayment__ReturnTargets__default: http://localhost:5081/checkout?checkoutId={checkoutId}
+    ports:
+      - "127.0.0.1:5080:5080"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5080 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q Healthy <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+
+  admin:
+    <<: *host
+    working_dir: /app/Web
+    entrypoint: ["dotnet", "ReadyToGoTravel.Web.dll"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:5081
+      PlatformApi__BaseUrl: http://api:5080
+      Authentication__MetadataAddress: http://keycloak:8080/realms/rtgt/.well-known/openid-configuration
+    ports:
+      - "127.0.0.1:5081:5081"
+    depends_on:
+      api:
+        condition: service_healthy
+
+  worker:
+    <<: *host
+    working_dir: /app/Worker
+    entrypoint: ["dotnet", "ReadyToGoTravel.Worker.dll"]
+    environment: &worker-environment
+      <<: [*suppliers, *attachments]
+      DOTNET_ENVIRONMENT: Development
+      Worker__IdleDelay: "00:00:10"
+      ConnectionStrings__Booking: Host=postgres;Database=rtgt;Username=rtgt;Password=${RTGT_POSTGRES_PASSWORD:?Run deploy/local/start.sh}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  flight-worker:
+    <<: *host
+    working_dir: /app/FlightReconciliation.Worker
+    entrypoint: ["dotnet", "ReadyToGoTravel.FlightReconciliation.Worker.dll"]
+    environment:
+      <<: *worker-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  website:
+    image: rtgt-local-website
+    build:
+      context: ../../wwwroot/readytogo.travel
+      dockerfile: ../../deploy/local/website.Dockerfile
+    ports:
+      - "127.0.0.1:5082:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  corporate:
+    image: rtgt-local-corporate
+    build:
+      context: ../../wwwroot/readytogotravel.co
+      dockerfile: ../../deploy/local/website.Dockerfile
+    ports:
+      - "127.0.0.1:5083:8080"
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
   postgres:
     image: postgres:17.10-alpine3.23
     environment:
@@ -27,6 +153,10 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME:?Set KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME in deploy/local/.env}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:?Set KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD in deploy/local/.env}
       KC_HEALTH_ENABLED: "true"
+      # Browsers use localhost; the other containers use http://keycloak:8080.
+      KC_HOSTNAME: http://localhost:8080
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      RTGT_DEMO_PASSWORD: ${RTGT_DEMO_PASSWORD:?Run deploy/local/start.sh}
     ports:
       - "127.0.0.1:8080:8080"
     volumes:
@@ -47,7 +177,9 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  # Attachments are optional: deploy/local/start.sh --attachments
   minio:
+    profiles: ["attachments"]
     image: minio/minio:RELEASE.2025-09-07T16-13-09Z
     command: server /data --console-address ":9001"
     environment:
@@ -67,7 +199,19 @@ services:
     security_opt:
       - no-new-privileges:true
 
+  minio-bucket:
+    profiles: ["attachments"]
+    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    entrypoint: ["sh", "-c", "mc alias set local http://minio:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" && mc mb --ignore-existing local/rtgt-support-attachments"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Run deploy/local/start.sh}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run deploy/local/start.sh}
+    depends_on:
+      minio:
+        condition: service_healthy
+
   clamav:
+    profiles: ["attachments"]
     image: clamav/clamav:1.5.4
     platform: linux/amd64
     ports:
@@ -89,3 +233,4 @@ volumes:
   keycloak-data:
   minio-data:
   clamav-data:
+  payment-keys:

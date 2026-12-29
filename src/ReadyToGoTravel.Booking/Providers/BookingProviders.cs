@@ -10,18 +10,63 @@ public enum PaymentProviderStatus
 {
     ActionRequired,
     Processing,
+
+    /// <summary>The customer finished the hosted page. The supplier verifies the money when booking.</summary>
+    Authorised,
     Captured,
     Failed,
     OutcomeUnknown,
 }
 
-public sealed record CustomerPaymentPlan(decimal Amount, string Currency, string CheckoutReference);
+public sealed record CustomerPaymentPlan(decimal Amount, string Currency, string CheckoutReference)
+{
+    public IReadOnlyList<CustomerPaymentComponent> Components { get; init; } = [];
+
+    /// <summary>
+    /// Details suppliers need for this booking only. Never stored on the checkout, logged, or
+    /// included in idempotency records.
+    /// </summary>
+    public BookingPartyDetails? Party { get; init; }
+
+    public string? ReturnTo { get; init; }
+}
+
+public sealed record CustomerPaymentComponent(CheckoutProduct Product, string OfferId, string ProviderBinding, decimal Amount);
+
+public sealed record BookingContact(
+    string GivenName,
+    string FamilyName,
+    string Email,
+    string PhoneCountryCode,
+    string PhoneNumber);
+
+public sealed record BookingPassenger(
+    Guid TravellerId,
+    string GivenName,
+    string FamilyName,
+    DateOnly DateOfBirth,
+    string Gender,
+    string Nationality,
+    string? Title);
+
+/// <summary>Passengers carry identity details and are only filled in for flights.</summary>
+public sealed record BookingPartyDetails(
+    BookingContact Contact,
+    IReadOnlyList<BookingPassenger> Passengers,
+    IReadOnlyList<BookingTravellerContext> Guests);
+
+/// <summary>The supplier's final price or terms differ from what the customer accepted.</summary>
+public sealed class SupplierOfferChangedException() : Exception("The supplier offer changed before payment.");
 
 public sealed record HostedPaymentPreparation(
     string PaymentReference,
     string BrowserToken,
     DateTimeOffset BrowserTokenExpiresAt,
-    PaymentProviderStatus Status);
+    PaymentProviderStatus Status)
+{
+    /// <summary>Where to send the customer to pay. Null when the client hosts the fixture itself.</summary>
+    public Uri? PaymentUrl { get; init; }
+}
 
 public sealed record CustomerPaymentStatusResult(
     string PaymentReference,
@@ -90,7 +135,8 @@ public sealed record BookingCommand(
     string ProviderBinding,
     string IdempotencyKey,
     IReadOnlyList<BookingTravellerContext>? Travellers = null,
-    string? SettlementInstruction = null);
+    string? SettlementInstruction = null,
+    string? PaymentReference = null);
 
 public sealed record BookingProviderExecutionResult(
     BookingProviderStatus Status,
@@ -98,6 +144,30 @@ public sealed record BookingProviderExecutionResult(
     string? ErrorCode)
 {
     public RetrievedBookingState? RetrievedState { get; init; }
+}
+
+public static class BookingProviderErrors
+{
+    /// <summary>The supplier found no completed payment, so nothing was charged or booked.</summary>
+    public const string PaymentNotCompleted = "payment_not_completed";
+}
+
+public sealed record CancellationQuote(
+    bool CanCancel,
+    bool IsEstimate,
+    decimal? RefundAmount,
+    decimal? CancellationFee,
+    string? Currency,
+    string? ReasonCode);
+
+public sealed record CancellationResult(bool Completed, decimal? RefundAmount, decimal? CancellationFee, string? Currency);
+
+/// <summary>Customer-requested cancellation. Suppliers without it simply do not register one.</summary>
+public interface IBookingCancellationProvider
+{
+    Task<CancellationQuote> QuoteAsync(string externalReference, CancellationToken cancellationToken = default);
+
+    Task<CancellationResult> CancelAsync(string externalReference, CancellationToken cancellationToken = default);
 }
 
 public interface IBookingProvider
@@ -144,6 +214,8 @@ internal static class CheckoutOfferMapper
     {
         PaymentProviderStatus.ActionRequired => PaymentProviderResult.ActionRequired(result.ProviderReturnReference),
         PaymentProviderStatus.Processing => PaymentProviderResult.Processing(result.ProviderReturnReference),
+        PaymentProviderStatus.Authorised =>
+            PaymentProviderResult.Authorised(result.ProviderReturnReference ?? result.PaymentReference),
         PaymentProviderStatus.Captured when result.ProviderReturnReference is not null =>
             PaymentProviderResult.Captured(result.ProviderReturnReference),
         PaymentProviderStatus.Captured => PaymentProviderResult.Captured(result.PaymentReference),

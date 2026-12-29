@@ -1,3 +1,5 @@
+using ReadyToGoTravel.Booking.Providers;
+
 namespace ReadyToGoTravel.Booking.Payments;
 
 public enum PaymentStatus
@@ -111,6 +113,14 @@ public sealed class PaymentAttempt
         FailureCode = result.ErrorCode;
         UpdatedAt = now;
         return null;
+    }
+
+    internal void Reopen(DateTimeOffset now)
+    {
+        Status = PaymentStatus.ActionRequired;
+        ProviderReturnReference = null;
+        FailureCode = BookingProviderErrors.PaymentNotCompleted;
+        UpdatedAt = now;
     }
 
     internal void RequireRefund(DateTimeOffset now)

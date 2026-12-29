@@ -12,7 +12,8 @@ public sealed record HotelSearchHttpRequest(
     IReadOnlyList<int> ChildAges,
     int Rooms,
     string RequestedCurrency,
-    string PointOfSale)
+    string PointOfSale,
+    string? DestinationId = null)
 {
     public HotelSearchRequest ToDomain() => new(
         Destination,
@@ -22,7 +23,8 @@ public sealed record HotelSearchHttpRequest(
         ChildAges,
         Rooms,
         RequestedCurrency,
-        PointOfSale);
+        PointOfSale,
+        DestinationId);
 }
 
 public sealed record FlightSearchLegHttpRequest(string Origin, string Destination, DateOnly DepartureDate);
@@ -115,7 +117,13 @@ public sealed record HotelOfferHttpResponse(
     bool Refundable,
     PriceHttpResponse Price,
     DateTimeOffset ExpiresAt,
-    bool RequiresRevalidation);
+    bool RequiresRevalidation,
+    string? Address,
+    string? ImageUrl,
+    decimal? StarRating,
+    decimal? GuestRating,
+    DateTimeOffset? FreeCancellationUntil,
+    decimal PayAtProperty);
 
 public sealed record FlightSegmentHttpResponse(
     string Origin,
@@ -135,7 +143,15 @@ public sealed record FlightOfferHttpResponse(
     IReadOnlyList<FlightSegmentHttpResponse> Segments,
     PriceHttpResponse Price,
     DateTimeOffset ExpiresAt,
-    bool RequiresRevalidation);
+    bool RequiresRevalidation,
+    string? CarrierName,
+    string? FareName,
+    bool? Refundable,
+    bool? Changeable);
+
+public sealed record DestinationHttpResponse(string DestinationId, string Name, string Region);
+
+public sealed record AirportHttpResponse(string IataCode, string Name, string City, string CountryCode, string? TimeZoneId);
 
 public sealed record SearchHttpResponse<TOffer>(
     string SearchId,

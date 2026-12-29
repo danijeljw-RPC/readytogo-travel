@@ -140,7 +140,8 @@ internal sealed class BookingReconciliationProcessor(
                     checkout.NotificationTimeZoneId,
                     payload,
                     now));
-                if (classification.Severity == BookingChangeSeverity.TravelBlocking)
+                if (classification.Severity == BookingChangeSeverity.TravelBlocking &&
+                    checkout.Status != CheckoutStatus.Cancelled)
                 {
                     database.OperationalCases.Add(new OperationalCase(
                         Guid.CreateVersion7(now),

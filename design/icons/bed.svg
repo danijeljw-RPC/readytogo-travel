@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Bed">
+<g id="bed">
+  <g class="frame"><path d="M5 10V40M5 34H43M43 40V29" fill="none" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="blanket"><path d="M19 22H36Q43 22 43 29V34H19Z" fill="#1479e8" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="pillow"><rect x="7" y="23" width="12" height="11" rx="3" fill="#ffffff" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+</g>
+</svg>

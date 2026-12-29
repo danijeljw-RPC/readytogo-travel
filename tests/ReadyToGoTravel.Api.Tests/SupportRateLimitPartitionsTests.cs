@@ -6,6 +6,33 @@ namespace ReadyToGoTravel.Api.Tests;
 
 public sealed class SupportRateLimitPartitionsTests
 {
+    /// <summary>Issue #21: customers behind one address must not use up each other's limit.</summary>
+    [Fact]
+    public void CallerKeySeparatesSignedInCustomersThatShareAnAddress()
+    {
+        static HttpContext Customer(string subject) => new DefaultHttpContext
+        {
+            Connection = { RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.5") },
+            User = new System.Security.Claims.ClaimsPrincipal(
+                new System.Security.Claims.ClaimsIdentity([new System.Security.Claims.Claim("sub", subject)], "test")),
+        };
+
+        Assert.Equal("sub:customer-a", SupportRateLimitPartitions.CallerKey(Customer("customer-a"), null));
+        Assert.Equal("sub:customer-b", SupportRateLimitPartitions.CallerKey(Customer("customer-b"), null));
+    }
+
+    [Fact]
+    public void CallerKeyTrustsAForwardedAddressOnlyWithTheInternalSecret()
+    {
+        var context = new DefaultHttpContext();
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("10.0.0.5");
+        context.Request.Headers[SupportRateLimitPartitions.ForwardedClientIpHeader] = "198.51.100.7";
+        context.Request.Headers[SupportRateLimitPartitions.InternalCallerSecretHeader] = "real-secret";
+
+        Assert.Equal("forwarded:198.51.100.7", SupportRateLimitPartitions.CallerKey(context, "real-secret"));
+        Assert.Equal("direct:10.0.0.5", SupportRateLimitPartitions.CallerKey(context, "other-secret"));
+    }
+
     [Fact]
     public void TicketCreationKeyFallsBackToTheDirectPeerAddressWhenNoSecretIsConfigured()
     {

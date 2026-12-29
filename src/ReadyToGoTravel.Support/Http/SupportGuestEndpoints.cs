@@ -13,10 +13,28 @@ public static class SupportGuestEndpoints
     public static RouteGroupBuilder MapSupportGuestEndpoints(this RouteGroupBuilder group)
     {
         var guest = group.MapGroup("/support/guest").RequireRateLimiting("support-guest");
-        guest.MapGet("/ticket", GetTicketAsync);
-        guest.MapPost("/ticket/messages", AddMessageAsync);
-        guest.MapPost("/ticket/attachments", UploadAttachmentAsync).DisableAntiforgery();
-        guest.MapGet("/ticket/attachments/{attachmentId:guid}/download", DownloadAttachmentAsync);
+        guest.MapGet("/ticket", GetTicketAsync)
+            .WithName("GetGuestTicket")
+            .Produces<TicketResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized);
+        guest.MapPost("/ticket/messages", AddMessageAsync)
+            .WithName("ReplyToGuestTicket")
+            .Produces<TicketResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+        guest.MapPost("/ticket/attachments", UploadAttachmentAsync).DisableAntiforgery()
+            .WithName("UploadGuestAttachment")
+            .Produces<AttachmentResponse>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+        guest.MapGet("/ticket/attachments/{attachmentId:guid}/download", DownloadAttachmentAsync)
+            .WithName("GetGuestAttachmentLink")
+            .Produces<DownloadUrlResponse>()
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status404NotFound);
         return group;
     }
 

@@ -20,6 +20,12 @@ internal static class AuthenticationExtensions
             .AddJwtBearer(options =>
             {
                 options.Authority = authority;
+                // Set when this host reaches the identity server at a different address than browsers do.
+                if (configuration["Authentication:MetadataAddress"] is { Length: > 0 } metadataAddress)
+                {
+                    options.MetadataAddress = metadataAddress;
+                }
+
                 options.Audience = audience;
                 options.MapInboundClaims = false;
                 options.RequireHttpsMetadata = !configuration.GetValue<bool>("Authentication:AllowInsecureMetadata");

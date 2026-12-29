@@ -1,0 +1,221 @@
+import { liteApiSegment, timeZones } from "../search/liteapi-flights.ts";
+import { readRates } from "../search/liteapi-hotels.ts";
+import type { AirportCache } from "../search/places.ts";
+import { hotelTerms } from "../search/terms.ts";
+import { fromCents, toCents } from "../lib/money.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import { at, firstItem, instant, items, type Json, number, text } from "../suppliers/json.ts";
+import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
+import type { RetrievedStatus } from "./checkout.ts";
+import { passengerTypeOn } from "./party.ts";
+import {
+  type BookingRequest, type CancellationQuote, type Execution, executionOf, incomplete, logSupplierFailure, notBooked,
+  notCancellable, type SupplierCheckout, toBookingSegment,
+} from "./suppliers.ts";
+
+const paymentNotCompleted = "2014";
+const duplicateReference = "4005";
+const need = <T>(value: T | null | undefined, operation: string): T => {
+  if (value === null || value === undefined) throw incomplete(LITEAPI, operation);
+  return value;
+};
+
+export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): SupplierCheckout {
+  const getHotel = async (reference: string) =>
+    need(at(await client.getBooking(`bookings/${encodeURIComponent(reference)}`, "hotel retrieval"), "data"), "hotel retrieval");
+  const getFlight = async (reference: string) =>
+    flightBooking(await client.getData(`flights/bookings/${encodeURIComponent(reference)}`, "flight retrieval"), "flight retrieval");
+
+  const mapFlight = async (booking: Json): Promise<Execution> => {
+    const reference = need(text(booking, "bookingId"), "flight booking");
+    const status = statusOf(text(booking, "status"));
+    const found = items(booking, "journey", "segments");
+    const zones = await timeZones(client, airports, found);
+    const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
+    return executionOf(reference, status, segments.length === 0 || segments.length !== found.length ? null : {
+      product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
+      hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
+      currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
+    });
+  };
+
+  const bookHotel = async ({ prebook, offer, party, reference }: BookingRequest): Promise<Execution> => {
+    const { contact } = party;
+    const guests = party.guests.filter((guest) => !guest.isMinor);
+    const rooms = Math.max(1, Math.min(offer.party.rooms, offer.party.adults));
+    const reply = await client.postBooking("rates/book", {
+      prebookId: prebook.supplierPrebookId,
+      clientReference: reference,
+      holder: {
+        firstName: contact.givenName, lastName: contact.familyName, email: contact.email,
+        phone: `+${contact.phoneCountryCode}${contact.phoneNumber}`,
+      },
+      guests: Array.from({ length: rooms }, (_, room) => {
+        const guest = guests[room % guests.length]!;
+        return { occupancyNumber: room + 1, firstName: guest.givenName, lastName: guest.familyName, email: contact.email };
+      }),
+      payment: { method: "TRANSACTION_ID", transactionId: prebook.supplierTransactionId },
+    }, "hotel booking");
+    return mapHotel(need(at(reply, "data"), "hotel booking"));
+  };
+
+  const findHotel = async (clientReference: string): Promise<Execution> => {
+    try {
+      const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
+      const reference = text(firstItem(reply, "data"), "bookingId");
+      return reference ? mapHotel(await getHotel(reference)) : notBooked("Unknown", "booking_outcome_unknown");
+    } catch (error) {
+      if (error instanceof SupplierError) return notBooked("Unknown", "booking_outcome_unknown");
+      throw error;
+    }
+  };
+
+  const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {
+    const send = () => client.postData("flights/bookings/", {
+      prebookId: prebook.supplierPrebookId,
+      payment: { method: "TRANSACTION_ID", transactionId: prebook.supplierTransactionId },
+    }, "flight booking");
+    // Documented as idempotent per prebook: a repeat returns the existing booking.
+    const reply = await send().catch((error: unknown) => {
+      if (error instanceof SupplierError && error.kind === "Unavailable") return send();
+      throw error;
+    });
+    return mapFlight(flightBooking(reply, "flight booking"));
+  };
+
+  return {
+    async hold(offer, party) {
+      if (offer.product === "Hotel") {
+        const operation = "hotel prebook";
+        const data = need(at(await client.postBooking("rates/prebook",
+          { offerId: offer.supplierOfferId, usePaymentSdk: true }, operation), "data"), operation);
+        const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
+        const currency = text(data, "currency") ?? offer.currency;
+        const { refundable, freeUntil, board, payAtProperty } = readRates(rates, currency);
+        return {
+          prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
+          paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation), currency,
+          terms: hotelTerms(rates.length > 0 && refundable, freeUntil, board, payAtProperty, currency),
+        };
+      }
+      const operation = "flight prebook";
+      const { contact } = party;
+      const data = need(firstItem(await client.postData("flights/prebooks", {
+        offerId: offer.supplierOfferId,
+        usePaymentSdk: true,
+        contact: {
+          firstName: contact.givenName, lastName: contact.familyName, email: contact.email,
+          phoneCountryCode: contact.phoneCountryCode, phoneNumber: contact.phoneNumber,
+        },
+        passengers: party.passengers.map((passenger) => ({
+          passengerType: { adult: 0, child: 1, infant: 2 }[passengerTypeOn(passenger.dateOfBirth, offer.travelDate)],
+          firstName: passenger.givenName, lastName: passenger.familyName, birthday: passenger.dateOfBirth,
+          gender: passenger.gender, nationality: passenger.nationality,
+        })),
+      }, operation), "data"), operation);
+      return {
+        prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
+        paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation),
+        // Fare wording is only published on the search offer, so a changed fare shows up as price.
+        currency: text(data, "currency") ?? offer.currency, terms: offer.terms,
+      };
+    },
+
+    async book(request) {
+      const hotel = request.offer.product === "Hotel";
+      try {
+        return await (hotel ? bookHotel(request) : bookFlight(request));
+      } catch (error) {
+        if (!(error instanceof SupplierError)) throw error;
+        if (error.supplierCode === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
+        logSupplierFailure(error);
+        if (hotel && (error.supplierCode === duplicateReference || error.kind === "Unavailable" || error.kind === "Conflict")) {
+          // The outcome is unknown, so ask whether our reference was booked instead of booking again.
+          return findHotel(request.reference);
+        }
+        return error.kind === "Rejected" || error.kind === "NotFound"
+          ? notBooked("Failed", "supplier_declined_booking") : notBooked("Unknown", "booking_outcome_unknown");
+      }
+    },
+
+    retrieve: async (product, reference) => product === "Hotel" ? mapHotel(await getHotel(reference)) : mapFlight(await getFlight(reference)),
+
+    async quote(product, reference, now) {
+      if (product === "Hotel") return quoteHotel(await getHotel(reference), now);
+      const operation = "flight cancellation quote";
+      try {
+        const quote = need(firstItem(await client.getData(
+          `flights/bookings/${encodeURIComponent(reference)}/cancellations`, operation), "data"), operation);
+        return {
+          canCancel: true, isEstimate: text(quote, "confidence") !== "confirmed",
+          refundAmount: number(quote, "refund", "display", "amount"), cancellationFee: number(quote, "penalty", "display", "amount"),
+          currency: text(quote, "refund", "display", "currency") ?? text(quote, "penalty", "display", "currency"), reasonCode: null,
+        };
+      } catch (error) {
+        if (error instanceof SupplierError && error.kind === "Conflict") return notCancellable("booking_not_cancellable_yet");
+        throw error;
+      }
+    },
+
+    async cancel(product, reference) {
+      if (product === "Hotel") {
+        const reply = await client.putBooking(`bookings/${encodeURIComponent(reference)}`, "hotel cancellation");
+        return isCancelled(text(need(at(reply, "data"), "hotel cancellation"), "status"));
+      }
+      await client.postData(`flights/bookings/${encodeURIComponent(reference)}/cancellations`, {}, "flight cancellation");
+      return isCancelled(text(await getFlight(reference), "status"));
+    },
+  };
+}
+
+const flightBooking = (reply: Json, operation: string): Json => {
+  const data = need(firstItem(reply, "data"), operation);
+  return at(data, "booking") ?? data;
+};
+
+/** The refund the hotel's policy gives at this moment. */
+export function quoteHotel(data: Json, now: Date): CancellationQuote {
+  const price = number(data, "price");
+  if (!text(data, "status")?.toUpperCase().startsWith("CONFIRMED") || price === null) return notCancellable("booking_not_cancellable");
+  const policies = at(data, "cancellationPolicies");
+  const passed = items(policies, "cancelPolicyInfos")
+    .flatMap((policy) => {
+      const from = instant(policy, "cancelTime");
+      return from && from <= now ? [{ from, amount: number(policy, "amount") ?? price }] : [];
+    })
+    .sort((a, b) => Number(a.from) - Number(b.from));
+  const fee = text(policies, "refundableTag") === "RFN" ? passed.at(-1)?.amount ?? 0 : price;
+  const charged = Math.min(Math.max(toCents(fee), 0), toCents(price));
+  return {
+    canCancel: true, isEstimate: false, refundAmount: fromCents(toCents(price) - charged), cancellationFee: fromCents(charged),
+    currency: text(data, "currency"), reasonCode: null,
+  };
+}
+
+function mapHotel(data: Json): Execution {
+  const reference = need(text(data, "bookingId"), "hotel booking");
+  const status = statusOf(text(data, "status"));
+  const rooms = items(data, "bookedRooms");
+  const names = (...path: string[]) => [...new Set(rooms.flatMap((room) => text(room, ...path) ?? []))];
+  const day = (name: string) => /^\d{4}-\d\d-\d\d/.exec(text(data, name) ?? "")?.[0];
+  const [checkIn, checkOut] = [day("checkin"), day("checkout")];
+  return executionOf(reference, status, !checkIn || !checkOut ? null : {
+    product: "Hotel", status, customerConfirmation: text(data, "hotelConfirmationCode") ?? reference,
+    hotel: {
+      propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
+      room: names("roomType", "name").join(" + ") || "Room", inclusions: names("boardName"),
+      cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable",
+    },
+    flightSegments: [], total: number(data, "price") ?? number(data, "sellingPrice"), currency: text(data, "currency"), supplierObservedAt: null,
+  });
+}
+
+const isCancelled = (status: string | null): boolean => status?.toUpperCase().startsWith("CANCELLED") ?? false;
+const statusOf = (value: string | null): RetrievedStatus => {
+  const status = value?.toUpperCase() ?? "";
+  if (status === "CONFIRMED") return "Confirmed";
+  if (isCancelled(status)) return "Cancelled";
+  if (status === "FAILED" || status === "REJECTED") return "Failed";
+  // An unfamiliar status must never read as confirmed, or as failed and refundable.
+  return "Pending";
+};

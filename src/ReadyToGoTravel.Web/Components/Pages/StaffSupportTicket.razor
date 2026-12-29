@@ -3,22 +3,22 @@
 @rendermode InteractiveServer
 @inject SupportStaffApiClient StaffApi
 
-<PageTitle>Support ticket · readytogo.travel</PageTitle>
+<PageTitle>Support ticket · Ready To Go Travel admin</PageTitle>
 
 <main class="content-shell">
-    <p class="eyebrow">Staff</p>
+    <p><a href="/staff/support">Support queue</a></p>
     @if (ticket is null)
     {
         <h1>Ticket not found</h1>
     }
     else
     {
-        <h1>@ticket.Category ticket</h1>
-        <p class="card-label">@ticket.Status@(ticket.IsUrgent ? " · Urgent" : string.Empty)</p>
+        <h1>@StaffText.Words(ticket.Category)</h1>
+        <p class="card-label">@StaffText.Words(ticket.Status)@(ticket.IsUrgent ? " · Urgent" : string.Empty)</p>
         <p class="list-meta">@ticket.ContactName · @ticket.ContactEmail</p>
         @if (!string.IsNullOrWhiteSpace(ticket.BookingReference))
         {
-            <p class="list-meta">Booking reference: @ticket.BookingReference</p>
+            <p>Booking reference: <a href="@($"/staff/bookings?query={Uri.EscapeDataString(ticket.BookingReference)}")">@ticket.BookingReference</a></p>
         }
 
         <section class="item-list" aria-labelledby="thread-title">
@@ -26,7 +26,7 @@
             @foreach (var message in ticket.Messages.OrderBy(m => m.SequenceNumber))
             {
                 <article class="list-card">
-                    <p class="card-label">@message.AuthorType · @message.CreatedAt.ToString("dd MMM yyyy HH:mm")</p>
+                    <p class="card-label">@message.AuthorType · @StaffText.Time(message.CreatedAt)</p>
                     <p>@message.Body</p>
                 </article>
             }
@@ -39,7 +39,7 @@
                         @attachment.OriginalFileName (@attachment.ScanStatus)
                         @if (attachment.ScanStatus == "Clean")
                         {
-                            <button class="primary-action" type="button" @onclick="() => DownloadAsync(attachment.Id)">Download</button>
+                            <button class="secondary-action" type="button" @onclick="() => DownloadAsync(attachment.Id)">Download</button>
                         }
                     </p>
                 }
@@ -59,13 +59,13 @@
                 <button class="primary-action" type="submit" disabled="@(string.IsNullOrWhiteSpace(replyBody))">Send reply</button>
             </EditForm>
 
-            <button class="primary-action" type="button" @onclick="CloseAsync">Close ticket</button>
+            <button class="secondary-action" type="button" @onclick="CloseAsync">Close ticket</button>
         }
 
         <div class="editor-card">
             <h3>Guest link</h3>
-            <button class="primary-action" type="button" @onclick="RotateAsync">Rotate link</button>
-            <button class="primary-action" type="button" @onclick="RevokeAsync">Revoke link</button>
+            <button class="secondary-action" type="button" @onclick="RotateAsync">Rotate link</button>
+            <button class="secondary-action" type="button" @onclick="RevokeAsync">Revoke link</button>
             @if (actionMessage is not null)
             {
                 <p class="list-meta">@actionMessage</p>

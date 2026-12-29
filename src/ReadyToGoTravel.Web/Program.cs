@@ -55,10 +55,17 @@ builder.Services
         options.Cookie.SameSite = SameSiteMode.Lax;
         options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
         options.SlidingExpiration = true;
+        options.AccessDeniedPath = "/no-access";
     })
     .AddOpenIdConnect(options =>
     {
         options.Authority = authority;
+        // Set when this host reaches the identity server at a different address than browsers do.
+        if (builder.Configuration["Authentication:MetadataAddress"] is { Length: > 0 } metadataAddress)
+        {
+            options.MetadataAddress = metadataAddress;
+        }
+
         options.ClientId = clientId;
         options.ResponseType = OpenIdConnectResponseType.Code;
         options.UsePkce = true;
@@ -78,8 +85,12 @@ builder.Services
         };
     });
 builder.Services.AddAuthorization(options =>
-    options.AddPolicy("support-agent", policy =>
-        policy.RequireAuthenticatedUser().RequireAssertion(context => HasSupportAgentRole(context.User))));
+{
+    AddRolePolicy("support-agent");
+    AddRolePolicy("legal-hold-officer");
+    void AddRolePolicy(string role) => options.AddPolicy(role, policy =>
+        policy.RequireAuthenticatedUser().RequireAssertion(context => HasRealmRole(context.User, role)));
+});
 
 var apiBaseUrl = builder.Configuration["PlatformApi:BaseUrl"]
     ?? throw new InvalidOperationException("PlatformApi:BaseUrl is required.");
@@ -92,7 +103,8 @@ _ = builder.Configuration["Support:InternalCallerSecret"]
 builder.Services.AddTransient<ApiAccessTokenHandler>();
 builder.Services.AddTransient<SupportClientIpForwardingHandler>();
 builder.Services.AddHttpClient<PlatformApiClient>(client => ConfigureApiClient(client, apiBaseUrl));
-builder.Services.AddHttpClient<SearchApiClient>(client => ConfigureApiClient(client, apiBaseUrl));
+builder.Services.AddHttpClient<SearchApiClient>(client => ConfigureApiClient(client, apiBaseUrl))
+    .AddHttpMessageHandler<SupportClientIpForwardingHandler>();
 builder.Services.AddHttpClient<ConsumerApiClient>(client => ConfigureApiClient(client, apiBaseUrl))
     .AddHttpMessageHandler<ApiAccessTokenHandler>();
 builder.Services.AddHttpClient<BookingApiClient>(client => ConfigureApiClient(client, apiBaseUrl))
@@ -101,6 +113,8 @@ builder.Services.AddHttpClient<SupportApiClient>(client => ConfigureApiClient(cl
     .AddHttpMessageHandler<ApiAccessTokenHandler>()
     .AddHttpMessageHandler<SupportClientIpForwardingHandler>();
 builder.Services.AddHttpClient<SupportStaffApiClient>(client => ConfigureApiClient(client, apiBaseUrl))
+    .AddHttpMessageHandler<ApiAccessTokenHandler>();
+builder.Services.AddHttpClient<StaffApiClient>(client => ConfigureApiClient(client, apiBaseUrl))
     .AddHttpMessageHandler<ApiAccessTokenHandler>();
 builder.Services.AddScoped<GuestClientAddressAccessor>();
 builder.Services.AddHttpClient<SupportGuestApiClient>(client => ConfigureApiClient(client, apiBaseUrl));
@@ -161,10 +175,11 @@ app.Run();
 static void ConfigureApiClient(HttpClient client, string baseUrl)
 {
     client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
-    client.Timeout = TimeSpan.FromSeconds(5);
+    // Live suppliers search and book in seconds, not milliseconds.
+    client.Timeout = TimeSpan.FromSeconds(60);
 }
 
-static bool HasSupportAgentRole(System.Security.Claims.ClaimsPrincipal user)
+static bool HasRealmRole(System.Security.Claims.ClaimsPrincipal user, string expected)
 {
     var realmAccess = user.FindFirst("realm_access")?.Value;
     if (string.IsNullOrWhiteSpace(realmAccess))
@@ -184,7 +199,7 @@ static bool HasSupportAgentRole(System.Security.Claims.ClaimsPrincipal user)
         foreach (var role in roles.EnumerateArray())
         {
             if (role.ValueKind == System.Text.Json.JsonValueKind.String &&
-                string.Equals(role.GetString(), "support-agent", StringComparison.Ordinal))
+                string.Equals(role.GetString(), expected, StringComparison.Ordinal))
             {
                 return true;
             }

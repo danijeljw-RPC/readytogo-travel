@@ -5,6 +5,7 @@ using ReadyToGoTravel.Booking.Idempotency;
 using ReadyToGoTravel.Booking.Notifications;
 using ReadyToGoTravel.Booking.Payments;
 using ReadyToGoTravel.Booking.Reconciliation;
+using ReadyToGoTravel.Booking.Suppliers;
 using ReadyToGoTravel.Booking.Webhooks;
 
 namespace ReadyToGoTravel.Booking.Persistence;
@@ -36,6 +37,10 @@ internal sealed class BookingDbContext(DbContextOptions<BookingDbContext> option
     public DbSet<WebhookInboxItem> WebhookInbox => Set<WebhookInboxItem>();
 
     public DbSet<NotificationOutboxItem> NotificationOutbox => Set<NotificationOutboxItem>();
+
+    public DbSet<SupplierOfferRecord> SupplierOffers => Set<SupplierOfferRecord>();
+
+    public DbSet<SupplierPrebook> SupplierPrebooks => Set<SupplierPrebook>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

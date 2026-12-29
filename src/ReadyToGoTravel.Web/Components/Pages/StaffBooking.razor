@@ -1,0 +1,108 @@
+@page "/staff/bookings/{CheckoutId:guid}"
+@attribute [Authorize(Policy = "support-agent")]
+@inject StaffApiClient StaffApi
+
+<PageTitle>Booking · Ready To Go Travel admin</PageTitle>
+
+<main class="content-shell">
+    <p><a href="/staff/bookings">All bookings</a></p>
+    @if (result?.Value is not { } booking)
+    {
+        <h1>@(result?.ErrorCode == "booking_not_found" ? "Booking not found" : "Booking could not be loaded")</h1>
+        <p>@(result?.ErrorCode == "booking_not_found" ? "It may have been removed, or the link is wrong." : "Refresh the page to try again.")</p>
+    }
+    else
+    {
+        <div class="title-row">
+            <h1>@StaffText.Money(booking.Currency, booking.Total)</h1>
+            <StatusPill Status="@booking.Status" />
+        </div>
+        <p>Started @StaffText.Time(booking.CreatedAt). Last changed @StaffText.Time(booking.UpdatedAt).</p>
+
+        @if (booking.ProblemCases.Count > 0)
+        {
+            <section class="panel panel-alert" aria-labelledby="problems">
+                <h2 id="problems">Needs attention</h2>
+                <ProblemCaseTable Cases="booking.ProblemCases" ShowBooking="false" />
+            </section>
+        }
+
+        @foreach (var component in booking.Components)
+        {
+            <section class="panel" aria-label="@component.Product">
+                <div class="title-row"><h2>@component.Product</h2><StatusPill Status="@component.Status" /></div>
+                <p>@component.Detail</p>
+                <dl class="facts">
+                    <div><dt>Supplier</dt><dd>@component.Supplier</dd></div>
+                    <div><dt>Supplier reference</dt><dd><code>@(component.SupplierReference ?? "None yet")</code></dd></div>
+                    <div><dt>Booking ID</dt><dd><code>@component.ComponentBookingId</code></dd></div>
+                    <div><dt>Last checked with supplier</dt><dd>@(component.LastCheckedAt is { } at ? StaffText.Time(at) : "Not yet")</dd></div>
+                    @if (component.FailureCode is not null)
+                    {
+                        <div><dt>Reason</dt><dd>@StaffText.Words(component.FailureCode)</dd></div>
+                    }
+                </dl>
+                @if (component.Changes.Count > 0)
+                {
+                    <h3>What the supplier told us</h3>
+                    <ul>
+                        @foreach (var change in component.Changes)
+                        {
+                            <li>Version @change.Version, @StaffText.Time(change.ObservedAt): @StaffText.Words(change.Source).ToLowerInvariant() check, @StaffText.Words(change.Severity).ToLowerInvariant()</li>
+                        }
+                    </ul>
+                }
+            </section>
+        }
+
+        <section class="panel" aria-labelledby="payments">
+            <h2 id="payments">Payments</h2>
+            @if (booking.Payments.Count == 0)
+            {
+                <p>No payment has been started.</p>
+            }
+            else
+            {
+                <div class="table-wrap">
+                    <table>
+                        <thead><tr><th>Amount</th><th>Status</th><th>Our reference</th><th>Started</th></tr></thead>
+                        <tbody>
+                            @foreach (var payment in booking.Payments)
+                            {
+                                <tr>
+                                    <td data-label="Amount">@StaffText.Money(payment.Currency, payment.Amount)</td>
+                                    <td data-label="Status"><StatusPill Status="@payment.Status" /> @StaffText.Words(payment.FailureCode)</td>
+                                    <td data-label="Our reference"><code>@payment.PaymentReference</code></td>
+                                    <td data-label="Started">@StaffText.Time(payment.CreatedAt)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="panel" aria-labelledby="people">
+            <h2 id="people">Travellers</h2>
+            <ul>
+                @foreach (var traveller in booking.Travellers)
+                {
+                    <li>@traveller.Name@(traveller.IsMinor ? " (child)" : string.Empty)</li>
+                }
+            </ul>
+            <dl class="facts">
+                <div><dt>Checkout ID</dt><dd><code>@booking.CheckoutId</code></dd></div>
+                <div><dt>Customer ID</dt><dd><code>@booking.CustomerId</code></dd></div>
+            </dl>
+        </section>
+    }
+</main>
+
+@code {
+    [Parameter]
+    public Guid CheckoutId { get; set; }
+
+    private StaffResult<StaffBookingDetail>? result;
+
+    protected override async Task OnParametersSetAsync() => result = await StaffApi.GetBookingAsync(CheckoutId);
+}

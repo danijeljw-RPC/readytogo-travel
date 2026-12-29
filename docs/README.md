@@ -8,6 +8,8 @@ This directory contains the planning and design documentation for `readytogo.tra
 
 The accepted direction is a web-first consumer experience organised around trips and bookings. The technical foundation is a containerised .NET 10 modular monolith with an ASP.NET Core Web API, managed Azure PostgreSQL, containerised Keycloak, private background work, server-side supplier integrations, with every client using the same platform API. ADR-0011 sets a single Flutter customer app for web, iOS and Android, plus a Blazor SSR staff admin.
 
+[ADR-0014](adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces that foundation with one TypeScript Worker on Cloudflare. The .NET code stays until the new API passes every acceptance check.
+
 ## Documentation Map
 
 | Area | Purpose |

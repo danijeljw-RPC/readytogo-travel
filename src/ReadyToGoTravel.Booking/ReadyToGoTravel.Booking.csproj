@@ -22,6 +22,7 @@
     <ProjectReference Include="..\ReadyToGoTravel.Retention\ReadyToGoTravel.Retention.csproj" />
     <ProjectReference Include="..\ReadyToGoTravel.Search\ReadyToGoTravel.Search.csproj" />
     <EmbeddedResource Include="SupplierIntegrations/LiteApi/Fixtures/*.json" />
+    <EmbeddedResource Include="HostedPayment/Assets/*" LogicalName="HostedPayment.%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

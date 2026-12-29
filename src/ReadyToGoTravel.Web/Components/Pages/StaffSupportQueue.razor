@@ -3,31 +3,38 @@
 @attribute [StreamRendering]
 @inject SupportStaffApiClient StaffApi
 
-<PageTitle>Support queue · readytogo.travel</PageTitle>
+<PageTitle>Support queue · Ready To Go Travel admin</PageTitle>
 
 <main class="content-shell">
-    <p class="eyebrow">Staff</p>
     <h1>Support queue</h1>
-    <p class="intro compact-intro">Every ticket, most recently updated first.</p>
-
-    <section class="item-list" aria-labelledby="queue-title">
-        <h2 id="queue-title">Tickets</h2>
-        @if (tickets.Count == 0)
-        {
-            <p class="empty-state">No support tickets.</p>
-        }
-        else
-        {
-            @foreach (var ticket in tickets)
-            {
-                <article class="list-card">
-                    <p class="card-label">@ticket.Status@(ticket.IsUrgent ? " · Urgent" : string.Empty)</p>
-                    <h3><a href="@($"/staff/support/{ticket.Id}")">@ticket.Category</a></h3>
-                    <p class="list-meta">Updated @ticket.UpdatedAt.ToString("dd MMM yyyy HH:mm")</p>
-                </article>
-            }
-        }
-    </section>
+    @if (tickets.Count == 0)
+    {
+        <div class="empty"><img src="/images/empty.svg" alt="" /><p>No support tickets.</p></div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Ticket</th><th>Status</th><th>Updated</th></tr></thead>
+                <tbody>
+                    @foreach (var ticket in tickets)
+                    {
+                        <tr>
+                            <td data-label="Ticket"><a href="@($"/staff/support/{ticket.Id}")">@StaffText.Words(ticket.Category)</a></td>
+                            <td data-label="Status">
+                                <StatusPill Status="@ticket.Status" />
+                                @if (ticket.IsUrgent)
+                                {
+                                    <span class="state-pill tone-bad">Urgent</span>
+                                }
+                            </td>
+                            <td data-label="Updated">@StaffText.Time(ticket.UpdatedAt)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 </main>
 
 @code {

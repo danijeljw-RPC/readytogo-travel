@@ -1,0 +1,82 @@
+import { html } from "hono/html";
+import type { Ctx } from "../lib/api.ts";
+
+export type Html = ReturnType<typeof html>;
+
+export const isAgent = (c: Ctx): boolean => c.get("principal")?.roles.includes("support-agent") ?? false;
+export const isOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("legal-hold-officer") ?? false;
+
+/** The areas this person may open. */
+export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
+  ...(isAgent(c) ? [["/staff/support", "Support queue"], ["/staff/bookings", "Bookings"], ["/staff/problem-cases", "Problem cases"]] as const : []),
+  ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
+];
+
+const contentSecurityPolicy = [
+  "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'", "img-src 'self'", "font-src 'self'", "style-src 'self'",
+].join("; ");
+
+export const page = (c: Ctx, title: string, main: Html, status: 200 | 400 | 401 | 403 | 404 | 409 | 429 | 500 = 200) => c.html(html`<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title} | Ready To Go Travel admin</title>
+<link rel="icon" href="/pay/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/pay/assets/tokens.css">
+<link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+<header>
+<a class="wordmark" href="/"><img src="/pay/assets/brand-mark.svg" alt="" width="44" height="44"><span>Ready To Go Travel <small>Admin</small></span></a>
+${c.get("principal") ? html`<nav aria-label="Main">
+${areasFor(c).map(([path, name]) => html`<a href="${path}"${c.req.path.startsWith(path) ? html` aria-current="page"` : ""}>${name}</a>`)}
+<form method="post" action="/sign-out"><button class="link" type="submit">Sign out</button></form>
+</nav>` : ""}
+</header>
+<main>
+${main}
+</main>
+</body>
+</html>`, status, {
+  "cache-control": "no-store",
+  "content-security-policy": contentSecurityPolicy,
+  // The address is needed when a form is sent, to check that it came from here.
+  "referrer-policy": "same-origin",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "x-robots-tag": "noindex",
+});
+
+/** "BookingPending" and "supplier_declined_booking" both become plain words. */
+export function words(code: string | null): string {
+  const text = (code ?? "").replace(/[_-]+/g, " ").replace(/([^ ])([A-Z])/g, "$1 $2").trim().toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const sydney = new Intl.DateTimeFormat("en-AU", {
+  timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+export function time(value: Date | string): string {
+  const parts = Object.fromEntries(sydney.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
+}
+
+const tones: Record<string, string> = {
+  Completed: "good", Confirmed: "good", Captured: "good", Closed: "good",
+  Failed: "bad", RequiresSupport: "bad", OutcomeUnknown: "bad", Urgent: "bad", HasAProblem: "bad",
+  BookingPending: "wait", PaymentPending: "wait", RefundRequired: "wait", Authorised: "wait", Processing: "wait", WaitingOnSupport: "wait", Active: "wait",
+};
+export const pill = (status: string) => html`<span class="pill ${tones[status] ?? "plain"}">${words(status)}</span>`;
+
+/** A table that turns into labelled rows on a phone. */
+export const table = (headings: string[], rows: (Html | string)[][]) => html`<div class="table"><table>
+<thead><tr>${headings.map((heading) => html`<th>${heading}</th>`)}</tr></thead>
+<tbody>${rows.map((cells) => html`<tr>${cells.map((cell, index) => html`<td data-label="${headings[index]}"><div>${cell}</div></td>`)}</tr>`)}</tbody>
+</table></div>`;
+
+export const facts = (items: [name: string, value: Html | string][]) =>
+  html`<dl>${items.map(([name, value]) => html`<div><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>`;
+
+export const empty = (text: string) => html`<div class="empty"><img src="/admin/assets/empty.svg" alt="" width="352" height="264"><p>${text}</p></div>`;
+export const code = (value: string) => html`<code>${value}</code>`;

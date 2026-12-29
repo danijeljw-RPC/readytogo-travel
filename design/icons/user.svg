@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Traveller">
+<g id="user">
+  <g class="shoulders"><path d="M7 43C7 33 14 30 24 30S41 33 41 43Z" fill="#ffffff" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="stripe"><path d="M10 37.5H38" stroke="#1479e8" stroke-width="3"/></g>
+  <g class="face"><circle cx="24" cy="18" r="11" fill="#f2af76" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="hair"><path d="M12.5 18C10 8 17 4 24 5C29 2 36 5 37 10C35 10 34.5 11 35.5 18C33 13 30 12.5 28 11.5C23 14.5 17 13 12.5 18Z" fill="#1479e8" stroke="#0a1f38" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></g>
+  <g class="shades"><path d="M17.5 20.5h3M27.5 20.5h3" stroke="#0a1f38" stroke-width="5" stroke-linecap="round"/></g>
+</g>
+</svg>
