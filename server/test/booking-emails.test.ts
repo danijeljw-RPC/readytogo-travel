@@ -1,0 +1,365 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { checkBookings } from "../src/booking/checks.ts";
+import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { renderText } from "../src/email/layout.ts";
+import { customerMessageSender } from "../src/email/bookings.ts";
+import { createAccount, mailbox } from "./accounts.ts";
+import { testClient, useDatabase } from "./harness.ts";
+import { startJourney } from "./journey.ts";
+import { duffelOffer, duffelOrder, recording } from "./supplier-stub.ts";
+
+vi.spyOn(console, "warn").mockImplementation(() => {});
+
+const getOrder = "GET /air/orders/ord_example";
+const getHotel = "GET /v3.0/bookings/hotel-booking-1";
+const quoteRoute = "POST /air/order_cancellations";
+const confirmRoute = "POST /air/order_cancellations/ore_1/actions/confirm";
+
+describe("emails about a booking", () => {
+  const database = useDatabase();
+  let accounts = 0;
+  beforeEach(() => database.db.run(
+    "truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.operational_cases, booking.booking_versions, booking.notification_outbox, booking.idempotency_records cascade"));
+
+  const order = (change: object = {}, departing?: string) => ({ data: {
+    ...duffelOrder, ...change,
+    slices: [{ segments: [{ ...duffelOffer.slices[0]!.segments[0]!, ...(departing ? { departing_at: departing } : {}) }] }],
+  } });
+  /** A customer with a real address, ready to pay. */
+  const start = async (hotel = false) => {
+    const email = `customer${++accounts}@b.co`;
+    const app = startJourney(database.db, { duffel: !hotel, subject: await createAccount(database, email, "a long enough password") });
+    const checkout = await app.acceptOffer(hotel);
+    const page = await app.openPayment(checkout, { gender: "F" });
+    const mail = mailbox();
+    const deliver = () => {
+      // Each save moves on by at least a millisecond, which this clock does not do by itself.
+      app.advance(1 / 60);
+      return deliverCustomerMessages({ ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+    };
+    const path = `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation`;
+    return {
+      app, checkout, mail, deliver, email, path,
+      pay: () => app.ok("POST", `${page}/complete${hotel ? "" : "?confirmed=true"}`),
+      check: async () => {
+        await database.db.run("update booking.reconciliation_work set due_at = $1, status = 'Pending'", [app.services.now()]);
+        await checkBookings(app.services);
+      },
+      subjects: () => mail.emails.map((item) => item.subject),
+      text: () => renderText(mail.emails.at(-1)!),
+      cases: () => database.db.query<{ reason: string }>("select reason from booking.operational_cases"),
+    };
+  };
+  const booked = async (hotel = false) => {
+    const booking = await start(hotel);
+    await booking.pay();
+    return booking;
+  };
+  /** Booked, checked and confirmed by email, with that email out of the way. */
+  const confirmed = async () => {
+    const booking = await booked();
+    await booking.check();
+    await booking.deliver();
+    expect(booking.subjects()).toEqual(["Your booking is confirmed"]);
+    booking.mail.emails.length = 0;
+    return booking;
+  };
+  const quote = (booking: Awaited<ReturnType<typeof start>>, isFinished = true) => {
+    const data = { id: "ore_1", refund_amount: "90.80", refund_currency: "AUD" };
+    booking.app.supplier.reply(quoteRoute, { data });
+    booking.app.supplier.reply(confirmRoute, { data: { ...data, confirmed_at: isFinished ? "2026-12-28T08:01:00Z" : null } });
+  };
+
+  describe("confirmed", () => {
+    it("waits for the airline's reference, then goes out once", async () => {
+      const booking = await booked();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual([]);
+      await booking.check();
+      await booking.deliver();
+      expect(booking.mail.emails).toMatchObject([{ to: booking.email, subject: "Your booking is confirmed" }]);
+      const text = booking.text();
+      for (const part of ["RZPNX8", "SYD to AVV", "11 Feb 2027 08:10", "Marlowe Pemberton", "AUD 119.36"]) expect(text).toContain(part);
+      expect(text).not.toContain("ord_example");
+      await booking.check();
+      booking.app.advance(60);
+      await booking.deliver();
+      expect(booking.subjects()).toHaveLength(1);
+    });
+
+    it("does not go out late for bookings made before these emails existed", async () => {
+      const booking = await booked();
+      await database.db.run("delete from booking.notification_outbox");
+      for (const _ of [1, 2]) await booking.check();
+      booking.app.advance(60);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual([]);
+    });
+
+    it("describes a hotel stay and its conditions", async () => {
+      const booking = await booked(true);
+      await booking.check();
+      await booking.deliver();
+      const text = booking.text();
+      for (const part of ["Check-in: 11 Feb 2027", "Check-out: 13 Feb 2027", "Total paid: AUD 734.81", "Conditions: "]) expect(text).toContain(part);
+    });
+
+    it("goes out without the reference after 15 minutes", async () => {
+      const booking = await booked();
+      booking.app.advance(14);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual([]);
+      booking.app.advance(1);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking is confirmed"]);
+      expect(booking.text()).not.toContain("reference");
+    });
+
+    it("is dropped when the booking is cancelled first", async () => {
+      const booking = await booked();
+      quote(booking);
+      await booking.app.ok("POST", booking.path, { acceptedRefundAmount: 90.8 });
+      booking.app.advance(20);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking is cancelled"]);
+    });
+
+    it("follows an airline that takes its time", async () => {
+      const booking = await start();
+      booking.app.supplier.reply("POST /air/orders", order({ payment_status: { awaiting_payment: true }, booking_reference: null }));
+      booking.app.supplier.reply(getOrder, order({ payment_status: { awaiting_payment: true }, booking_reference: null }));
+      await booking.pay();
+      await booking.check();
+      booking.app.advance(11);
+      await booking.deliver();
+      booking.app.supplier.reply(getOrder, order());
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["We are still confirming your booking", "Your booking is confirmed"]);
+      expect(booking.text()).toContain("RZPNX8");
+    });
+  });
+
+  describe("not settled", () => {
+    const uncertain = async () => {
+      const booking = await start();
+      booking.app.supplier.fail("POST /air/orders");
+      await booking.pay();
+      return booking;
+    };
+
+    it("tells a customer who paid not to pay again, after ten minutes", async () => {
+      const booking = await uncertain();
+      booking.app.advance(9);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual([]);
+      booking.app.advance(1);
+      for (const _ of [1, 2]) await booking.deliver();
+      expect(booking.subjects()).toEqual(["We are still confirming your booking"]);
+      expect(booking.text()).toContain("Please do not pay or book again");
+      expect(booking.text()).toContain("We have your payment");
+    });
+
+    it("does not claim to have a payment it cannot confirm", async () => {
+      const booking = await start(true);
+      booking.app.supplier.paidAmount = 100;
+      await booking.pay();
+      booking.app.advance(10);
+      await booking.deliver();
+      expect(booking.text()).toContain("We are still checking your payment");
+      expect(booking.text()).not.toContain("We have your payment");
+    });
+
+    it("says nothing once the booking is confirmed, or while nothing is paid", async () => {
+      const paid = await start();
+      paid.app.supplier.reply("POST /air/orders", order({ payment_status: { awaiting_payment: true } }));
+      await paid.pay();
+      await paid.check();
+      paid.app.advance(20);
+      await paid.deliver();
+      expect(paid.subjects()).toEqual(["Your booking is confirmed"]);
+
+      const unpaid = await start(true);
+      unpaid.app.supplier.paymentStatus = "requires_payment_method";
+      await unpaid.pay();
+      unpaid.app.advance(20);
+      await unpaid.deliver();
+      expect(unpaid.subjects()).toEqual([]);
+    });
+
+    it("says nothing when the supplier found no payment", async () => {
+      const booking = await start(true);
+      booking.app.supplier.paymentStatus = "requires_capture";
+      booking.app.supplier.reply("POST /v3.0/rates/book", { error: { code: 2014, description: "payment not completed" } }, 400);
+      await booking.pay();
+      booking.app.advance(20);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual([]);
+    });
+  });
+
+  describe("failed", () => {
+    it("says what is owed when the supplier declines a paid booking", async () => {
+      const booking = await start();
+      booking.app.supplier.reply("POST /air/orders", { errors: [{ code: "offer_no_longer_available" }] }, 422);
+      await booking.pay();
+      for (const _ of [1, 2]) await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking was not made"]);
+      expect(booking.text()).toContain("Refund owed: AUD 119.36");
+    });
+
+    it("covers a booking the airline drops before confirming it", async () => {
+      const booking = await start();
+      booking.app.supplier.reply("POST /air/orders", order({ payment_status: { awaiting_payment: true } }));
+      await booking.pay();
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-28T09:00:00Z" }));
+      await booking.check();
+      booking.app.advance(20);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking was not made"]);
+      expect(await booking.cases()).toEqual([{ reason: "customer_action_required" }]);
+    });
+  });
+
+  describe("cancelled", () => {
+    it("gives the refund the customer agreed to, and never blames the airline", async () => {
+      const booking = await confirmed();
+      quote(booking);
+      await booking.app.ok("POST", booking.path, { acceptedRefundAmount: 90.8 });
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-28T09:00:00Z" }));
+      for (const _ of [1, 2]) await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking is cancelled"]);
+      expect(booking.text()).toContain("Refund requested: AUD 90.80");
+      expect(booking.text()).toContain("has not been paid yet");
+      expect(await booking.cases()).toEqual([]);
+    });
+
+    it("gives the fee, and says plainly when there is no refund", async () => {
+      const booking = await booked(true);
+      await booking.check();
+      booking.app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", { data: { bookingId: "hotel-booking-1", status: "CANCELLED_WITH_CHARGES" } });
+      await booking.app.ok("POST", booking.path, { acceptedRefundAmount: 0 });
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking is cancelled"]);
+      expect(booking.text()).toContain("Cancellation fee: AUD 734.81");
+      expect(booking.text()).toContain("You agreed to cancel without a refund.");
+      expect(booking.text()).not.toContain("Refund requested");
+    });
+
+    it("says when the airline is still working on it, then when it is done", async () => {
+      const booking = await confirmed();
+      quote(booking, false);
+      await booking.app.ok("POST", booking.path, { acceptedRefundAmount: 90.8 });
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["We are cancelling your booking"]);
+      booking.app.advance(3 * 24 * 60);
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-30T09:00:00Z" }));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["We are cancelling your booking", "Your booking is cancelled"]);
+      expect(booking.text()).toContain("Refund requested: AUD 90.80");
+      expect((await booking.app.get(booking.checkout)).status).toBe("Cancelled");
+      expect(await booking.cases()).toEqual([]);
+    });
+
+    it("sends one email when it is finished before the first could go", async () => {
+      const booking = await confirmed();
+      quote(booking, false);
+      await booking.app.ok("POST", booking.path, { acceptedRefundAmount: 90.8 });
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-28T09:00:00Z" }));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking is cancelled"]);
+    });
+
+    it("still counts as the customer's when the supplier cancelled but its answer was lost", async () => {
+      const booking = await confirmed();
+      quote(booking);
+      booking.app.supplier.fail(confirmRoute);
+      expect((await booking.app.send("POST", booking.path, { acceptedRefundAmount: 90.8 })).status).toBe(502);
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-28T09:00:00Z" }));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking is cancelled"]);
+    });
+
+    it.each([["refused", 0], ["lost long ago", 25 * 60]])("is the airline's when the customer's own request was %s", async (how, minutes) => {
+      const booking = await confirmed();
+      quote(booking);
+      if (how === "refused") booking.app.supplier.reply(confirmRoute, { errors: [{ code: "x" }] }, 422);
+      else booking.app.supplier.fail(confirmRoute);
+      expect((await booking.app.send("POST", booking.path, { acceptedRefundAmount: 90.8 })).status).toBe(502);
+      booking.app.advance(minutes);
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-29T19:00:00Z" }));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["The airline has cancelled your booking"]);
+    });
+  });
+
+  describe("changed by the supplier", () => {
+    it("tells the customer what they paid when the airline cancels", async () => {
+      const booking = await confirmed();
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-28T09:00:00Z" }));
+      for (const _ of [1, 2]) await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["The airline has cancelled your booking"]);
+      expect(booking.text()).toContain("Total paid: AUD 119.36");
+      expect(booking.text()).toContain("You did not ask for this");
+    });
+
+    it("tells the customer and staff even when the first check finds it", async () => {
+      const booking = await booked();
+      booking.app.supplier.reply(getOrder, order({ cancelled_at: "2026-12-28T09:00:00Z" }));
+      await booking.check();
+      booking.app.advance(20);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["The airline has cancelled your booking"]);
+      expect(await booking.cases()).toEqual([{ reason: "customer_action_required" }]);
+    });
+
+    it("shows the old and the new times, local to the airport", async () => {
+      const booking = await confirmed();
+      booking.app.supplier.reply(getOrder, order({}, "2027-02-11T07:10:00"));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your flight has changed"]);
+      expect(booking.text()).toMatch(/Before: .*11 Feb 2027 08:10/);
+      expect(booking.text()).toMatch(/Now: .*11 Feb 2027 07:10/);
+    });
+
+    it("shows another hotel beside the first", async () => {
+      const booking = await booked(true);
+      await booking.check();
+      const moved = JSON.parse(recording("hotel-booking"));
+      const before = moved.data.hotel.name;
+      moved.data.hotel.name = moved.data.hotelName = "Another Hotel";
+      booking.app.supplier.reply(getHotel, moved);
+      await booking.check();
+      await booking.deliver();
+      const text = renderText(booking.mail.emails.find((item) => item.subject === "Your stay has changed")!);
+      expect(text).toContain(`Before: Hotel: ${before}`);
+      expect(text).toContain("Now: Hotel: Another Hotel");
+    });
+  });
+
+  it("asks staff for help when an email cannot be delivered", async () => {
+    const booking = await booked();
+    await booking.check();
+    await deliverCustomerMessages({ ...booking.app.services, sendCustomerMessage: async () => ({ sent: false, retryable: false, errorCode: "refused" }) });
+    expect(await booking.cases()).toEqual([{ reason: "refused" }]);
+  });
+
+  it("confirms once that an account is closed", async () => {
+    const subject = await createAccount(database, "leaver@b.co", "a long enough password");
+    const me = testClient(database.db).as(subject);
+    await me.send("PUT", "/me", { preferredLocale: "en-AU", adultConfirmed: true });
+    const mail = mailbox();
+    for (const _ of [1, 2]) {
+      expect((await me.send("POST", "/me/close")).status).toBe(204);
+      await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+    }
+    expect(mail.emails).toMatchObject([{ to: "leaver@b.co", subject: "Your account is closed" }]);
+  });
+});

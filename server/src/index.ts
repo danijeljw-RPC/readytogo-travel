@@ -1,7 +1,8 @@
 import { createAdminApp } from "./admin/app.ts";
 import { createApp } from "./app.ts";
 import { answerPublicAuth, authenticateBearer, authenticateCookie, createAuth, staffSignIn } from "./auth.ts";
-import { bookingChangeSender, supportSender } from "./email/messages.ts";
+import { customerMessageSender } from "./email/bookings.ts";
+import { supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
 import { type JobServices, runJobs } from "./jobs.ts";
 import type { LimitName } from "./lib/api.ts";
@@ -27,7 +28,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>, baseUrl: string)
     suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN }, airports),
     payments: { baseUrl, detailsKey: env.DATA_KEY, returnTargets: {} },
     support: { linkKey: env.DATA_KEY, send: supportSender(sendEmail, siteUrl) },
-    sendBookingChange: bookingChangeSender(sendEmail, db),
+    sendCustomerMessage: customerMessageSender(sendEmail, db),
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),

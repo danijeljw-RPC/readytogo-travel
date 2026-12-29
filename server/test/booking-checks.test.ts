@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { type BookingChangeMessage, deliverBookingChanges, notBefore } from "../src/booking/change-messages.ts";
+import { type CustomerMessage, deliverCustomerMessages, notBefore } from "../src/booking/customer-messages.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import type { RetrievedState } from "../src/booking/suppliers.ts";
 import { canonicalSnapshot, describeChange } from "../src/booking/versions.ts";
@@ -90,7 +90,7 @@ describe("checking bookings", () => {
       versions: () => db.query<any>("select * from booking.booking_versions order by version_number"),
       attempts: () => db.query<any>("select outcome, error_code from booking.reconciliation_attempts order by attempt_number"),
       cases: () => db.query<any>("select category, reason from booking.operational_cases"),
-      messages: () => db.query<any>("select * from booking.notification_outbox order by created_at"),
+      messages: () => db.query<any>("select * from booking.notification_outbox where template = 'booking-change-v1' order by created_at"),
       hoursUntilNext: async () => ((await work()).due_at.getTime() - app.services.now().getTime()) / 3_600_000,
       dueNow: () => db.run("update booking.reconciliation_work set due_at = $1, status = 'Pending'", [app.services.now()]),
     };
@@ -232,15 +232,16 @@ describe("checking bookings", () => {
   });
 
   describe("telling the customer", () => {
-    let sent: BookingChangeMessage[];
+    let sent: CustomerMessage[];
     const changed = async () => {
       const booking = await book();
       await booking.check();
       booking.reply(order({ departing: "2027-02-11T09:10:00" }));
       await booking.dueNow();
       await booking.check();
+      await database.db.run("delete from booking.notification_outbox where template <> 'booking-change-v1'");
       sent = [];
-      const deliver = (result: SendResult | Error) => deliverBookingChanges({ ...booking.app.services, sendBookingChange: async (message) => {
+      const deliver = (result: SendResult | Error) => deliverCustomerMessages({ ...booking.app.services, sendCustomerMessage: async (message) => {
         sent.push(message);
         if (result instanceof Error) throw result;
         return result;
@@ -250,7 +251,7 @@ describe("checking bookings", () => {
 
     it("sends each change once", async () => {
       const booking = await changed();
-      await deliverBookingChanges({ ...booking.app.services, sendBookingChange: null });
+      await deliverCustomerMessages({ ...booking.app.services, sendCustomerMessage: null });
       expect(await booking.messages()).toMatchObject([{ status: "Pending", attempts: 0 }]);
       for (const _ of [1, 2]) await booking.deliver({ sent: true, reference: "m-1" });
       expect(sent).toMatchObject([{ checkoutId: booking.checkout.id, payload: { product: "Flight", versionNumber: 2, flags: ["schedule"] } }]);

@@ -1,5 +1,5 @@
 import { sha256Hex } from "../lib/ids.ts";
-import type { RetrievedState } from "./suppliers.ts";
+import type { BookingSegment, RetrievedState } from "./suppliers.ts";
 
 // Each time a supplier's description of a booking changes, we keep a new version of it. To compare
 // two versions, a booking is first written in one fixed form, so mere reordering is not a change.
@@ -12,6 +12,13 @@ export interface Change { diff: Difference[]; flags: string[]; severity: Severit
 const optional = (value: string | null): string | null => value?.trim() || null;
 const utc = (value: string): string => new Date(value).toISOString();
 const ascending = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** A booking as we describe it to the customer, with each airport's own local times. */
+export interface Trip { confirmation: string | null; hotel: RetrievedState["hotel"]; flights: BookingSegment[] }
+export const tripOf = (state: RetrievedState): Trip => ({
+  confirmation: optional(state.customerConfirmation), hotel: state.hotel,
+  flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)),
+});
 
 /** The booking as JSON in its fixed form. */
 export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringify({

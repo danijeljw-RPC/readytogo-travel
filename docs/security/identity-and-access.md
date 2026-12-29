@@ -30,7 +30,7 @@ Support/admin access requires mandatory MFA, short sessions, explicit capabiliti
 
 Every staff sign-in needs a code from an authenticator app or a backup code, and no device is remembered. Staff roles do not count, on the staff site or in the API, until the account has two-step sign-in. A password reset does not remove it, so access to someone's email is not enough.
 
-Turning it on signs out the account's other sessions. Ten wrong codes in a row lock it for 15 minutes. The first set-up needs only the password, so give new staff a password that nobody else has seen and have them sign in straight away.
+Turning it on signs out the account's other sessions. The account gets an email when it is turned on and each time a backup code is used. Ten wrong codes in a row lock it for 15 minutes. The first set-up needs only the password, so give new staff a password that nobody else has seen and have them sign in straight away.
 
 Capabilities should separately control reading bookings, changing state, initiating cancellations, viewing sensitive traveller data, resending documents, issuing manual credits, inspecting permitted supplier evidence, changing pricing rules and viewing audit history. High-impact actions may require approval, device/network restrictions or a separately reviewed break-glass path.
 

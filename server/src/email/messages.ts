@@ -1,6 +1,3 @@
-import type { BookingChangeMessage, SendBookingChange } from "../booking/change-messages.ts";
-import type { Difference } from "../booking/versions.ts";
-import type { Db } from "../lib/db.ts";
 import type { SendSupportMessage, SupportMessage } from "../support/notifications.ts";
 import type { Email } from "./layout.ts";
 import type { SendAnEmail } from "./send.ts";
@@ -19,6 +16,17 @@ export const passwordChangedEmail = (to: string): Email => ({
   to, subject: "Your password was changed",
   paragraphs: ["The password for your Ready To Go Travel account was changed, and every device was signed out.",
     "If this was not you, reset your password now."],
+});
+
+export const twoStepOnEmail = (to: string): Email => ({
+  to, subject: "Two-step sign-in is on",
+  paragraphs: ["Your staff account now asks for a code from your authenticator app each time you sign in.",
+    "If this was not you, reset your password now and tell another member of the team."],
+});
+export const backupCodeUsedEmail = (to: string): Email => ({
+  to, subject: "A backup code was used",
+  paragraphs: ["Someone signed in to your account with your password and one of your backup codes. That code no longer works.",
+    "If this was not you, reset your password now and reply to this email."],
 });
 
 export function supportEmail({ recipientEmail, template, payload }: SupportMessage, siteUrl: string): Email {
@@ -45,37 +53,3 @@ export function supportEmail({ recipientEmail, template, payload }: SupportMessa
   }
 }
 export const supportSender = (send: SendAnEmail, siteUrl: string): SendSupportMessage => (message) => send(supportEmail(message, siteUrl));
-
-const changes: Record<string, string> = {
-  schedule: "The flight times have changed.", itinerary: "The flights in your booking have changed.", airport: "An airport has changed.",
-  "flight-number": "A flight number has changed.", room: "The room has changed.", inclusion: "What is included in your stay has changed.",
-  policy: "The cancellation terms have changed.", relocation: "The hotel has changed.", status: "The status of your booking has changed.",
-};
-
-export function bookingChangeEmail(to: string, message: BookingChangeMessage, booked: string | null): Email {
-  const { product, flags, diff } = message.payload as { product: "Hotel" | "Flight"; flags: string[]; diff: Difference[] };
-  const isCancelled = diff.some(({ path, newValue }) => path === "status" && newValue === "Cancelled");
-  const what = flags.flatMap((flag) => changes[flag] ?? []);
-  return {
-    to, subject: isCancelled ? "Your booking has been cancelled" : `Your ${product === "Hotel" ? "stay" : "flight"} has changed`,
-    paragraphs: [
-      ...(booked ? [`You booked: ${booked}`] : []),
-      ...(isCancelled ? [] : what.length > 0 ? what : ["Some details of your booking have changed."]),
-      "Sign in to Ready To Go Travel to see your booking or ask for help.",
-    ],
-  };
-}
-
-/** Customers are written to at the address they sign in with. */
-export const bookingChangeSender = (send: SendAnEmail, db: Db): SendBookingChange => async (message) => {
-  const account = await db.one<{ email: string }>(
-    `select u.email from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
-  if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
-  const booked = await db.one<{ detail: string }>(
-    `select r.product_detail as detail
-       from booking.component_bookings c
-       join booking.checkout_revisions v on v.checkout_session_id = c.checkout_session_id
-       join booking.checkout_revision_components r on r.checkout_revision_id = v.id and r.offer_id = c.offer_id
-      where c.id = $1 order by v.number desc limit 1`, [message.componentBookingId]);
-  return send(bookingChangeEmail(account.email, message, booked?.detail ?? null));
-};
