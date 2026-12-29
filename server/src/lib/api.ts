@@ -31,6 +31,8 @@ export interface PaymentSettings {
    * name, never an address, so the payment page cannot be used to send people elsewhere.
    */
   returnTargets: Record<string, string>;
+  /** Where the same names lead after giving up; "{tripId}" is replaced. */
+  cancelTargets?: Record<string, string>;
 }
 
 /** Everything a request needs from outside. Built per request, so nothing leaks between callers. */

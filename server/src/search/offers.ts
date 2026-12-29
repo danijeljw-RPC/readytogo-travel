@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { formatMoney } from "../lib/money.ts";
+import type { OfferFacts } from "./facts.ts";
 import { canBook, type Capability, type Environment } from "./capabilities.ts";
 
 /** The party the offer was priced for. Checkout must supply exactly these people. */
@@ -21,6 +22,8 @@ export interface IssuedOffer {
   product: "Hotel" | "Flight";
   supplierOfferId: string;
   productDetail: string;
+  /** Missing on offers saved before these were kept. */
+  facts?: OfferFacts;
   total: number;
   currency: string;
   terms: string;

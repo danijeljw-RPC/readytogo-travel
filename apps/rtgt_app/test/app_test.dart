@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/language.dart';
+import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/search.dart';
 import 'package:rtgt_app/session.dart';
@@ -252,7 +253,12 @@ void main() {
       await type(tester, {'Mobile number': '0400 000 000'});
       await press(tester, 'Continue');
       expect(api.sent['POST v1/checkouts'], {'tripId': 'a', 'offerIds': ['o2'], 'travellerAssignments': [{'travellerId': 't1'}]});
-      expect(find.text('Harbour Hotel, Queen room'), findsOneWidget);
+      expect(find.text('Harbour Hotel'), findsOneWidget);
+      expect(find.text('Check-in'), findsOneWidget);
+      expect(find.text('9 Jan 2027'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('Who is travelling?'), findsOneWidget);
+      await press(tester, 'Continue');
 
       opened.clear();
       await press(tester, 'Continue to payment');
@@ -265,6 +271,56 @@ void main() {
         'contact': {'givenName': 'Sam', 'familyName': 'Taylor', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'}, 'returnTo': 'app',
       });
       expect(opened, [Uri.parse('https://api.example.com/pay/secret')]);
+    });
+
+    testWidgets('sorts and filters stays, and marks what matters', (tester) async {
+      final api = signedIn()..stays = [
+        FakeApi.stay(id: 'a', name: 'Middle', price: 300, stars: 3, score: 9.4),
+        FakeApi.stay(id: 'b', name: 'Dear', price: 500, stars: 5, score: null, hasBreakfast: false, freeUntil: '2027-01-05T00:00:00Z'),
+        FakeApi.stay(id: 'c', name: 'Cheap', price: 100, stars: 2, score: 6.1, hasBreakfast: false),
+      ];
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      List<String> order() => [for (final text in tester.widgetList<Text>(find.byType(Text))) if (const {'Middle', 'Dear', 'Cheap'}.contains(text.data)) text.data!];
+      Future<void> sort(String option) async {
+        await tester.ensureVisible(find.byType(DropdownButtonFormField<StaySort>));
+        await tester.tap(find.byType(DropdownButtonFormField<StaySort>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      expect(order(), ['Cheap', 'Middle', 'Dear']);
+      await sort('Most stars');
+      expect(order(), ['Dear', 'Middle', 'Cheap']);
+      await sort('Best guest score');
+      expect(order(), ['Middle', 'Cheap', 'Dear']);
+      expect(find.widgetWithText(Tag, 'Breakfast included'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Non-refundable'), findsNWidgets(2));
+      expect(find.descendant(of: find.byType(Tag), matching: find.textContaining('Free cancellation until')), findsOneWidget);
+      await tick(tester, 'Breakfast included only');
+      expect(order(), ['Middle']);
+      await tick(tester, 'Free cancellation only');
+      expect(order(), isEmpty);
+      expect(find.text('Nothing found for those details'), findsOneWidget);
+    });
+
+    testWidgets('adds up a trip, leaving out what will not be paid', (tester) async {
+      final api = signedIn()..bookings.addAll([
+        FakeApi.booking(status: 'Completed', total: 100), FakeApi.booking(id: 'b2', status: 'Completed', total: 20.5, product: 'Flight'),
+        FakeApi.booking(id: 'b3', status: 'Cancelled', total: 1000), FakeApi.booking(id: 'b4', status: 'Failed', total: 1000),
+        FakeApi.booking(id: 'b5', status: 'Expired', total: 1000), FakeApi.booking(id: 'b6', status: 'PaymentPending', payment: 'ActionRequired', total: 7),
+      ]);
+      await open(tester, api, at: '/trips/a');
+      Finder total(String amount) => find.descendant(of: find.byType(TripTotal), matching: find.text(amount));
+      expect(total('AUD 120.50'), findsOneWidget);
+      expect(total('AUD 7.00'), findsOneWidget);
+      expect(find.textContaining('SYD – HBA'), findsWidgets);
+    });
+
+    testWidgets('keeps the sentence of a booking made before its details were kept', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Completed', isOld: true)), at: '/bookings/b1');
+      expect(find.text('Harbour Hotel, Queen room'), findsOneWidget);
     });
 
     testWidgets('opens the calendar for a trip that is too far off to book yet', (tester) async {
@@ -369,8 +425,8 @@ void main() {
 
     testWidgets('opens the payment page again for an unpaid booking', (tester) async {
       await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired')), at: '/trips/a');
-      await tester.ensureVisible(find.text('Waiting for payment'));
-      await tester.tap(find.text('Waiting for payment'));
+      await tester.ensureVisible(find.text('Waiting for payment').first);
+      await tester.tap(find.text('Waiting for payment').first);
       await tester.pumpAndSettle();
       opened.clear();
       await press(tester, 'Pay now');
@@ -466,7 +522,8 @@ void main() {
       await open(tester, FakeApi(isSignedIn: true, locale: 'ar')..trips.add(trip), at: '/trips/a/stays', language: Language.arabic);
       expect(find.textContaining('${start.year}'), findsOneWidget);
       await press(tester, 'بحث');
-      expect(find.text('\u2066Queen room\u2069 · يشمل الإفطار'), findsWidgets);
+      expect(find.text('\u2066Queen room\u2069'), findsWidgets);
+      expect(find.widgetWithText(Tag, 'يشمل الإفطار'), findsWidgets);
       expect(find.text('AUD 450.50'), findsWidgets);
       expect(find.text('\u20661 Quay Street\u2069'), findsWidgets);
     });

@@ -1,3 +1,4 @@
+import type { OfferFacts } from "../search/facts.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 
@@ -20,6 +21,7 @@ export interface CheckoutOffer {
   offerId: string;
   providerBinding: string;
   productDetail: string;
+  facts?: OfferFacts | null;
   minimumTotal: number;
   currency: string;
   termsHash: string;
@@ -228,6 +230,16 @@ export function beginPayment(checkout: Checkout, providerPaymentReference: strin
   return null;
 }
 
+/** The customer gave up, or ran out of time. Only for a payment the supplier has just said was not made. */
+export function dropPayment(checkout: Checkout, now: Date): string | null {
+  if (checkout.status !== "PaymentPending" || lastPayment(checkout)?.status !== "ActionRequired") return "payment_not_pending";
+  move(checkout, "Expired", now);
+  return null;
+}
+export const isDropped = (checkout: Checkout): boolean => checkout.status === "Expired" && lastPayment(checkout)?.status === "ActionRequired";
+/** They paid after all, in a window that was still open, so they get what they paid for. */
+export const restorePayment = (checkout: Checkout, now: Date): void => move(checkout, "PaymentPending", now);
+
 const paymentSteps: Partial<Record<PaymentStatus, PaymentStatus[]>> = {
   ActionRequired: ["Processing", "Authorised", "Captured", "Failed", "OutcomeUnknown"],
   Processing: ["Authorised", "Captured", "Failed", "OutcomeUnknown"],
@@ -410,7 +422,7 @@ const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
 
 function createRevision(number: number, offers: readonly CheckoutOffer[], now: Date): Revision {
   const resolvedAt = now.toISOString();
-  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, resolvedAt }));
+  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, resolvedAt }));
   return {
     id: uuidv7(now), number, components, resolvedAt,
     total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0)),

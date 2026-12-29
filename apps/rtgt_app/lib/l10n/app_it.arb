@@ -216,5 +216,11 @@
   "requestNotFound": "Non troviamo questa richiesta",
   "back": "Indietro",
   "roomOnly": "Solo pernottamento",
-  "breakfastIncluded": "Colazione inclusa"
+  "breakfastIncluded": "Colazione inclusa",
+  "tripTotal": "Totale del viaggio",
+  "sortBy": "Ordina per",
+  "sortPrice": "Prezzo più basso",
+  "sortStars": "Più stelle",
+  "sortScore": "Miglior voto degli ospiti",
+  "breakfastOnly": "Solo con colazione inclusa"
 }

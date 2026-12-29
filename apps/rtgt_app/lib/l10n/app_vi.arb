@@ -216,5 +216,11 @@
   "requestNotFound": "Không tìm thấy yêu cầu này",
   "back": "Quay lại",
   "roomOnly": "Chỉ gồm phòng",
-  "breakfastIncluded": "Gồm bữa sáng"
+  "breakfastIncluded": "Gồm bữa sáng",
+  "tripTotal": "Tổng chi phí chuyến đi",
+  "sortBy": "Sắp xếp theo",
+  "sortPrice": "Giá thấp nhất",
+  "sortStars": "Nhiều sao nhất",
+  "sortScore": "Khách đánh giá cao nhất",
+  "breakfastOnly": "Chỉ hiện chỗ có bữa sáng"
 }

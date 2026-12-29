@@ -96,6 +96,79 @@ describe("paying and booking", () => {
     expect((await app.page(`${page}/return`)).body).toContain("جارٍ تأكيد حجزك");
   });
 
+  it("lists what was chosen line by line, on the checkout and the payment page", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const [chosen] = (await app.get(checkout)).currentRevision.components;
+    expect(chosen.title).toBe("Novotel Melbourne South Wharf");
+    expect(chosen.lines).toEqual([
+      { label: "Room", values: ["Superior Room with 1 King Bed"] }, { label: "Check-in", values: ["11 Feb 2027"] }, { label: "Check-out", values: ["13 Feb 2027"] },
+      { label: "Meals", values: ["Room Only"] }, { label: "Cancellation", values: ["Non-refundable"] },
+    ]);
+    const html = (await app.page(await app.openPayment(checkout))).body;
+    expect(html).toContain("<dt>Check-in</dt><dd><bdi>11 Feb 2027</bdi></dd>");
+
+    await app.ok("PUT", "/me", { preferredLocale: "de", adultConfirmed: true });
+    const input = await app.prepare(false);
+    await app.ok("PUT", "/me", { preferredLocale: "de", adultConfirmed: true });
+    const [flight] = (await app.ok("POST", "/checkouts", app.createBody(input))).currentRevision.components;
+    expect(flight.title).toMatch(/SYD – AVV$/);
+    expect(flight.lines.map(({ label }: any) => label)).toEqual(["Flug", "Tarif", "Gepäck", "Bedingungen"]);
+    expect(flight.lines[0].values[0]).toBe("SYD – AVV");
+  });
+
+  it("still describes a booking made before its details were kept", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    await database.db.run("update booking.checkout_revision_components set facts = null");
+    const [chosen] = (await app.get(checkout)).currentRevision.components;
+    expect(chosen).toMatchObject({ title: null, lines: [] });
+    expect(chosen.productDetail).toContain("Novotel");
+  });
+
+  it("lets a customer back out of paying, unless they have already paid", async () => {
+    const app = start({ payments: { cancelTargets: { app: "rtgt://trips/{tripId}" } } });
+    app.supplier.paymentStatus = "requires_payment_method";
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout, { returnTo: "app" });
+    expect((await app.page(page)).body).toContain("Cancel and go back");
+    const { tripId } = await app.get(checkout);
+    expect(await app.ok("POST", `${page}/cancel`)).toEqual({ status: "unpaid", location: `rtgt://trips/${tripId}` });
+    expect((await app.get(checkout)).status).toBe("Expired");
+    expect((await app.page(page)).status).toBe(410);
+    expect((await app.ok("POST", `${page}/cancel`)).location).toBe(`rtgt://trips/${tripId}`);
+    // Paying in another window that was already open still gets what was paid for.
+    app.supplier.paymentStatus = "succeeded";
+    app.advance(4);
+    await sweepCheckouts(app.services);
+    expect(await app.get(checkout)).toMatchObject({ status: "Completed", payments: [{ status: "Captured" }] });
+
+    forgetBookings(database.db);
+    const paid = await app.acceptOffer(true);
+    const paidPage = await app.openPayment(paid, { returnTo: "app" });
+    expect(await app.ok("POST", `${paidPage}/cancel`)).toEqual({ status: "confirmed", location: `rtgt://trips/${paid.id}?status=confirmed` });
+  });
+
+  it("clears an unpaid booking once its price has expired", async () => {
+    const app = start();
+    app.supplier.paymentStatus = "requires_payment_method";
+    const checkout = await app.acceptOffer(true);
+    await app.openPayment(checkout);
+    app.advance(40);
+    await sweepCheckouts(app.services);
+    expect((await app.get(checkout)).status).toBe("PaymentPending");
+    app.supplier.fail("GET /v1/payment_intents/pi_test1");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    app.advance(10);
+    await sweepCheckouts(app.services);
+    errors.mockRestore();
+    // Not knowing is not the same as unpaid.
+    expect((await app.get(checkout)).status).toBe("PaymentPending");
+    app.supplier.reply("GET /v1/payment_intents/pi_test1", { status: "requires_payment_method", currency: "aud", amount: 73481 });
+    await sweepCheckouts(app.services);
+    expect((await app.get(checkout)).status).toBe("Expired");
+  });
+
   it("words the deadline the same way at search and at the final check, so the offer has not changed", async () => {
     const app = start();
     const policies = { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: "2027-02-09 13:00:00", amount: 734.81 }] };

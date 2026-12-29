@@ -1,4 +1,4 @@
-import { completePayment } from "./service.ts";
+import { abandonPayment, completePayment } from "./service.ts";
 import type { BookingServices } from "./payment.ts";
 
 const minute = 60_000;
@@ -30,6 +30,18 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
       await completePayment(services, checkoutId, reference, "recovery-sweep");
     } catch (error) {
       console.error(JSON.stringify({ message: "checkout could not be completed by the sweep", checkoutId, error: String(error) }));
+    }
+  }
+  // The price is no longer held, so an unpaid booking stops waiting.
+  const overdue = await db.query<{ checkout_id: string; payment_reference: string }>(
+    `select p.checkout_id, p.payment_reference from booking.supplier_prebooks p join booking.checkout_sessions s on s.id = p.checkout_id
+      where p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at < $1 and s.status = 'PaymentPending'
+      order by p.expires_at desc limit 50`, [new Date(now - latePaymentMs)]);
+  for (const { checkout_id: checkoutId, payment_reference: reference } of overdue) {
+    try {
+      await abandonPayment(services, checkoutId, reference);
+    } catch (error) {
+      console.error(JSON.stringify({ message: "unpaid checkout could not be cleared", checkoutId, error: String(error) }));
     }
   }
   const cutoff = new Date(now - detailRetentionMs);

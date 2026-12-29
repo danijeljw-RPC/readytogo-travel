@@ -207,6 +207,7 @@ class TripPage extends StatelessWidget {
         if (bookings.isNotEmpty) ...[
           const SizedBox(height: 36), Heading(texts.bookings, style: context.type.headlineSmall), const SizedBox(height: 16),
           for (final booking in bookings) Padding(padding: const EdgeInsets.only(bottom: 12), child: BookingCard(booking)),
+          TripTotal(bookings),
         ],
         if (!trip.isArchived) ...[
           const SizedBox(height: 24),

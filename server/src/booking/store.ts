@@ -29,7 +29,7 @@ const loadSql = `
     'revisions', (select json_agg(json_build_object(
         'id', r.id, 'number', r.number, 'total', r.total, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
-        'components', ${rows("id product offerId providerBinding productDetail minimumTotal providerRevision termsHash expiresAt resolvedAt",
+        'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
       ) order by r.number) from booking.checkout_revisions r where r.checkout_session_id = s.id),
     'acceptance', (select json_build_object('revisionNumber', a.revision_number, 'acceptedTotal', a.accepted_total, 'currency', a.currency,

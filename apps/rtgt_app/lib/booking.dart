@@ -46,7 +46,7 @@ class StayOffer {
       : id = json['offerId'] as String, name = json['propertyName'] as String, room = json['roomName'] as String, board = json['rateName'] as String,
         price = _priceOf(json), isRefundable = json['refundable'] as bool, freeUntil = _moment(json['freeCancellationUntil']),
         address = json['address'] as String?, image = json['imageUrl'] as String?, stars = _number(json['starRating']),
-        score = _number(json['guestRating']), payAtProperty = _number(json['payAtProperty'])!;
+        score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!;
 
   final String id;
   final String name;
@@ -59,6 +59,7 @@ class StayOffer {
   final String? image;
   final double? stars;
   final double? score;
+  final bool hasBreakfast;
   final double payAtProperty;
 }
 
@@ -168,8 +169,23 @@ class Booking {
   final List<String> travellers;
   final BookingState state;
 
-  String get detail => ((revision['components'] as List).first as Json)['productDetail'] as String;
+  Json get _chosen => (revision['components'] as List).first as Json;
+
+  /// The hotel, or the airline and route. Null for bookings made before the details were kept, which have only [detail].
+  String? get title => _chosen['title'] as String?;
+  List<(String label, List<String> values)> get lines =>
+      [for (final line in _chosen['lines'] as List? ?? const []) ((line as Json)['label'] as String, (line['values'] as List).cast<String>())];
+  String get detail => _chosen['productDetail'] as String;
   Money get total => Money(revision['currency'] as String, _number(revision['total'])!);
+}
+
+/// What these bookings come to, in each currency they were priced in.
+List<Money> totalOf(Iterable<Booking> bookings) {
+  final sums = <String, double>{};
+  for (final Booking(:total) in bookings) {
+    sums[total.currency] = (sums[total.currency] ?? 0) + total.amount;
+  }
+  return [for (final MapEntry(:key, :value) in sums.entries) Money(key, value)];
 }
 
 class CancellationQuote {

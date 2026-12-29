@@ -10,7 +10,7 @@ import { type CancellationRequest, readCancellation, saveCancellation } from "./
 import {
   type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, type Checkout, type CheckoutOffer, type Component,
   confirmPaymentCaptured, createCheckout, currentRevision, isPaid, isSameAcceptance, lastPayment, openRecoveryCase, recordBooking,
-  recordCancellation, recordPayment, reopenPayment, repriceCheckout,
+  dropPayment, isDropped, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
 import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
@@ -69,6 +69,7 @@ async function resolveCheckoutOffer(
     ok: true,
     offer: {
       product: offer.product, offerId, providerBinding: providerBinding(offer), productDetail: offer.productDetail,
+      facts: offer.facts ?? null,
       minimumTotal: offer.total, currency: offer.currency, termsHash: offerTermsHash(offer), providerRevision: offerRevision(offer),
       expiresAt: new Date(offer.expiresAt).toISOString(),
     },
@@ -341,6 +342,12 @@ export async function completePayment(
   const key = () => `hosted-${compact(uuidv7(services.now()))}`;
   let checkout = await load();
   if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (isDropped(checkout)) {
+    const { status } = await checkPayment(services, paymentReference, completionReference);
+    if (status !== "Authorised" && status !== "Captured" && status !== "Processing") return checkout;
+    restorePayment(checkout, services.now());
+    checkout = await saveOrReload(services, checkout);
+  }
   if (checkout.status === "PaymentPending") {
     const returned = await returnPayment(services, checkout, completionReference, key());
     // Not knowing is different from not paid, and must never be shown as a failed payment.
@@ -352,6 +359,12 @@ export async function completePayment(
     checkout = (await load())!;
   }
   return checkout;
+}
+
+/** Gives up on a payment, unless it was made after all. */
+export async function abandonPayment(services: BookingServices, checkoutId: string, paymentReference: string): Promise<Checkout | null> {
+  const checkout = await completePayment(services, checkoutId, paymentReference, "abandoned");
+  return checkout && dropPayment(checkout, services.now()) === null ? saveOrReload(services, checkout) : checkout;
 }
 
 /**

@@ -37,6 +37,63 @@ class _State extends StatelessWidget {
   }
 }
 
+/// What was booked, one detail to a line.
+class BookingDetails extends StatelessWidget {
+  const BookingDetails(this.booking, {super.key, this.isShort = false});
+
+  final Booking booking;
+
+  /// Keeps each detail to a single line, for a list.
+  final bool isShort;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = booking.title;
+    if (title == null) return Text(booking.detail, maxLines: isShort ? 3 : null, overflow: isShort ? TextOverflow.ellipsis : null);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: isShort ? 4 : 14, children: [
+      Text(ownDirection(context, title), style: isShort ? context.type.titleMedium : context.type.titleLarge),
+      for (final (label, values) in booking.lines)
+        if (isShort)
+          Text.rich(TextSpan(children: [
+            TextSpan(text: '$label  ', style: context.font(16, color: Brand.muted)),
+            TextSpan(text: [for (final value in values) ownDirection(context, value)].join(' · '), style: context.font(16, weight: 600)),
+          ]))
+        else Fact(label, values),
+    ]);
+  }
+}
+
+/// What a trip costs so far, and what is still to be paid.
+class TripTotal extends StatelessWidget {
+  const TripTotal(this.bookings, {super.key});
+
+  final Iterable<Booking> bookings;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final booked = totalOf(bookings.where((booking) => const {BookingState.booked, BookingState.confirming, BookingState.checking}.contains(booking.state)));
+    final unpaid = totalOf(bookings.where((booking) => booking.state == BookingState.unpaid));
+    if (booked.isEmpty && unpaid.isEmpty) return const SizedBox.shrink();
+    Widget row(String label, List<Money> amounts, TextStyle? style) => MergeSemantics(
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, children: [
+              Text(label, style: context.type.titleMedium),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [for (final amount in amounts) Text(moneyText(context, amount), style: style)]),
+            ]),
+          ),
+        );
+    return Panel(
+      color: Brand.skyPale,
+      child: Column(spacing: 8, children: [
+        if (booked.isNotEmpty) row(texts.tripTotal, booked, context.type.headlineSmall),
+        if (unpaid.isNotEmpty) row(texts.statusUnpaid, unpaid, context.type.titleMedium),
+      ]),
+    );
+  }
+}
+
 /// One booking in a trip's list.
 class BookingCard extends StatelessWidget {
   const BookingCard(this.booking, {super.key});
@@ -50,11 +107,15 @@ class BookingCard extends StatelessWidget {
           Icon(booking.isFlight ? Icons.flight : Icons.hotel_outlined, size: 26), const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(booking.detail, maxLines: 3, overflow: TextOverflow.ellipsis), const SizedBox(height: 8), _State(booking.state),
+              BookingDetails(booking, isShort: true), const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 4, children: [
+                  _State(booking.state), Text(moneyText(context, booking.total), style: context.type.titleMedium),
+                ]),
+              ),
             ]),
           ),
-          const SizedBox(width: 12),
-          Text(moneyText(context, booking.total), style: context.type.titleSmall),
         ]),
       );
 }
@@ -144,12 +205,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
     final booking = widget.booking;
     final state = booking.state;
     final refund = booking.refund;
-    Widget fact(String label, String value) => Padding(
-          padding: const EdgeInsets.only(top: 14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(label, style: context.font(16, color: Brand.muted)), Text(value, style: context.type.titleMedium),
-          ]),
-        );
+    Widget fact(String label, String value) => Padding(padding: const EdgeInsets.only(top: 14), child: Fact(label, [value]));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.backToTrip, () => context.go('/trips/${booking.tripId}')), const SizedBox(height: 12),
       Panel(
@@ -174,7 +230,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
         child: SizedBox(
           width: double.infinity,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(booking.detail),
+            BookingDetails(booking),
             fact(texts.travellers, booking.travellers.join(', ')),
             fact(texts.total, moneyText(context, booking.total)),
             if (refund != null)

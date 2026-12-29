@@ -216,5 +216,11 @@
   "requestNotFound": "لا يمكننا العثور على هذا الطلب",
   "back": "رجوع",
   "roomOnly": "غرفة فقط",
-  "breakfastIncluded": "يشمل الإفطار"
+  "breakfastIncluded": "يشمل الإفطار",
+  "tripTotal": "إجمالي الرحلة",
+  "sortBy": "الترتيب حسب",
+  "sortPrice": "الأقل سعرًا",
+  "sortStars": "الأكثر نجومًا",
+  "sortScore": "أعلى تقييم من الضيوف",
+  "breakfastOnly": "مع الإفطار فقط"
 }

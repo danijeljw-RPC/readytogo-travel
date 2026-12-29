@@ -530,6 +530,47 @@ class BackLink extends StatelessWidget {
 /// A name or address from a supplier. The marks keep its own order, such as a street number first, inside right-to-left text.
 String asWritten(BuildContext context, String text) => Directionality.of(context) == TextDirection.rtl ? '\u2066$text\u2069' : text;
 
+/// Keeps each supplier's or date's own direction, whichever language surrounds it.
+String ownDirection(BuildContext context, String text) => Directionality.of(context) == TextDirection.rtl ? '\u2068$text\u2069' : text;
+
+/// A label above what it describes.
+class Fact extends StatelessWidget {
+  const Fact(this.label, this.values, {super.key});
+
+  final String label;
+  final List<String> values;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: context.font(16, color: Brand.muted)),
+          for (final value in values) Text(ownDirection(context, value), style: context.font(17, weight: 650)),
+        ]),
+      );
+}
+
+/// A short, coloured mark that stands out in a list.
+class Tag extends StatelessWidget {
+  const Tag(this.label, {super.key, required this.icon, required this.color, required this.fill});
+  const Tag.good(this.label, {super.key, required this.icon}) : color = Brand.ok, fill = Brand.okPale;
+  const Tag.caution(this.label, {super.key, required this.icon}) : color = Brand.caution, fill = Brand.cautionPale;
+
+  final String label;
+  final IconData icon;
+  final Color color;
+  final Color fill;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(8, 4, 11, 4),
+        decoration: BoxDecoration(color: fill, border: Border.all(color: color, width: 1.5), borderRadius: BorderRadius.circular(9)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 18, color: color), const SizedBox(width: 6),
+          Flexible(child: Text(label, style: context.font(16, weight: 700, height: 1.25, color: color))),
+        ]),
+      );
+}
+
 /// Dates in Arabic use the same digits as the prices and booking references beside them.
 void useOneKindOfDigits() => DateFormat.useNativeDigitsByDefaultFor('ar', false);
 

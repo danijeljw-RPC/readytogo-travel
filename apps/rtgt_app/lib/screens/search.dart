@@ -55,6 +55,18 @@ class _Results extends StatelessWidget {
       };
 }
 
+enum StaySort { price, stars, score }
+
+/// In the chosen order. Equal ones keep the supplier's order, and an unknown rating goes last.
+List<StayOffer> sortStays(Iterable<StayOffer> offers, StaySort sort) {
+  final all = offers.indexed.toList();
+  double rank(StayOffer offer) => switch (sort) {
+        StaySort.price => offer.price.amount, StaySort.stars => -(offer.stars ?? 0), StaySort.score => -(offer.score ?? 0),
+      };
+  all.sort((a, b) => switch (rank(a.$2).compareTo(rank(b.$2))) { 0 => a.$1.compareTo(b.$1), final order => order });
+  return [for (final (_, offer) in all) offer];
+}
+
 class _StaySearch extends StatefulWidget {
   const _StaySearch(this.trip);
 
@@ -72,6 +84,8 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   int _rooms = 1;
   final _ages = <int>[];
   bool _isFreeOnly = false;
+  bool _hasBreakfastOnly = false;
+  StaySort _sort = StaySort.price;
   List<StayOffer>? _found;
 
   Future<void> _search() => send(() async {
@@ -87,7 +101,7 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final api = context.session.api;
-    final shown = _found?.where((offer) => !_isFreeOnly || offer.freeUntil != null).toList();
+    final shown = sortStays((_found ?? const []).where((offer) => (!_isFreeOnly || offer.freeUntil != null) && (!_hasBreakfastOnly || offer.hasBreakfast)), _sort);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
@@ -121,8 +135,18 @@ class _StaySearchState extends State<_StaySearch> with Sending {
       ),
       const SizedBox(height: 24), ErrorNote(error),
       _Results(isBusy: isBusy, count: _found?.length, children: [
-        TickRow(label: texts.freeCancellationOnly, value: _isFreeOnly, onChanged: (value) => setState(() => _isFreeOnly = value)), const SizedBox(height: 12),
-        for (final offer in shown ?? const <StayOffer>[]) Padding(padding: const EdgeInsets.only(bottom: 16), child: _StayCard(offer, onChoose: () => _choose(offer))),
+        FieldRow([
+          ChoiceField<StaySort>(
+            label: texts.sortBy, value: _sort, onChanged: (value) => setState(() => _sort = value),
+            options: {StaySort.price: texts.sortPrice, StaySort.stars: texts.sortStars, StaySort.score: texts.sortScore}),
+          Column(children: [
+            TickRow(label: texts.freeCancellationOnly, value: _isFreeOnly, onChanged: (value) => setState(() => _isFreeOnly = value)),
+            TickRow(label: texts.breakfastOnly, value: _hasBreakfastOnly, onChanged: (value) => setState(() => _hasBreakfastOnly = value)),
+          ]),
+        ]),
+        const SizedBox(height: 16),
+        if (shown.isEmpty) Heading(texts.noResults, style: context.type.titleLarge),
+        for (final offer in shown) Padding(padding: const EdgeInsets.only(bottom: 16), child: _StayCard(offer, onChoose: () => _choose(offer))),
       ]),
     ]);
   }
@@ -144,6 +168,7 @@ class _StayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
+    final board = offer.board.toLowerCase();
     final address = pictureAddress(context.session.api.base, offer.image);
     Widget placeholder() => const ColoredBox(color: Brand.skyLight, child: Center(child: Scene('hotel')));
     final picture = address == null ? placeholder() : Image.network('$address', fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => placeholder());
@@ -153,12 +178,17 @@ class _StayCard extends StatelessWidget {
       if (facts.isNotEmpty) Text(facts.join(' · '), style: context.font(16, color: Brand.muted)),
       if (offer.address case final address?) Text(asWritten(context, address), style: context.font(16, color: Brand.muted)),
       const SizedBox(height: 10),
-      Text('${asWritten(context, offer.room)} · ${switch (offer.board.toLowerCase()) {
-        'room only' => texts.roomOnly, 'breakfast included' => texts.breakfastIncluded, _ => offer.board,
-      }}'),
-      Text(!offer.isRefundable ? texts.nonRefundable
-          : offer.freeUntil == null ? texts.refundable : texts.freeCancellationUntil(dateText(context, offer.freeUntil!.toLocal())),
-        style: context.font(17, weight: 650, color: offer.isRefundable ? Brand.ok : Brand.ink)),
+      Text(asWritten(context, offer.room), style: context.font(17, weight: 650)),
+      if (board != 'breakfast included') Text(board == 'room only' ? texts.roomOnly : ownDirection(context, offer.board)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (offer.hasBreakfast) Tag.good(texts.breakfastIncluded, icon: Icons.free_breakfast_outlined),
+        if (!offer.isRefundable) Tag.caution(texts.nonRefundable, icon: Icons.money_off)
+        else if (offer.freeUntil case final until?)
+          Tag.good(texts.freeCancellationUntil(dateText(context, until.toLocal())), icon: Icons.event_available)
+        else Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
+      ]),
+      if (offer.payAtProperty > 0) const SizedBox(height: 8),
       if (offer.payAtProperty > 0) Text(texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))), style: context.font(16, color: Brand.muted)),
       const SizedBox(height: 14),
       _PriceRow(offer.price, name: offer.name, onChoose: onChoose),

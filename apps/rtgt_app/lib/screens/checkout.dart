@@ -6,6 +6,7 @@ import '../booking.dart';
 import '../fields.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'bookings.dart';
 import 'travellers.dart';
 
 /// Who is going, then the final price and conditions, then the payment page.
@@ -206,9 +207,8 @@ class _CheckoutState extends State<_Checkout> with Sending {
         if (_isChanged) ErrorNote(texts.priceChanged),
         Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(asWritten(context, widget.choice.title), style: context.type.titleLarge), const SizedBox(height: 10),
-            Text(booking.detail), const SizedBox(height: 10),
-            Text(booking.travellers.join(', '), style: context.font(17, weight: 650)),
+            BookingDetails(booking), const SizedBox(height: 14),
+            Fact(texts.travellers, booking.travellers),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             SizedBox(
               width: double.infinity,
@@ -223,7 +223,9 @@ class _CheckoutState extends State<_Checkout> with Sending {
         ErrorNote(error),
         Wrap(spacing: 12, runSpacing: 12, children: [
           SunButton(label: texts.continueToPayment, onPressed: _isAccepted ? _pay : null, isBusy: isBusy),
-          TextButton(onPressed: isBusy ? null : () => setState(() { _booking = null; error = null; }), child: Text(texts.back)),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)),
+            onPressed: isBusy ? null : () => setState(() { _booking = null; error = null; }), child: Text(texts.back)),
         ]),
       ]),
     );

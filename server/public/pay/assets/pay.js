@@ -8,17 +8,21 @@
   const show = (text) => { if (message) { message.textContent = text; message.hidden = false; } };
 
   // One request finishes the payment and booking. The server does this once however often it is asked.
-  const complete = async (confirmed) => {
+  const complete = (confirmed) => finish("/complete" + (confirmed ? "?confirmed=true" : ""));
+  const finish = async (path) => {
     try {
-      const response = await fetch(base + "/complete" + (confirmed ? "?confirmed=true" : ""), { method: "POST" });
+      const response = await fetch(base + path, { method: "POST" });
       if (!response.ok) { throw new Error(String(response.status)); }
       const result = await response.json();
       location.replace(result.location);
     } catch {
       show(words.retrying);
-      setTimeout(() => complete(confirmed), 5000);
+      setTimeout(() => finish(path), 5000);
     }
   };
+
+  const cancel = document.getElementById("cancel");
+  cancel?.addEventListener("click", () => { cancel.disabled = true; finish("/cancel"); });
 
   if (page.dataset.mode === "return") {
     // The payment form adds its own reference to the address. It is not needed, so do not keep it.

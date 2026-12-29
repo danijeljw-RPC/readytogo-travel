@@ -142,7 +142,8 @@ describe("the customer app's own way in", () => {
     const minutesLeft = async () => (await database.db.one<{ left: number }>(
       `select extract(epoch from "expiresAt" - now())::float8 / 60 as left from auth.session`))!.left;
     expect(await minutesLeft()).toBeGreaterThan(119);
-    expect(await minutesLeft()).toBeLessThanOrEqual(120);
+    // The database and the server read their own clocks, which can be a moment apart.
+    expect(await minutesLeft()).toBeLessThan(120.1);
 
     await database.db.run(`update auth.session set "expiresAt" = now() + interval '30 minutes'`);
     const used = await client.send("GET", "v1/trips");

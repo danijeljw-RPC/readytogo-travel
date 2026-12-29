@@ -335,5 +335,11 @@
   "requestNotFound": "We can't find that request",
   "back": "Back",
   "roomOnly": "Room only",
-  "breakfastIncluded": "Breakfast included"
+  "breakfastIncluded": "Breakfast included",
+  "tripTotal": "Trip total",
+  "sortBy": "Sort by",
+  "sortPrice": "Lowest price",
+  "sortStars": "Most stars",
+  "sortScore": "Best guest score",
+  "breakfastOnly": "Breakfast included only"
 }

@@ -85,7 +85,6 @@ serve_api() {
     --var "REGISTRATION_OPEN:true" --var "LOCAL_DEMO:true"
 }
 (serve_api rtgt-api localhost "$api_port" 9331) > >(show_emails) 2>&1 &
-(serve_api rtgt-demo-staff admin.localhost "$staff_port" 9333) > >(show_emails) 2>&1 &
 # Without --local-upstream, Wrangler changes the Origin header to the live address and the API refuses it.
 (
   cd apps/rtgt_app/cloudflare
@@ -97,11 +96,18 @@ if [ "${1:-}" = --tailscale ]; then
   tailscale serve --https=10000 "http://127.0.0.1:$api_port" > /dev/null &
 fi
 
-for _ in $(seq 1 120); do
-  curl -sf -o /dev/null "http://127.0.0.1:$app_port/api/v1/platform" && curl -sf -o /dev/null "http://127.0.0.1:$staff_port/" && ready=1 && break
-  sleep 0.5
-done
-[ -n "${ready:-}" ] || { echo "The demo did not start. The messages above say why." >&2; exit 1; }
+wait_for() {
+  for _ in $(seq 1 120); do
+    curl -sf -o /dev/null "$1" && return
+    sleep 0.5
+  done
+  echo "The demo did not start. The messages above say why." >&2
+  exit 1
+}
+wait_for "http://127.0.0.1:$app_port/api/v1/platform"
+# After the API, because both keep files in the same local storage and cannot open it at the same moment.
+(serve_api rtgt-demo-staff admin.localhost "$staff_port" 9333) > >(show_emails) 2>&1 &
+wait_for "http://127.0.0.1:$staff_port/"
 # Cloudflare runs the background jobs every minute: finishing bookings, and sending the emails about them.
 while sleep 15; do curl -s -o /dev/null "http://127.0.0.1:$api_port/cdn-cgi/handler/scheduled?cron=*+*+*+*+*" || true; done &
 printf '\n  Ready: %s\n  Staff: %s (%s, password in deploy/local/.env.demo-staff)\n\n' "$app_origin" "$staff_origin" "$staff_email"

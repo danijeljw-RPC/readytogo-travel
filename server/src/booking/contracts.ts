@@ -2,6 +2,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type Checkout, currentRevision, type Refund, refundedPayment, refundOf } from "./checkout.ts";
 import type { PaymentSession } from "./payment.ts";
+import { describe } from "../search/facts.ts";
 import { localDetail, wordsIn } from "../lib/words.ts";
 
 export const createBody = z.strictObject({
@@ -38,7 +39,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       termsHash: revision.termsHash, expiresAt: revision.expiresAt,
       components: revision.components.map((component) => ({
         product: component.product, offerId: component.offerId, productDetail: localDetail(words, component.productDetail),
-        minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
+        ...describe(words, component.facts), minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
       })),
     },
     acceptance: checkout.acceptance,

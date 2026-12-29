@@ -216,5 +216,11 @@
   "requestNotFound": "找不到该请求",
   "back": "返回",
   "roomOnly": "仅含住宿",
-  "breakfastIncluded": "含早餐"
+  "breakfastIncluded": "含早餐",
+  "tripTotal": "行程总价",
+  "sortBy": "排序方式",
+  "sortPrice": "价格最低",
+  "sortStars": "星级最高",
+  "sortScore": "住客评分最高",
+  "breakfastOnly": "仅显示含早餐"
 }

@@ -216,5 +216,11 @@
   "requestNotFound": "Diese Anfrage gibt es nicht",
   "back": "Zurück",
   "roomOnly": "Nur Übernachtung",
-  "breakfastIncluded": "Frühstück inklusive"
+  "breakfastIncluded": "Frühstück inklusive",
+  "tripTotal": "Reise gesamt",
+  "sortBy": "Sortieren nach",
+  "sortPrice": "Niedrigster Preis",
+  "sortStars": "Meiste Sterne",
+  "sortScore": "Beste Gästebewertung",
+  "breakfastOnly": "Nur mit Frühstück"
 }

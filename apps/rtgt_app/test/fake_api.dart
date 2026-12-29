@@ -27,27 +27,38 @@ class FakeApi {
   final sent = <String, Map<String, dynamic>>{};
   final bookings = <Map<String, Object?>>[];
   final tickets = <Map<String, Object?>>[];
+  List<Map<String, Object?>> stays = [stay(), stay(id: 'o2', name: 'Garden Inn', freeUntil: '2027-01-05T00:00:00Z')];
 
   /// The next call of this kind is refused with this answer.
   final refusals = <String, (int, Map<String, Object?>)>{};
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
   static Map<String, Object?> booking({
-    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, String? payment, Object? refund,
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, String? payment, Object? refund, bool isOld = false,
   }) => {
         'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
         'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund}],
         'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
         'currentRevision': {
           'number': revision, 'currency': 'AUD', 'total': total, 'termsHash': 'hash$revision',
-          'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room'}],
+          'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
+            'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
+            'lines': [
+              if (!isOld && product == 'Flight') ...[
+                {'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 09:05 to 10:55', 'ZZ12']}, {'label': 'Return flight', 'values': ['HBA – SYD', '12 Jan 2027 18:00 to 19:50', 'ZZ12']},
+              ] else if (!isOld) ...[
+                {'label': 'Room', 'values': ['Queen room']}, {'label': 'Check-in', 'values': ['9 Jan 2027']}, {'label': 'Cancellation', 'values': ['Non-refundable']},
+              ],
+            ]}],
         },
         'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
       };
 
-  static Map<String, Object?> stay({String id = 'o1', String name = 'Harbour Hotel', String? freeUntil}) => {
-        'offerId': id, 'propertyName': name, 'roomName': 'Queen room', 'rateName': 'Breakfast included', 'refundable': freeUntil != null,
-        'price': {'minimumTotal': 450.5, 'returnedCurrency': 'AUD'}, 'address': '1 Quay Street', 'imageUrl': null, 'starRating': 4, 'guestRating': 8.6,
+  static Map<String, Object?> stay({
+    String id = 'o1', String name = 'Harbour Hotel', String? freeUntil, num price = 450.5, num stars = 4, num? score = 8.6, bool hasBreakfast = true,
+  }) => {
+        'offerId': id, 'propertyName': name, 'roomName': 'Queen room', 'rateName': hasBreakfast ? 'Breakfast included' : 'Room only', 'breakfastIncluded': hasBreakfast, 'refundable': freeUntil != null,
+        'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'}, 'address': '1 Quay Street', 'imageUrl': null, 'starRating': stars, 'guestRating': score,
         'freeCancellationUntil': freeUntil, 'payAtProperty': 0,
       };
 
@@ -141,7 +152,7 @@ class FakeApi {
       case ['GET v1', 'countries']:
         return (200, [{'code': 'AU', 'name': 'Australia'}, {'code': 'DE', 'name': 'Germany'}]);
       case ['POST v1', 'search', 'hotels']:
-        return (200, {'offers': [stay(), stay(id: 'o2', name: 'Garden Inn', freeUntil: '2027-01-05T00:00:00Z')]});
+        return (200, {'offers': stays});
       case ['POST v1', 'search', 'flights']:
         return (200, {'offers': [flight(), flight(id: 'f2', isDirect: false)]});
       case ['GET v1', 'checkouts']:

@@ -88,6 +88,20 @@ describe("search API", () => {
     return { supplier, suppliers, client: testClient(database.db, { suppliers, now: () => now }) };
   };
 
+  it("tidies room names and says whether breakfast is included", async () => {
+    const { client, supplier } = setup();
+    const rates = JSON.parse(recording("hotel-rates"));
+    const [rate] = rates.data[0].roomTypes[0].rates;
+    for (const [boardType, boardName, breakfast] of [
+      ["RO", "Room Only", false], ["BB", "Bed & Breakfast", true], [undefined, "Breakfast Included", true], [undefined, "Breakfast not included", false], ["AI", "All Inclusive", true],
+    ] as const) {
+      Object.assign(rate, { name: "KING ROOM,WIFI/MINIBAR, ", boardType, boardName });
+      supplier.reply("POST /v3.0/hotels/rates", rates);
+      const [offer] = (await client.send("POST", "/search/hotels", hotels)).body.offers;
+      expect(offer).toMatchObject({ roomName: "KING ROOM,WIFI/MINIBAR", breakfastIncluded: breakfast });
+    }
+  });
+
   it("maps hotels without revealing supplier identifiers", async () => {
     const { client, supplier } = setup();
     const { status, body } = await client.send("POST", "/search/hotels", hotels);

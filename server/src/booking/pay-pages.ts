@@ -3,11 +3,12 @@ import { html } from "hono/html";
 import { type AppEnv, type Ctx, limited } from "../lib/api.ts";
 import { Problem } from "../lib/problem.ts";
 import { localDetail, type Words, wordsFor, wordsIn } from "../lib/words.ts";
+import { describe } from "../search/facts.ts";
 import { findOffer } from "../search/offers.ts";
-import { type Checkout, lastPayment } from "./checkout.ts";
+import { type Checkout, isDropped, lastPayment } from "./checkout.ts";
 import { paymentFormEnvironment } from "./payment.ts";
 import { findPrebookByToken, type Prebook, readDetails } from "./prebooks.ts";
-import { completePayment } from "./service.ts";
+import { abandonPayment, completePayment } from "./service.ts";
 import { loadCheckout } from "./store.ts";
 
 // The hosted payment page from ADR-0012. The unguessable link is the customer's only credential,
@@ -21,6 +22,7 @@ const outcomeOf = (checkout: Checkout | null | undefined): Outcome => {
     case "Completed": return "confirmed";
     case "BookingPending": return "pending";
     case "PaymentPending": return lastPayment(checkout)?.status === "ActionRequired" ? "unpaid" : "pending";
+    case "Expired": return isDropped(checkout) ? "unpaid" : "support";
     case "Failed": return "failed";
     case "Cancelled": return "cancelled";
     default: return "support";
@@ -98,21 +100,24 @@ async function show(c: Ctx) {
   if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome));
 
   const details = readDetails(payments.detailsKey, prebook);
-  if (!isCurrent || !details || prebook.expiresAt <= now()) {
+  if (!isCurrent || isDropped(checkout) || !details || prebook.expiresAt <= now()) {
     return message(c, words, t`This payment has expired`,
       t`The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.`,
       410);
   }
   const offer = await findOffer(db, prebook.offerId);
+  const chosen = describe(words, offer?.facts);
   const total = words.money(prebook.currency, prebook.amount);
   const secret = details.paymentSecret;
   const summary = html`<section aria-labelledby="summary">
   <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>
-  <p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>
+  ${chosen.lines.length === 0 ? html`<p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>` : html`<p class="chosen">${chosen.title}</p>
+  <dl>${chosen.lines.map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>`}
   <div class="total"><span>${secret === null ? t`Total` : t`Total to pay now`}</span><strong>${total}</strong></div>
 </section>`;
   const unpaid = c.req.query("unpaid") === undefined ? ""
     : html`<p class="error" role="alert">${t`That payment was not completed, so you have not been booked. Try again below.`}</p>`;
+  const goBack = html`<button class="button quiet" id="cancel" type="button">${t`Cancel and go back`}</button>`;
   if (secret === null) {
     return page(c, words, t`Confirm your booking`, html`<main data-mode="confirm" data-words="${spoken(words)}">
 ${summary}
@@ -121,6 +126,7 @@ ${summary}
   ${unpaid}
   <button class="button" id="confirm" type="button">${t`Confirm and book`}</button>
   <p id="message" role="status" hidden></p>
+  ${goBack}
 </section>
 </main>`);
   }
@@ -131,6 +137,7 @@ ${summary}
   ${unpaid}
   <div id="payment-form"></div>
   <p id="message" class="error" role="alert" hidden></p>
+  ${goBack}
 </section>
 </main>
 <script src="https://payment-wrapper.liteapi.travel/dist/liteAPIPayment.js?v=a1"></script>`);
@@ -164,6 +171,21 @@ async function complete(c: Ctx) {
   return c.json({ status, location: returnAddress(services.payments.returnTargets, prebook, token, status) });
 }
 
+/** Gives up on paying and goes back to the trip. A payment that did go through is booked as usual. */
+async function cancel(c: Ctx) {
+  const services = c.get("services");
+  const token = c.req.param("token")!;
+  const prebook = await findPrebookByToken(services.db, token);
+  if (!prebook) throw new Problem(404, "payment_not_found", "Payment not found");
+  const checkout = await abandonPayment(services, prebook.checkoutId, prebook.paymentReference);
+  const status = outcomeOf(checkout);
+  const target = services.payments.cancelTargets?.[prebook.returnTo];
+  return c.json({
+    status, location: status !== "unpaid" ? returnAddress(services.payments.returnTargets, prebook, token, status)
+      : target ? target.replace("{tripId}", checkout!.tripId) : `/pay/${token}`,
+  });
+}
+
 function returnAddress(targets: Record<string, string>, prebook: Prebook, token: string, status: Outcome): string {
   if (status === "unpaid") return `/pay/${token}?unpaid=1`;
   const target = targets[prebook.returnTo] ?? targets["default"];
@@ -181,4 +203,5 @@ export const payPages = new Hono<AppEnv>()
   })
   .get("/:token", show)
   .get("/:token/return", confirming)
-  .post("/:token/complete", complete);
+  .post("/:token/complete", complete)
+  .post("/:token/cancel", cancel);

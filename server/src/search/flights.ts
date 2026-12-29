@@ -73,6 +73,7 @@ export function issueFlight(search: FlightSearch, context: SearchContext, found:
       carrierName: found.carrierName, fareName: found.fareName, refundable: found.refundable, changeable: found.changeable,
     },
     issued: {
+      facts: { product: "Flight", carrier: found.carrierName ?? marketingCarrier, ways: waysOf(found.segments).map((way) => [...way]), terms },
       offerId, provider: found.provider, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Flight", supplierOfferId: found.supplierOfferId, productDetail: describeFlight(found.segments, terms),
       total: found.price.minimumTotal, currency: found.price.returnedCurrency, terms, carrierCode: marketingCarrier,

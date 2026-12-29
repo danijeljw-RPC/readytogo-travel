@@ -16,6 +16,9 @@ abstract final class Brand {
   static const white = Color(0xffffffff);
   static const whiteShade = Color(0xffd3e6f5);
   static const ok = Color(0xff0b6b43);
+  static const okPale = Color(0xffdff5e9);
+  static const caution = Color(0xff7a4400);
+  static const cautionPale = Color(0xffffefcf);
   static const error = Color(0xffa92336);
 
   static const line = 3.0;
