@@ -1,12 +1,16 @@
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
-import type { Checkout, Component, Product } from "./checkout.ts";
+import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
+import { enqueueProgress } from "./customer-messages.ts";
 
 /** Someone else changed the checkout after it was read. Read it again before deciding anything. */
 export class StaleCheckout extends Error {}
 
-/** When each loaded checkout was last saved, so a save can tell whether it is still current. */
-const versions = new WeakMap<Checkout, string>();
+/** When each loaded checkout was last saved, and how its bookings stood, so a save can tell what is new. */
+const saved = new WeakMap<Checkout, { at: string; statuses: ReadonlyMap<string, ComponentStatus> }>();
+const remember = (checkout: Checkout) => saved.set(checkout, {
+  at: checkout.updatedAt, statuses: new Map(checkout.components.map(({ id, status }) => [id, status])),
+});
 
 /** Database times arrive in the server's own format; everything here compares ISO strings in UTC. */
 const parse = <T>(json: string): T => JSON.parse(json, (name, value: unknown) =>
@@ -45,7 +49,7 @@ export async function loadCheckouts(db: Db, filter: string, values: unknown[]): 
   const found = await db.query<{ checkout: string }>(`${loadSql} ${filter}`, values);
   return found.map((row) => {
     const checkout = parse<Checkout>(row.checkout);
-    versions.set(checkout, checkout.updatedAt);
+    remember(checkout);
     return checkout;
   });
 }
@@ -53,13 +57,14 @@ export async function loadCheckouts(db: Db, filter: string, values: unknown[]): 
 export const loadCheckout = async (db: Db, id: string): Promise<Checkout | undefined> =>
   (await loadCheckouts(db, "where s.id = $1", [id]))[0];
 
-/** Saves the whole checkout, or throws StaleCheckout and saves nothing. */
+/** Saves the whole checkout and queues what its customer should hear, or throws StaleCheckout and saves nothing. */
 export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
-  const version = versions.get(checkout);
+  const last = saved.get(checkout);
+  const version = last?.at;
   // Every save moves the time on, so two saves in one millisecond can never look the same.
   if (version && checkout.updatedAt <= version) checkout.updatedAt = new Date(Date.parse(version) + 1).toISOString();
   await db.transaction(async (tx) => {
-    const saved = version
+    const isSaved = version
       ? await tx.run("update booking.checkout_sessions set status = $3, updated_at = $4, expires_at = $5 where id = $1 and updated_at = $2",
         [checkout.id, version, checkout.status, checkout.updatedAt, checkout.expiresAt])
       : await tx.run(
@@ -68,7 +73,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
         [checkout.id, checkout.customerId, checkout.tripId, checkout.status, checkout.customerLocale, checkout.notificationTimeZoneId,
           checkout.createdAt, checkout.updatedAt, checkout.expiresAt]);
-    if (!saved) throw new StaleCheckout();
+    if (!isSaved) throw new StaleCheckout();
 
     const checkoutSessionId = checkout.id;
     const owned = <T extends object>(items: readonly T[]) => items.map((item) => ({ ...item, checkoutSessionId }));
@@ -88,8 +93,9 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "payment_attempts", owned(checkout.payments), "id",
       ["status", "provider_return_reference", "failure_code", "updated_at"]);
     await upsert(tx, "booking_recovery_cases", owned(checkout.recoveryCases));
+    if (last) await enqueueProgress(tx, checkout, last.statuses);
   });
-  versions.set(checkout, checkout.updatedAt);
+  remember(checkout);
 }
 
 /** Writes rows whose property names match the table's columns. Without columns to update, existing rows are left alone. */

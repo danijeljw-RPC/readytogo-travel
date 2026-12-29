@@ -1,9 +1,11 @@
 import { betterAuth } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { bearer, emailOTP, twoFactor } from "better-auth/plugins";
 import { PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 import type { StaffSignIn } from "./admin/account.ts";
-import { addressCodeEmail, codeMinutes, passwordChangedEmail, passwordCodeEmail } from "./email/messages.ts";
+import { addressCodeEmail, backupCodeUsedEmail, codeMinutes, passwordChangedEmail, passwordCodeEmail, twoStepOnEmail } from "./email/messages.ts";
+import type { Email } from "./email/layout.ts";
 import type { SendAnEmail } from "./email/send.ts";
 import type { Principal, Services } from "./lib/api.ts";
 
@@ -20,8 +22,14 @@ export interface AuthSettings {
 
 export const minimumPassword = 12;
 
-export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail, waitUntil }: AuthSettings) =>
-  betterAuth({
+export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail, waitUntil }: AuthSettings) => {
+  /** Sent after the change is made, so a failure to send never undoes it. */
+  const notify = async (email: Email) => {
+    const sent = sendEmail?.(email);
+    if (sent && waitUntil) waitUntil(sent);
+    else await sent;
+  };
+  return betterAuth({
     appName: "Ready To Go Travel",
     secret,
     baseURL,
@@ -31,10 +39,23 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
       revokeSessionsOnPasswordReset: true,
       onPasswordReset: async ({ user }) => {
         console.info(JSON.stringify({ message: "password reset", subject: user.id }));
-        const sent = sendEmail?.(passwordChangedEmail(user.email));
-        if (sent && waitUntil) waitUntil(sent);
-        else await sent;
+        await notify(passwordChangedEmail(user.email));
       },
+    },
+    databaseHooks: {
+      user: {
+        update: {
+          // Checking a code changes the account only when it turns two-step sign-in on.
+          after: async (user, context) => {
+            if (context?.path === "/two-factor/verify-totp" && user.twoFactorEnabled === true) await notify(twoStepOnEmail(user.email));
+          },
+        },
+      },
+    },
+    hooks: {
+      after: createAuthMiddleware(async ({ path, context }) => {
+        if (path === "/two-factor/verify-backup-code" && context.newSession) await notify(backupCodeUsedEmail(context.newSession.user.email));
+      }),
     },
     user: {
       additionalFields: {
@@ -60,6 +81,7 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
       twoFactor({ trustDeviceMaxAge: 0 }),
     ],
   });
+};
 
 export type Auth = ReturnType<typeof createAuth>;
 

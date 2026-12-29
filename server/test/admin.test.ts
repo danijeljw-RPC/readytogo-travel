@@ -125,6 +125,23 @@ describe("the staff site", () => {
       }
     });
 
+    it("emails staff when two-step sign-in is turned on and when a backup code is used", async () => {
+      const { key, backupCodes, confirm } = await setUp();
+      expect(mail.emails).toEqual([]);
+      await confirm();
+      expect(mail.emails).toMatchObject([{ to: email, subject: "Two-step sign-in is on" }]);
+      const me = browser();
+      await me.signIn();
+      await me.post("/two-step", { code: appCode(key) });
+      await me.post("/sign-out", {});
+      await me.signIn();
+      await me.post("/two-step", { code: "wrong-code" });
+      expect(mail.emails).toHaveLength(1);
+      await me.post("/two-step", { code: backupCodes[0]! });
+      expect(mail.emails.slice(1)).toMatchObject([{ to: email, subject: "A backup code was used" }]);
+      expect(JSON.stringify(mail.emails)).not.toContain(backupCodes[0]);
+    });
+
     it("takes each backup code once", async () => {
       const { backupCodes, confirm } = await setUp();
       await confirm();
@@ -156,6 +173,7 @@ describe("the staff site", () => {
     it("resets a password by email, and still asks for the code from the app", async () => {
       const { key, confirm, me: before } = await setUp();
       await confirm();
+      mail.emails.length = 0;
       const me = browser();
       expect((await me.get("/")).html).toContain('href="/forgot-password"');
       const unknown = await me.post("/forgot-password", { email: "nobody@example.com" });

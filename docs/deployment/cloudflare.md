@@ -45,7 +45,9 @@ node db/remove-two-step.ts EMAIL
 
 ## Email
 
-Email goes out through Cloudflare Email Service from `no-reply@readytogo.travel`, using the `EMAIL` binding, so there is no key to store. Support and booking messages leave the queue every minute.
+Email goes out through Cloudflare Email Service from `no-reply@readytogo.travel`, using the `EMAIL` binding, so there is no key to store. Support, booking and account messages leave the queue every minute. Sign-in codes and security notices go out at once.
+
+[The email previews](../emails/index.html) show every email with made-up details. Open the file in a browser. After changing an email, run `npm run emails` in `server/` to rebuild it; a test fails until you do.
 
 The domain was set up with `npx wrangler email sending enable readytogo.travel`, which added the MX, SPF, DKIM and DMARC records. DMARC tells mail providers to reject email from this domain that Cloudflare did not send. Before another service sends from it, add that service's own records.
 

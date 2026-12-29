@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import type { BookingChangeMessage } from "../src/booking/change-messages.ts";
+import type { CustomerMessage } from "../src/booking/customer-messages.ts";
+import { bookingCancelledEmail, bookingChangeEmail, bookingFailedEmail, type Booked, customerMessageSender } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
-import { bookingChangeEmail, bookingChangeSender, passwordCodeEmail, supportEmail, supportSender } from "../src/email/messages.ts";
+import { passwordCodeEmail, supportEmail, supportSender } from "../src/email/messages.ts";
 import { emailSender } from "../src/email/send.ts";
 import { deliverSupportMessages, type SupportTemplate } from "../src/support/notifications.ts";
 import { reply } from "../src/support/tickets.ts";
-import { createAccount, mailbox } from "./accounts.ts";
+import { mailbox } from "./accounts.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
@@ -51,6 +52,15 @@ describe("the messages", () => {
     expect(renderText(email)).toContain("Hi <b>Sam</b>");
   });
 
+  it("carry the company's details and any facts in both forms", () => {
+    const email: Email = { to: "a@b.co", subject: "S", paragraphs: ["P"], facts: [{ label: "Flights", value: ["A <1>", "B"] }, { label: "Total paid", value: "AUD 1.00" }] };
+    for (const text of [renderHtml(email), renderText(email)]) {
+      for (const part of ["RePass Cloud Pty Ltd", "ABN 74 642 243 801", "ACN 642 243 801", "support@readytogo.travel", "Total paid"]) expect(text).toContain(part);
+    }
+    expect(renderHtml(email)).toContain("A &lt;1&gt;");
+    expect(renderText(email)).toContain("Flights: A <1>\n  B\nTotal paid: AUD 1.00");
+  });
+
   const support = (template: SupportTemplate, payload: object) => renderText(supportEmail({
     dedupeKey: "k", recipientEmail: "g@b.co", template, payload: { contactName: "Win at evil.example", ticketId: "t", category: "General", ...payload },
   }, site));
@@ -64,12 +74,35 @@ describe("the messages", () => {
     expect(support("SupportTicketMessageAdded", { isGuest: false, isFromSupport: false })).toContain("We have your message");
   });
 
-  it("say what changed in a booking", () => {
-    const message = (flags: string[], diff: object[]) => ({ payload: { product: "Flight", flags, diff } }) as unknown as BookingChangeMessage;
-    const moved = bookingChangeEmail("a@b.co", message(["schedule"], []), "Sydney to Melbourne");
-    expect(moved).toMatchObject({ subject: "Your flight has changed" });
-    expect(moved.paragraphs).toEqual(expect.arrayContaining(["You booked: Sydney to Melbourne", "The flight times have changed."]));
-    expect(bookingChangeEmail("a@b.co", message(["status"], [{ path: "status", newValue: "Cancelled" }]), null).subject).toBe("Your booking has been cancelled");
+  const booked: Booked = {
+    product: "Flight", detail: "ZZ0605 SYD to MEL, 11 Feb 2027 08:10. Basic fare. Non-refundable.", amount: 119.36, currency: "AUD",
+    paymentStatus: "Captured", travellers: ["Marlowe Pemberton"], trip: null,
+  };
+
+  it("say what changed in a booking, even without its times", () => {
+    const moved = bookingChangeEmail("a@b.co", booked, { flags: ["schedule"], diff: [] });
+    expect(moved).toMatchObject({ subject: "Your flight has changed", paragraphs: ["The flight times have changed."] });
+    expect(renderText(moved)).not.toMatch(/Before|Now/);
+    const status = { path: "status", changeType: "replaced" as const, oldValue: "Confirmed", newValue: "Cancelled" };
+    expect(bookingChangeEmail("a@b.co", booked, { flags: ["status"], diff: [status] }).subject).toBe("The airline has cancelled your booking");
+  });
+
+  it("name the trip as it stands now, without repeating its conditions", () => {
+    const flights = [{
+      identity: "1", marketingCarrier: "ZZ", flightNumber: "0605", origin: "SYD", destination: "MEL",
+      scheduledDeparture: "2027-02-11T09:10:00+11:00", scheduledArrival: "2027-02-11T10:40:00+11:00",
+    }];
+    expect(bookingFailedEmail("a@b.co", booked).facts).toContainEqual({ label: "You booked", value: ["ZZ0605 SYD to MEL, 11 Feb 2027 08:10"] });
+    expect(bookingFailedEmail("a@b.co", { ...booked, trip: { confirmation: null, hotel: null, flights } }).facts)
+      .toContainEqual({ label: "You booked", value: ["ZZ0605, SYD to MEL, 11 Feb 2027 09:10 to 10:40"] });
+  });
+
+  it("never promise more about a refund than we know", () => {
+    const text = (change: object) => renderText(bookingCancelledEmail("a@b.co", booked, {
+      requestedAt: "2026-12-28T08:00:00Z", acceptedAt: null, refundAmount: 50, cancellationFee: null, currency: "AUD", isEstimate: false, ...change,
+    }));
+    expect(text({ isEstimate: true })).toContain("Estimated refund requested: AUD 50.00");
+    expect(text({ refundAmount: null })).toContain("has not told us the refund amount yet");
   });
 });
 
@@ -88,18 +121,13 @@ describe("messages from the queues", () => {
     expect((await testClient(database.db, services).send("GET", "/support/guest/ticket", undefined, { authorization: `Bearer ${token}` })).status).toBe(200);
   });
 
-  it("write to the address a customer signs in with", async () => {
+  it("ask staff when a customer has no address", async () => {
     const app = startJourney(database.db);
-    const checkout = await app.acceptOffer(true);
-    const { id: customerId, component } = (await database.db.one<{ id: string; component: string }>(
-      `select s.customer_id as id, c.id as component from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id where s.id = $1`, [checkout.id]))!;
+    await app.acceptOffer(true);
+    const { id: customerId } = (await database.db.one<{ id: string }>("select id from consumer.customers where subject = $1", [app.subject]))!;
     const mail = mailbox();
-    const send = () => bookingChangeSender(mail.sendEmail, database.db)(
-      { customerId, componentBookingId: component, payload: { product: "Hotel", flags: ["room"], diff: [] } } as unknown as BookingChangeMessage);
-    expect(await send()).toMatchObject({ sent: false, retryable: false, errorCode: "customer_email_unavailable" });
-    const subject = await createAccount(database, "sam@b.co", "a long enough password");
-    await database.db.run("update consumer.customers set subject = $2 where id = $1", [customerId, subject]);
-    expect(await send()).toMatchObject({ sent: true });
-    expect(mail.emails).toMatchObject([{ to: "sam@b.co", subject: "Your stay has changed", paragraphs: [expect.stringMatching(/^You booked: ./), "The room has changed.", expect.any(String)] }]);
+    expect(await customerMessageSender(mail.sendEmail, database.db)({ customerId, template: "account-closed-v1" } as CustomerMessage))
+      .toMatchObject({ sent: false, retryable: false, errorCode: "customer_email_unavailable" });
+    expect(mail.emails).toEqual([]);
   });
 });
