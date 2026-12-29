@@ -49,7 +49,7 @@ Email goes out through Cloudflare Email Service from `no-reply@readytogo.travel`
 
 The domain was set up with `npx wrangler email sending enable readytogo.travel`, which added the MX, SPF, DKIM and DMARC records. DMARC tells mail providers to reject email from this domain that Cloudflare did not send. Before another service sends from it, add that service's own records.
 
-Replies go to `support@readytogo.travel`, a shared mailbox in Microsoft 365, which receives all mail for the domain. Its MX, SPF and DKIM records sit beside Cloudflare's. Leave Cloudflare Email Routing off, because it would take over the MX records. Mail sent to that mailbox does not appear in the support queue.
+Replies go to `support@readytogo.travel`, a shared mailbox in Microsoft 365, which receives all mail for the domain. Its MX, SPF and DKIM records sit beside Cloudflare's. Leave Cloudflare Email Routing off, because it would take over the MX records. Mail sent to that mailbox does not appear in the support queue. [Support Mailbox Check](support-mailbox.md) shows how to test it.
 
 Addresses at `example.com` and other reserved domains are never sent to, because bounces harm the domain's standing.
 
