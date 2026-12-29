@@ -1,13 +1,15 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/gestures.dart';
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart' show Bidi, DateFormat;
+import 'package:intl/intl.dart' show Bidi, DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
+import '../files.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -86,7 +88,7 @@ class _RequestRow extends StatelessWidget {
     final texts = context.texts;
     final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(_topics(texts)[request.category] ?? texts.topicGeneral, style: context.type.titleMedium),
-      Text(request.latest, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.font(16, color: Brand.muted)),
+      Text(ownDirection(context, request.latest), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.font(16, color: Brand.muted)),
     ]);
     final time = Text(_momentText(context, request.updated), style: context.font(15, color: Brand.muted));
     return Panel(
@@ -123,9 +125,10 @@ class _MessageField extends StatelessWidget {
 
 /// The booking a request is about. Shows nothing when it cannot be found.
 class _AboutBooking extends StatefulWidget {
-  const _AboutBooking(this.id);
+  const _AboutBooking(this.id, {this.onShown});
 
   final String id;
+  final VoidCallback? onShown;
 
   @override
   State<_AboutBooking> createState() => _AboutBookingState();
@@ -143,7 +146,9 @@ class _AboutBookingState extends State<_AboutBooking> {
   Future<void> _load() async {
     try {
       final booking = await context.session.api.booking(widget.id);
-      if (mounted) setState(() => _booking = booking);
+      if (!mounted) return;
+      setState(() => _booking = booking);
+      widget.onShown?.call();
     } on ApiFailure {
       // The request works without it.
     }
@@ -156,6 +161,71 @@ class _AboutBookingState extends State<_AboutBooking> {
       };
 }
 
+/// The files going with a message.
+mixin _Attaching<T extends StatefulWidget> on Sending<T> {
+  List<PickedFile> files = [];
+
+  Future<void> addFiles() => send(() async {
+        final picked = await context.session.pickFiles();
+        final fitting = picked.where((file) => isAcceptedFile(file.name) && file.size <= maximumFileSize).toList();
+        final next = [...files, ...fitting.take(maximumFiles - files.length)];
+        final problem = fitting.length > next.length - files.length
+            ? 'attachment_limit_reached'
+            : picked.any((file) => !isAcceptedFile(file.name)) ? 'attachment_type_unsupported' : 'attachment_too_large';
+        final isAllTaken = next.length - files.length == picked.length;
+        if (mounted) setState(() => files = next);
+        if (!isAllTaken) throw ApiFailure(0, problem);
+      }, checksForm: false);
+
+  /// Sends each file, and keeps the ones that did not go. Throws the first failure at the end.
+  Future<void> sendFiles(Api api, String requestId, String messageId) async {
+    ApiFailure? failure;
+    for (final file in [...files]) {
+      try {
+        await api.addFile(requestId, messageId, file.name, await file.read());
+        if (mounted) setState(() => files.remove(file));
+      } on ApiFailure catch (problem) {
+        failure ??= problem;
+      }
+    }
+    if (failure != null) throw failure;
+  }
+
+  Widget get fileList => Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+        for (final file in files)
+          Row(spacing: 10, children: [
+            const Icon(Icons.attach_file, color: Brand.muted),
+            Expanded(child: _FileName(file.name, file.size)),
+            IconButton(tooltip: context.texts.removeFile(file.name), icon: const Icon(Icons.close), onPressed: isBusy ? null : () => setState(() => files.remove(file))),
+          ]),
+      ]);
+
+  Widget get addFilesButton => OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)),
+        onPressed: isBusy ? null : addFiles, icon: const Icon(Icons.attach_file), label: Text(context.texts.addFiles));
+}
+
+class _FileName extends StatelessWidget {
+  const _FileName(this.name, this.size, {this.isLink = false});
+
+  final String name;
+  final int size;
+  final bool isLink;
+
+  @override
+  Widget build(BuildContext context) {
+    const mebibyte = 1024 * 1024;
+    final language = Localizations.localeOf(context).toLanguageTag();
+    final amount = size < mebibyte ? '${max(1, (size / 1024).round())} KB' : '${NumberFormat('0.#', language).format(size / mebibyte)} MB';
+    return Text.rich(TextSpan(children: [
+      TextSpan(
+        text: ownDirection(context, name),
+        style: isLink ? context.font(17, weight: 650, color: Brand.blue).copyWith(decoration: TextDecoration.underline, decorationColor: Brand.blue) : null),
+      TextSpan(text: '  ${ownDirection(context, amount)}', style: context.font(15, color: Brand.muted)),
+    ]));
+  }
+}
+
 class NewRequestPage extends StatefulWidget {
   const NewRequestPage({super.key, this.bookingId});
 
@@ -165,8 +235,11 @@ class NewRequestPage extends StatefulWidget {
   State<NewRequestPage> createState() => _NewRequestPageState();
 }
 
-class _NewRequestPageState extends State<NewRequestPage> with Sending {
+class _NewRequestPageState extends State<NewRequestPage> with Sending, _Attaching {
   final _message = TextEditingController();
+
+  /// Set once the request is sent. Files that did not go with it can be tried again in the conversation.
+  HelpRequest? _sent;
   String _topic = 'General';
 
   @override
@@ -177,10 +250,22 @@ class _NewRequestPageState extends State<NewRequestPage> with Sending {
 
   Future<void> _send() async {
     final session = context.session;
-    late final HelpRequest request;
-    final isSent = await send(() async => request = await session.api.askForHelp(
-        name: session.name, category: _topic, message: _message.text.trim(), bookingId: widget.bookingId));
-    if (isSent && mounted) context.go('/help/${request.id}');
+    HelpRequest? request;
+    final isSent = await send(() async {
+      final sent = request = await session.api.askForHelp(name: session.name, category: _topic, message: _message.text.trim(), bookingId: widget.bookingId);
+      try {
+        await sendFiles(session.api, sent.id, sent.messages.last.id);
+      } on ApiFailure {
+        request = await session.api.helpRequest(sent.id);
+        rethrow;
+      }
+    });
+    if (!mounted) return;
+    if (isSent) {
+      context.go('/help/${request!.id}');
+    } else if (request != null) {
+      setState(() => _sent = request);
+    }
   }
 
   @override
@@ -188,6 +273,7 @@ class _NewRequestPageState extends State<NewRequestPage> with Sending {
     final texts = context.texts;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.help, () => context.go('/help')), const SizedBox(height: 12),
+      if (_sent case final request?) _Conversation(request, unsent: files, error: error) else ...[
       Heading(texts.newRequest, style: context.isWide ? context.type.displaySmall : null), const SizedBox(height: 24),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 640),
@@ -197,12 +283,13 @@ class _NewRequestPageState extends State<NewRequestPage> with Sending {
             key: form,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
               ChoiceField<String>(label: texts.requestTopic, value: _topic, options: _topics(texts), onChanged: (value) => _topic = value),
-              _MessageField(controller: _message, validator: notBlank), ErrorNote(error),
-              SunButton(label: texts.send, onPressed: _send, isBusy: isBusy),
+              _MessageField(controller: _message, validator: notBlank), if (files.isNotEmpty) fileList, ErrorNote(error),
+              Wrap(spacing: 12, runSpacing: 12, children: [SunButton(label: texts.send, onPressed: _send, isBusy: isBusy), addFilesButton]),
             ]),
           ),
         ]),
       ),
+      ],
     ]);
   }
 }
@@ -223,22 +310,31 @@ class RequestPage extends StatelessWidget {
 }
 
 class _Conversation extends StatefulWidget {
-  const _Conversation(this.request);
+  const _Conversation(this.request, {this.unsent = const [], this.error});
 
   final HelpRequest request;
+
+  /// Files that did not go with the newest message, and why.
+  final List<PickedFile> unsent;
+  final String? error;
 
   @override
   State<_Conversation> createState() => _ConversationState();
 }
 
-class _ConversationState extends State<_Conversation> with Sending {
+class _ConversationState extends State<_Conversation> with Sending, _Attaching {
   final _message = TextEditingController();
   final _end = GlobalKey();
   late HelpRequest _request = widget.request;
 
+  /// The message that the remaining files belong to, when it went without them.
+  late String? _messageId = widget.unsent.isEmpty ? null : widget.request.messages.last.id;
+
   @override
   void initState() {
     super.initState();
+    files = [...widget.unsent];
+    error = widget.error;
     _showEnd();
   }
 
@@ -260,8 +356,24 @@ class _ConversationState extends State<_Conversation> with Sending {
       }, checksForm: checksForm);
 
   Future<void> _send() async {
-    if (!await _change((api) => api.addMessage(_request.id, _message.text.trim()), checksForm: true)) return;
-    _message.clear();
+    final api = context.session.api;
+    final isSent = await send(() async {
+      final id = _request.id;
+      if (_message.text.trim() case final text when text.isNotEmpty) {
+        final next = await api.addMessage(id, text);
+        _messageId = next.messages.last.id;
+        _message.clear();
+        if (mounted) setState(() => _request = next);
+      }
+      if (files.isEmpty) return;
+      try {
+        await sendFiles(api, id, _messageId!);
+      } finally {
+        final next = await api.helpRequest(id);
+        if (mounted) setState(() => _request = next);
+      }
+    });
+    if (isSent) _messageId = null;
     _showEnd();
   }
 
@@ -275,8 +387,11 @@ class _ConversationState extends State<_Conversation> with Sending {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Heading(_topics(texts)[_request.category] ?? texts.topicGeneral), const SizedBox(height: 10),
         _StatusTag(_request), const SizedBox(height: 20),
-        if (_request.bookingId case final booking?) _AboutBooking(booking),
-        for (final message in _request.messages.where((message) => !message.isFromSystem)) Bubble(message),
+        if (_request.bookingId case final booking?) _AboutBooking(booking, onShown: _showEnd),
+        for (final message in _request.messages.where((message) => !message.isFromSystem))
+          Bubble(
+            message, files: _request.files.where((file) => file.messageId == message.id).toList(),
+            onOpen: (file) => context.session.openLink(context.session.api.fileAddress(id, file.id))),
         const SizedBox(height: 8),
         if (isClosed) ...[
           Panel(
@@ -294,10 +409,10 @@ class _ConversationState extends State<_Conversation> with Sending {
         Form(
           key: form,
           child: Column(key: _end, crossAxisAlignment: CrossAxisAlignment.start, spacing: 14, children: [
-            _MessageField(controller: _message, validator: notBlank, label: isClosed ? texts.stillNeedHelp : null, lines: 3),
-            if (error != null) ErrorNote(error),
+            _MessageField(controller: _message, validator: (text) => _messageId != null && files.isNotEmpty ? null : notBlank(text), label: isClosed ? texts.stillNeedHelp : null, lines: 3),
+            if (files.isNotEmpty) fileList, if (error != null) ErrorNote(error),
             Wrap(spacing: 12, runSpacing: 12, children: [
-              SunButton(label: texts.send, onPressed: _send, isBusy: isBusy),
+              SunButton(label: texts.send, onPressed: _send, isBusy: isBusy), addFilesButton,
               for (final (label, action) in [
                 if (!isClosed) (texts.closeRequest, 'close') else if (_request.isArchived) (texts.restore, 'restore') else (texts.archive, 'archive'),
               ])
@@ -314,9 +429,11 @@ class _ConversationState extends State<_Conversation> with Sending {
 
 /// One message: the customer's own at the end of the line, ours at the start.
 class Bubble extends StatelessWidget {
-  const Bubble(this.message, {super.key});
+  const Bubble(this.message, {super.key, required this.files, required this.onOpen});
 
   final Message message;
+  final List<Attachment> files;
+  final ValueChanged<Attachment> onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -336,8 +453,16 @@ class Bubble extends StatelessWidget {
               borderRadius: BorderRadiusDirectional.only(topStart: round, topEnd: round, bottomStart: isOurs ? square : round, bottomEnd: isOurs ? round : square),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-              Text('${isOurs ? context.texts.ourTeam : context.texts.you} · ${_momentText(context, message.at)}', style: context.font(15, color: Brand.muted)),
+              Text('${ownDirection(context, isOurs ? context.texts.ourTeam : context.texts.you)} · ${ownDirection(context, _momentText(context, message.at))}', style: context.font(15, color: Brand.muted)),
               SelectionArea(child: LinkedText(body)),
+              for (final file in files)
+                InkWell(
+                  onTap: () => onOpen(file), borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [const Icon(Icons.download, color: Brand.blue), Flexible(child: _FileName(file.name, file.size, isLink: true))]),
+                  ),
+                ),
             ]),
           ),
         ),

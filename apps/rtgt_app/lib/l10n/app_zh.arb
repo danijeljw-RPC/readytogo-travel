@@ -233,5 +233,10 @@
   "restore": "恢复",
   "closeRequest": "关闭请求",
   "howDidWeDo": "您对我们的服务满意吗？",
-  "stillNeedHelp": "还需要帮助吗？"
+  "stillNeedHelp": "还需要帮助吗？",
+  "addFiles": "添加文件",
+  "removeFile": "移除 {name}",
+  "errorFileType": "我们可以接收 PDF、Word、文本和照片文件。",
+  "errorFileSize": "每个文件不能超过 10 MB。",
+  "errorFileLimit": "每条消息最多可发送 5 个文件，每个请求最多 50 MB。"
 }

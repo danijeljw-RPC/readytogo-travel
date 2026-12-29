@@ -233,5 +233,10 @@
   "restore": "Khôi phục",
   "closeRequest": "Đóng yêu cầu",
   "howDidWeDo": "Chúng tôi phục vụ thế nào?",
-  "stillNeedHelp": "Vẫn cần trợ giúp?"
+  "stillNeedHelp": "Vẫn cần trợ giúp?",
+  "addFiles": "Thêm tệp",
+  "removeFile": "Xóa {name}",
+  "errorFileType": "Chúng tôi nhận tệp PDF, Word, văn bản và ảnh.",
+  "errorFileSize": "Mỗi tệp tối đa 10 MB.",
+  "errorFileLimit": "Bạn có thể gửi tối đa 5 tệp mỗi tin nhắn và 50 MB mỗi yêu cầu."
 }

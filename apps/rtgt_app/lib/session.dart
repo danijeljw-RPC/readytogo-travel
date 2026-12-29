@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'files.dart';
 import 'language.dart';
 
 enum SessionStatus { loading, unavailable, signedOut, needsProfile, signedIn }
@@ -21,7 +22,7 @@ class TwoStepSetup {
 
 /// Who is signed in. The router follows it.
 class Session extends ChangeNotifier {
-  Session(this.api, {this.language = Language.english, this.saveLanguage, required this.openPage, required this.openLink}) {
+  Session(this.api, {this.language = Language.english, this.saveLanguage, required this.openPage, required this.openLink, required this.pickFiles}) {
     api
       ..onSignedOut = _ended
       ..language = language.code;
@@ -34,6 +35,9 @@ class Session extends ChangeNotifier {
 
   /// Opens someone else's page, and leaves the app where it is.
   final Future<void> Function(Uri link) openLink;
+
+  /// Asks the person to choose files on their device.
+  final Future<List<PickedFile>> Function() pickFiles;
 
   /// Remembers the choice on this device.
   final void Function(Language language)? saveLanguage;

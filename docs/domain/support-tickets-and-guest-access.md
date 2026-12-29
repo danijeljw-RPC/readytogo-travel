@@ -22,11 +22,11 @@ Every guest route resolves its ticket exclusively from the token: the token is h
 
 ## Private Attachments
 
-`SupportAttachment` rows are private objects in an S3-compatible store (`AWSSDK.S3` against MinIO locally, Amazon S3 `ap-southeast-2` in production once activated). The storage key is always server-generated as `support/{ticketId}/{attachmentId}{extension}`, where the extension comes from a fixed content-type-to-extension map — never from the client-supplied filename — eliminating path traversal from the object key. The original filename is retained only as sanitised display metadata.
+Files are private objects in the R2 bucket `rtgt-support-attachments`. The key is always server-generated as `support/{ticketId}/{attachmentId}`, never from the client-supplied filename. The filename is kept only for display and downloads, without paths or hidden characters.
 
-Uploads are validated against both the declared content type and the file's leading bytes before anything is persisted, enforcing the ADR-0010 limits: 10 MiB per file, 5 files per message, 50 MiB per ticket, and only PDF, JPEG, PNG and UTF-8 plain text. A validated upload is stored immediately with `ScanStatus = Pending` and is not downloadable.
+A signed-in customer can add files to their own message for an hour after sending it. The limits are 10 MiB per file, 5 files per message and 50 MiB per ticket. PDF, JPG, JPEG, PNG, HEIC, WEBP, DOC, DOCX and TXT are accepted, and the contents must match the name. Guests cannot add files.
 
-A claim-lease worker cycle (`AttachmentScanProcessor`, following the exact pattern of the Slice 5 webhook inbox and notification outbox processors) retrieves the object and calls `IAttachmentScanner`, whose production implementation speaks the ClamAV `INSTREAM` protocol directly. Only an explicit `Clean` result makes an attachment downloadable; `Infected` deletes the object and marks it permanently unavailable, and a scanner failure or unreachable scanner is treated as transient and retried, never inferred as safe. Production registers a disabled scanner and a disabled object-storage backend by default, so attachments remain quarantined until both capabilities are explicitly activated and evidenced. Downloads require the caller to already be authorized for the ticket, then return a presigned URL valid for at most five minutes rather than a public object URL.
+Files are not scanned for malware ([ADR-0016](../adr/accepted/ADR-0016-support-files-without-scanning.md)). They leave the platform only as downloads, for signed-in support staff and the customer who owns the ticket. Staff machines scan them when they are opened. Uploads and downloads are recorded in `support.support_audit_events`.
 
 ## Staff Access
 

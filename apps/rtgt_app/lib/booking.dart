@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'api.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -211,18 +213,30 @@ class Message {
   final DateTime at;
 }
 
+class Attachment {
+  Attachment.fromJson(Json json)
+      : id = json['id'] as String, messageId = json['messageId'] as String, name = json['originalFileName'] as String, size = json['sizeBytes'] as int;
+
+  final String id;
+  final String messageId;
+  final String name;
+  final int size;
+}
+
 class HelpRequest {
   HelpRequest.fromJson(Json json)
       : id = json['id'] as String, category = json['category'] as String, status = json['status'] as String, updated = _moment(json['updatedAt'])!,
         latest = json['latestMessage'] as String? ?? '', rating = json['rating'] as int?, isArchived = json['archivedAt'] != null,
         bookingId = json['bookingReference'] as String?,
-        messages = [for (final message in json['messages'] as List? ?? const []) Message.fromJson(message as Json)];
+        messages = [for (final message in json['messages'] as List? ?? const []) Message.fromJson(message as Json)],
+        files = [for (final file in json['attachments'] as List? ?? const []) Attachment.fromJson(file as Json)];
 
   final String id;
   final String category;
   final String status;
   final DateTime updated;
   final List<Message> messages;
+  final List<Attachment> files;
 
   /// The start of the newest message. Only the list has it.
   final String latest;
@@ -291,6 +305,12 @@ extension BookingApi on Api {
       HelpRequest.fromJson(await post('v1/support/tickets', {
         'contactName': name, 'category': category, 'message': message, 'bookingReference': bookingId,
       }) as Json);
+  Future<void> addFile(String id, String messageId, String name, Uint8List bytes) =>
+      upload('v1/support/tickets/$id/messages/$messageId/attachments', name, bytes);
+
+  /// Where the browser downloads a file from.
+  Uri fileAddress(String id, String fileId) => base.resolve('/api/v1/support/tickets/$id/attachments/$fileId/download');
+
   /// [action] is close, archive or restore.
   Future<HelpRequest> changeRequest(String id, String action) async => HelpRequest.fromJson(await post('v1/support/tickets/$id/$action') as Json);
   Future<HelpRequest> rateRequest(String id, int stars) async =>

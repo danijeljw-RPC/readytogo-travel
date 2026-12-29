@@ -359,5 +359,17 @@
   "restore": "Restore",
   "closeRequest": "Close request",
   "howDidWeDo": "How did we do?",
-  "stillNeedHelp": "Still need help?"
+  "stillNeedHelp": "Still need help?",
+  "addFiles": "Add files",
+  "removeFile": "Remove {name}",
+  "@removeFile": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "errorFileType": "We can take PDF, Word, text and photo files.",
+  "errorFileSize": "Each file can be up to 10 MB.",
+  "errorFileLimit": "You can send up to 5 files with a message, and 50 MB with a request."
 }

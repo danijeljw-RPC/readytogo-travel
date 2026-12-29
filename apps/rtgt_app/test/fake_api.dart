@@ -57,7 +57,7 @@ class FakeApi {
 
   static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt}) => {
         'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt,
-        'bookingReference': booking, 'messages': <Map<String, Object?>>[{'id': 'm1', 'authorType': 'Customer', 'body': latest, 'createdAt': '2027-01-02T00:00:00Z'}],
+        'bookingReference': booking, 'attachments': <Map<String, Object?>>[], 'messages': <Map<String, Object?>>[{'id': 'm1', 'authorType': 'Customer', 'body': latest, 'createdAt': '2027-01-02T00:00:00Z'}],
       };
 
   static Map<String, Object?> stay({
@@ -89,11 +89,23 @@ class FakeApi {
     asked.add(request.url);
     language = request.headers['accept-language'];
     if (request.method == 'POST' && call.contains('v1/checkouts') && !request.headers.containsKey('idempotency-key')) throw StateError('No key: $call');
+    final upload = RegExp(r'^POST v1/support/tickets/h1/messages/(\w+)/attachments$').firstMatch(call);
+    if (upload != null) return _upload(request, upload[1]!);
     final body = request.body.isEmpty ? const <String, dynamic>{} : jsonDecode(request.body) as Map<String, dynamic>;
     sent[call] = body;
     final (status, answer) = refusals.remove(call) ?? _answer(call, body);
     return http.Response.bytes(answer == null && status == 204 ? const [] : utf8.encode(jsonEncode(answer)), status);
   });
+
+  /// Refuses files with this name, until it is cleared.
+  String? refusedFile;
+  http.Response _upload(http.Request request, String messageId) {
+    final name = Uri.decodeComponent(request.headers['x-file-name']!);
+    if (name == refusedFile) return http.Response('{"code": "attachment_type_unsupported"}', 422);
+    final files = tickets.last['attachments']! as List;
+    files.add({'id': 'f${files.length + 1}', 'messageId': messageId, 'originalFileName': name, 'sizeBytes': request.bodyBytes.length});
+    return http.Response(jsonEncode(files.last), 201);
+  }
 
   (int, Object?) _answer(String call, Map<String, dynamic> body) {
     (int, Object?) refused(int status, String code) => (status, {'code': code});

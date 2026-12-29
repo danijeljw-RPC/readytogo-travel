@@ -93,17 +93,16 @@ Authenticated consumer routes (ownership from the signed-in account, another cus
 - `GET /api/v1/support/tickets/{ticketId}` returns the owned ticket, its immutable message thread and attachment metadata;
 - `POST /api/v1/support/tickets/{ticketId}/messages` appends an owned reply and applies the ticket state transition;
 - `POST .../close`, `PUT .../rating` (1 to 5 stars), `POST .../archive` and `POST .../restore` close a ticket, and rate or put away a closed one. A new message opens the ticket again, brings it back from the archive and clears the rating; and
-- `POST /api/v1/support/tickets/{ticketId}/attachments` and `GET .../attachments/{attachmentId}/download` upload and retrieve an owned attachment.
+- `POST /api/v1/support/tickets/{ticketId}/messages/{messageId}/attachments` adds one file to a message the caller sent in the last hour, and `GET .../attachments/{attachmentId}/download` downloads it.
 
 Guest routes (`/api/v1/support/guest/ticket...`) carry no `ticketId` route or query parameter. The caller presents the magic-link token as `Authorization: Bearer <token>`; the server resolves the token to its ticket by hashing and looking up the stored hash, so the token is the only input that can ever select a ticket. A missing, malformed, expired or revoked token returns `401 guest_link_invalid` without distinguishing the reason. Guest tokens are multi-use until they expire (30 days from issuance) or are explicitly revoked or rotated; rotation and revocation are staff-only and immediately invalidate the prior token.
 
 Staff routes (`/api/v1/support/staff/tickets...`) require the `support-agent` role. Staff can list and view any ticket, reply, close a ticket, and rotate or revoke its guest link. No staff route returns a raw guest token.
 
-Attachments are private S3-compatible objects addressed by a server-generated key that never derives from the client-supplied filename. Uploads are limited to 10 MiB per file, 5 files per message and 50 MiB per ticket, and only PDF, JPEG, PNG and UTF-8 plain text pass both declared-type and byte-signature validation. An attachment is downloadable only after an explicit `Clean` malware-scan result; downloads return a presigned URL valid for at most five minutes rather than a public object URL. Production registers no object-storage or malware-scanning backend by default, so attachments remain quarantined until that capability is activated.
+Attachments are private R2 objects addressed by a server-generated key that never derives from the client-supplied filename. An upload is the file itself as the request body, with its percent-encoded name in `X-File-Name`. Uploads are limited to 10 MiB per file (`413 attachment_too_large`), and to 5 files per message and 50 MiB per ticket (`409 attachment_limit_reached`). PDF, JPG, JPEG, PNG, HEIC, WEBP, DOC, DOCX and TXT are accepted when the contents match the name (`422 attachment_type_unsupported` otherwise). Files are not scanned for malware ([ADR-0016](../adr/accepted/ADR-0016-support-files-without-scanning.md)). They are streamed after the ownership or role check, always as a download. Guests cannot add or download files.
 
 Public state values are case-sensitive and returned exactly as follows:
 
 - `SupportTicketStatus`: `New`, `WaitingOnSupport`, `WaitingOnCustomer`, `Closed`;
-- `SupportTicketCategory`: `General`, `TravelWithin24Hours`, `PaymentBookingMismatch`, `SupplierCancellationOrRelocation`, `TravellerSafety`, `AccountOrOther`;
-- `SupportAuthorType` (thread message author): `Customer`, `Guest`, `Support`, `System`; and
-- `AttachmentScanStatus`: `Pending`, `Clean`, `Infected`, `Failed`.
+- `SupportTicketCategory`: `General`, `TravelWithin24Hours`, `PaymentBookingMismatch`, `SupplierCancellationOrRelocation`, `TravellerSafety`, `AccountOrOther`; and
+- `SupportAuthorType` (thread message author): `Customer`, `Guest`, `Support`, `System`.

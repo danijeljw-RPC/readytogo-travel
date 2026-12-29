@@ -3660,7 +3660,7 @@
         ]
       }
     },
-    "/api/v1/support/tickets/{ticketId}/attachments": {
+    "/api/v1/support/tickets/{ticketId}/messages/{messageId}/attachments": {
       "post": {
         "tags": [
           "SupportEndpoints"
@@ -3675,36 +3675,32 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-File-Name",
+            "in": "header",
+            "required": true,
+            "description": "The file's name, percent-encoded.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
           "content": {
-            "multipart/form-data": {
+            "application/octet-stream": {
               "schema": {
-                "required": [
-                  "file",
-                  "messageId"
-                ],
-                "type": "object",
-                "allOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "file": {
-                        "$ref": "#/components/schemas/IFormFile"
-                      }
-                    }
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "messageId": {
-                        "type": "string",
-                        "format": "uuid"
-                      }
-                    }
-                  }
-                ]
+                "type": "string",
+                "format": "binary"
               }
             }
           },
@@ -3742,7 +3738,7 @@
             }
           },
           "422": {
-            "description": "Unprocessable Entity",
+            "description": "This kind of file is not accepted, or its contents do not match its name.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3780,6 +3776,26 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The message or the ticket has no room for this file.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 10 MiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3794,7 +3810,7 @@
         "tags": [
           "SupportEndpoints"
         ],
-        "operationId": "GetSupportAttachmentLink",
+        "operationId": "DownloadSupportAttachment",
         "parameters": [
           {
             "name": "ticketId",
@@ -3817,11 +3833,12 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The file, always as a download.",
             "content": {
-              "application/json": {
+              "application/octet-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadUrlResponse"
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -3968,180 +3985,6 @@
           },
           "409": {
             "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests. Wait a minute and try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "guestLink": []
-          }
-        ]
-      }
-    },
-    "/api/v1/support/guest/ticket/attachments": {
-      "post": {
-        "tags": [
-          "SupportGuestEndpoints"
-        ],
-        "operationId": "UploadGuestAttachment",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "required": [
-                  "file",
-                  "messageId"
-                ],
-                "type": "object",
-                "allOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "file": {
-                        "$ref": "#/components/schemas/IFormFile"
-                      }
-                    }
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "messageId": {
-                        "type": "string",
-                        "format": "uuid"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AttachmentResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests. Wait a minute and try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "guestLink": []
-          }
-        ]
-      }
-    },
-    "/api/v1/support/guest/ticket/attachments/{attachmentId}/download": {
-      "get": {
-        "tags": [
-          "SupportGuestEndpoints"
-        ],
-        "operationId": "GetGuestAttachmentLink",
-        "parameters": [
-          {
-            "name": "attachmentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DownloadUrlResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4492,7 +4335,7 @@
         "tags": [
           "SupportStaffEndpoints"
         ],
-        "operationId": "GetStaffAttachmentLink",
+        "operationId": "DownloadStaffAttachment",
         "parameters": [
           {
             "name": "ticketId",
@@ -4515,11 +4358,12 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The file, always as a download.",
             "content": {
-              "application/json": {
+              "application/octet-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadUrlResponse"
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -5195,7 +5039,6 @@
           "originalFileName",
           "contentType",
           "sizeBytes",
-          "scanStatus",
           "createdAt"
         ],
         "type": "object",
@@ -5217,9 +5060,6 @@
           "sizeBytes": {
             "type": "integer",
             "format": "int64"
-          },
-          "scanStatus": {
-            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -6077,23 +5917,6 @@
         },
         "additionalProperties": false
       },
-      "DownloadUrlResponse": {
-        "required": [
-          "url",
-          "expiresAt"
-        ],
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
       "EmptyCheckoutCommandRequest": {
         "type": "object",
         "additionalProperties": false
@@ -6449,10 +6272,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "IFormFile": {
-        "type": "string",
-        "format": "binary"
       },
       "JsonElement": {},
       "LegalHoldResponse": {

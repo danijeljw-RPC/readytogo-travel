@@ -1,10 +1,11 @@
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { type AppEnv, clientAddress, type Ctx, limited, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
+import { type AppEnv, clientAddress, type Ctx, limited, pathId, readBody, readFile, requireRole, requireUser, signedIn } from "../lib/api.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
-import { audit, openGuestLink, revokeGuestLink } from "./guest-links.ts";
+import { addAttachment, downloadAttachment, maximumFile } from "./attachments.ts";
+import { openGuestLink, revokeGuestLink } from "./guest-links.ts";
 import { replaceGuestLink } from "./notifications.ts";
 import { archiveTicket, categories, closeTicket, createTicket, findTicket, listTickets, rateTicket, reply, ticketResponse } from "./tickets.ts";
 
@@ -44,12 +45,26 @@ const guestTicketId = async (c: Ctx): Promise<string> => {
   return ticketId;
 };
 
-/** Files cannot be scanned for viruses yet, so none are accepted and none can be downloaded. */
-const refuseUpload = (): never => { throw problem(422, "attachment_storage_unavailable"); };
-const refuseDownload = async (c: Ctx, ticketId: string, actor: string | null): Promise<never> => {
-  const { db, now } = c.get("services");
-  await audit(db, now(), ticketId, "AttachmentDownloadDenied", "Attachment not found for ticket.", actor);
-  throw problem(404, "attachment_not_available");
+const download = async (c: Ctx, { id }: { id: string }) => {
+  const file = await downloadAttachment(c.get("services"), id, pathId(c, "attachmentId"), signedIn(c).subject);
+  if (!file) throw problem(404, "attachment_not_available");
+  return file;
+};
+const refusals = { attachment_type_unsupported: 422, attachment_limit_reached: 409, message_not_found: 404 } as const;
+const upload = async (c: Ctx) => {
+  const { id } = await customerTicket(c);
+  const messageId = pathId(c, "messageId");
+  const file = await readFile(c, maximumFile);
+  if (!file) throw problem(413, "attachment_too_large");
+  let name = "";
+  try {
+    name = decodeURIComponent(c.req.header("x-file-name") ?? "");
+  } catch {
+    throw problem(400, "attachment_name_invalid");
+  }
+  const outcome = await addAttachment(c.get("services"), id, messageId, signedIn(c).subject, name, file);
+  if ("refused" in outcome) throw problem(refusals[outcome.refused], outcome.refused);
+  return c.json(outcome.added, 201);
 };
 
 const whenClosed = async (c: Ctx, id: string, isDone: boolean) => {
@@ -88,12 +103,8 @@ const customer = new Hono<AppEnv>()
     const { id } = await customerTicket(c);
     return whenClosed(c, id, await archiveTicket(c.get("services").db, id, null));
   })
-  .post("/:ticketId/attachments", async (c) => {
-    await customerTicket(c);
-    return refuseUpload();
-  })
-  .get("/:ticketId/attachments/:attachmentId/download", async (c) =>
-    refuseDownload(c, (await customerTicket(c)).id, signedIn(c).subject));
+  .post("/:ticketId/messages/:messageId/attachments", upload)
+  .get("/:ticketId/attachments/:attachmentId/download", async (c) => download(c, await customerTicket(c)));
 
 const guest = new Hono<AppEnv>()
   // One link may be tried from many places, and one place may try many links.
@@ -105,12 +116,7 @@ const guest = new Hono<AppEnv>()
     const { db, now } = c.get("services");
     await reply(db, now(), id, "Guest", null, body);
     return c.json(await ticketResponse(db, id));
-  })
-  .post("/ticket/attachments", async (c) => {
-    await guestTicketId(c);
-    return refuseUpload();
-  })
-  .get("/ticket/attachments/:attachmentId/download", async (c) => refuseDownload(c, await guestTicketId(c), null));
+  });
 
 const staff = new Hono<AppEnv>()
   .use(requireRole("support-agent"), limited("SUPPORT"))
@@ -129,8 +135,7 @@ const staff = new Hono<AppEnv>()
     await closeTicket(db, now(), id, signedIn(c).subject);
     return c.body(null, 204);
   })
-  .get("/:ticketId/attachments/:attachmentId/download", async (c) =>
-    refuseDownload(c, (await staffTicket(c)).id, signedIn(c).subject))
+  .get("/:ticketId/attachments/:attachmentId/download", async (c) => download(c, await staffTicket(c)))
   .post("/:ticketId/guest-link/rotate", async (c) => {
     const ticket = await staffTicket(c);
     return c.json({ delivered: await replaceGuestLink(c.get("services"), ticket, signedIn(c).subject) });

@@ -11,6 +11,7 @@ import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
 import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
+import { downloadAttachment } from "../support/attachments.ts";
 import { revokeGuestLink } from "../support/guest-links.ts";
 import { linkParts } from "../support/links.ts";
 import { replaceGuestLink } from "../support/notifications.ts";
@@ -170,6 +171,20 @@ ${shown.length === 0 ? empty(isClosedView ? "No closed tickets." : "No open tick
 const withLinks = (message: string) => linkParts(message).map(({ text, isLink }) =>
   (isLink ? html`<a href="${text}" target="_blank" rel="noopener noreferrer nofollow">${text}</a>` : text));
 
+const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const filesOf = ({ id, attachments }: Awaited<ReturnType<typeof ticketResponse>>, messageId: string) => {
+  const files = attachments.filter((file) => file.messageId === messageId);
+  return files.length === 0 ? "" : html`<ul class="files">${files.map((file) =>
+    html`<li><a href="/staff/support/${id}/files/${file.id}">${file.originalFileName}</a> ${fileSize(file.sizeBytes)}</li>`)}</ul>`;
+};
+async function downloadFile(c: Ctx) {
+  const { id } = await staffTicket(c);
+  const fileId = c.req.param("fileId") ?? "";
+  const file = isUuid(fileId) ? await downloadAttachment(c.get("services"), id, fileId.toLowerCase(), signedIn(c).subject) : null;
+  if (!file) throw requestFailed(404);
+  return file;
+}
+
 /** The booking a ticket is about, if it belongs to the customer who wrote. Anyone can type someone else's reference. */
 async function bookingOf(c: Ctx, reference: string | null, subject: string | null) {
   const { db } = c.get("services");
@@ -219,7 +234,7 @@ ${facts([
   ])}
 ${await bookingOf(c, ticket.bookingReference, customerSubject)}
 <section class="thread"><h2>Messages</h2>
-${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p></article>`)}
+${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}</article>`)}
 </section>
 ${ticket.status === "Closed" ? "" : html`<form class="panel" method="post" action="${path}/reply">
 <label for="body">Reply</label><textarea id="body" name="body" rows="5" maxlength="4000" required>${draft}</textarea>
@@ -356,6 +371,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/problem-cases", showProblemCases)
     .get("/support", showQueue)
     .get("/support/:id", (c) => showTicket(c))
+    .get("/support/:id/files/:fileId", downloadFile)
     .post("/support/:id/reply", replyToTicket)
     .post("/support/:id/close", async (c) => {
       const { id } = await staffTicket(c);

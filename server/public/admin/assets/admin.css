@@ -73,6 +73,7 @@ dd { margin: 0; font-weight: var(--weight-strong); overflow-wrap: anywhere; }
 .thread article.support { justify-self: end; background: var(--sky-pale); }
 .thread article.system { border-style: dashed; }
 .body { white-space: pre-wrap; }
+.files { display: grid; gap: .3rem; margin-top: .6rem; padding: 0; list-style: none; overflow-wrap: anywhere; }
 summary { width: fit-content; font-weight: var(--weight-strong); cursor: pointer; }
 details form { display: grid; gap: .8rem; padding-top: 1rem; }
 

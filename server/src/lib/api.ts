@@ -35,12 +35,21 @@ export interface PaymentSettings {
   cancelTargets?: Record<string, string>;
 }
 
+/** A private place for files. Cloudflare's R2 buckets fit it. */
+export interface FileStore {
+  put(key: string, body: Uint8Array): Promise<unknown>;
+  get(key: string): Promise<{ body: ReadableStream } | null>;
+  delete(key: string): Promise<void>;
+}
+
 /** Everything a request needs from outside. Built per request, so nothing leaks between callers. */
 export interface Services {
   db: Db;
   now: () => Date;
   authenticate: (headers: Headers) => Promise<Principal | null>;
   suppliers: Suppliers;
+  /** What customers send with their requests for help. */
+  files: FileStore;
   payments: PaymentSettings;
   support: {
     /** Derives the links sent to guests. */
@@ -101,6 +110,25 @@ export async function readBody<T extends z.ZodType>(c: Ctx, schema: T): Promise<
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) throw requestFailed(400);
   return parsed.data;
+}
+
+/** Reads a file, and stops as soon as it is too big. Returns null then. */
+export async function readFile(c: Ctx, maximum: number): Promise<Uint8Array | null> {
+  if (Number(c.req.header("content-length") ?? 0) > maximum) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of c.req.raw.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maximum) return null;
+    chunks.push(chunk);
+  }
+  const file = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    file.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return file;
 }
 
 /** A UUID from the path. Anything else is an address that does not exist. */

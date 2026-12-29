@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'app.dart';
+import 'files.dart';
 import 'language.dart';
 import 'session.dart';
 import 'widgets.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
       language: Language.of(saved.getString('language')) ?? Language.forDevice(WidgetsBinding.instance.platformDispatcher.locales),
       openPage: (page) => launchUrl(page, webOnlyWindowName: '_self'),
       openLink: (link) => launchUrl(link, mode: LaunchMode.externalApplication, webOnlyWindowName: '_blank'),
+      pickFiles: pickFiles,
       saveLanguage: (language) => saved.setString('language', language.code),
     ),
   ));

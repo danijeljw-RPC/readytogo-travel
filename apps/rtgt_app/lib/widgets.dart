@@ -55,6 +55,9 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'passenger_gender_unsupported' => texts.errorGenderX,
       'booking_not_cancellable' => texts.errorCannotCancel,
       'cancellation_quote_changed' => texts.errorQuoteChanged,
+      'attachment_type_unsupported' => texts.errorFileType,
+      'attachment_too_large' => texts.errorFileSize,
+      'attachment_limit_reached' => texts.errorFileLimit,
       _ when failure.status == 429 => texts.errorTooMany,
       _ => texts.errorUnknown,
     };

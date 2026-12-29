@@ -99,7 +99,7 @@ In-app, email, push and any later critical SMS notifications support preferences
 
 The web client provides first-party asynchronous ticket creation and thread access for authenticated customers and guests. The form collects name, email, optional booking/customer reference, required category, message and permitted attachments. An authenticated customer's account email is prepopulated and read-only.
 
-Guest ticket links use a UUIDv7 route identifier plus a separate high-entropy secret token; the UUIDv7 alone never authorises access. Attachments are not public URLs. The client obtains authorised, short-lived download access after the platform validates the account owner or magic-link token. Every accepted update is persisted before an email is queued, and the UI shows notification or attachment failure without losing the thread message.
+Guest ticket links use a UUIDv7 route identifier plus a separate high-entropy secret token; the UUIDv7 alone never authorises access. Attachments are not public URLs. Signed-in customers can add files and download them after the platform validates the account owner. Guests cannot. Every accepted update is persisted before an email is queued, and the UI shows notification or attachment failure without losing the thread message.
 
 If a customer replies to a closed ticket, the accepted reply reopens the same thread as `Waiting on Support` and displays the prior closure event in history.
 

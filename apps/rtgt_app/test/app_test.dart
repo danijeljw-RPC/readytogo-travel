@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
+import 'package:rtgt_app/files.dart';
 import 'package:rtgt_app/language.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
@@ -26,6 +29,8 @@ void main() {
 
   final opened = <Uri>[];
   final links = <Uri>[];
+  var picked = <PickedFile>[];
+  PickedFile file(String name, [int size = 2048]) => PickedFile(name, size, () async => Uint8List(size));
   const phone = Size(360, 740);
   const desktop = Size(1280, 800);
 
@@ -34,7 +39,7 @@ void main() {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add, openPage: (page) async => opened.add(page), openLink: (link) async => links.add(link));
+    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add, openPage: (page) async => opened.add(page), openLink: (link) async => links.add(link), pickFiles: () async => picked);
     await tester.pumpWidget(RtgtApp(session: session, initialLocation: at));
     await tester.pumpAndSettle();
     return session;
@@ -452,7 +457,7 @@ void main() {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'BookingPending'));
       tester.view..physicalSize = phone..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), openPage: (_) async {}, openLink: (_) async {});
+      final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), openPage: (_) async {}, openLink: (_) async {}, pickFiles: () async => const []);
       await tester.pumpWidget(RtgtApp(session: session, initialLocation: '/bookings/b1'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
@@ -538,6 +543,26 @@ void main() {
       expect(links, hasLength(1));
     });
 
+    testWidgets('open at the newest message, below the booking', (tester) async {
+      final ticket = FakeApi.ticket(booking: 'b1');
+      for (var i = 2; i < 12; i++) {
+        (ticket['messages']! as List).add({'id': 'm$i', 'authorType': 'Support', 'body': 'Message $i', 'createdAt': '2027-01-02T01:00:00Z'});
+      }
+      await open(tester, FakeApi(isSignedIn: true)..bookings.add(FakeApi.booking())..tickets.add(ticket), at: '/help/h1');
+      expect(find.text('Harbour Hotel'), findsOneWidget);
+      expect(find.text('Close request').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('read in their own direction on an Arabic page', (tester) async {
+      final api = FakeApi(isSignedIn: true, locale: 'ar')..tickets.add(FakeApi.ticket(status: 'WaitingOnCustomer', latest: 'Thanks. My receipt.'));
+      (api.tickets.last['messages']! as List).add({'id': 'm2', 'authorType': 'Support', 'body': 'Hello', 'createdAt': '2027-01-02T01:00:00Z'});
+      await open(tester, api, at: '/help', language: Language.arabic);
+      expect(find.text('\u2068Thanks. My receipt.\u2069'), findsOneWidget);
+      await tester.tap(find.text('\u2068Thanks. My receipt.\u2069'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('\u2068Ready To Go Travel\u2069 · \u2068'), findsOneWidget);
+    });
+
     testWidgets('can be closed, rated, put away and opened again', (tester) async {
       final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket());
       await open(tester, api, at: '/help/h1');
@@ -556,6 +581,58 @@ void main() {
       await press(tester, 'Send');
       expect(find.text('With our team'), findsOneWidget);
       expect(find.text('How did we do?'), findsNothing);
+    });
+
+    testWidgets('take files with a message, and offer them back', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket());
+      await open(tester, api, at: '/help/h1');
+      picked = [file('passport.pdf'), file('setup.exe')];
+      await press(tester, 'Add files');
+      expect(find.textContaining('passport.pdf'), findsOneWidget);
+      expect(find.textContaining('setup.exe'), findsNothing);
+      expect(find.text('We can take PDF, Word, text and photo files.'), findsOneWidget);
+      picked = [file('huge.jpg', 10 * 1024 * 1024 + 1)];
+      await press(tester, 'Add files');
+      expect(find.text('Each file can be up to 10 MB.'), findsOneWidget);
+      picked = [for (var i = 0; i < 5; i++) file('photo$i.jpg')];
+      await press(tester, 'Add files');
+      expect(find.textContaining('photo3.jpg'), findsOneWidget);
+      expect(find.textContaining('photo4.jpg'), findsNothing);
+      expect(find.textContaining('up to 5 files'), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        await tester.ensureVisible(find.byTooltip('Remove photo$i.jpg'));
+        await tester.tap(find.byTooltip('Remove photo$i.jpg'));
+        await tester.pumpAndSettle();
+      }
+      await press(tester, 'Send');
+      expect(api.calls, isNot(contains('POST v1/support/tickets/h1/messages')));
+      await type(tester, {'Message': 'My passport'});
+      await press(tester, 'Send');
+      expect(api.calls, contains('POST v1/support/tickets/h1/messages/m2/attachments'));
+      expect(find.byTooltip('Remove passport.pdf'), findsNothing);
+      links.clear();
+      await tester.ensureVisible(find.textContaining('passport.pdf'));
+      await tester.tap(find.textContaining('passport.pdf'));
+      expect(links, [Uri.parse('https://app.example.com/api/v1/support/tickets/h1/attachments/f1/download')]);
+    });
+
+    testWidgets('are sent once, even when a file has to be tried again', (tester) async {
+      final api = FakeApi(isSignedIn: true)..refusedFile = 'b.pdf';
+      await open(tester, api, at: '/help/new');
+      picked = [file('a.pdf'), file('b.pdf'), file('c.pdf')];
+      await press(tester, 'Add files');
+      await type(tester, {'Message': 'Three files'});
+      await press(tester, 'Send');
+      expect(find.text('We can take PDF, Word, text and photo files.'), findsOneWidget);
+      expect(find.byTooltip('Remove a.pdf'), findsNothing);
+      expect(find.byTooltip('Remove b.pdf'), findsOneWidget);
+      expect(find.textContaining('a.pdf'), findsOneWidget);
+      api.refusedFile = null;
+      await press(tester, 'Send');
+      expect(find.byTooltip('Remove b.pdf'), findsNothing);
+      expect([for (final call in api.calls) if (call == 'POST v1/support/tickets' || call.endsWith('/messages')) call], ['POST v1/support/tickets']);
+      expect([for (final file in api.tickets.last['attachments']! as List) (file as Map)['originalFileName']], ['a.pdf', 'c.pdf', 'b.pdf']);
+      expect(find.textContaining('a.pdf'), findsOneWidget);
     });
 
     test('link only to where they say they lead', () {

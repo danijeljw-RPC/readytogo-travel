@@ -233,5 +233,10 @@
   "restore": "Restaurar",
   "closeRequest": "Encerrar solicitação",
   "howDidWeDo": "Como nos saímos?",
-  "stillNeedHelp": "Ainda precisa de ajuda?"
+  "stillNeedHelp": "Ainda precisa de ajuda?",
+  "addFiles": "Adicionar arquivos",
+  "removeFile": "Remover {name}",
+  "errorFileType": "Aceitamos arquivos PDF, Word, de texto e fotos.",
+  "errorFileSize": "Cada arquivo pode ter até 10 MB.",
+  "errorFileLimit": "Você pode enviar até 5 arquivos por mensagem e 50 MB por solicitação."
 }

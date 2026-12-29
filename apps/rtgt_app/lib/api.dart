@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -40,6 +41,15 @@ class Api {
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
+  /// Sends a file as it is. Big ones take a while on a phone.
+  Future<dynamic> upload(String path, String name, Uint8List bytes) {
+    final request = http.Request('POST', base.resolve('/api/$path'))
+      ..headers['content-type'] = 'application/octet-stream'
+      ..headers['x-file-name'] = Uri.encodeComponent(name)
+      ..bodyBytes = bytes;
+    return _answer(request, path, const Duration(minutes: 5));
+  }
+
   static String _newKey() {
     final random = Random.secure();
     return [for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
@@ -54,9 +64,13 @@ class Api {
         ..headers['content-type'] = 'application/json'
         ..bodyBytes = utf8.encode(jsonEncode(body));
     }
+    return _answer(request, path, const Duration(seconds: 60));
+  }
+
+  Future<dynamic> _answer(http.Request request, String path, Duration patience) async {
     final http.Response response;
     try {
-      response = await http.Response.fromStream(await _client.send(request).timeout(const Duration(seconds: 60)));
+      response = await http.Response.fromStream(await _client.send(request).timeout(patience));
     } on Exception {
       throw const ApiFailure.offline();
     }
