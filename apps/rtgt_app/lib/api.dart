@@ -1,0 +1,118 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// The API refused a request, or could not be reached.
+class ApiFailure implements Exception {
+  const ApiFailure(this.status, this.code);
+  const ApiFailure.offline() : this(0, 'OFFLINE');
+
+  final int status;
+  final String code;
+
+  @override
+  String toString() => 'ApiFailure($status, $code)';
+}
+
+/// Calls the API at one address. On the web the browser attaches the session cookie, which this code never sees.
+/// Mobile will pass a client that adds a token.
+class Api {
+  Api(this._client, this.base);
+
+  final http.Client _client;
+  final Uri base;
+
+  /// Called when the API no longer knows who is asking.
+  void Function()? onSignedOut;
+
+  Future<dynamic> get(String path) => _send('GET', path);
+  Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{});
+  Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
+  Future<dynamic> delete(String path) => _send('DELETE', path);
+
+  Future<dynamic> _send(String method, String path, [Object? body]) async {
+    final request = http.Request(method, base.resolve('/api/$path'));
+    if (body != null) {
+      request
+        ..headers['content-type'] = 'application/json'
+        ..bodyBytes = utf8.encode(jsonEncode(body));
+    }
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(await _client.send(request).timeout(const Duration(seconds: 60)));
+    } on Exception {
+      throw const ApiFailure.offline();
+    }
+    final dynamic answer;
+    try {
+      answer = response.bodyBytes.isEmpty ? null : jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      throw ApiFailure(response.statusCode, 'UNREADABLE');
+    }
+    if (response.statusCode < 400) return answer;
+    if (response.statusCode == 401 && path.startsWith('v1/')) onSignedOut?.call();
+    final code = answer is Map ? answer['code'] : null;
+    throw ApiFailure(response.statusCode, code is String ? code : 'UNKNOWN');
+  }
+}
+
+DateTime? _date(dynamic value) => value == null ? null : DateTime.parse(value as String);
+
+/// A calendar day as the API writes it.
+String dayOf(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+
+class Trip {
+  Trip.fromJson(Map<String, dynamic> json)
+      : id = json['id'] as String,
+        title = json['title'] as String,
+        destination = json['primaryDestination'] as String?,
+        start = _date(json['startDate']),
+        end = _date(json['endDate']),
+        isArchived = json['status'] == 'Archived';
+
+  final String id;
+  final String title;
+  final String? destination;
+  final DateTime? start;
+  final DateTime? end;
+  final bool isArchived;
+}
+
+class Traveller {
+  Traveller.fromJson(Map<String, dynamic> json)
+      : id = json['id'] as String,
+        givenName = json['givenName'] as String,
+        familyName = json['familyName'] as String,
+        relationship = json['relationshipLabel'] as String?,
+        isMinor = json['isMinor'] as bool;
+
+  final String id;
+  final String givenName;
+  final String familyName;
+  final String? relationship;
+  final bool isMinor;
+
+  String get name => '$givenName $familyName';
+}
+
+extension CustomerApi on Api {
+  Future<List<Trip>> trips() async =>
+      [for (final trip in await get('v1/trips') as List) Trip.fromJson(trip as Map<String, dynamic>)];
+  Future<Trip> trip(String id) async => Trip.fromJson(await get('v1/trips/$id') as Map<String, dynamic>);
+  Future<Trip> createTrip({required String title, String? destination, DateTime? start, DateTime? end}) async => Trip.fromJson(await post('v1/trips', {
+        'title': title, 'primaryDestination': destination,
+        'startDate': start == null ? null : dayOf(start), 'endDate': end == null ? null : dayOf(end),
+      }) as Map<String, dynamic>);
+  Future<void> archiveTrip(String id) => post('v1/trips/$id/archive');
+
+  Future<List<Traveller>> travellers() async =>
+      [for (final traveller in await get('v1/travellers') as List) Traveller.fromJson(traveller as Map<String, dynamic>)];
+  Future<void> addTraveller({
+    required String givenName, required String familyName, String? relationship, required bool isMinor, required bool isGuardian,
+  }) => post('v1/travellers', {
+        'givenName': givenName, 'familyName': familyName, 'relationshipLabel': relationship, 'isMinor': isMinor,
+        'guardianAuthorityConfirmed': isGuardian,
+      });
+  Future<void> removeTraveller(String id) => delete('v1/travellers/$id');
+}

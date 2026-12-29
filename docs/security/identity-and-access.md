@@ -10,7 +10,9 @@ The platform customer record may hold its internal ID, account ID, status, profi
 
 ## Clients
 
-API clients send a bearer token. The API ignores cookies, so another website cannot act for a visitor. The staff site uses a cookie that scripts cannot read, and refuses changes requested by another site. No client secret is embedded in a browser or mobile application.
+The customer web app signs in with a cookie that scripts cannot read, locked to its own address and ended after two hours without use. Its Worker passes requests to a private entrypoint of the API, which refuses changes from any other site and keeps session tokens out of its answers ([OI-0013](../issues/closed/OI-0013-flutter-web-authentication-and-token-storage.md)).
+
+Other API clients send a bearer token. The public API ignores cookies, so another website cannot act for a visitor. The staff site uses a cookie that scripts cannot read, and refuses changes requested by another site. No client secret is embedded in a browser or mobile application.
 
 Only the sign-in addresses that the apps need are public. The rest of the library's own addresses answer 404, because signing in with an emailed code alone would skip the second step.
 
@@ -33,6 +35,8 @@ Every staff sign-in needs a code from an authenticator app or a backup code, and
 Turning it on signs out the account's other sessions. The account gets an email when it is turned on and each time a backup code is used. Ten wrong codes in a row lock it for 15 minutes. The first set-up needs only the password, so give new staff a password that nobody else has seen and have them sign in straight away.
 
 Capabilities should separately control reading bookings, changing state, initiating cancellations, viewing sensitive traveller data, resending documents, issuing manual credits, inspecting permitted supplier evidence, changing pricing rules and viewing audit history. High-impact actions may require approval, device/network restrictions or a separately reviewed break-glass path.
+
+Customers can turn two-step sign-in on and off themselves. Staff cannot turn it off.
 
 ## Account Lifecycle
 

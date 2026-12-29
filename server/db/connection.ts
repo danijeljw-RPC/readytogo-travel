@@ -18,5 +18,7 @@ export function setting(name: string): string {
 export function databaseConfig() {
   const url = new URL(setting("PLANETSCALE_DATABASE_URL"));
   for (const name of ["sslrootcert", "sslmode", "sslnegotiation", "channel_binding"]) url.searchParams.delete(name);
-  return { connectionString: url.href, ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 15_000 };
+  // The local demo's database is on this computer, and has no certificate.
+  const isLocal = ["localhost", "127.0.0.1"].includes(url.hostname);
+  return { connectionString: url.href, ssl: isLocal ? false : { rejectUnauthorized: true }, connectionTimeoutMillis: 15_000 };
 }

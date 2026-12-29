@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Runs the customer app on this computer: a database, the API and the web app. Nothing here reaches the live database.
+# Usage: start.sh               Open it at http://localhost:8788
+#        start.sh --tailscale   Open it over HTTPS from any of your own Tailscale devices
+# NO_BUILD=1 reuses the last build of the web app. Ctrl-C stops everything but the database, which keeps its data.
+# Remove the database with: docker rm -f rtgt-demo-db && docker volume rm rtgt-demo-db
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root="$PWD"
+api_port=8787
+app_port=8788
+db_url="postgres://postgres:demo@127.0.0.1:55433/postgres"
+api_origin="http://localhost:$api_port"
+app_origin="http://localhost:$app_port"
+secrets="$root/deploy/local/.env.demo"
+
+for tool in docker node flutter frk; do
+  command -v "$tool" > /dev/null || { echo "This script needs $tool." >&2; exit 1; }
+done
+for port in "$api_port" "$app_port"; do
+  if nc -z 127.0.0.1 "$port" 2> /dev/null; then echo "Port $port is in use. Is the demo already running?" >&2; exit 1; fi
+done
+
+if [ "${1:-}" = --tailscale ]; then
+  name="$(tailscale status --json | node -p 'JSON.parse(require("fs").readFileSync(0)).CertDomains?.[0] ?? ""')"
+  [ -n "$name" ] || { echo "Turn on HTTPS certificates in the Tailscale admin console first (DNS page)." >&2; exit 1; }
+  app_origin="https://$name:8443"
+  api_origin="https://$name:10000"
+fi
+
+echo "Starting the database..."
+docker start rtgt-demo-db > /dev/null 2>&1 || docker run -d --name rtgt-demo-db -e POSTGRES_PASSWORD=demo \
+  -p 127.0.0.1:55433:5432 -v rtgt-demo-db:/var/lib/postgresql postgres:18-alpine > /dev/null
+for _ in $(seq 1 60); do
+  docker exec rtgt-demo-db pg_isready -q -h 127.0.0.1 -U postgres && break
+  sleep 0.5
+done
+[ -d server/node_modules ] || (cd server && npm ci)
+[ -d apps/rtgt_app/cloudflare/node_modules ] || (cd apps/rtgt_app/cloudflare && npm ci)
+(cd server && PLANETSCALE_DATABASE_URL="$db_url" node db/migrate.ts)
+
+# Kept between runs, so sessions and saved details still work after a restart.
+(
+  umask 077
+  if [ ! -f "$secrets" ]; then
+    key() { sed -n "s/^$1=//p" deploy/local/.env | tail -1; }
+    {
+      echo "AUTH_SECRET=$(openssl rand -hex 32)"
+      echo "DATA_KEY=$(openssl rand -hex 32)"
+      echo "LITEAPI_PRIVATE_KEY=$(key NUITEE_PRIVATE_KEY)"
+      echo "DUFFEL_ACCESS_TOKEN=$(key DUFFEL_API_KEY)"
+    } > "$secrets"
+  fi
+)
+
+if [ -z "${NO_BUILD:-}" ] || [ ! -f apps/rtgt_app/build/web/index.html ]; then
+  frk -C apps/rtgt_app build web --prod --no-bump
+fi
+
+trap 'trap - EXIT; kill $(jobs -p) 2> /dev/null; wait 2> /dev/null' EXIT
+trap 'exit 0' INT TERM
+export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
+(
+  cd server
+  export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$db_url"
+  exec npx wrangler dev --port "$api_port" --inspector-port 9331 --local-upstream "localhost:$api_port" --upstream-protocol http \
+    --env-file "$secrets" --show-interactive-dev-session=false \
+    --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "REGISTRATION_OPEN:true"
+) > >(
+  # Emails are not sent; this shows them, so codes can be copied from here.
+  while IFS= read -r line; do
+    printf '%s\n' "$line"
+    [[ "$line" == "Text: "* ]] && sed 's/^/    | /' "${line#Text: }" && echo
+  done
+) 2>&1 &
+# Without --local-upstream, Wrangler changes the Origin header to the live address and the API refuses it.
+(
+  cd apps/rtgt_app/cloudflare
+  exec npx wrangler dev --port "$app_port" --inspector-port 9332 --local-upstream "localhost:$app_port" --upstream-protocol http \
+    --show-interactive-dev-session=false
+) &
+if [ "${1:-}" = --tailscale ]; then
+  tailscale serve --https=8443 "http://127.0.0.1:$app_port" > /dev/null &
+  tailscale serve --https=10000 "http://127.0.0.1:$api_port" > /dev/null &
+fi
+
+for _ in $(seq 1 120); do
+  curl -sf -o /dev/null "http://127.0.0.1:$app_port/api/v1/platform" && ready=1 && break
+  sleep 0.5
+done
+[ -n "${ready:-}" ] || { echo "The demo did not start. The messages above say why." >&2; exit 1; }
+printf '\n  Ready: %s\n\n' "$app_origin"
+wait

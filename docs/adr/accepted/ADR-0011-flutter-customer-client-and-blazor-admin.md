@@ -110,7 +110,7 @@ Option B.
    - Mobile uses a system-browser or provider-approved hosted flow with a verified return to the app.
 6. **Authentication.**
    - Mobile uses system-browser OIDC authorisation code flow with PKCE against Keycloak, with tokens kept in platform secure storage.
-   - Web token handling is decided in [OI-0013](../../issues/open/OI-0013-flutter-web-authentication-and-token-storage.md).
+   - Web token handling is decided in [OI-0013](../../issues/closed/OI-0013-flutter-web-authentication-and-token-storage.md).
 
 This amends the OI-0009 web-frontend choice for customers. It does not supersede any accepted ADR: the API, identity, data-ownership, PCI and deployment boundaries are unchanged.
 
@@ -145,7 +145,7 @@ This amends the OI-0009 web-frontend choice for customers. It does not supersede
 ## Dependencies
 
 - [OI-0006](../../issues/open/OI-0006-mobile-payment-and-pci-scope.md): mobile and web payment component support and PCI scope.
-- [OI-0013](../../issues/open/OI-0013-flutter-web-authentication-and-token-storage.md): Flutter web authentication and token storage.
+- [OI-0013](../../issues/closed/OI-0013-flutter-web-authentication-and-token-storage.md): Flutter web authentication and token storage.
 - A Keycloak staff role and admin authorisation policy.
 - A later delivery plan covering:
   - the Flutter scaffold and generated client;

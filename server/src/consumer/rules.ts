@@ -2,11 +2,21 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; code: string };
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const fail = (code: string): Outcome<never> => ({ ok: false, code });
 
-const locales = ["en-AU"];
+/** The languages the app is written in, each named in itself. The first is the default. */
+export const locales = [
+  { code: "en-AU", displayName: "English (Australia)" },
+  { code: "zh-Hans", displayName: "简体中文" },
+  { code: "ar", displayName: "العربية" },
+  { code: "vi", displayName: "Tiếng Việt" },
+  { code: "es", displayName: "Español" },
+  { code: "pt-BR", displayName: "Português (Brasil)" },
+  { code: "it", displayName: "Italiano" },
+  { code: "de", displayName: "Deutsch" },
+];
 
 export const normaliseLocale = (locale: string): Outcome<string> => {
-  const match = locales.find((value) => value.toLowerCase() === locale.toLowerCase());
-  return match ? ok(match) : fail("unsupported_locale");
+  const match = locales.find(({ code }) => code.toLowerCase() === locale.toLowerCase());
+  return match ? ok(match.code) : fail("unsupported_locale");
 };
 
 export const checkNewCustomer = (locale: string, adultConfirmed: boolean): Outcome<string> =>

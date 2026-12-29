@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CustomerMessage } from "../src/booking/customer-messages.ts";
 import { bookingCancelledEmail, bookingConfirmedEmail, bookingChangeEmail, bookingFailedEmail, type Booked, customerMessageSender } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
-import { passwordCodeEmail, supportEmail, supportSender } from "../src/email/messages.ts";
+import { passwordCodeEmail, supportEmail, supportSender, twoStepOnEmail } from "../src/email/messages.ts";
 import { emailSender } from "../src/email/send.ts";
 import { deliverSupportMessages, type SupportTemplate } from "../src/support/notifications.ts";
 import { reply } from "../src/support/tickets.ts";
@@ -12,6 +12,10 @@ import { startJourney } from "./journey.ts";
 
 const errors = vi.spyOn(console, "error").mockImplementation(() => {});
 const site = "https://api.example.com";
+
+it("words the two-step notice for customers as well as staff", () => {
+  expect(renderText(twoStepOnEmail("sam@example.co"))).not.toMatch(/staff|team/i);
+});
 
 describe("the email sender", () => {
   const sender = (send: (message: any) => Promise<{ messageId: string }>) => emailSender({ send } as unknown as SendEmail);

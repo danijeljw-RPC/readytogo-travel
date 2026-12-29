@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "rtgt-app",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-28",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "app.readytogo.travel", "custom_domain": true }],
+  "observability": { "enabled": true },
+  // Everything but these two paths is a file made by `frk build web`. Unknown addresses open the app, which has its own pages.
+  "assets": {
+    "directory": "../build/web",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/fallback-fonts/*"]
+  },
+  // The API's private way in for this app.
+  "services": [{ "binding": "API", "service": "rtgt-api", "entrypoint": "CustomerApp" }]
+}

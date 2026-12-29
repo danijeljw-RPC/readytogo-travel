@@ -1,0 +1,41 @@
+name: rtgt_app
+description: The Ready To Go Travel customer app.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+  go_router: ^18.2.1
+  http: ^1.7.0
+  intl: ^0.20.3
+  material_ui: ^1.14.0
+  qr_flutter: ^4.1.0
+  shared_preferences: ^2.5.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  generate: true
+  assets:
+    - assets/brand-mark.png
+    - assets/scenes/
+  fonts:
+    - family: Gabarito
+      fonts:
+        - asset: assets/fonts/gabarito/Gabarito.ttf
+    # Arabic and Vietnamese, whose letters Gabarito lacks.
+    - family: Baloo Bhaijaan 2
+      fonts:
+        - asset: assets/fonts/baloo/BalooBhaijaan2.ttf

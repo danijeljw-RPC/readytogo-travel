@@ -5,7 +5,7 @@ import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
-import { checkNewCustomer, checkTraveller, checkTrip, normaliseLocale, type Outcome } from "./rules.ts";
+import { checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
 
 const customerColumns = `id, status, preferred_locale as "preferredLocale", display_currency as "displayCurrency",
   adult_confirmed_at as "adultConfirmedAt"`;
@@ -45,7 +45,7 @@ const profileNotFound = () => new Problem(404, "profile_not_found", "Profile not
 const tripNotFound = () => new Problem(404, "trip_not_found", "Trip not found");
 
 export const consumerRoutes = new Hono<AppEnv>()
-  .get("/locales", (c) => c.json([{ code: "en-AU", displayName: "English (Australia)", defaultCurrency: "AUD" }]))
+  .get("/locales", (c) => c.json(locales.map((locale) => ({ ...locale, defaultCurrency: "AUD" }))))
   .get("/privacy/sensitive-traveller-storage", (c) =>
     c.json({ enabled: false, categories: ["dateOfBirth", "identityDocuments"] }))
 

@@ -29,8 +29,8 @@ export const accountExistsEmail = (to: string): Email => ({
 
 export const twoStepOnEmail = (to: string): Email => ({
   to, subject: "Two-step sign-in is on",
-  paragraphs: ["Your staff account now asks for a code from your authenticator app each time you sign in.",
-    "If this was not you, reset your password now and tell another member of the team."],
+  paragraphs: ["Your account now asks for a code from your authenticator app each time you sign in.",
+    "If this was not you, reset your password now and reply to this email."],
 });
 export const backupCodeUsedEmail = (to: string): Email => ({
   to, subject: "A backup code was used",

@@ -1,0 +1,210 @@
+import 'dart:async';
+
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'l10n/app_localizations.dart';
+import 'screens/account.dart';
+import 'screens/register.dart';
+import 'screens/reset_password.dart';
+import 'screens/sign_in.dart';
+import 'screens/travellers.dart';
+import 'screens/trips.dart';
+import 'session.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+class RtgtApp extends StatefulWidget {
+  const RtgtApp({super.key, required this.session, this.initialLocation});
+
+  final Session session;
+  final String? initialLocation;
+
+  @override
+  State<RtgtApp> createState() => _RtgtAppState();
+}
+
+class _RtgtAppState extends State<RtgtApp> {
+  late final GoRouter _router = _createRouter(widget.session, widget.initialLocation);
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.session.start());
+  }
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SessionScope(
+        session: widget.session,
+        child: ListenableBuilder(listenable: widget.session, builder: (context, _) => MaterialApp.router(
+          onGenerateTitle: (context) => context.texts.brand,
+          debugShowCheckedModeBanner: false,
+          theme: brandTheme(widget.session.language),
+          routerConfig: _router,
+          locale: widget.session.language.locale,
+          localizationsDelegates: const [Texts.delegate, ...GlobalMaterialLocalizations.delegates],
+          supportedLocales: Texts.supportedLocales,
+        )),
+      );
+}
+
+const _entryPaths = {'/sign-in', '/register', '/confirm-email', '/reset-password'};
+
+GoRouter _createRouter(Session session, String? initialLocation) {
+  String withFrom(String path, GoRouterState state) {
+    final at = state.uri;
+    final keepsPage = at.path.length > 1 && (path == '/loading' || !_entryPaths.contains(at.path));
+    final from = at.queryParameters['from'] ?? (keepsPage ? at.toString() : null);
+    return from == null ? path : Uri(path: path, queryParameters: {'from': from}).toString();
+  }
+
+  return GoRouter(
+    initialLocation: initialLocation,
+    refreshListenable: session,
+    redirect: (context, state) {
+      final path = state.uri.path;
+      switch (session.status) {
+        case SessionStatus.loading || SessionStatus.unavailable:
+          return path == '/loading' ? null : withFrom('/loading', state);
+        case SessionStatus.signedOut:
+          if (path == '/confirm-email' && state.extra is! NewAccount) return '/sign-in';
+          if (path == '/register' && !session.registrationOpen) return '/sign-in';
+          if (_entryPaths.contains(path)) return null;
+          // A page asked for before the session was known, such as a link to register.
+          final from = state.uri.queryParameters['from'];
+          if (path == '/loading' && _entryPaths.contains(Uri.tryParse(from ?? '')?.path)) return from;
+          return session.hasSignedOut ? '/sign-in' : withFrom('/sign-in', state);
+        case SessionStatus.needsProfile:
+          return path == '/welcome' ? null : withFrom('/welcome', state);
+        case SessionStatus.signedIn:
+          if (!_entryPaths.contains(path) && !const {'/', '/loading', '/welcome'}.contains(path)) return null;
+          final from = Uri.tryParse(state.uri.queryParameters['from'] ?? '');
+          // Only ever a page of this app.
+          final isOurs = from != null && !from.hasScheme && !from.hasAuthority && from.path.startsWith('/') &&
+              !_entryPaths.contains(from.path) && !const {'/', '/loading', '/welcome'}.contains(from.path);
+          return isOurs ? from.toString() : '/trips';
+      }
+    },
+    errorBuilder: (context, state) => Scaffold(
+      body: Center(
+        child: EmptyScene(scene: 'error', message: context.texts.pageNotFound,
+            action: SunButton(label: context.texts.goToTrips, onPressed: () => context.go('/trips'))),
+      ),
+    ),
+    routes: [
+      GoRoute(path: '/', builder: (_, _) => const LoadingPage()),
+      GoRoute(path: '/loading', builder: (_, _) => const LoadingPage()),
+      GoRoute(path: '/sign-in', builder: (_, state) => SignInPage(passwordChanged: state.uri.queryParameters.containsKey('changed'))),
+      GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
+      GoRoute(path: '/confirm-email', builder: (_, state) => ConfirmEmailPage(account: state.extra! as NewAccount)),
+      GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordPage()),
+      GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
+      ShellRoute(
+        builder: (context, state, child) => AppFrame(path: state.uri.path, child: child),
+        routes: [
+          for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage())])
+            GoRoute(path: path, pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
+          GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(TripPage(key: state.pageKey, id: state.pathParameters['id']!)))),
+        ],
+      ),
+    ],
+  );
+}
+
+class LoadingPage extends StatelessWidget {
+  const LoadingPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final session = context.session;
+    return Scaffold(
+      body: Center(
+        child: session.status == SessionStatus.unavailable
+            ? EmptyScene(scene: 'error', message: context.texts.errorOffline,
+                action: SunButton(label: context.texts.retry, onPressed: session.start))
+            : const CircularProgressIndicator(),
+      ),
+    );
+  }
+}
+
+/// A signed-in page: centred, and scrolling by itself.
+class PageBody extends StatelessWidget {
+  const PageBody(this.child, {super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: context.isWide ? 32 : 18, vertical: context.isWide ? 40 : 24),
+        child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1120), child: SizedBox(width: double.infinity, child: child))),
+      );
+}
+
+/// The header, and the way around: links along the top, or a bar at the bottom of a phone.
+class AppFrame extends StatelessWidget {
+  const AppFrame({super.key, required this.path, required this.child});
+
+  final String path;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final places = [
+      ('/trips', texts.trips, Icons.luggage_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
+      ('/account', texts.account, Icons.person_outline),
+    ];
+    final selected = places.indexWhere((place) => path.startsWith(place.$1));
+    return Scaffold(
+      body: Column(children: [
+        Container(
+          decoration: const BoxDecoration(color: Brand.white, border: Border(bottom: Brand.border)),
+          padding: EdgeInsets.fromLTRB(context.isWide ? 32 : 18, 12 + MediaQuery.paddingOf(context).top, context.isWide ? 32 : 18, 12),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120, minHeight: 48),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                const Flexible(child: BrandName()),
+                if (context.isWide)
+                  Row(children: [
+                    for (final (index, (path, label, _)) in places.indexed)
+                      Semantics(
+                        selected: index == selected,
+                        child: TextButton(
+                          onPressed: () => context.go(path),
+                          style: TextButton.styleFrom(foregroundColor: Brand.ink, padding: const EdgeInsets.symmetric(horizontal: 16)),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            decoration: BoxDecoration(
+                              border: Border(bottom: BorderSide(color: index == selected ? Brand.sunShade : Colors.transparent, width: 4))),
+                            child: Text(label),
+                          ),
+                        ),
+                      ),
+                  ]),
+              ]),
+            ),
+          ),
+        ),
+        Expanded(child: child),
+      ]),
+      bottomNavigationBar: context.isWide
+          ? null
+          : DecoratedBox(
+              decoration: const BoxDecoration(border: Border(top: Brand.border)),
+              child: NavigationBar(
+                height: 68, selectedIndex: selected < 0 ? 0 : selected, onDestinationSelected: (index) => context.go(places[index].$1),
+                destinations: [for (final (_, label, icon) in places) NavigationDestination(icon: Icon(icon), label: label)],
+              ),
+            ),
+    );
+  }
+}

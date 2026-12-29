@@ -2,7 +2,7 @@
 
 # Cloudflare Deployment
 
-The `rtgt-api` Worker in `server/` serves the API and payment page at `api.readytogo.travel` and the staff site at `admin.readytogo.travel`. See [ADR-0014](../adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md).
+The `rtgt-api` Worker in `server/` serves the API and payment page at `api.readytogo.travel` and the staff site at `admin.readytogo.travel`. The `rtgt-app` Worker in `apps/rtgt_app/cloudflare/` serves the customer app at `app.readytogo.travel`, and is not deployed yet. See [ADR-0014](../adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md).
 
 ## Deploy
 
@@ -15,6 +15,27 @@ npm test            # needs PostgreSQL 18, see server/test/database.ts
 npm run migrate     # uses PLANETSCALE_DATABASE_URL from deploy/local/.env
 npm run deploy
 ```
+
+## Customer app
+
+The app needs `rtgt-api` deployed first, because it passes `/api/*` to it. Build with [`frk`](https://pub.dev/packages/flutter_release_kit) from `apps/rtgt_app/`, then deploy:
+
+```bash
+frk build web --prod --no-bump
+cd cloudflare
+npm ci
+npm run deploy      # the first deploy also creates the DNS record and certificate
+```
+
+`REGISTRATION_OPEN` in `server/wrangler.jsonc` decides whether customers can register. `apps/rtgt_app/web/_headers` holds the security headers.
+
+## Run it on your computer
+
+```bash
+deploy/local/start.sh
+```
+
+This starts a database in Docker, the API and the customer app, and prints the app's address. Registration is open, and emailed codes show in the terminal. It never uses the live database. For HTTPS, including on your phone, turn on Tailscale and add `--tailscale`. Safari needs this, because it refuses secure cookies on `http://localhost`.
 
 ## Secrets
 
@@ -31,7 +52,7 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 
 ## Accounts
 
-Public sign-up is closed. Create an account with:
+Public sign-up is closed on the live site. Create an account with:
 
 ```bash
 RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer]

@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/repasscloud/flutter-release-kit/main/schema/release.schema.json
+# Read by frk (Flutter Release Kit): https://github.com/repasscloud/flutter-release-kit
+app: rtgt-app
+branch: main
+changelog: optional
+checks: [analyze, test]
+targets: [web]
+
+web:
+  # --csp and --no-web-resources-cdn let the site refuse every script and file that is not its own.
+  build_args: [--wasm, --csp, --no-web-resources-cdn]
+
+dev:
+  web:
+    # `frk run` takes these too, and `flutter run` has no --csp or CDN options.
+    args: [--wasm]

@@ -14,8 +14,9 @@ describe("consumer rules", () => {
   it("requires an adult purchaser", () => {
     expect(checkNewCustomer("en-AU", false)).toEqual({ ok: false, code: "adult_confirmation_required" });
   });
-  it("supports only the launch locale, in any case", () => {
+  it("supports only the languages the app is written in, in any case", () => {
     expect(checkNewCustomer("fr-FR", true)).toEqual({ ok: false, code: "unsupported_locale" });
+    expect(checkNewCustomer("ZH-hans", true)).toEqual({ ok: true, value: "zh-Hans" });
     expect(checkNewCustomer("EN-au", true)).toEqual({ ok: true, value: "en-AU" });
   });
   it("rejects trips that end before they start, or have bad names", () => {
@@ -49,7 +50,16 @@ describe("consumer API", () => {
 
   it("shows public catalogues without sign-in", async () => {
     const client = testClient(database.db);
-    expect((await client.send("GET", "/locales")).body).toEqual([{ code: "en-AU", displayName: "English (Australia)", defaultCurrency: "AUD" }]);
+    expect((await client.send("GET", "/locales")).body).toEqual([
+      { code: "en-AU", displayName: "English (Australia)", defaultCurrency: "AUD" },
+      { code: "zh-Hans", displayName: "简体中文", defaultCurrency: "AUD" },
+      { code: "ar", displayName: "العربية", defaultCurrency: "AUD" },
+      { code: "vi", displayName: "Tiếng Việt", defaultCurrency: "AUD" },
+      { code: "es", displayName: "Español", defaultCurrency: "AUD" },
+      { code: "pt-BR", displayName: "Português (Brasil)", defaultCurrency: "AUD" },
+      { code: "it", displayName: "Italiano", defaultCurrency: "AUD" },
+      { code: "de", displayName: "Deutsch", defaultCurrency: "AUD" },
+    ]);
     expect((await client.send("GET", "/privacy/sensitive-traveller-storage")).body)
       .toEqual({ enabled: false, categories: ["dateOfBirth", "identityDocuments"] });
   });
@@ -68,6 +78,13 @@ describe("consumer API", () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe("unsupported_locale");
     expect(response.body.correlationId).toBeTruthy();
+  });
+
+  it("changes an existing customer's language", async () => {
+    const client = as("polyglot");
+    await client.send("PUT", "/me", profile);
+    expect((await client.send("PUT", "/me", { preferredLocale: "ar", adultConfirmed: true })).status).toBe(200);
+    expect((await client.send("GET", "/me")).body.preferredLocale).toBe("ar");
   });
 
   it("hides a trip from other customers", async () => {
