@@ -13,7 +13,7 @@ The client direction is accepted in [ADR-0011](../adr/accepted/ADR-0011-flutter-
 | Surface | Technology | Audience | Hosting |
 | --- | --- | --- | --- |
 | Customer app | Flutter, one codebase for web, iOS and Android | Customers and guests | Flutter web at `app.readytogo.travel`; App Store and Google Play |
-| Marketing and corporate pages | Static HTML | Public and search engines | Cloudflare (`wwwroot/`): the `readytogo.travel` landing page and the `readytogotravel.co` corporate site ([ADR-0013](../adr/accepted/ADR-0013-public-domain-allocation.md)) |
+| Marketing and corporate pages | Static HTML | Public and search engines | Cloudflare: the `readytogo.travel` landing page (`wwwroot/`) and the `readytogotravel.co` corporate site ([its own repository](https://github.com/danijeljw-RPC/readytogotravel-co), [ADR-0015](../adr/accepted/ADR-0015-corporate-site-repository.md)) |
 | Admin and back office | Server-rendered pages in the TypeScript Worker | Staff accounts with a staff role | `admin.readytogo.travel` |
 
 The platform API is the supplier-neutral application boundary for every surface.

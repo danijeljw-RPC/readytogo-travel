@@ -38,7 +38,7 @@ export default {
         return json({ message: "Enter a valid email address." }, 400);
       }
 
-      if (!["corporate", "app"].includes(site)) {
+      if (site !== "app") {
         return json({ message: "Invalid site." }, 400);
       }
 

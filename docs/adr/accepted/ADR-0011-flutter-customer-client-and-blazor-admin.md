@@ -35,7 +35,7 @@ Accepted on 2026-12-01.
 
 [ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces decisions 3 and 4 where they name .NET, Blazor and Keycloak, and the Keycloak part of decision 6. The Flutter customer app is unchanged.
 
-Decision 5 (payments) is replaced by [ADR-0012](ADR-0012-hosted-payment-page-and-client-return.md). The domain allocation in the context and decisions 1 and 2 is replaced by [ADR-0013](ADR-0013-public-domain-allocation.md): the customer app moves to `app.readytogo.travel` and the corporate site to `readytogotravel.co`. The rest of this ADR is unchanged.
+Decision 5 (payments) is replaced by [ADR-0012](ADR-0012-hosted-payment-page-and-client-return.md). The domain allocation in the context and decisions 1 and 2 is replaced by [ADR-0013](ADR-0013-public-domain-allocation.md): the customer app moves to `app.readytogo.travel` and the corporate site to `readytogotravel.co`. [ADR-0015](ADR-0015-corporate-site-repository.md) moves the corporate site out of `wwwroot/` into its own repository. The rest of this ADR is unchanged.
 
 ### Implementation notes (2026-12-28)
 

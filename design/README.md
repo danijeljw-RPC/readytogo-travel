@@ -1,6 +1,6 @@
 # Ready To Go Travel design kit
 
-The drawings, icons and tokens shared by the websites, the app and the admin portal.
+The drawings, icons and tokens shared by the website, the app and the admin portal.
 
 | Path | Contents |
 | --- | --- |
@@ -50,12 +50,12 @@ All scenes except the hero are 800 × 600.
 
 - Colour and shape are SVG attributes. The `<style>` block in each scene holds only movement, so renderers without CSS show a complete still.
 - Movement runs only when the viewer has not asked for reduced motion.
-- Load a scene as `hero.svg#still` to hold it still. The websites use this for their "Stop animations" button.
+- Load a scene as `hero.svg#still` to hold it still. The website uses this for their "Stop animations" button.
 - Main parts have ids (`traveller`, `traveller-head`, `suitcase`, `cat`, `paper-plane`). Ids repeat between scenes, so load scenes as images; if you inline more than one on a page, rename the ids first.
 
 ## Changing something
 
-Edit the file here, then copy it into each site that uses it (`wwwroot/*/public/assets/`). Re-export a PNG with:
+Edit the file here, then copy it into the website if it uses it (`wwwroot/readytogo.travel/public/assets/`). Re-export a PNG with:
 
 ```bash
 rsvg-convert -z 2 illustrations/trip.svg -o illustrations/png/trip@2x.png
@@ -63,4 +63,4 @@ rsvg-convert -z 2 illustrations/trip.svg -o illustrations/png/trip@2x.png
 
 ## Type
 
-Gabarito, weights 400 to 900, under the SIL Open Font License. The font and its licence are in each site's `public/assets/fonts/`.
+Gabarito, weights 400 to 900, under the SIL Open Font License. The font and its licence are in the website's `public/assets/fonts/`.

@@ -77,3 +77,4 @@ The database is `rtgt-prod` on PlanetScale, in AWS Sydney (`ap-southeast-2`). To
 2. Turn the cache off: `npx wrangler hyperdrive update ID --caching-disabled true`.
 3. Set `PLANETSCALE_DATABASE_URL` to a migrations role on the new database, and run `npm run migrate`.
 4. Change `placement` in `server/wrangler.jsonc` to its region, and deploy.
+5. Move the corporate site's `corporate` schema and `corporate_site` role too, and update its `rtgt-corporate` Hyperdrive connection. See [its repository](https://github.com/danijeljw-RPC/readytogotravel-co).

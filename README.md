@@ -23,7 +23,7 @@ Only sandbox supplier keys are accepted. Live booking, payment and retention swe
 ## Repository Layout
 
 - [`server/`](server/) — the API, payment page, staff site, background jobs and database migrations.
-- [`wwwroot/`](wwwroot/) — static websites for `readytogo.travel` and `readytogotravel.co`, served by Cloudflare Workers ([ADR-0013](docs/adr/accepted/ADR-0013-public-domain-allocation.md)).
+- [`wwwroot/`](wwwroot/) — the static `readytogo.travel` website, served by a Cloudflare Worker. The corporate site, `readytogotravel.co`, is in [its own repository](https://github.com/danijeljw-RPC/readytogotravel-co) ([ADR-0015](docs/adr/accepted/ADR-0015-corporate-site-repository.md)).
 - [`design/`](design/) — shared drawings, icons and colours.
 - [`deploy/local/`](deploy/local/) — settings and the script that tests a booking journey.
 - [`docs/`](docs/README.md) — product, architecture, decision and planning documentation.

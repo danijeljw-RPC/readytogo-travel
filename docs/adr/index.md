@@ -7,7 +7,7 @@
 | Status | Count |
 | --- | ---: |
 | Proposed | 0 |
-| Accepted | 14 |
+| Accepted | 15 |
 | Rejected | 0 |
 | Superseded | 0 |
 
@@ -33,6 +33,7 @@ None.
 | [ADR-0012](accepted/ADR-0012-hosted-payment-page-and-client-return.md) | Hosted Payment Page and Client Return | Product, Architecture |
 | [ADR-0013](accepted/ADR-0013-public-domain-allocation.md) | Public Domain Allocation | Product, Architecture |
 | [ADR-0014](accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md) | TypeScript Backend on Cloudflare Workers | Product, Architecture |
+| [ADR-0015](accepted/ADR-0015-corporate-site-repository.md) | Corporate Site in Its Own Repository | Product, Architecture |
 
 ## Rejected
 
