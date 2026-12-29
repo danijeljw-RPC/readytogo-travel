@@ -8,17 +8,23 @@ const latePaymentMs = 15 * minute;
 const detailRetentionMs = 24 * 60 * minute;
 
 /**
- * Finishes bookings for customers who paid but closed the page before returning, and erases
- * supplier offers, personal details and kept responses once they are no longer needed. Safe to run at any time.
+ * Finishes bookings for customers who paid but closed the page before returning, or whose booking the
+ * supplier made but the checkout never recorded. Then erases supplier offers, personal details and kept responses once they are no longer needed. Safe to run at any time.
  */
 export async function sweepCheckouts(services: BookingServices): Promise<void> {
   const { db } = services;
   const now = services.now().getTime();
   const waiting = await db.query<{ checkout_id: string; payment_reference: string }>(
-    `select checkout_id, payment_reference from booking.supplier_prebooks
-      where status = 'AwaitingPayment' and protected_details is not null and created_at <= $1 and expires_at >= $2
-      order by expires_at limit 50`,
-    [new Date(now - returnGraceMs), new Date(now - latePaymentMs)]);
+    `update booking.supplier_prebooks set last_checked_at = $3 where id in (
+       select p.id from booking.supplier_prebooks p
+        where p.created_at <= $1 and (
+          (p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at >= $2)
+          or (p.status = 'Booked' and exists (
+            select 1 from booking.component_bookings c
+             where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null)))
+        order by p.last_checked_at nulls first, p.expires_at limit 50)
+     returning checkout_id, payment_reference`,
+    [new Date(now - returnGraceMs), new Date(now - latePaymentMs), new Date(now)]);
   for (const { checkout_id: checkoutId, payment_reference: reference } of waiting) {
     try {
       await completePayment(services, checkoutId, reference, "recovery-sweep");

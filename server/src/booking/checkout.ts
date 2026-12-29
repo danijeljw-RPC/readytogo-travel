@@ -281,7 +281,11 @@ export function recordBooking(checkout: Checkout, componentId: string, report: B
   const any = (status: ComponentStatus) => checkout.components.some((item) => item.status === status);
   const all = (status: ComponentStatus) => checkout.components.every((item) => item.status === status);
   if (any("Failed") && payment && isPaid(payment)) {
-    for (const item of checkout.components) if (item.status === "Failed") move(item, "RefundRequired", now);
+    for (const item of checkout.components) {
+      if (item.status !== "Failed") continue;
+      move(item, "RefundRequired", now);
+      addRecoveryCase(checkout, item.id, "refund_required", now);
+    }
     move(payment, "RefundRequired", now);
     move(checkout, "RequiresSupport", now);
   } else if (any("RequiresSupport") || (any("Confirmed") && any("Failed"))) {
@@ -314,17 +318,23 @@ export function recordCancellation(checkout: Checkout, component: Component, now
 /** Opens a problem case for staff, once per reason. A confirmed booking stays confirmed. */
 export function openRecoveryCase(checkout: Checkout, componentBookingId: string | null, reason: string, now: Date): void {
   if (checkout.status === "Completed" || checkout.status === "Expired") return;
-  if (checkout.recoveryCases.some((item) => item.componentBookingId === componentBookingId && item.reason === reason)) return;
-  checkout.recoveryCases.push({
-    id: uuidv7(now), componentBookingId, reason, createdAt: now.toISOString(),
-    dedupeKey: componentBookingId?.replaceAll("-", "") ?? "payment",
-  });
+  if (!addRecoveryCase(checkout, componentBookingId, reason, now)) return;
   const component = checkout.components.find((item) => item.id === componentBookingId);
   if (component && component.status !== "Confirmed") {
     component.failureCode = reason;
     move(component, "RequiresSupport", now);
   }
   move(checkout, "RequiresSupport", now);
+}
+
+/** Returns false when staff already have this case. */
+function addRecoveryCase(checkout: Checkout, componentBookingId: string | null, reason: string, now: Date): boolean {
+  if (checkout.recoveryCases.some((item) => item.componentBookingId === componentBookingId && item.reason === reason)) return false;
+  checkout.recoveryCases.push({
+    id: uuidv7(now), componentBookingId, reason, createdAt: now.toISOString(),
+    dedupeKey: componentBookingId?.replaceAll("-", "") ?? "payment",
+  });
+  return true;
 }
 
 function move<S>(item: { status: S; updatedAt: string }, status: S, now: Date): void {

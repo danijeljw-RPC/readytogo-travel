@@ -136,6 +136,8 @@ describe("paying and booking", () => {
       status: "RequiresSupport", payments: [{ status: "RefundRequired" }],
       components: [{ status: "RefundRequired", failureCode: "supplier_declined_booking" }],
     });
+    const cases = (await app.everyone.as("staff", ["support-agent"]).send("GET", "/staff/problem-cases")).body;
+    expect(cases).toContainEqual(expect.objectContaining({ checkoutId: checkout.id, reason: "refund_required" }));
     expect((await prebookOf(checkout.id))!.protected_details).toBeNull();
   });
 
@@ -146,6 +148,40 @@ describe("paying and booking", () => {
     await sweepCheckouts(app.services);
     expect(app.supplier.count(bookHotel)).toBe(0);
     app.advance(4);
+    await sweepCheckouts(app.services);
+    expect((await app.get(checkout)).status).toBe("Completed");
+  });
+
+  it("finishes a booking the supplier made but the checkout never recorded", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    await database.db.run(`create function booking.stop() returns trigger language plpgsql as $$ begin raise exception 'stopped'; end $$`);
+    await database.db.run("create trigger stop before insert on booking.reconciliation_work for each row execute function booking.stop()");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await app.everyone.send("POST", `${page}/complete`)).status).toBe(500);
+    } finally {
+      errors.mockRestore();
+      await database.db.run("drop function booking.stop() cascade");
+    }
+    expect((await app.get(checkout)).status).toBe("BookingPending");
+    app.advance(90);
+    await sweepCheckouts(app.services);
+    expect(await app.get(checkout)).toMatchObject({ status: "Completed", components: [{ status: "Confirmed" }], payments: [{ status: "Captured" }] });
+    expect(app.supplier.count(bookHotel)).toBe(1);
+  });
+
+  it("reaches a paid checkout behind many unpaid ones", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    await app.openPayment(checkout);
+    await database.db.run(`insert into booking.supplier_prebooks
+      select (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'checkout_id', gen_random_uuid(), 'operation_key', 'old-' || n,
+        'payment_reference', 'old-' || n, 'browser_token_hash', 'old-' || n, 'expires_at', p.expires_at - interval '1 minute'))).*
+      from booking.supplier_prebooks p, generate_series(1, 50) n`);
+    app.advance(4);
+    await sweepCheckouts(app.services);
     await sweepCheckouts(app.services);
     expect((await app.get(checkout)).status).toBe("Completed");
   });
