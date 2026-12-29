@@ -343,6 +343,31 @@ describe("emails about a booking", () => {
       expect(booking.subjects()).toEqual(["Your flight is coming up"]);
     });
 
+    it("moves with the flight even after a failed attempt, and otherwise keeps trying", async () => {
+      const booking = await confirmed();
+      const fail = () => {
+        booking.app.advance(1 / 60);
+        return deliverCustomerMessages({ ...booking.app.services, sendCustomerMessage: async () => ({ sent: false, retryable: true, errorCode: "x" }) });
+      };
+      const waiting = () => database.db.one<{ attempts: number; not_before: Date }>(
+        "select attempts, not_before from booking.notification_outbox where template = 'booking-reminder-v1'");
+      minutesUntil(booking, "2027-02-09T08:10:00+11:00");
+      await fail();
+      const retry = await waiting();
+      expect(retry!.attempts).toBe(1);
+      await booking.check();
+      expect(await waiting()).toEqual(retry);
+
+      booking.app.supplier.reply(getOrder, order({}, "2027-03-14T08:10:00"));
+      await booking.check();
+      booking.app.advance(60);
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your flight has changed"]);
+      minutesUntil(booking, "2027-03-12T08:10:00+11:00");
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your flight has changed", "Your flight is coming up"]);
+    });
+
     it("says nothing about a cancelled booking, one made at the last minute, or one that has left", async () => {
       const cancelled = await confirmed();
       quote(cancelled);

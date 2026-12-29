@@ -104,8 +104,10 @@ export async function scheduleReminder(db: Db, now: Date, checkout: Checkout, co
   if (!start) return;
   const dueAt = notBefore("Informational", timeZone, new Date(start.getTime() - reminderLeadMs));
   const isMoved = await db.run(
-    `update ${table} set not_before = $2
-      where component_booking_id = $1 and template = 'booking-reminder-v1' and status = 'Pending' and attempts = 0`, [componentId, dueAt]);
+    // One that is due and could not be sent keeps its own time for trying again, unless the trip has moved later.
+    `update ${table} set not_before = $2, attempts = 0
+      where component_booking_id = $1 and template = 'booking-reminder-v1' and status = 'Pending' and (attempts = 0 or $2::timestamptz > $3::timestamptz)`,
+    [componentId, dueAt, now]);
   if (!isMoved && dueAt > now) await enqueue(db, now, { ...about(checkout, componentId), template: "booking-reminder-v1", dueAt });
 }
 
