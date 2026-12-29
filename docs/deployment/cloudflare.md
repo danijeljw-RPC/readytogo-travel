@@ -47,4 +47,9 @@ RTGT_API=https://api.readytogo.travel deploy/local/journey.sh cancel CHECKOUT_ID
 
 ## Moving the database
 
-Run the migrations on the new database, point the `rtgt` Hyperdrive configuration at it, change `placement` in `server/wrangler.jsonc` to its region, and deploy.
+The database is `rtgt-prod` on PlanetScale, in AWS Sydney (`ap-southeast-2`). To move it again:
+
+1. Connect the new database in the Cloudflare dashboard, and put the new Hyperdrive ID in `server/wrangler.jsonc`.
+2. Turn the cache off: `npx wrangler hyperdrive update ID --caching-disabled true`.
+3. Set `PLANETSCALE_DATABASE_URL` to a migrations role on the new database, and run `npm run migrate`.
+4. Change `placement` in `server/wrangler.jsonc` to its region, and deploy.

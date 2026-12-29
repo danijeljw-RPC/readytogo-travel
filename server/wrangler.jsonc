@@ -10,10 +10,10 @@
     { "pattern": "api.readytogo.travel", "custom_domain": true },
     { "pattern": "admin.readytogo.travel", "custom_domain": true }
   ],
-  // Next to the database. Change this with the database when it moves to Sydney.
-  "placement": { "region": "aws:us-east-1" },
+  // Next to the database.
+  "placement": { "region": "aws:ap-southeast-2" },
   "observability": { "enabled": true, "traces": { "enabled": true } },
-  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "277901ee742f474a980c2091e7644108" }],
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "775ffe0ef966419cb5b35a04233f01d4" }],
   "assets": { "directory": "./public" },
   "triggers": { "crons": ["* * * * *", "17 15 * * *"] },
   // Deleting old records starts once the retention schedule has its legal approval.
