@@ -37,6 +37,7 @@ export const testServices = (db: Db): Services => ({
   payments: testPayments,
   support: { linkKey: "test-only-link-key", send: null },
   sendCustomerMessage: null,
+  sendAlert: null,
   webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null },
 });
 

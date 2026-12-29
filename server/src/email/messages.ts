@@ -1,5 +1,7 @@
+import { words } from "../admin/layout.ts";
+import type { SendStaffAlert, StaffAlert } from "../support/alerts.ts";
 import type { SendSupportMessage, SupportMessage } from "../support/notifications.ts";
-import type { Email } from "./layout.ts";
+import { contact, type Email } from "./layout.ts";
 import type { SendAnEmail } from "./send.ts";
 
 export const codeMinutes = 10;
@@ -16,6 +18,13 @@ export const passwordChangedEmail = (to: string): Email => ({
   to, subject: "Your password was changed",
   paragraphs: ["The password for your Ready To Go Travel account was changed, and every device was signed out.",
     "If this was not you, reset your password now."],
+});
+
+export const accountExistsEmail = (to: string): Email => ({
+  to, subject: "You already have an account",
+  paragraphs: ["Someone tried to sign up to Ready To Go Travel with this email address, which already has an account.",
+    "If it was you, sign in with your password, or reset it if you have forgotten it."],
+  closing: ["If it was not you, ignore this email. Nothing has changed."],
 });
 
 export const twoStepOnEmail = (to: string): Email => ({
@@ -52,4 +61,26 @@ export function supportEmail({ recipientEmail, template, payload }: SupportMessa
         closing: ["Anyone with the link can read and answer your request, and it works for 30 days."] };
   }
 }
+const total = (items: { count: number }[]) => items.reduce((sum, { count }) => sum + count, 0);
+const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
+const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);
+/** Says what is new for staff, never who it is about. */
+export function staffAlertEmail({ requests, problems }: StaffAlert, staffUrl: string): Email {
+  const [requestCount, problemCount] = [total(requests), total(problems)];
+  const subject = [
+    ...(requestCount > 0 ? [newOf(requestCount, "support request")] : []), ...(problemCount > 0 ? [newOf(problemCount, "problem case")] : []),
+  ].join(" and ");
+  const path = problemCount === 0 ? "/staff/support" : requestCount === 0 ? "/staff/problem-cases" : "/";
+  return {
+    to: contact, subject, paragraphs: [],
+    facts: [
+      ...(requestCount > 0 ? [{ label: "Support requests",
+        value: requests.map(({ category, isUrgent, count }) => counted(`${words(category)}${isUrgent ? " (urgent)" : ""}`, count)) }] : []),
+      ...(problemCount > 0 ? [{ label: "Problem cases", value: problems.map(({ reason, count }) => counted(words(reason), count)) }] : []),
+    ],
+    button: { label: "Open the staff site", url: staffUrl + path },
+  };
+}
+export const alertSender = (send: SendAnEmail, staffUrl: string): SendStaffAlert => (alert) => send(staffAlertEmail(alert, staffUrl));
+
 export const supportSender = (send: SendAnEmail, siteUrl: string): SendSupportMessage => (message) => send(supportEmail(message, siteUrl));

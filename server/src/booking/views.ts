@@ -1,7 +1,8 @@
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
-import { type Checkout, currentRevision } from "./checkout.ts";
+import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
+import { refundResponse } from "./contracts.ts";
 import { loadCheckout, loadCheckouts } from "./store.ts";
 
 // Read-only views of bookings, for the customer's history and for support staff.
@@ -69,11 +70,12 @@ export async function getBooking(db: Db, checkoutId: string) {
       detail: revision.components.find((item) => item.offerId === component.offerId)?.productDetail ?? "",
       status: component.status, supplier: parseBinding(component.providerBinding)?.provider ?? "",
       supplierReference: component.providerBookingReference, failureCode: component.failureCode, lastCheckedAt: component.lastReconciledAt,
+      refund: refundResponse(refundOf(checkout, component.id)),
       changes: versions.filter((version) => version.component_booking_id === component.id).reverse()
         .map((version) => ({ version: version.version_number, observedAt: version.observed_at, source: version.source, severity: version.severity })),
     })),
     payments: checkout.payments.map((payment) => ({
-      amount: payment.amount, currency: payment.currency, status: payment.status, paymentReference: payment.providerPaymentReference,
+      amount: payment.amount, currency: payment.currency, ...refundedPayment(checkout, payment), paymentReference: payment.providerPaymentReference,
       failureCode: payment.failureCode, createdAt: payment.createdAt,
     })),
     problemCases,

@@ -2,6 +2,7 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
+import { oweRefunds } from "./refunds.ts";
 
 /** Someone else changed the checkout after it was read. Read it again before deciding anything. */
 export class StaleCheckout extends Error {}
@@ -41,7 +42,9 @@ const loadSql = `
     'payments', ${rows("id provider providerPaymentReference amount currency status providerReturnReference failureCode createdAt updatedAt",
       "booking.payment_attempts", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'recoveryCases', ${rows("id componentBookingId dedupeKey reason createdAt",
-      "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id)
+      "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id),
+    'refunds', ${rows("id componentBookingId amount fee currency isEstimate createdAt paidAmount paidBy paidAt",
+      "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id)
   )::text as checkout
   from booking.checkout_sessions s`;
 
@@ -93,6 +96,9 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "payment_attempts", owned(checkout.payments), "id",
       ["status", "provider_return_reference", "failure_code", "updated_at"]);
     await upsert(tx, "booking_recovery_cases", owned(checkout.recoveryCases));
+    if (last) await oweRefunds(tx, checkout, last.statuses);
+    await upsert(tx, "refunds", owned(checkout.refunds), "id",
+      ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
     if (last) await enqueueProgress(tx, checkout, last.statuses);
   });
   remember(checkout);

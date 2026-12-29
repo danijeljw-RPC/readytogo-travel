@@ -7,7 +7,7 @@ export const categories = [
   "General", "TravelWithin24Hours", "PaymentBookingMismatch", "SupplierCancellationOrRelocation", "TravellerSafety", "AccountOrOther",
 ] as const;
 export type Category = (typeof categories)[number];
-const isUrgent = (category: Category) => category !== "General" && category !== "AccountOrOther";
+export const isUrgent = (category: Category) => category !== "General" && category !== "AccountOrOther";
 
 export type Author = "Customer" | "Guest" | "Support" | "System";
 interface TicketRow {

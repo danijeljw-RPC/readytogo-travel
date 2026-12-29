@@ -165,6 +165,26 @@ export function bookingChangeEmail(to: string, booked: Booked, { flags, diff, be
   };
 }
 
+export function bookingReminderEmail(to: string, booked: Booked & { trip: Trip }): Email {
+  const { trip, travellers, product } = booked;
+  const [first] = trip.flights.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture));
+  const starts = trip.hotel ? `Your stay at ${trip.hotel.propertyName} starts on ${formatDate(trip.hotel.checkIn)}.`
+    : `Your flight leaves on ${formatDate(first!.scheduledDeparture)} at ${first!.scheduledDeparture.slice(11, 16)}.`;
+  return {
+    to, subject: `Your ${product === "Hotel" ? "stay" : "flight"} is coming up`, paragraphs: [starts],
+    facts: [...tripFacts(trip), { label: product === "Hotel" ? "Guests" : "Travellers", value: travellers }],
+    closing: [...(product === "Flight" ? [localTimes] : []), seeBooking],
+  };
+}
+
+export interface PaidRefund { amount: number; currency: string }
+export const refundPaidEmail = (to: string, booked: Booked, { amount, currency }: PaidRefund): Email => ({
+  to, subject: "Your refund has been paid",
+  paragraphs: ["We have paid your refund. Your bank may take a few days to show it."],
+  facts: [...referenceOf(booked), chosen(booked), { label: "Total paid", value: money(booked) }, { label: "Refund paid", value: displayMoney(currency, amount) }],
+  closing: [help],
+});
+
 export const accountClosedEmail = (to: string): Email => ({
   to, subject: "Your account is closed",
   paragraphs: ["Your Ready To Go Travel account is closed, as you asked.", "Closing it did not cancel any bookings."],
@@ -196,6 +216,8 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "booking-failed-v1": return bookingFailedEmail(to, booked);
     case "booking-cancelled-v1": return bookingCancelledEmail(to, booked, payload as CancellationRequest);
     case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest);
+    case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! });
+    case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange);
   }
 }

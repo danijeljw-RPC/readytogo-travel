@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { type Checkout, currentRevision } from "./checkout.ts";
+import { type Checkout, currentRevision, type Refund, refundedPayment, refundOf } from "./checkout.ts";
 import type { PaymentSession } from "./payment.ts";
 
 export const createBody = z.strictObject({
@@ -19,6 +19,13 @@ export const emptyBody = z.strictObject({});
 /** The customer sends back the quoted refund, so a changed quote is shown again, never silently applied. */
 export const cancellationBody = z.strictObject({ acceptedRefundAmount: z.number().nullish() });
 
+/** A refund without who recorded it. */
+export const refundResponse = (refund: Refund | undefined) => {
+  if (!refund) return null;
+  const { amount, fee, currency, isEstimate, createdAt, paidAmount, paidAt } = refund;
+  return { amount, fee, currency, isEstimate, createdAt, paidAmount, paidAt };
+};
+
 /** The checkout as customers see it. Supplier names, references and bindings are left out. */
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);
@@ -35,8 +42,13 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     acceptance: checkout.acceptance,
     travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel }) =>
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
-    components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({ id, product, offerId, status, failureCode })),
-    payments: checkout.payments.map(({ id, amount, currency, status, failureCode }) => ({ id, amount, currency, status, failureCode })),
+    components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
+      id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)),
+    })),
+    payments: checkout.payments.map((payment) => {
+      const { id, amount, currency, failureCode } = payment;
+      return { id, amount, currency, failureCode, ...refundedPayment(checkout, payment) };
+    }),
     paymentSession, recoveryCaseCount: checkout.recoveryCases.length,
     createdAt: checkout.createdAt, updatedAt: checkout.updatedAt, expiresAt: checkout.expiresAt, retryAfterSeconds,
   };
