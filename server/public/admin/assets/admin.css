@@ -54,6 +54,9 @@ main > * { min-width: 0; }
 .pill.good { background: #b9efd5; }
 .pill.wait { background: #ffe3a6; }
 .pill.bad { background: #ffd0d8; }
+.qr { width: min(15rem, 100%); }
+.qr svg { display: block; }
+.codes { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .5rem 1rem; padding: 0; list-style: none; font-size: 1.15rem; }
 .table { overflow-x: auto; border: var(--line) solid var(--outline); border-radius: var(--radius-m); background: var(--white); }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .8rem 1rem; text-align: left; vertical-align: top; }

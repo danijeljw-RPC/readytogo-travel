@@ -1,0 +1,10 @@
+label { display: block; margin-bottom: .3rem; font-weight: var(--weight-strong); }
+textarea { display: block; box-sizing: border-box; width: 100%; padding: .6rem .8rem; border: 2px solid var(--outline); border-radius: var(--radius-s); background: var(--white); color: var(--ink); font: inherit; resize: vertical; }
+#result { margin: 1rem 0 0; }
+#messages { display: grid; gap: .8rem; margin: 1.25rem 0; }
+article { padding: .9rem 1.1rem; border: 2px solid var(--outline); border-radius: var(--radius-s); }
+article.support { background: var(--sky-pale); }
+article p { margin: 0; overflow-wrap: anywhere; }
+article .meta { color: var(--muted); }
+article .body { white-space: pre-wrap; }
+[hidden] { display: none; }

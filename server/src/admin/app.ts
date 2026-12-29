@@ -1,7 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { findBookings, getBooking, listProblemCases } from "../booking/views.ts";
-import { type AppEnv, clientAddress, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
+import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
@@ -11,23 +11,11 @@ import { revokeGuestLink } from "../support/guest-links.ts";
 import { replaceGuestLink } from "../support/notifications.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, reply, ticketResponse } from "../support/tickets.ts";
+import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
 import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, table, time, words } from "./layout.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
-export interface StaffSignIn {
-  /** Returns the cookies that sign the person in, or null when the email or password is wrong. */
-  signIn: (email: string, password: string, headers: Headers) => Promise<string[] | null>;
-  /** Returns the cookies that sign the person out. */
-  signOut: (headers: Headers) => Promise<string[]>;
-}
-
-const field = async (c: Ctx, name: string): Promise<string> => {
-  const value = (await c.req.parseBody())[name];
-  return typeof value === "string" ? value.trim() : "";
-};
-/** Only ever a page of this site. */
-const localPath = (path: string): string => (/^\/staff\/[\w/?=%.-]*$/.test(path) ? path : "/");
 const uuidParam = (c: Ctx): string => {
   const id = c.req.param("id") ?? "";
   if (!isUuid(id)) throw requestFailed(404);
@@ -39,23 +27,12 @@ const requireAccess = (has: (c: Ctx) => boolean): MiddlewareHandler<AppEnv> => a
     const { pathname, search } = new URL(c.req.url);
     return c.redirect(c.req.method === "GET" ? `/?next=${encodeURIComponent(pathname + search)}` : "/", 303);
   }
+  if (c.get("principal")?.needsTwoStep) return c.redirect("/set-up-two-step", 303);
   if (!has(c)) return noAccess(c);
   await next();
 };
 const noAccess = (c: Ctx) => page(c, "No access", html`<h1>You don't have access to this page</h1>
 <p>Ask an administrator to add the role you need, or sign out and use another account.</p>`, 403);
-
-const signInPage = (c: Ctx, next: string, error = "", email = "", status: 200 | 401 | 429 = 200) => page(c, "Sign in", html`<div class="welcome">
-<form class="panel" method="post" action="/sign-in">
-<h1>Staff sign in</h1>
-${error ? html`<p class="notice error" role="alert">${error}</p>` : ""}
-<input type="hidden" name="next" value="${next}">
-<div><label for="email">Email</label><input id="email" name="email" type="email" value="${email}" autocomplete="username" required></div>
-<div><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
-<button class="primary" type="submit">Sign in</button>
-</form>
-<img src="/admin/assets/support.svg" alt="" width="640" height="480">
-</div>`, status);
 
 const bookingSearch = (query: string) => html`<form class="lookup" method="get" action="/staff/bookings" role="search">
 <label for="query">Supplier reference, checkout ID, booking ID or customer ID</label>
@@ -63,7 +40,8 @@ const bookingSearch = (query: string) => html`<form class="lookup" method="get" 
 </form>`;
 
 function home(c: Ctx) {
-  if (!c.get("principal")) return signInPage(c, localPath(c.req.query("next") ?? ""));
+  if (!c.get("principal")) return showSignIn(c);
+  if (c.get("principal")?.needsTwoStep) return c.redirect("/set-up-two-step", 303);
   const areas = areasFor(c);
   if (areas.length === 0) return noAccess(c);
   return page(c, "Admin", html`<h1>Admin</h1>
@@ -272,7 +250,7 @@ async function releaseHoldFromForm(c: Ctx) {
   return c.redirect("/staff/legal-holds?done=released", 303);
 }
 
-export const createAdminApp = (services: Services, { signIn, signOut }: StaffSignIn) => {
+export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   const app = new Hono<AppEnv>();
   app.use(async (c, next) => {
     c.set("correlationId", uuidv7(new Date()));
@@ -295,21 +273,7 @@ export const createAdminApp = (services: Services, { signIn, signOut }: StaffSig
   app.notFound(notFound);
 
   app.get("/", home);
-  app.post("/sign-in", async (c) => {
-    const email = await field(c, "email");
-    const next = localPath(await field(c, "next"));
-    if (!(await services.allow("SIGN_IN", clientAddress(c)))) return signInPage(c, next, "Too many attempts. Try again in a minute.", email, 429);
-    // A password may begin or end with a space.
-    const password = (await c.req.parseBody())["password"];
-    const cookies = typeof password === "string" ? await signIn(email, password, c.req.raw.headers) : null;
-    if (!cookies) return signInPage(c, next, "The email or password is wrong.", email, 401);
-    for (const cookie of cookies) c.header("set-cookie", cookie, { append: true });
-    return c.redirect(next, 303);
-  });
-  app.post("/sign-out", async (c) => {
-    for (const cookie of await signOut(c.req.raw.headers)) c.header("set-cookie", cookie, { append: true });
-    return c.redirect("/", 303);
-  });
+  addAccountPages(app, staff);
 
   const agents = new Hono<AppEnv>()
     .use(requireAccess(isAgent), limited("SUPPORT"))

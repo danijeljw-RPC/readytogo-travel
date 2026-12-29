@@ -100,12 +100,12 @@ The module and data ownership, booking history, supplier, payment and attachment
 
 - **Data location.** The database is in AWS Sydney (`ap-southeast-2`), as ADR-0010 requires. The Worker's placement setting must match its region.
 - **Platform limits.** Password checks and scheduled work need more CPU time and more Cron Triggers than the Workers Free plan allows.
-- **Sign-in is now our code to run.** Password reset, email verification and multi-factor sign-in for staff are not built yet.
+- **Sign-in is now our code to run.** Password reset, email verification and two-step staff sign-in are built on Better Auth, and we must keep that library up to date.
 
 ## Dependencies
 
 - Workers Paid on the Cloudflare account.
-- An email sender. Until one is connected, customer messages wait in the queue.
+- Cloudflare Email Service, which sends from `readytogo.travel`. Its daily limit starts low for a new account.
 - The .NET code was removed on 29 December 2026, after the new API passed the acceptance checks and the product owner agreed. It stays in Git history.
 - Production activation still requires the evidence in the [Remaining Review Register](../../decisions/review-register.md).
 

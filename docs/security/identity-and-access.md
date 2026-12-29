@@ -12,6 +12,12 @@ The platform customer record may hold its internal ID, account ID, status, profi
 
 API clients send a bearer token. The API ignores cookies, so another website cannot act for a visitor. The staff site uses a cookie that scripts cannot read, and refuses changes requested by another site. No client secret is embedded in a browser or mobile application.
 
+Only the sign-in addresses that the apps need are public. The rest of the library's own addresses answer 404, because signing in with an emailed code alone would skip the second step.
+
+## Emailed Codes
+
+A new customer confirms their email address with a code before they can sign in. A code also resets a password, which signs the account out everywhere and sends a notice. Codes have eight digits, work for 10 minutes, allow three guesses and are stored hashed. The number sent to one address is limited, and the answer never shows whether an account exists.
+
 The API derives identity from the account ID rather than the email address, which can change. A role never replaces a resource ownership check.
 
 ## Ownership
@@ -21,6 +27,10 @@ A customer accesses only their trips, travellers and bookings unless an explicit
 ## Privileged Access
 
 Support/admin access requires mandatory MFA, short sessions, explicit capabilities, masking, detailed audit and tightly controlled impersonation if impersonation is ever permitted.
+
+Every staff sign-in needs a code from an authenticator app or a backup code, and no device is remembered. Staff roles do not count, on the staff site or in the API, until the account has two-step sign-in. A password reset does not remove it, so access to someone's email is not enough.
+
+Turning it on signs out the account's other sessions. Ten wrong codes in a row lock it for 15 minutes. The first set-up needs only the password, so give new staff a password that nobody else has seen and have them sign in straight away.
 
 Capabilities should separately control reading bookings, changing state, initiating cancellations, viewing sensitive traveller data, resending documents, issuing manual credits, inspecting permitted supplier evidence, changing pricing rules and viewing audit history. High-impact actions may require approval, device/network restrictions or a separately reviewed break-glass path.
 

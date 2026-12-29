@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your request | Ready To Go Travel</title>
+<link rel="icon" href="/pay/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/pay/assets/tokens.css">
+<link rel="stylesheet" href="/pay/assets/pay.css">
+<link rel="stylesheet" href="/support/assets/ticket.css">
+</head>
+<body>
+<header><img src="/pay/assets/brand-mark.svg" alt="">Ready To Go Travel</header>
+<main class="single">
+<section id="problem" hidden><h1 id="problem-title"></h1><p id="problem-text"></p></section>
+<section id="ticket" hidden>
+<h1>Your request</h1>
+<p id="status"></p>
+<div id="messages"></div>
+<form id="reply">
+<label for="body">Your message</label>
+<textarea id="body" rows="5" maxlength="4000" required></textarea>
+<p id="result" role="status" hidden></p>
+<button class="button" type="submit">Send message</button>
+</form>
+</section>
+<noscript><section><h1>Turn on JavaScript</h1><p>This page needs it to show your request.</p></section></noscript>
+</main>
+<script src="/support/assets/ticket.js"></script>
+</body>
+</html>

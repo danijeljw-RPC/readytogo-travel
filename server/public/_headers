@@ -4,3 +4,13 @@
 /admin/assets/*
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff
+/support/assets/*
+  Cache-Control: public, max-age=3600
+  X-Content-Type-Options: nosniff
+/support/
+  Cache-Control: no-store
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  X-Robots-Tag: noindex

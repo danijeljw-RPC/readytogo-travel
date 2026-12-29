@@ -12,11 +12,13 @@ export interface Principal {
   subject: string;
   email: string | null;
   roles: readonly string[];
+  /** Has staff roles, but cannot use them until two-step sign-in is set up. */
+  needsTwoStep?: boolean;
 }
 
 export type LimitName =
   | "PUBLIC_API" | "SEARCH" | "CHECKOUT" | "WEBHOOK" | "SUPPORT"
-  | "SUPPORT_GUEST" | "SUPPORT_GUEST_ADDRESS" | "TICKET_CREATE" | "SIGN_IN";
+  | "SUPPORT_GUEST" | "SUPPORT_GUEST_ADDRESS" | "TICKET_CREATE" | "SIGN_IN" | "EMAIL_CODE";
 
 export interface PaymentSettings {
   /** Where the hosted payment page is served. */
