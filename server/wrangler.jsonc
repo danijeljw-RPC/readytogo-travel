@@ -18,6 +18,7 @@
   "triggers": { "crons": ["* * * * *", "17 15 * * *"] },
   // Deleting old records starts once the retention schedule has its legal approval.
   "vars": { "RETENTION_ENABLED": "false" },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@readytogo.travel"] }],
   "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "rtgt-support-attachments" }],
   "secrets": { "required": ["AUTH_SECRET", "LITEAPI_PRIVATE_KEY", "DUFFEL_ACCESS_TOKEN", "DATA_KEY"] },
   "ratelimits": [
@@ -29,6 +30,7 @@
     { "name": "LIMIT_SUPPORT_GUEST", "namespace_id": "7306", "simple": { "limit": 20, "period": 60 } },
     { "name": "LIMIT_SUPPORT_GUEST_ADDRESS", "namespace_id": "7307", "simple": { "limit": 200, "period": 60 } },
     { "name": "LIMIT_TICKET_CREATE", "namespace_id": "7308", "simple": { "limit": 5, "period": 60 } },
-    { "name": "LIMIT_SIGN_IN", "namespace_id": "7309", "simple": { "limit": 10, "period": 60 } }
+    { "name": "LIMIT_SIGN_IN", "namespace_id": "7309", "simple": { "limit": 10, "period": 60 } },
+    { "name": "LIMIT_EMAIL_CODE", "namespace_id": "7310", "simple": { "limit": 3, "period": 60 } }
   ]
 }

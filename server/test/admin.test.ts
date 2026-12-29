@@ -1,10 +1,12 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { time, words } from "../src/admin/layout.ts";
 import { authenticateCookie, createAuth, staffSignIn } from "../src/auth.ts";
-import type { Services } from "../src/lib/api.ts";
+import type { LimitName, Services } from "../src/lib/api.ts";
 import type { SupportMessage } from "../src/support/notifications.ts";
+import { appCode, authSettings, createAccount, mailbox } from "./accounts.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
@@ -20,7 +22,7 @@ describe("the staff site", () => {
   const site = (roles: string[] | null, overrides: Partial<Services> = {}) => {
     const app = createAdminApp({
       ...testServices(database.db), authenticate: async () => roles && { subject: "staff-1", email: "staff@example.com", roles }, ...overrides,
-    }, { signIn: async () => null, signOut: async () => [] });
+    }, {} as StaffSignIn);
     const read = async (response: Response) =>
       ({ status: response.status, location: response.headers.get("location"), html: await response.text(), headers: response.headers });
     return {
@@ -38,42 +40,158 @@ describe("the staff site", () => {
 
   describe("signing in", () => {
     const password = " a long enough password ";
-    const settings = { secret: randomBytes(32).toString("hex"), baseURL: origin };
-    const real = () => {
-      const auth = createAuth(database.pool, settings);
-      return createAdminApp({ ...testServices(database.db), authenticate: (headers) => authenticateCookie(auth, headers) }, staffSignIn(auth));
+    const email = "agent@example.com";
+    let mail: ReturnType<typeof mailbox>;
+    let isAllowed: (limit: LimitName) => boolean;
+    beforeEach(async () => {
+      mail = mailbox();
+      isAllowed = () => true;
+      await database.db.run(`truncate auth."user" cascade`);
+      await createAccount(database, email, password, "support-agent");
+    });
+    /** A browser that keeps its cookies. */
+    const browser = () => {
+      const auth = createAuth(database.pool, { ...authSettings, baseURL: origin, sendEmail: mail.sendEmail });
+      const app = createAdminApp({
+        ...testServices(database.db), authenticate: (headers) => authenticateCookie(auth, headers), allow: async (limit) => isAllowed(limit),
+      }, staffSignIn(auth));
+      const cookies = new Map<string, string>();
+      const request = async (path: string, form?: Record<string, string>) => {
+        const headers = { origin, cookie: [...cookies].map(([name, value]) => `${name}=${value}`).join("; ") };
+        const response = await app.request(origin + path, form ? { method: "POST", headers, body: new URLSearchParams(form) } : { headers });
+        for (const cookie of response.headers.getSetCookie()) {
+          const [, name, value] = /^([^=]+)=([^;]*)/.exec(cookie)!;
+          if (value && !/max-age=0/i.test(cookie)) cookies.set(name!, value);
+          else cookies.delete(name!);
+        }
+        return { status: response.status, location: response.headers.get("location"), html: await response.text(), cookies: response.headers.getSetCookie() };
+      };
+      return {
+        cookies, get: (path: string) => request(path), post: request,
+        signIn: (secret = password, next = "") => request("/sign-in", { email, password: secret, next }),
+      };
     };
-    const signIn = (form: Record<string, string>) =>
-      real().request(`${origin}/sign-in`, { method: "POST", headers: { origin }, body: new URLSearchParams(form) });
+    const setUp = async () => {
+      const me = browser();
+      expect((await me.signIn()).location).toBe("/");
+      const { html } = await me.post("/set-up-two-step", { password });
+      const key = /key: <code>(\w+)/.exec(html)![1]!;
+      const backupCodes = [...html.matchAll(/<li><code>([\w-]+)/g)].map((match) => match[1]!);
+      return { me, html, key, backupCodes, confirm: () => me.post("/set-up-two-step/confirm", { code: appCode(key) }) };
+    };
 
-    it("opens the page that was asked for, until signing out", async () => {
-      await createAuth(database.pool, { ...settings, allowSignUp: true }).api.signUpEmail({ body: { email: "agent@example.com", password, name: "Agent" } });
-      await database.db.run(`update auth."user" set roles = 'support-agent' where email = 'agent@example.com'`);
-      const asked = await real().request(`${origin}/staff/bookings?query=X`);
-      expect(asked.headers.get("location")).toBe("/?next=%2Fstaff%2Fbookings%3Fquery%3DX");
-      const response = await signIn({ email: "agent@example.com", password, next: "/staff/bookings?query=X" });
-      expect([response.status, response.headers.get("location")]).toEqual([303, "/staff/bookings?query=X"]);
-      const cookies = response.headers.getSetCookie();
-      expect(cookies[0]).toMatch(/^__Secure-.*HttpOnly.*Secure.*SameSite=Lax/i);
-      const cookie = cookies.map((value) => value.split(";")[0]).join("; ");
-      expect((await real().request(`${origin}/staff/support`, { headers: { cookie } })).status).toBe(200);
+    it("makes staff set up two-step sign-in before anything else", async () => {
+      const { me, html, backupCodes, confirm } = await setUp();
+      for (const path of ["/", "/staff/support", "/staff/legal-holds"]) expect((await me.get(path)).location).toBe("/set-up-two-step");
+      expect(html).toContain("<svg");
+      expect(html).not.toMatch(/<script|style="/);
+      expect(backupCodes).toHaveLength(10);
+      expect((await me.post("/set-up-two-step", { password: "wrong" })).status).toBe(401);
+      expect((await me.post("/set-up-two-step/confirm", { code: "12345" })).status).toBe(401);
+      expect((await me.get("/staff/support")).status).toBe(303);
+      expect((await confirm()).location).toBe("/");
+      expect((await me.get("/staff/support")).status).toBe(200);
+      expect((await me.get("/set-up-two-step")).location).toBe("/");
+    });
 
-      await real().request(`${origin}/sign-out`, { method: "POST", headers: { origin, cookie } });
-      expect((await real().request(`${origin}/staff/support`, { headers: { cookie } })).status).toBe(303);
+    it("signs out sessions opened with the password alone when two-step sign-in is turned on", async () => {
+      const other = browser();
+      await other.signIn();
+      const { me, confirm } = await setUp();
+      await confirm();
+      expect((await other.get("/staff/support")).location).toMatch(/^\/\?next=/);
+      expect((await me.get("/staff/support")).status).toBe(200);
+    });
+
+    it("asks for a code every time, then opens the page that was asked for", async () => {
+      const { key, me: first, confirm } = await setUp();
+      await confirm();
+      expect(first.cookies.size).toBeGreaterThan(0);
+      const me = browser();
+      const asked = await me.get("/staff/bookings?query=X");
+      expect(asked.location).toBe("/?next=%2Fstaff%2Fbookings%3Fquery%3DX");
+      for (const _ of [1, 2]) {
+        const { location } = await me.signIn(password, "/staff/bookings?query=X");
+        expect(location).toBe("/two-step?next=%2Fstaff%2Fbookings%3Fquery%3DX");
+        expect((await me.get("/staff/support")).status).toBe(303);
+        expect((await me.get(location!)).html).toContain('value="/staff/bookings?query=X"');
+        expect((await me.post("/two-step", { code: "nonsense" })).status).toBe(401);
+        const done = await me.post("/two-step", { code: ` ${appCode(key).slice(0, 3)} ${appCode(key).slice(3)}`, next: "/staff/bookings?query=X" });
+        expect([done.status, done.location]).toEqual([303, "/staff/bookings?query=X"]);
+        expect(done.cookies.find((cookie) => cookie.includes("session_token"))).toMatch(/^__Secure-.*HttpOnly.*Secure.*SameSite=Lax/i);
+        expect((await me.get("/staff/support")).status).toBe(200);
+        await me.post("/sign-out", {});
+        expect((await me.get("/staff/support")).status).toBe(303);
+      }
+    });
+
+    it("takes each backup code once", async () => {
+      const { backupCodes, confirm } = await setUp();
+      await confirm();
+      for (const [code, status] of [[backupCodes[0]!, 303], [backupCodes[0]!, 401], [backupCodes[1]!, 303]] as const) {
+        const me = browser();
+        await me.signIn();
+        expect((await me.post("/two-step", { code })).status).toBe(status);
+      }
+    });
+
+    it("stops guessing", async () => {
+      const { key, confirm } = await setUp();
+      await confirm();
+      const wrong = [1, 2, 3].map((steps) => appCode(key, 100 + steps)).find((code) => ![-1, 0, 1].some((near) => appCode(key, near) === code))!;
+      const statuses = [];
+      for (let round = 0; round < 2; round++) {
+        const me = browser();
+        await me.signIn();
+        for (let attempt = 0; attempt < 5; attempt++) statuses.push((await me.post("/two-step", { code: wrong })).status);
+        expect((await me.post("/two-step", { code: appCode(key) })).status).not.toBe(303);
+      }
+      expect(statuses).toEqual(Array(10).fill(401));
+      const me = browser();
+      await me.signIn();
+      expect((await me.post("/two-step", { code: appCode(key) })).html).toContain("Try again in 15 minutes");
+      expect((await browser().post("/two-step", { code: appCode(key) })).html).toContain("Sign in again");
+    });
+
+    it("resets a password by email, and still asks for the code from the app", async () => {
+      const { key, confirm, me: before } = await setUp();
+      await confirm();
+      const me = browser();
+      expect((await me.get("/")).html).toContain('href="/forgot-password"');
+      const unknown = await me.post("/forgot-password", { email: "nobody@example.com" });
+      const asked = await me.post("/forgot-password", { email });
+      expect(asked.html.replaceAll(email, "X")).toBe(unknown.html.replaceAll("nobody@example.com", "X"));
+      expect(mail.emails).toHaveLength(1);
+      const code = mail.emails[0]!.code!;
+      const reset = (change: object) => me.post("/reset-password", { email, code, password: "another long password", ...change });
+      expect((await reset({ password: "short" })).html).toContain("Use at least 12 characters.");
+      expect((await reset({ code: "1" })).html).toContain("That code is wrong or too old.");
+      expect((await reset({})).location).toBe("/?done=password");
+      expect((await me.get("/?done=password")).html).toContain("Your password is changed.");
+      expect((await before.get("/staff/support")).status).toBe(303);
+      expect((await me.signIn()).status).toBe(401);
+      expect((await me.signIn("another long password")).location).toMatch(/^\/two-step/);
+      expect((await me.post("/two-step", { code: appCode(key) })).status).toBe(303);
     });
 
     it("explains a wrong password without saying which part is wrong", async () => {
-      for (const email of ["agent@example.com", "nobody@example.com", "not an email"]) {
-        const response = await signIn({ email, password: "wrong password here" });
+      for (const address of [email, "nobody@example.com", "not an email"]) {
+        const response = await browser().post("/sign-in", { email: address, password: "wrong password here" });
         expect(response.status).toBe(401);
-        expect(await response.text()).toContain("The email or password is wrong.");
+        expect(response.html).toContain("The email or password is wrong.");
       }
     });
 
     it("limits attempts and never leads to another website", async () => {
-      expect((await site(null, { allow: async () => false }).post("/sign-in", { email: "a@example.com", password })).status).toBe(429);
+      isAllowed = () => false;
+      for (const path of ["/sign-in", "/two-step", "/forgot-password", "/reset-password"]) {
+        expect((await browser().post(path, { email, password, code: "123456" })).status, path).toBe(429);
+      }
+      isAllowed = (limit) => limit !== "EMAIL_CODE";
+      expect((await browser().post("/forgot-password", { email })).status).toBe(429);
+      expect(mail.emails).toEqual([]);
       for (const next of ["https://evil.example", "//evil.example", "/\\evil.example"]) {
-        expect((await site(null).get(`/?next=${encodeURIComponent(next)}`)).html).toContain('name="next" value="/"');
+        for (const path of ["/", "/two-step"]) expect((await browser().get(`${path}?next=${encodeURIComponent(next)}`)).html).toContain('name="next" value="/"');
       }
     });
   });

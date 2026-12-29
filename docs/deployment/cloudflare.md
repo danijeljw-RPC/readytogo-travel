@@ -37,6 +37,20 @@ Public sign-up is closed. Create an account with:
 RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer]
 ```
 
+Staff set up two-step sign-in the first time they sign in. If someone loses both their phone and their backup codes, check that it is really them, then run:
+
+```bash
+node db/remove-two-step.ts EMAIL
+```
+
+## Email
+
+Email goes out through Cloudflare Email Service from `no-reply@readytogo.travel`, using the `EMAIL` binding, so there is no key to store. Support and booking messages leave the queue every minute.
+
+The domain was set up with `npx wrangler email sending enable readytogo.travel`, which added the MX, SPF, DKIM and DMARC records. DMARC tells mail providers to reject email from this domain that Cloudflare did not send. Before another service sends from it, add that service's own records.
+
+Addresses at `example.com` and other reserved domains are never sent to, because bounces harm the domain's standing.
+
 ## Check a deployment
 
 ```bash

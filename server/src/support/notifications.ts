@@ -12,7 +12,12 @@ export interface SupportMessage {
   dedupeKey: string;
   recipientEmail: string;
   template: SupportTemplate;
-  payload: { contactName: string; ticketId: string; category: string; guestToken?: string };
+  payload: {
+    contactName: string; ticketId: string; category: string; guestToken?: string;
+    /** Guests read their ticket with an emailed link, customers by signing in. */
+    isGuest?: boolean;
+    isFromSupport?: boolean;
+  };
 }
 export type SendSupportMessage = (message: SupportMessage) => Promise<SendResult>;
 
@@ -35,7 +40,7 @@ export async function enqueueMessage(db: Db, now: Date, ticket: Recipient, messa
 }
 
 interface Item {
-  id: string; ticket_id: string; dedupe_key: string; recipient_email: string; template: SupportTemplate; payload_json: string; attempts: number;
+  id: string; ticket_id: string; message_id: string; dedupe_key: string; recipient_email: string; template: SupportTemplate; payload_json: string; attempts: number;
 }
 
 /** Sends what is due. Without an email sender everything stays queued, and no attempts are used up. */
@@ -46,6 +51,9 @@ export async function deliverSupportMessages({ db, now, support }: Pick<Services
     const item = await claimNext<Item>(db, table, "not_before", now());
     if (!item) return;
     const payload = JSON.parse(item.payload_json) as SupportMessage["payload"];
+    Object.assign(payload, await db.one(
+      `select t.customer_subject is null as "isGuest", m.author_type = 'Support' as "isFromSupport"
+         from support.support_ticket_messages m join support.support_tickets t on t.id = m.ticket_id where m.id = $1`, [item.message_id]));
     if (item.template === "SupportTicketAcknowledgementGuest") {
       const guestToken = await guestLinkFor(db, now(), linkKey, item.ticket_id, item.id);
       if (!guestToken) {
@@ -68,7 +76,7 @@ export async function replaceGuestLink(
   const guestToken = await rotateGuestLink(db, now(), ticket.id, actor);
   const result = send && await attemptSend(() => send({
     dedupeKey: `${ticket.id}:guest-link-rotated:${uuidv7(now())}`, recipientEmail: ticket.contactEmail,
-    template: "SupportGuestLinkRotated", payload: { ...payloadFor(ticket), guestToken },
+    template: "SupportGuestLinkRotated", payload: { ...payloadFor(ticket), guestToken, isGuest: true },
   }));
   return result?.sent ?? false;
 }
