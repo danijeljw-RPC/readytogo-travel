@@ -1,14 +1,18 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
 /// The API refused a request, or could not be reached.
 class ApiFailure implements Exception {
-  const ApiFailure(this.status, this.code);
+  const ApiFailure(this.status, this.code, [this.details = const {}]);
   const ApiFailure.offline() : this(0, 'OFFLINE');
 
   final int status;
   final String code;
+
+  /// The rest of the API's answer.
+  final Map<String, dynamic> details;
 
   @override
   String toString() => 'ApiFailure($status, $code)';
@@ -22,16 +26,29 @@ class Api {
   final http.Client _client;
   final Uri base;
 
+  /// The language that emails are written in when nobody is signed in yet.
+  String? language;
+
   /// Called when the API no longer knows who is asking.
   void Function()? onSignedOut;
 
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{});
+
+  /// For requests that must take effect only once, however often the network repeats them.
+  Future<dynamic> postOnce(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{}, _newKey());
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
-  Future<dynamic> _send(String method, String path, [Object? body]) async {
+  static String _newKey() {
+    final random = Random.secure();
+    return [for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
+  }
+
+  Future<dynamic> _send(String method, String path, [Object? body, String? key]) async {
     final request = http.Request(method, base.resolve('/api/$path'));
+    if (language case final language?) request.headers['accept-language'] = language;
+    if (key != null) request.headers['idempotency-key'] = key;
     if (body != null) {
       request
         ..headers['content-type'] = 'application/json'
@@ -52,7 +69,7 @@ class Api {
     if (response.statusCode < 400) return answer;
     if (response.statusCode == 401 && path.startsWith('v1/')) onSignedOut?.call();
     final code = answer is Map ? answer['code'] : null;
-    throw ApiFailure(response.statusCode, code is String ? code : 'UNKNOWN');
+    throw ApiFailure(response.statusCode, code is String ? code : 'UNKNOWN', answer is Map<String, dynamic> ? answer : const {});
   }
 }
 

@@ -8,6 +8,7 @@ import { accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, codeMinutes,
 import type { Email } from "./email/layout.ts";
 import type { SendAnEmail } from "./email/send.ts";
 import type { Principal, Services } from "./lib/api.ts";
+import { wordsFor } from "./lib/words.ts";
 
 export interface AuthSettings {
   secret: string;
@@ -40,10 +41,10 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
       enabled: true, disableSignUp: !allowSignUp, minPasswordLength: minimumPassword, requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
       // The answer is the same as for a new address. Only the owner of the address learns that there is an account.
-      onExistingUserSignUp: async ({ user }) => { await sendEmail?.(accountExistsEmail(user.email)); },
-      onPasswordReset: async ({ user }) => {
+      onExistingUserSignUp: async ({ user }, request) => { await sendEmail?.(accountExistsEmail(user.email, wordsFor(request?.headers))); },
+      onPasswordReset: async ({ user }, request) => {
         console.info(JSON.stringify({ message: "password reset", subject: user.id }));
-        await notify(passwordChangedEmail(user.email));
+        await notify(passwordChangedEmail(user.email, wordsFor(request?.headers)));
       },
     },
     databaseHooks: {
@@ -51,14 +52,14 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
         update: {
           // Checking a code changes the account only when it turns two-step sign-in on.
           after: async (user, context) => {
-            if (context?.path === "/two-factor/verify-totp" && user.twoFactorEnabled === true) await notify(twoStepOnEmail(user.email));
+            if (context?.path === "/two-factor/verify-totp" && user.twoFactorEnabled === true) await notify(twoStepOnEmail(user.email, wordsFor(context.headers)));
           },
         },
       },
     },
     hooks: {
-      after: createAuthMiddleware(async ({ path, context }) => {
-        if (path === "/two-factor/verify-backup-code" && context.newSession) await notify(backupCodeUsedEmail(context.newSession.user.email));
+      after: createAuthMiddleware(async ({ path, context, headers }) => {
+        if (path === "/two-factor/verify-backup-code" && context.newSession) await notify(backupCodeUsedEmail(context.newSession.user.email, wordsFor(headers)));
       }),
     },
     // The web app signs people out after two hours without use.
@@ -90,8 +91,9 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
             const { user } = (context.context as { returned?: unknown }).returned as { user: { id: string } };
             if ((await context.context.internalAdapter.findUserByEmail(email))?.user.id !== user.id) return;
           }
-          if (type === "forget-password") await sendEmail?.(passwordCodeEmail(email, otp));
-          if (type === "email-verification") await sendEmail?.(addressCodeEmail(email, otp));
+          const words = wordsFor(context?.headers);
+          if (type === "forget-password") await sendEmail?.(passwordCodeEmail(email, otp, words));
+          if (type === "email-verification") await sendEmail?.(addressCodeEmail(email, otp, words));
         },
       }),
       // No device is remembered: every staff sign-in needs a code.

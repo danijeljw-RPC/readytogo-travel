@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { type AppEnv, type Ctx, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
+import { isUuid } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import type { Checkout, Component } from "./checkout.ts";
 import { acceptanceBody, cancellationBody, type CheckoutResult, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
@@ -50,6 +51,11 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .post("/", async (c) => {
     const key = idempotencyKey(c);
     return respond(c, await service.create(c.get("services"), signedIn(c).subject, await readBody(c, createBody), key));
+  })
+  .get("/", async (c) => {
+    const tripId = c.req.query("tripId") ?? "";
+    if (!isUuid(tripId)) throw new Problem(400, "trip_id_required", "Trip ID required");
+    return c.json((await service.listOwned(c.get("services"), signedIn(c).subject, tripId)).map((checkout) => toResponse(checkout)));
   })
   .get("/:checkoutId", async (c) => c.json(toResponse(await owned(c))))
   .get("/:checkoutId/history", async (c) => c.json(await getHistory(c.get("services").db, await owned(c))))

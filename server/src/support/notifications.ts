@@ -12,6 +12,8 @@ export interface SupportMessage {
   dedupeKey: string;
   recipientEmail: string;
   template: SupportTemplate;
+  /** The customer's language. Guests have none. */
+  locale?: string | undefined;
   payload: {
     contactName: string; ticketId: string; category: string; guestToken?: string;
     /** Guests read their ticket with an emailed link, customers by signing in. */
@@ -51,9 +53,11 @@ export async function deliverSupportMessages({ db, now, support }: Pick<Services
     const item = await claimNext<Item>(db, table, "not_before", now());
     if (!item) return;
     const payload = JSON.parse(item.payload_json) as SupportMessage["payload"];
-    Object.assign(payload, await db.one(
-      `select t.customer_subject is null as "isGuest", m.author_type = 'Support' as "isFromSupport"
-         from support.support_ticket_messages m join support.support_tickets t on t.id = m.ticket_id where m.id = $1`, [item.message_id]));
+    const { locale, ...about } = (await db.one<{ locale: string | null; isGuest: boolean; isFromSupport: boolean }>(
+      `select t.customer_subject is null as "isGuest", m.author_type = 'Support' as "isFromSupport", c.preferred_locale as locale
+         from support.support_ticket_messages m join support.support_tickets t on t.id = m.ticket_id
+         left join consumer.customers c on c.subject = t.customer_subject where m.id = $1`, [item.message_id]))!;
+    Object.assign(payload, about);
     if (item.template === "SupportTicketAcknowledgementGuest") {
       const guestToken = await guestLinkFor(db, now(), linkKey, item.ticket_id, item.id);
       if (!guestToken) {
@@ -63,7 +67,7 @@ export async function deliverSupportMessages({ db, now, support }: Pick<Services
       payload.guestToken = guestToken;
     }
     const result = await attemptSend(() => send({
-      dedupeKey: item.dedupe_key, recipientEmail: item.recipient_email, template: item.template, payload,
+      dedupeKey: item.dedupe_key, recipientEmail: item.recipient_email, template: item.template, payload, locale: locale ?? undefined,
     }));
     await settleMessage(db, table, item, result, now());
   }

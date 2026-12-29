@@ -7,7 +7,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/language.dart';
+import 'package:rtgt_app/screens/checkout.dart';
+import 'package:rtgt_app/screens/search.dart';
 import 'package:rtgt_app/session.dart';
+import 'package:rtgt_app/widgets.dart';
 
 import 'fake_api.dart';
 
@@ -18,6 +21,7 @@ void main() {
     }
   });
 
+  final opened = <Uri>[];
   const phone = Size(360, 740);
   const desktop = Size(1280, 800);
 
@@ -26,7 +30,7 @@ void main() {
       ..physicalSize = size
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add);
+    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add, openPage: (page) async => opened.add(page));
     await tester.pumpWidget(RtgtApp(session: session, initialLocation: at));
     await tester.pumpAndSettle();
     return session;
@@ -200,16 +204,223 @@ void main() {
     expect(find.text('Forgot your password?'), findsOneWidget);
   });
 
+  test('shows small hotel pictures, from our own address only', () {
+    final base = Uri.parse('https://app.example.com/');
+    expect(pictureAddress(base, 'https://static.cupid.travel/hotels/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
+    expect(pictureAddress(base, 'https://elsewhere.example/hotels/12.jpg'), isNull);
+    expect(pictureAddress(base, null), isNull);
+  });
+
+  group('booking', () {
+    final leaves = dayOf(DateTime.now().add(const Duration(days: 20)));
+    final returns = dayOf(DateTime.now().add(const Duration(days: 23)));
+    final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Hobart', 'startDate': leaves, 'endDate': returns, 'status': 'Planning'};
+    final sam = {'id': 't1', 'givenName': 'Sam', 'familyName': 'Taylor', 'relationshipLabel': null, 'isMinor': false};
+    FakeApi signedIn() => FakeApi(isSignedIn: true)..trips.add(trip)..travellers.add(sam);
+
+    Future<void> suggest(WidgetTester tester, String label, String text, String option) async {
+      await tester.ensureVisible(field(label));
+      await tester.enterText(field(label), text);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tick(WidgetTester tester, String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('finds a stay, takes the details and goes to the payment page', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a', size: desktop);
+      await press(tester, 'Find a stay');
+      await press(tester, 'Search');
+      expect(api.sent['POST v1/search/hotels'], containsPair('checkIn', leaves));
+      expect(find.text('AUD 450.50'), findsNWidgets(2));
+      await tick(tester, 'Free cancellation only');
+      expect(find.text('Harbour Hotel'), findsNothing);
+      expect(find.textContaining('Free cancellation until'), findsOneWidget);
+      await press(tester, 'Choose');
+
+      await press(tester, 'Continue');
+      expect(api.calls, isNot(contains('POST v1/checkouts')));
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await press(tester, 'Continue');
+      expect(api.sent['POST v1/checkouts'], {'tripId': 'a', 'offerIds': ['o2'], 'travellerAssignments': [{'travellerId': 't1'}]});
+      expect(find.text('Harbour Hotel, Queen room'), findsOneWidget);
+
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/acceptance'],
+          {'revisionNumber': 1, 'acceptedTotal': 450.5, 'currency': 'AUD', 'termsHash': 'hash1', 'policyVersion': 'checkout-v1'});
+      expect(api.sent['POST v1/checkouts/b1/payment-session'], {
+        'contact': {'givenName': 'Sam', 'familyName': 'Taylor', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'}, 'returnTo': 'app',
+      });
+      expect(opened, [Uri.parse('https://api.example.com/pay/secret')]);
+    });
+
+    testWidgets('opens the calendar for a trip that is too far off to book yet', (tester) async {
+      final start = DateTime.now().add(const Duration(days: 500));
+      final api = FakeApi(isSignedIn: true)..trips.add({...trip, 'startDate': dayOf(start), 'endDate': dayOf(start.add(const Duration(days: 3)))});
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Choose dates');
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    });
+
+    testWidgets('asks again when the price has changed', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      api.refusals['POST v1/checkouts/b1/payment-session'] =
+          (409, {'code': 'price_acceptance_required', 'checkout': FakeApi.booking(total: 499, revision: 2)});
+      await tick(tester, 'I accept this price and these conditions');
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(find.textContaining('The price or conditions have changed'), findsOneWidget);
+      expect(find.text('AUD 499.00'), findsOneWidget);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('can try the payment page again without accepting the price twice', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      await tick(tester, 'I accept this price and these conditions');
+      api.refusals['POST v1/checkouts/b1/payment-session'] = (502, {'code': 'supplier_unavailable'});
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(find.textContaining('did not answer'), findsOneWidget);
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('finds a flight and sends what the airline needs', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, 'From', 'syd', 'Sydney (SYD)');
+      await suggest(tester, 'To', 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      expect(api.sent['POST v1/search/flights']!['legs'], [
+        {'origin': 'SYD', 'destination': 'HBA', 'departureDate': leaves}, {'origin': 'HBA', 'destination': 'SYD', 'departureDate': returns},
+      ]);
+      expect(find.text('09:05 SYD – 10:55 HBA'), findsOneWidget);
+      expect(find.text('20:00 SYD – 07:15 (+1) HBA'), findsOneWidget);
+      expect(find.text('18:00 HBA – 19:50 SYD'), findsNWidgets(2));
+      expect(find.textContaining('1 checked bag, 2 cabin bags'), findsNWidgets(2));
+      await tick(tester, 'Direct flights only');
+      expect(find.text('Slow Air'), findsNothing);
+      await press(tester, 'Choose');
+
+      await tick(tester, 'Sam Taylor');
+      await press(tester, 'Choose a date');
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), '02/03/1990');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('X (unspecified)').last);
+      await tester.pumpAndSettle();
+      await suggest(tester, 'Nationality', 'ger', 'Germany');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      await tick(tester, 'I accept this price and these conditions');
+      api.refusals['POST v1/checkouts/b1/payment-session'] = (422, {'code': 'passenger_gender_unsupported'});
+      await press(tester, 'Continue to payment');
+      expect(find.textContaining('This airline only accepts F or M'), findsOneWidget);
+      expect(api.sent['POST v1/checkouts/b1/payment-session']!['passengers'], [
+        {'travellerId': 't1', 'dateOfBirth': '1990-03-02', 'gender': 'X', 'nationality': 'DE'},
+      ]);
+    });
+
+    testWidgets('waits for the booking to be confirmed', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'BookingPending'));
+      tester.view..physicalSize = phone..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), openPage: (_) async {});
+      await tester.pumpWidget(RtgtApp(session: session, initialLocation: '/bookings/b1'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Being confirmed'), findsOneWidget);
+      expect(find.textContaining('Please do not pay or book again'), findsOneWidget);
+      api.bookings[0] = FakeApi.booking(status: 'Completed');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Booked'), findsOneWidget);
+    });
+
+    testWidgets('opens the payment page again for an unpaid booking', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired')), at: '/trips/a');
+      await tester.ensureVisible(find.text('Waiting for payment'));
+      await tester.tap(find.text('Waiting for payment'));
+      await tester.pumpAndSettle();
+      opened.clear();
+      await press(tester, 'Pay now');
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('cancels only at the refund that was shown', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      await press(tester, 'Cancel booking');
+      expect(find.textContaining('You would get AUD 400.00 back.'), findsOneWidget);
+      expect(find.textContaining('Cancellation fee: AUD 50.50'), findsOneWidget);
+      await press(tester, 'Keep booking');
+      expect(api.calls, isNot(contains('POST v1/checkouts/b1/components/c1/cancellation')));
+      await press(tester, 'Cancel booking');
+      await press(tester, 'Cancel booking');
+      expect(api.sent['POST v1/checkouts/b1/components/c1/cancellation'], {'acceptedRefundAmount': 400});
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.text('Refund owed'), findsOneWidget);
+    });
+
+    testWidgets('asks for help with a booking and keeps the conversation', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      await press(tester, 'Get help');
+      await type(tester, {'Message': 'Late arrival'});
+      await press(tester, 'Send');
+      expect(api.sent['POST v1/support/tickets'], {'contactName': 'Sam Taylor', 'category': 'General', 'message': 'Late arrival', 'bookingReference': 'b1'});
+      await type(tester, {'Message': 'After ten'});
+      await press(tester, 'Send');
+      expect(find.text('After ten'), findsOneWidget);
+      expect(find.text('Late arrival'), findsOneWidget);
+    });
+  });
+
   group('languages', () {
     testWidgets('switches before signing in, and remembers the choice', (tester) async {
       final saved = <Language>[];
-      await open(tester, FakeApi(), saved: saved);
+      final api = FakeApi();
+      await open(tester, api, saved: saved);
       await press(tester, 'English');
       await tester.tap(find.text('العربية'));
       await tester.pumpAndSettle();
       expect(find.text('هل نسيت كلمة المرور؟'), findsOneWidget);
       expect(Directionality.of(tester.element(find.text('هل نسيت كلمة المرور؟'))), TextDirection.rtl);
       expect(saved, [Language.arabic]);
+      await press(tester, 'تسجيل الدخول');
+      await type(tester, {'البريد الإلكتروني': 'a@b.co', 'كلمة المرور': 'x'});
+      await press(tester, 'تسجيل الدخول');
+      expect(api.language, 'ar');
     });
 
     testWidgets('follows the account, and saves a change to it', (tester) async {
@@ -223,15 +434,41 @@ void main() {
     });
 
     testWidgets('fits every page on a small phone in every language', (tester) async {
+      final ticket = {'id': 'h1', 'category': 'SupplierCancellationOrRelocation', 'status': 'WaitingOnCustomer', 'updatedAt': '2027-01-02T00:00:00Z', 'messages': [
+        {'authorType': 'Support', 'body': 'Hello', 'createdAt': '2027-01-02T00:00:00Z'}]};
       for (final language in Language.values) {
-        final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': '2027-01-09', 'endDate': '2027-01-12', 'status': 'Planning'};
+        final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': dayOf(DateTime.now().add(const Duration(days: 20))), 'endDate': dayOf(DateTime.now().add(const Duration(days: 23))), 'status': 'Planning'};
         for (final (path, isSignedIn) in [('/sign-in', false), ('/register', false), ('/reset-password', false), ('/trips', true), ('/trips/a', true),
-          ('/travellers', true), ('/account', true)]) {
-          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip), at: path, language: language, size: const Size(320, 640));
+          ('/travellers', true), ('/account', true), ('/trips/a/stays', true), ('/trips/a/flights', true), ('/bookings/b1', true), ('/help', true), ('/help/new', true),
+          ('/help/h1', true)]) {
+          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.add(FakeApi.booking(status: 'Completed'))..tickets.add(ticket), at: path, language: language, size: const Size(320, 640));
           expect(tester.takeException(), isNull, reason: '$language $path');
+          if (path == '/trips/a/stays') {
+            // On to the results, and from there to the checkout.
+            for (final step in ['results', 'checkout']) {
+              final button = find.byType(SunButton).at(step == 'results' ? 0 : 1);
+              await tester.ensureVisible(button);
+              await tester.pumpAndSettle();
+              await tester.tap(button);
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull, reason: '$language $step');
+            }
+            expect(find.byType(CheckoutPage), findsOneWidget);
+          }
           await tester.pumpWidget(const SizedBox());
         }
       }
+    });
+
+    testWidgets('write stays, dates and amounts in the customer\'s language', (tester) async {
+      final start = DateTime.now().add(const Duration(days: 20));
+      final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Hobart', 'startDate': dayOf(start), 'endDate': dayOf(start.add(const Duration(days: 3))), 'status': 'Planning'};
+      await open(tester, FakeApi(isSignedIn: true, locale: 'ar')..trips.add(trip), at: '/trips/a/stays', language: Language.arabic);
+      expect(find.textContaining('${start.year}'), findsOneWidget);
+      await press(tester, 'بحث');
+      expect(find.text('\u2066Queen room\u2069 · يشمل الإفطار'), findsWidgets);
+      expect(find.text('AUD 450.50'), findsWidgets);
+      expect(find.text('\u20661 Quay Street\u2069'), findsWidgets);
     });
 
     test('are all fully translated', () {

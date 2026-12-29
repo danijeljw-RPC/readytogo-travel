@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../booking.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'bookings.dart';
 
 class TripsPage extends StatelessWidget {
   const TripsPage({super.key});
@@ -174,9 +178,13 @@ class TripPage extends StatelessWidget {
     final api = context.session.api;
     final texts = context.texts;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      TextButton.icon(onPressed: () => context.go('/trips'), icon: const Icon(Icons.arrow_back, size: 20), label: Text(texts.trips)),
+      BackLink(texts.trips, () => context.go('/trips')),
       const SizedBox(height: 12),
-      Loaded(load: () => api.trip(id), builder: (context, trip, reload) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Loaded(load: () => (api.trip(id), api.bookings(id)).wait.onError<ParallelWaitError<dynamic, (AsyncError?, AsyncError?)>>(
+          (error, _) => throw (error.errors.$1 ?? error.errors.$2)!.error), builder: (context, found, reload) {
+        final (trip, all) = found;
+        final bookings = all.where((booking) => booking.state != BookingState.unfinished && booking.state != BookingState.expired);
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Panel(
           color: Brand.skyLight, padding: const EdgeInsets.all(28),
           child: Row(children: [
@@ -189,6 +197,17 @@ class TripPage extends StatelessWidget {
             if (context.isWide) const Scene('trip', height: 230),
           ]),
         ),
+        if (!trip.isArchived) ...[
+          const SizedBox(height: 24),
+          Wrap(spacing: 12, runSpacing: 12, children: [
+            SunButton(label: texts.findStay, icon: Icons.hotel_outlined, onPressed: () => context.go('/trips/$id/stays')),
+            SunButton(label: texts.findFlight, icon: Icons.flight, onPressed: () => context.go('/trips/$id/flights')),
+          ]),
+        ],
+        if (bookings.isNotEmpty) ...[
+          const SizedBox(height: 36), Heading(texts.bookings, style: context.type.headlineSmall), const SizedBox(height: 16),
+          for (final booking in bookings) Padding(padding: const EdgeInsets.only(bottom: 12), child: BookingCard(booking)),
+        ],
         if (!trip.isArchived) ...[
           const SizedBox(height: 24),
           OutlinedButton(
@@ -204,7 +223,8 @@ class TripPage extends StatelessWidget {
             child: Text(texts.archiveTrip),
           ),
         ],
-      ])),
+      ]);
+      }),
     ]);
   }
 }

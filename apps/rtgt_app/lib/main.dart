@@ -2,6 +2,7 @@ import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'app.dart';
@@ -18,6 +19,7 @@ Future<void> main() async {
     session: Session(
       Api(http.Client(), Uri.base),
       language: Language.of(saved.getString('language')) ?? Language.forDevice(WidgetsBinding.instance.platformDispatcher.locales),
+      openPage: (page) => launchUrl(page, webOnlyWindowName: '_self'),
       saveLanguage: (language) => saved.setString('language', language.code),
     ),
   ));

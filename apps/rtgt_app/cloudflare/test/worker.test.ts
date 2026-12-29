@@ -18,9 +18,29 @@ describe("the web app's Worker", () => {
     const response = await ask("/fallback-fonts/notosanssc/v37/abc-DEF_1.4.woff2", { headers: { cookie: "secret=1", "accept-language": "zh" } });
     expect(await response.text()).toBe("font");
     expect(asked.mock.calls[0]![0]).toBe("https://fonts.gstatic.com/s/notosanssc/v37/abc-DEF_1.4.woff2");
-    expect(asked.mock.calls[0]![1]?.headers).toBeUndefined();
+    expect(asked.mock.calls[0]![1]?.headers).toEqual({ "user-agent": "ReadyToGoTravel" });
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(response.headers.get("cache-control")).toContain("immutable");
+  });
+
+  it("fetches hotel pictures without saying who asked, and only pictures", async () => {
+    const asked = vi.fn(async (_url: string, _init?: RequestInit) => new Response("picture", { headers: { "set-cookie": "a=b", "content-type": "image/jpeg" } }));
+    vi.stubGlobal("fetch", asked);
+    const response = await ask("/hotel-pictures/hotels/thumbnail/12_3.jpg", { headers: { cookie: "secret=1" } });
+    expect(await response.text()).toBe("picture");
+    expect(asked.mock.calls[0]![0]).toBe("https://static.cupid.travel/hotels/thumbnail/12_3.jpg");
+    // That site refuses callers that do not say what they are.
+    expect(asked.mock.calls[0]![1]?.headers).toEqual({ "user-agent": "ReadyToGoTravel" });
+    expect(response.headers.get("content-type")).toBe("image/jpeg");
+    expect(response.headers.get("set-cookie")).toBeNull();
+
+    asked.mockResolvedValueOnce(new Response("<script>", { headers: { "content-type": "text/html" } }));
+    expect((await ask("/hotel-pictures/hotels/a.jpg")).status).toBe(404);
+    asked.mockClear();
+    for (const path of ["/hotel-pictures/", "/hotel-pictures/a.svg", "/hotel-pictures/%2e%2e/a.jpg", "/hotel-pictures/a//evil.jpg"]) {
+      expect((await ask(path)).status, path).toBe(404);
+    }
+    expect(asked).not.toHaveBeenCalled();
   });
 
   it("fetches nothing but fonts", async () => {

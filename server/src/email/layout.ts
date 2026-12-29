@@ -1,10 +1,13 @@
 import { html } from "hono/html";
+import { english, type Words } from "../lib/words.ts";
 
 /** One line of a booking's details. */
 export interface Fact { label: string; value: string | string[] }
 
 export interface Email {
   to: string;
+  /** The language it is written in. */
+  words?: Words;
   subject: string;
   paragraphs: string[];
   facts?: Fact[];
@@ -29,8 +32,8 @@ ${facts.map(({ label, value }) => html`<tr><td style="padding:10px 0;border-bott
 ${lines(value).map((line) => html`<span style="${cell};font-weight:600">${line}</span>`)}</td></tr>`)}
 </table>`;
 
-export const renderHtml = ({ subject, paragraphs, facts = [], code, button, closing = [] }: Email): string => String(html`<!DOCTYPE html>
-<html lang="en-AU">
+export const renderHtml = ({ words = english, subject, paragraphs, facts = [], code, button, closing = [] }: Email): string => String(html`<!DOCTYPE html>
+<html lang="${words.locale}" dir="${words.direction}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${subject}</title></head>
 <body style="margin:0;padding:24px 12px;background:#eef9ff;color:#071a35;${font}">
 <table role="presentation" align="center" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto">

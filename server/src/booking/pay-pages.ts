@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, type Ctx, limited } from "../lib/api.ts";
-import { displayMoney } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
+import { localDetail, type Words, wordsFor, wordsIn } from "../lib/words.ts";
 import { findOffer } from "../search/offers.ts";
 import { type Checkout, lastPayment } from "./checkout.ts";
 import { paymentFormEnvironment } from "./payment.ts";
@@ -27,13 +27,23 @@ const outcomeOf = (checkout: Checkout | null | undefined): Outcome => {
   }
 };
 
-const outcomes: Record<Exclude<Outcome, "unpaid">, [title: string, body: string]> = {
-  confirmed: ["Your trip is booked", "There is nothing more to pay. You can close this page."],
-  pending: ["Your booking is being confirmed", "This can take a few minutes. There is nothing more to pay."],
-  failed: ["This payment was not completed", "You have not been booked. Search again to get a new price."],
-  cancelled: ["This booking is cancelled", "There is nothing more to pay."],
-  support: ["We are checking your booking", "It needs a closer look before we can confirm it. Please do not pay again."],
+const outcomeIn = ({ t }: Words, outcome: Exclude<Outcome, "unpaid">): [title: string, body: string] => {
+  switch (outcome) {
+    case "confirmed": return [t`Your trip is booked`, t`There is nothing more to pay. You can close this page.`];
+    case "pending": return [t`Your booking is being confirmed`, t`This can take a few minutes. There is nothing more to pay.`];
+    case "failed": return [t`This payment was not completed`, t`You have not been booked. Search again to get a new price.`];
+    case "cancelled": return [t`This booking is cancelled`, t`There is nothing more to pay.`];
+    case "support": return [t`We are checking your booking`, t`It needs a closer look before we can confirm it. Please do not pay again.`];
+  }
 };
+
+/** What the page's script says when something changes. */
+const spoken = ({ t }: Words, total = "") => JSON.stringify({
+  retrying: t`We could not check your booking just now. Your payment is safe. Trying again in a moment.`,
+  confirming: t`Confirming your booking`,
+  pay: t`Pay ${total}`,
+  notLoaded: t`The payment form did not load. Check your connection or ad blocker, then reload this page.`,
+});
 
 const contentSecurityPolicy = [
   "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'", "img-src 'self' data: https://*.stripe.com",
@@ -44,8 +54,8 @@ const contentSecurityPolicy = [
   "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
 ].join("; ");
 
-const page = (c: Ctx, title: string, main: Html, status: 200 | 404 | 410 = 200) => c.html(html`<!DOCTYPE html>
-<html lang="en-AU">
+const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404 | 410 = 200) => c.html(html`<!DOCTYPE html>
+<html lang="${words.locale}" dir="${words.direction}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -68,51 +78,56 @@ ${main}
   "content-security-policy": contentSecurityPolicy,
 });
 
-const message = (c: Ctx, title: string, body: string, status: 200 | 404 | 410 = 200) =>
-  page(c, title, html`<main class="single"><section><h1>${title}</h1><p>${body}</p></section></main>`, status);
-const unknownPayment = (c: Ctx) =>
-  message(c, "We can't find this payment", "Check the link, or go back to the app and start again.", 404);
+const message = (c: Ctx, words: Words, title: string, body: string, status: 200 | 404 | 410 = 200) =>
+  page(c, words, title, html`<main class="single"><section><h1>${title}</h1><p>${body}</p></section></main>`, status);
+const unknownPayment = (c: Ctx) => {
+  const words = wordsFor(c.req.raw.headers);
+  const { t } = words;
+  return message(c, words, t`We can't find this payment`, t`Check the link, or go back to the app and start again.`, 404);
+};
 
 async function show(c: Ctx) {
   const { db, now, payments, suppliers } = c.get("services");
   const prebook = await findPrebookByToken(db, c.req.param("token")!);
   if (!prebook) return unknownPayment(c);
   const checkout = await loadCheckout(db, prebook.checkoutId);
+  const words = checkout ? wordsIn(checkout.customerLocale) : wordsFor(c.req.raw.headers);
+  const { t } = words;
   const outcome = outcomeOf(checkout);
   const isCurrent = checkout && lastPayment(checkout)?.providerPaymentReference === prebook.paymentReference;
-  if (isCurrent && outcome !== "unpaid") return message(c, ...outcomes[outcome]);
+  if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome));
 
   const details = readDetails(payments.detailsKey, prebook);
   if (!isCurrent || !details || prebook.expiresAt <= now()) {
-    return message(c, "This payment has expired",
-      "The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.",
+    return message(c, words, t`This payment has expired`,
+      t`The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.`,
       410);
   }
   const offer = await findOffer(db, prebook.offerId);
-  const total = displayMoney(prebook.currency, prebook.amount);
+  const total = words.money(prebook.currency, prebook.amount);
   const secret = details.paymentSecret;
   const summary = html`<section aria-labelledby="summary">
-  <h1 id="summary">${prebook.product === "Hotel" ? "Your stay" : "Your flight"}</h1>
-  <p class="detail">${offer?.productDetail ?? "Your selected trip"}</p>
-  <div class="total"><span>${secret === null ? "Total" : "Total to pay now"}</span><strong>${total}</strong></div>
+  <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>
+  <p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>
+  <div class="total"><span>${secret === null ? t`Total` : t`Total to pay now`}</span><strong>${total}</strong></div>
 </section>`;
   const unpaid = c.req.query("unpaid") === undefined ? ""
-    : html`<p class="error" role="alert">That payment was not completed, so you have not been booked. Try again below.</p>`;
+    : html`<p class="error" role="alert">${t`That payment was not completed, so you have not been booked. Try again below.`}</p>`;
   if (secret === null) {
-    return page(c, "Confirm your booking", html`<main data-mode="confirm">
+    return page(c, words, t`Confirm your booking`, html`<main data-mode="confirm" data-words="${spoken(words)}">
 ${summary}
 <section aria-labelledby="pay">
-  <h2 id="pay">Confirm your booking</h2>
+  <h2 id="pay">${t`Confirm your booking`}</h2>
   ${unpaid}
-  <button class="button" id="confirm" type="button">Confirm and book</button>
+  <button class="button" id="confirm" type="button">${t`Confirm and book`}</button>
   <p id="message" role="status" hidden></p>
 </section>
 </main>`);
   }
-  return page(c, "Pay for your trip", html`<main data-mode="form" data-form-environment="${paymentFormEnvironment(suppliers)}" data-secret="${secret}" data-amount="${prebook.amount}" data-currency="${prebook.currency}" data-total="${total}">
+  return page(c, words, t`Pay for your trip`, html`<main data-mode="form" data-form-environment="${paymentFormEnvironment(suppliers)}" data-secret="${secret}" data-amount="${prebook.amount}" data-currency="${prebook.currency}" data-words="${spoken(words, total)}">
 ${summary}
 <section aria-labelledby="pay">
-  <h2 id="pay">Payment details</h2>
+  <h2 id="pay">${t`Payment details`}</h2>
   ${unpaid}
   <div id="payment-form"></div>
   <p id="message" class="error" role="alert" hidden></p>
@@ -124,12 +139,15 @@ ${summary}
 async function confirming(c: Ctx) {
   const prebook = await findPrebookByToken(c.get("services").db, c.req.param("token")!);
   if (!prebook) return unknownPayment(c);
-  return page(c, "Confirming your booking", html`<main class="single" data-mode="return">
+  const checkout = await loadCheckout(c.get("services").db, prebook.checkoutId);
+  const words = checkout ? wordsIn(checkout.customerLocale) : wordsFor(c.req.raw.headers);
+  const { t } = words;
+  return page(c, words, t`Confirming your booking`, html`<main class="single" data-mode="return" data-words="${spoken(words)}">
 <section>
   <img class="scene" src="/pay/assets/${prebook.product === "Hotel" ? "hotel" : "flight"}.svg" alt="">
-  <h1>Confirming your booking</h1>
-  <p>Keep this page open. This usually takes less than a minute.</p>
-  <div class="progress" role="progressbar" aria-label="Confirming your booking"></div>
+  <h1>${t`Confirming your booking`}</h1>
+  <p>${t`Keep this page open. This usually takes less than a minute.`}</p>
+  <div class="progress" role="progressbar" aria-label="${t`Confirming your booking`}"></div>
   <p id="message" role="status" hidden></p>
 </section>
 </main>`);

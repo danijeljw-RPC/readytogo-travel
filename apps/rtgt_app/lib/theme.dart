@@ -50,6 +50,7 @@ ThemeData brandTheme(Language language) {
     scaffoldBackgroundColor: Brand.white,
     splashFactory: NoSplash.splashFactory,
     focusColor: Brand.skyLight,
+    hoverColor: Brand.skyPale,
     colorScheme: const ColorScheme.light(
       primary: Brand.blue, onPrimary: Brand.white, secondary: Brand.sun, onSecondary: Brand.ink,
       secondaryContainer: Brand.skyLight, onSecondaryContainer: Brand.ink,
@@ -65,6 +66,7 @@ ThemeData brandTheme(Language language) {
       labelMedium: text(15, weight: 700), labelSmall: text(13, weight: 650),
     ),
     inputDecorationTheme: InputDecorationTheme(
+      filled: true, fillColor: Brand.white, hoverColor: Colors.transparent, focusColor: Brand.white,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       enabledBorder: field(Brand.outline), focusedBorder: field(Brand.blue), errorBorder: field(Brand.error),
       focusedErrorBorder: field(Brand.error), disabledBorder: field(Brand.whiteShade),
@@ -72,7 +74,7 @@ ThemeData brandTheme(Language language) {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: Brand.ink, side: Brand.border, minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 20),
+        foregroundColor: Brand.ink, backgroundColor: Brand.white, side: Brand.border, minimumSize: const Size(48, 48), padding: const EdgeInsets.symmetric(horizontal: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)), textStyle: text(17, weight: 800),
       ),
     ),
@@ -80,6 +82,11 @@ ThemeData brandTheme(Language language) {
       style: TextButton.styleFrom(foregroundColor: Brand.blue, minimumSize: const Size(48, 48), textStyle: strong),
     ),
     dialogTheme: DialogThemeData(backgroundColor: Brand.white, shape: shape(24), titleTextStyle: text(26, weight: 850, height: 1.1), contentTextStyle: body),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: Brand.white, shape: shape(24), rangePickerBackgroundColor: Brand.white, headerHeadlineStyle: text(26, weight: 850, height: 1.1),
+      headerHelpStyle: strong, weekdayStyle: strong, dayStyle: body, yearStyle: body, rangeSelectionBackgroundColor: Brand.skyLight,
+      rangePickerHeaderHeadlineStyle: text(26, weight: 850, height: 1.1), rangePickerHeaderHelpStyle: strong,
+    ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: Brand.ink, contentTextStyle: text(17, weight: 650, color: Brand.white), behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),

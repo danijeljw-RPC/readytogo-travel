@@ -118,5 +118,222 @@
   "errorStaffTwoStep": "Staff accounts must keep two-step sign-in on.",
   "errorOffline": "We can't reach Ready To Go Travel. Check your connection and try again.",
   "errorUnknown": "Something went wrong. Try again.",
-  "language": "Language"
+  "language": "Language",
+  "help": "Help",
+  "findStay": "Find a stay",
+  "findFlight": "Find a flight",
+  "bookings": "Bookings",
+  "stay": "Stay",
+  "flight": "Flight",
+  "backToTrip": "Back to trip",
+  "backToResults": "Back to results",
+  "search": "Search",
+  "whereTo": "Where to",
+  "from": "From",
+  "to": "To",
+  "adults": "Adults",
+  "children": "Children",
+  "childrenAges2To11": "Children (2 to 11)",
+  "infants": "Infants (under 2)",
+  "rooms": "Rooms",
+  "childAge": "Age of child {number}",
+  "@childAge": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "fewer": "Fewer: {label}",
+  "@fewer": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "more": "More: {label}",
+  "@more": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "stayDates": "Check-in and check-out",
+  "departureDate": "Departure date",
+  "returnDate": "Return date",
+  "returnTrip": "Return flight",
+  "cabin": "Cabin",
+  "economy": "Economy",
+  "premiumEconomy": "Premium economy",
+  "business": "Business",
+  "first": "First",
+  "noResults": "Nothing found for those details",
+  "freeCancellationOnly": "Free cancellation only",
+  "directOnly": "Direct flights only",
+  "choose": "Choose",
+  "direct": "Direct",
+  "stops": "{count, plural, one{1 stop} other{{count} stops}}",
+  "@stops": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stars": "{count, plural, one{1 star} other{{count} stars}}",
+  "@stars": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestScore": "Guest score {score}",
+  "@guestScore": {
+    "placeholders": {
+      "score": {
+        "type": "String"
+      }
+    }
+  },
+  "freeCancellationUntil": "Free cancellation until {date}",
+  "@freeCancellationUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "refundable": "Refundable, fees may apply",
+  "nonRefundable": "Non-refundable",
+  "payAtProperty": "{amount} of this is paid at the property",
+  "@payAtProperty": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "checkedBags": "{count, plural, one{1 checked bag} other{{count} checked bags}}",
+  "@checkedBags": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "cabinBags": "{count, plural, one{1 cabin bag} other{{count} cabin bags}}",
+  "@cabinBags": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noBags": "No baggage included",
+  "whoTravels": "Who is travelling?",
+  "chooseTravellers": "{count, plural, one{Choose 1 traveller} other{Choose {count} travellers}}",
+  "@chooseTravellers": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "contactDetails": "Contact details",
+  "phoneCountryCode": "Country code",
+  "phoneNumber": "Mobile number",
+  "dateOfBirth": "Date of birth",
+  "chooseDate": "Choose a date",
+  "gender": "Gender on passport",
+  "female": "Female",
+  "male": "Male",
+  "unspecified": "X (unspecified)",
+  "nationality": "Nationality",
+  "reviewBooking": "Check and pay",
+  "priceChanged": "The price or conditions have changed. Check them before you pay.",
+  "totalToPay": "Total to pay now",
+  "acceptConditions": "I accept this price and these conditions",
+  "continueToPayment": "Continue to payment",
+  "statusBooked": "Booked",
+  "statusConfirming": "Being confirmed",
+  "statusUnpaid": "Waiting for payment",
+  "statusChecking": "We are checking this booking",
+  "statusFailed": "Not booked",
+  "statusCancelled": "Cancelled",
+  "statusExpired": "Offer expired",
+  "doNotPayAgain": "Please do not pay or book again. We will email you when it is settled.",
+  "payNow": "Pay now",
+  "total": "Total",
+  "refundOwed": "Refund owed",
+  "refundPaid": "Refund paid",
+  "amountUnknown": "Amount to be confirmed",
+  "cancelBooking": "Cancel booking",
+  "cancelBookingQuestion": "Cancel this booking?",
+  "keepBooking": "Keep booking",
+  "refundWouldBe": "You would get {amount} back.",
+  "@refundWouldBe": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "refundEstimate": "You would get about {amount} back. The final amount may differ.",
+  "@refundEstimate": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "refundNone": "You would get nothing back.",
+  "refundNotKnown": "The refund amount is not known yet.",
+  "cancellationFee": "Cancellation fee: {amount}",
+  "@cancellationFee": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cancellationAsked": "We have asked for this booking to be cancelled. We will email you when it is.",
+  "getHelp": "Get help",
+  "yourRequests": "Your requests",
+  "noRequests": "No requests yet",
+  "newRequest": "New request",
+  "requestTopic": "What is it about?",
+  "topicGeneral": "General question",
+  "topicSoon": "I travel within 24 hours",
+  "topicPayment": "I paid but have no booking",
+  "topicCancelled": "The airline or hotel cancelled or moved me",
+  "topicSafety": "Someone's safety",
+  "topicAccount": "My account or something else",
+  "message": "Message",
+  "send": "Send",
+  "requestOpen": "With our team",
+  "requestAnswered": "We have replied",
+  "requestClosed": "Closed",
+  "you": "You",
+  "ourTeam": "Ready To Go Travel",
+  "errorChoose": "Choose one from the list",
+  "errorDates": "Choose the dates",
+  "errorSameAirport": "Choose two different airports",
+  "errorSearch": "We could not search just now. Try again shortly.",
+  "errorOfferGone": "This offer is no longer available. Go back and choose another.",
+  "errorSupplier": "The airline or hotel did not answer. Try again shortly.",
+  "errorParty": "The travellers don't match the number and ages you searched for.",
+  "errorContact": "Check the contact details, including the mobile number.",
+  "errorPassenger": "Check each traveller's date of birth, gender and nationality.",
+  "errorGenderX": "This airline only accepts F or M. Choose another flight, or get help.",
+  "errorRejected": "The airline or hotel did not accept these details. Check them and try again.",
+  "errorCannotCancel": "This booking can't be cancelled here. Get help and we will look into it.",
+  "errorQuoteChanged": "The refund has changed. Check it again.",
+  "bookingNotFound": "We can't find that booking",
+  "requestNotFound": "We can't find that request",
+  "back": "Back",
+  "roomOnly": "Room only",
+  "breakfastIncluded": "Breakfast included"
 }

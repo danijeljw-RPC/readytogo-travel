@@ -1,0 +1,271 @@
+import 'api.dart';
+
+typedef Json = Map<String, dynamic>;
+DateTime? _moment(dynamic value) => value == null ? null : DateTime.parse(value as String);
+double? _number(dynamic value) => (value as num?)?.toDouble();
+
+class Place {
+  Place.fromJson(Json json) : id = json['destinationId'] as String, name = json['name'] as String, region = json['region'] as String;
+
+  final String id;
+  final String name;
+  final String region;
+}
+
+class Airport {
+  Airport.fromJson(Json json) : code = json['iataCode'] as String, name = json['name'] as String, city = json['city'] as String;
+
+  final String code;
+  final String name;
+  final String city;
+
+  String get label => '${city.isEmpty ? name : city} ($code)';
+}
+
+class Country {
+  Country.fromJson(Json json) : code = json['code'] as String, name = json['name'] as String;
+
+  final String code;
+  final String name;
+}
+
+class Money {
+  const Money(this.currency, this.amount);
+
+  final String currency;
+  final double amount;
+}
+
+Money _priceOf(Json offer) {
+  final price = offer['price'] as Json;
+  return Money(price['returnedCurrency'] as String, _number(price['minimumTotal'])!);
+}
+
+class StayOffer {
+  StayOffer.fromJson(Json json)
+      : id = json['offerId'] as String, name = json['propertyName'] as String, room = json['roomName'] as String, board = json['rateName'] as String,
+        price = _priceOf(json), isRefundable = json['refundable'] as bool, freeUntil = _moment(json['freeCancellationUntil']),
+        address = json['address'] as String?, image = json['imageUrl'] as String?, stars = _number(json['starRating']),
+        score = _number(json['guestRating']), payAtProperty = _number(json['payAtProperty'])!;
+
+  final String id;
+  final String name;
+  final String room;
+  final String board;
+  final Money price;
+  final bool isRefundable;
+  final DateTime? freeUntil;
+  final String? address;
+  final String? image;
+  final double? stars;
+  final double? score;
+  final double payAtProperty;
+}
+
+class Segment {
+  Segment.fromJson(Json json)
+      : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
+        departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
+        _leaves = DateTime.parse(json['departure'] as String), _lands = DateTime.parse(json['arrival'] as String);
+
+  /// The clock at the airport, whatever the device's own time zone.
+  static DateTime _wall(String time) => DateTime.parse(time.substring(0, 19));
+
+  final String origin;
+  final String destination;
+  final String flight;
+  final DateTime departure;
+  final DateTime arrival;
+  final DateTime _leaves;
+  final DateTime _lands;
+}
+
+class FlightOffer {
+  FlightOffer.fromJson(Json json)
+      : id = json['offerId'] as String, carrier = json['carrierName'] as String? ?? json['marketingCarrier'] as String, fare = json['fareName'] as String,
+        baggage = json['baggageSummary'] as String, price = _priceOf(json), stops = json['stops'] as int, isRefundable = json['refundable'] as bool?,
+        segments = [for (final segment in json['segments'] as List) Segment.fromJson(segment as Json)];
+
+  final String id;
+  final String carrier;
+  final String fare;
+  final String baggage;
+  final Money price;
+  final int stops;
+  final bool? isRefundable;
+  final List<Segment> segments;
+
+  /// The way there, and the way back when there is one.
+  List<List<Segment>> legs({required bool isReturn, required String destination}) {
+    if (!isReturn || segments.length < 2) return [segments];
+    var turn = segments.indexWhere((segment) => segment.destination == destination) + 1;
+    if (turn < 1 || turn >= segments.length) {
+      // A nearby airport was used, so the longest wait on the ground is the stay.
+      Duration wait(int index) => segments[index]._leaves.difference(segments[index - 1]._lands);
+      turn = [for (var index = 1; index < segments.length; index++) index].reduce((a, b) => wait(b) > wait(a) ? b : a);
+    }
+    return [segments.sublist(0, turn), segments.sublist(turn)];
+  }
+}
+
+/// What the customer picked from the results, and who it was priced for.
+class Choice {
+  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0});
+
+  final String offerId;
+  final bool isFlight;
+  final String title;
+  final Money price;
+  final int adults;
+  final int children;
+  final int infants;
+
+  int get people => adults + children + infants;
+}
+
+enum BookingState { unfinished, unpaid, confirming, booked, checking, failed, cancelled, expired }
+
+class Refund {
+  Refund.fromJson(Json json)
+      : currency = json['currency'] as String, amount = _number(json['amount']), paid = _number(json['paidAmount']);
+
+  final String currency;
+  final double? amount;
+  final double? paid;
+}
+
+/// One stay or flight, from the price the customer is shown to the finished booking.
+class Booking {
+  Booking.fromJson(Json json)
+      : id = json['id'] as String, tripId = json['tripId'] as String, revision = json['currentRevision'] as Json,
+        componentId = _part(json)['id'] as String, isFlight = _part(json)['product'] == 'Flight',
+        refund = _part(json)['refund'] == null ? null : Refund.fromJson(_part(json)['refund'] as Json),
+        travellers = [for (final person in json['travellers'] as List) '${(person as Json)['givenName']} ${person['familyName']}'],
+        state = _stateOf(json);
+
+  static Json _part(Json json) => (json['components'] as List).first as Json;
+
+  static BookingState _stateOf(Json json) {
+    final payments = json['payments'] as List;
+    return switch (json['status']) {
+      'AwaitingAcceptance' || 'ReadyForPayment' => BookingState.unfinished,
+      'PaymentPending' => payments.isNotEmpty && (payments.last as Json)['status'] == 'ActionRequired' ? BookingState.unpaid : BookingState.confirming,
+      'BookingPending' => BookingState.confirming,
+      'Completed' => BookingState.booked,
+      'Failed' => BookingState.failed,
+      'Cancelled' => BookingState.cancelled,
+      'Expired' => BookingState.expired,
+      _ => BookingState.checking,
+    };
+  }
+
+  final String id;
+  final String tripId;
+  final Json revision;
+  final String componentId;
+  final bool isFlight;
+  final Refund? refund;
+  final List<String> travellers;
+  final BookingState state;
+
+  String get detail => ((revision['components'] as List).first as Json)['productDetail'] as String;
+  Money get total => Money(revision['currency'] as String, _number(revision['total'])!);
+}
+
+class CancellationQuote {
+  CancellationQuote.fromJson(Json json)
+      : canCancel = json['canCancel'] as bool, isEstimate = json['isEstimate'] as bool, refund = _number(json['refundAmount']),
+        fee = _number(json['cancellationFee']), currency = json['currency'] as String?;
+
+  final bool canCancel;
+  final bool isEstimate;
+  final double? refund;
+  final double? fee;
+  final String? currency;
+}
+
+class Message {
+  Message.fromJson(Json json)
+      : body = json['body'] as String, isOurs = json['authorType'] == 'Support', isFromSystem = json['authorType'] == 'System', at = _moment(json['createdAt'])!;
+
+  final String body;
+  final bool isOurs;
+  final bool isFromSystem;
+  final DateTime at;
+}
+
+class HelpRequest {
+  HelpRequest.fromJson(Json json)
+      : id = json['id'] as String, category = json['category'] as String, status = json['status'] as String, updated = _moment(json['updatedAt'])!,
+        messages = [for (final message in json['messages'] as List? ?? const []) Message.fromJson(message as Json)];
+
+  final String id;
+  final String category;
+  final String status;
+  final DateTime updated;
+  final List<Message> messages;
+}
+
+extension BookingApi on Api {
+  static const _market = {'requestedCurrency': 'AUD', 'pointOfSale': 'AU'};
+
+  Future<List<T>> _list<T>(String path, T Function(Json) read) async => [for (final item in await get(path) as List) read(item as Json)];
+  static List<T> _offers<T>(dynamic answer, T Function(Json) read) => [for (final offer in (answer as Json)['offers'] as List) read(offer as Json)];
+
+  Future<List<Place>> places(String query) => _list('v1/search/destinations?query=${Uri.encodeQueryComponent(query)}', Place.fromJson);
+  Future<List<Airport>> airports(String query) => _list('v1/search/airports?query=${Uri.encodeQueryComponent(query)}', Airport.fromJson);
+  Future<List<Country>> countries(String locale) => _list('v1/countries?locale=$locale', Country.fromJson);
+
+  Future<List<StayOffer>> searchStays({
+    required String destination, String? placeId, required DateTime from, required DateTime to, required int adults, required List<int> childAges, required int rooms,
+  }) async => _offers(await post('v1/search/hotels', {
+        'destination': destination, 'destinationId': placeId, 'checkIn': dayOf(from), 'checkOut': dayOf(to), 'adults': adults, 'childAges': childAges,
+        'rooms': rooms, ..._market,
+      }), StayOffer.fromJson);
+
+  Future<List<FlightOffer>> searchFlights({
+    required String from, required String to, required DateTime leaves, DateTime? returns, required int adults, required int children, required int infants,
+    required String cabin,
+  }) async => _offers(await post('v1/search/flights', {
+        'legs': [
+          {'origin': from, 'destination': to, 'departureDate': dayOf(leaves)},
+          if (returns != null) {'origin': to, 'destination': from, 'departureDate': dayOf(returns)},
+        ],
+        'adults': adults, 'children': children, 'infants': infants, 'cabinClass': cabin, ..._market,
+      }), FlightOffer.fromJson);
+
+  Future<List<Booking>> bookings(String tripId) => _list('v1/checkouts?tripId=$tripId', Booking.fromJson);
+  Future<Booking> booking(String id) async => Booking.fromJson(await get('v1/checkouts/$id') as Json);
+
+  Future<Booking> startBooking(String tripId, String offerId, Iterable<String> travellerIds) async => Booking.fromJson(await postOnce('v1/checkouts', {
+        'tripId': tripId, 'offerIds': [offerId], 'travellerAssignments': [for (final id in travellerIds) {'travellerId': id}],
+      }) as Json);
+
+  Future<void> acceptPrice(Booking booking) => postOnce('v1/checkouts/${booking.id}/acceptance', {
+        'revisionNumber': booking.revision['number'], 'acceptedTotal': booking.revision['total'], 'currency': booking.revision['currency'],
+        'termsHash': booking.revision['termsHash'], 'policyVersion': 'checkout-v1',
+      });
+
+  /// Returns the address of the payment page. Without [details], the page that is already open.
+  Future<Uri> paymentPage(String bookingId, [Map<String, Object?> details = const {}]) async {
+    final answer = await postOnce('v1/checkouts/$bookingId/payment-session', details) as Json;
+    final page = (answer['paymentSession'] as Json?)?['paymentUrl'] as String?;
+    if (page == null) throw const ApiFailure(202, 'supplier_unavailable');
+    return Uri.parse(page);
+  }
+
+  String _part(Booking booking) => 'v1/checkouts/${booking.id}/components/${booking.componentId}';
+  Future<CancellationQuote> quoteCancellation(Booking booking) async =>
+      CancellationQuote.fromJson(await get('${_part(booking)}/cancellation-quote') as Json);
+  Future<Booking> cancelBooking(Booking booking, double? refund) async =>
+      Booking.fromJson(await postOnce('${_part(booking)}/cancellation', {'acceptedRefundAmount': refund}) as Json);
+
+  Future<List<HelpRequest>> helpRequests() => _list('v1/support/tickets', HelpRequest.fromJson);
+  Future<HelpRequest> helpRequest(String id) async => HelpRequest.fromJson(await get('v1/support/tickets/$id') as Json);
+  Future<HelpRequest> askForHelp({required String name, required String category, required String message, String? bookingId}) async =>
+      HelpRequest.fromJson(await post('v1/support/tickets', {
+        'contactName': name, 'category': category, 'message': message, 'bookingReference': bookingId,
+      }) as Json);
+  Future<HelpRequest> addMessage(String id, String message) async =>
+      HelpRequest.fromJson(await post('v1/support/tickets/$id/messages', {'body': message}) as Json);
+}

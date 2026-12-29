@@ -59,6 +59,43 @@ describe("paying and booking", () => {
     expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: false, reasonCode: "booking_not_cancellable" });
   });
 
+  it("lists a trip's own bookings, newest first, and hands out the payment page again while it is open", async () => {
+    const app = start();
+    const input = await app.prepare(true);
+    const first = await app.ok("POST", "/checkouts", app.createBody(input));
+    app.advance(1);
+    const second = await app.ok("POST", "/checkouts", app.createBody({ ...input, offerId: (await app.search(true)).offers[0].offerId }));
+    const listed = await app.ok("GET", `/checkouts?tripId=${input.tripId}`);
+    expect(listed.map((item: any) => item.id)).toEqual([second.id, first.id]);
+    expect(listed[0]).toEqual(await app.ok("GET", `/checkouts/${second.id}`));
+    expect(await app.ok("GET", `/checkouts?tripId=${second.id}`)).toEqual([]);
+    expect((await app.send("GET", "/checkouts")).status).toBe(400);
+
+    const stranger = app.everyone.as("stranger");
+    await stranger.send("PUT", "/me", { preferredLocale: "en-AU", adultConfirmed: true });
+    expect((await stranger.send("GET", `/checkouts?tripId=${input.tripId}`)).body).toEqual([]);
+
+    await app.accept(second);
+    const page = await app.openPayment({ id: second.id, travellerId: input.travellerId, componentId: "" });
+    const again = await app.ok("POST", `/checkouts/${second.id}/payment-session`, {});
+    expect(new URL(again.paymentSession.paymentUrl).pathname).toBe(page);
+  });
+
+  it("speaks the customer's language, and still accepts the same conditions", async () => {
+    const app = start();
+    const input = await app.prepare(true);
+    await app.ok("PUT", "/me", { preferredLocale: "ar", adultConfirmed: true });
+    const checkout = await app.ok("POST", "/checkouts", app.createBody(input));
+    expect(checkout.currentRevision.components[0].productDetail).toContain("11 فبراير 2027");
+    await app.accept(checkout);
+    const page = await app.openPayment({ id: checkout.id, travellerId: input.travellerId, componentId: "" });
+    const html = (await app.page(page)).body;
+    expect(html).toContain('<html lang="ar" dir="rtl">');
+    expect(html).toContain("تفاصيل الدفع");
+    expect(html).not.toMatch(/Payment details|Total to pay|Non-refundable/);
+    expect((await app.page(`${page}/return`)).body).toContain("جارٍ تأكيد حجزك");
+  });
+
   it("words the deadline the same way at search and at the final check, so the offer has not changed", async () => {
     const app = start();
     const policies = { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: "2027-02-09 13:00:00", amount: 734.81 }] };

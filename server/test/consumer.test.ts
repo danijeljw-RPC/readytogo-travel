@@ -19,6 +19,15 @@ describe("consumer rules", () => {
     expect(checkNewCustomer("ZH-hans", true)).toEqual({ ok: true, value: "zh-Hans" });
     expect(checkNewCustomer("EN-au", true)).toEqual({ ok: true, value: "en-AU" });
   });
+  it("names every country in the chosen language", async () => {
+    const client = testClient({} as never);
+    const nameOf = async (locale: string, code: string) =>
+      (await client.send("GET", `/countries?locale=${locale}`)).body.find((country: { code: string }) => country.code === code).name;
+    expect(await nameOf("en-AU", "DE")).toBe("Germany");
+    expect(await nameOf("de", "DE")).toBe("Deutschland");
+    expect(await nameOf("zh-Hans", "AU")).toBe("澳大利亚");
+    expect((await client.send("GET", "/countries?locale=fr")).status).toBe(400);
+  });
   it("rejects trips that end before they start, or have bad names", () => {
     expect(checkTrip({ title: "Japan", startDate: "2026-10-10", endDate: "2026-10-09" })).toMatchObject({ code: "invalid_trip_dates" });
     expect(checkTrip({ title: "  " })).toMatchObject({ code: "invalid_trip_title" });

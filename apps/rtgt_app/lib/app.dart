@@ -4,9 +4,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'l10n/app_localizations.dart';
+import 'booking.dart';
 import 'screens/account.dart';
+import 'screens/bookings.dart';
+import 'screens/checkout.dart';
+import 'screens/help.dart';
 import 'screens/register.dart';
 import 'screens/reset_password.dart';
+import 'screens/search.dart';
 import 'screens/sign_in.dart';
 import 'screens/travellers.dart';
 import 'screens/trips.dart';
@@ -30,6 +35,7 @@ class _RtgtAppState extends State<RtgtApp> {
   @override
   void initState() {
     super.initState();
+    useOneKindOfDigits();
     unawaited(widget.session.start());
   }
 
@@ -106,12 +112,28 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordPage()),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
       ShellRoute(
-        builder: (context, state, child) => AppFrame(path: state.uri.path, child: child),
+        pageBuilder: (context, state, child) => NoTransitionPage(key: state.pageKey, child: AppFrame(path: state.uri.path, child: child)),
         routes: [
-          for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage())])
+          for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage()),
+              ('/help', const HelpPage())])
             GoRoute(path: path, pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(TripPage(key: state.pageKey, id: state.pathParameters['id']!)))),
+          for (final (path, isFlight) in [('stays', false), ('flights', true)])
+            GoRoute(path: '/trips/:id/$path', pageBuilder: (_, state) => NoTransitionPage(
+                key: state.pageKey, child: PageBody(SearchPage(key: state.pageKey, tripId: state.pathParameters['id']!, isFlight: isFlight)))),
+          GoRoute(
+            path: '/trips/:id/checkout',
+            // Prices are held for minutes, so there is nothing to come back to after a reload.
+            redirect: (_, state) => state.extra is Choice ? null : '/trips/${state.pathParameters['id']}',
+            pageBuilder: (_, state) => NoTransitionPage(
+                key: state.pageKey, child: PageBody(CheckoutPage(tripId: state.pathParameters['id']!, choice: state.extra! as Choice)))),
+          GoRoute(path: '/bookings/:id', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(BookingPage(key: state.pageKey, id: state.pathParameters['id']!)))),
+          GoRoute(path: '/help/new', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(NewRequestPage(bookingId: state.uri.queryParameters['booking'])))),
+          GoRoute(path: '/help/:id', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(RequestPage(key: state.pageKey, id: state.pathParameters['id']!)))),
         ],
       ),
     ],
@@ -160,9 +182,9 @@ class AppFrame extends StatelessWidget {
     final texts = context.texts;
     final places = [
       ('/trips', texts.trips, Icons.luggage_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
-      ('/account', texts.account, Icons.person_outline),
+      ('/help', texts.help, Icons.help_outline), ('/account', texts.account, Icons.person_outline),
     ];
-    final selected = places.indexWhere((place) => path.startsWith(place.$1));
+    final selected = path.startsWith('/bookings') ? 0 : places.indexWhere((place) => path.startsWith(place.$1));
     return Scaffold(
       body: Column(children: [
         Container(

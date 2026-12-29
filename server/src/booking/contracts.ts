@@ -2,6 +2,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type Checkout, currentRevision, type Refund, refundedPayment, refundOf } from "./checkout.ts";
 import type { PaymentSession } from "./payment.ts";
+import { localDetail, wordsIn } from "../lib/words.ts";
 
 export const createBody = z.strictObject({
   tripId: z.guid().toLowerCase(),
@@ -29,13 +30,14 @@ export const refundResponse = (refund: Refund | undefined) => {
 /** The checkout as customers see it. Supplier names, references and bindings are left out. */
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);
+  const words = wordsIn(checkout.customerLocale);
   return {
     id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
     currentRevision: {
       number: revision.number, total: revision.total, currency: revision.transactionCurrency,
       termsHash: revision.termsHash, expiresAt: revision.expiresAt,
       components: revision.components.map((component) => ({
-        product: component.product, offerId: component.offerId, productDetail: component.productDetail,
+        product: component.product, offerId: component.offerId, productDetail: localDetail(words, component.productDetail),
         minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
       })),
     },

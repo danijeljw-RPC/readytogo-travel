@@ -21,11 +21,16 @@ class TwoStepSetup {
 
 /// Who is signed in. The router follows it.
 class Session extends ChangeNotifier {
-  Session(this.api, {this.language = Language.english, this.saveLanguage}) {
-    api.onSignedOut = _ended;
+  Session(this.api, {this.language = Language.english, this.saveLanguage, required this.openPage}) {
+    api
+      ..onSignedOut = _ended
+      ..language = language.code;
   }
 
   final Api api;
+
+  /// Leaves the app for a page of ours, such as the payment page.
+  final Future<void> Function(Uri page) openPage;
 
   /// Remembers the choice on this device.
   final void Function(Language language)? saveLanguage;
@@ -34,6 +39,7 @@ class Session extends ChangeNotifier {
 
   SessionStatus status = SessionStatus.loading;
   String email = '';
+  String name = '';
   bool hasTwoStep = false;
   bool registrationOpen = false;
 
@@ -59,6 +65,7 @@ class Session extends ChangeNotifier {
   void _useLanguage(Language chosen) {
     if (chosen == language) return;
     language = chosen;
+    api.language = chosen.code;
     saveLanguage?.call(chosen);
   }
 
@@ -80,6 +87,7 @@ class Session extends ChangeNotifier {
     if (found == null) return _ended();
     final user = found['user'] as Map<String, dynamic>;
     email = user['email'] as String;
+    name = user['name'] as String? ?? '';
     hasTwoStep = user['twoFactorEnabled'] == true;
     isClosed = false;
     hasSignedOut = false;

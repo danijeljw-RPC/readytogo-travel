@@ -41,10 +41,19 @@ export const flightParty = (search: FlightSearch): OfferParty => ({
   adults: search.adults, childAges: Array<number>(search.children).fill(2), infants: search.infants, rooms: 0,
 });
 
+/** The way there, and the way back when the trip ends where it began. The longest wait on the ground is the stay between them. */
+const waysOf = (segments: readonly FlightSegment[]): (readonly FlightSegment[])[] => {
+  if (segments.length < 2 || segments.at(-1)!.destination !== segments[0]!.origin) return [segments];
+  const waits = segments.slice(1).map((segment, index) => Date.parse(segment.departure) - Date.parse(segments[index]!.arrival));
+  const turn = waits.indexOf(Math.max(...waits)) + 1;
+  return [segments.slice(0, turn), segments.slice(turn)];
+};
 export const describeFlight = (segments: readonly FlightSegment[], terms: string): string => {
-  const first = segments[0]!;
-  return limitDetail(`${first.marketingCarrier}${first.flightNumber} ${first.origin} to ${segments.at(-1)!.destination}, `
-    + `${formatDateTime(first.departure)}. ${terms}`);
+  const ways = waysOf(segments).map((way) => {
+    const { marketingCarrier, flightNumber, origin, departure } = way[0]!;
+    return `${marketingCarrier}${flightNumber} ${origin} to ${way.at(-1)!.destination}, ${formatDateTime(departure)}`;
+  });
+  return limitDetail(`${ways.join("; ")}. ${terms}`);
 };
 
 /** Pairs what the customer sees with the private record needed to book it. */

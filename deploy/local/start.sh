@@ -89,5 +89,7 @@ for _ in $(seq 1 120); do
   sleep 0.5
 done
 [ -n "${ready:-}" ] || { echo "The demo did not start. The messages above say why." >&2; exit 1; }
+# Cloudflare runs the background jobs every minute: finishing bookings, and sending the emails about them.
+while sleep 15; do curl -s -o /dev/null "http://127.0.0.1:$api_port/cdn-cgi/handler/scheduled?cron=*+*+*+*+*" || true; done &
 printf '\n  Ready: %s\n\n' "$app_origin"
 wait

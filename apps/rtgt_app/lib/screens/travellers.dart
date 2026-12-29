@@ -14,7 +14,7 @@ class TravellersPage extends StatelessWidget {
     final texts = context.texts;
     return Loaded(load: api.travellers, builder: (context, travellers, reload) {
       Future<void> add() async {
-        if (await showDialog<bool>(context: context, builder: (_) => _NewTravellerDialog(api: api)) ?? false) await reload();
+        if (await showDialog<bool>(context: context, builder: (_) => NewTravellerDialog(api: api)) ?? false) await reload();
       }
 
       Future<void> remove(Traveller traveller) async {
@@ -56,16 +56,16 @@ class TravellersPage extends StatelessWidget {
   }
 }
 
-class _NewTravellerDialog extends StatefulWidget {
-  const _NewTravellerDialog({required this.api});
+class NewTravellerDialog extends StatefulWidget {
+  const NewTravellerDialog({super.key, required this.api});
 
   final Api api;
 
   @override
-  State<_NewTravellerDialog> createState() => _NewTravellerDialogState();
+  State<NewTravellerDialog> createState() => _NewTravellerDialogState();
 }
 
-class _NewTravellerDialogState extends State<_NewTravellerDialog> with Sending {
+class _NewTravellerDialogState extends State<NewTravellerDialog> with Sending {
   final _given = TextEditingController();
   final _family = TextEditingController();
   final _relationship = TextEditingController();

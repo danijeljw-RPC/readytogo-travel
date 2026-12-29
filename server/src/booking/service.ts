@@ -17,7 +17,7 @@ import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
 import { eraseDetails, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails } from "./prebooks.ts";
-import { enqueueCheck, loadCheckout, saveCheckout, StaleCheckout } from "./store.ts";
+import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout, StaleCheckout } from "./store.ts";
 import { type CancellationQuote, type Execution, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
 /** What an idempotency record keeps. */
@@ -50,6 +50,13 @@ export async function findOwned(services: BookingServices, subject: string, chec
   const customer = await findActiveCustomer(services.db, subject);
   const checkout = customer && await loadCheckout(services.db, checkoutId);
   return checkout && checkout.customerId === customer.id ? checkout : null;
+}
+
+/** A trip's checkouts, newest first. */
+export async function listOwned(services: BookingServices, subject: string, tripId: string): Promise<Checkout[]> {
+  const customer = await findActiveCustomer(services.db, subject);
+  return customer
+    ? loadCheckouts(services.db, "where s.customer_id = $1 and s.trip_id = $2 order by s.created_at desc, s.id desc limit 100", [customer.id, tripId]) : [];
 }
 
 async function resolveCheckoutOffer(

@@ -7,11 +7,11 @@
   "preview_urls": false,
   "routes": [{ "pattern": "app.readytogo.travel", "custom_domain": true }],
   "observability": { "enabled": true },
-  // Everything but these two paths is a file made by `frk build web`. Unknown addresses open the app, which has its own pages.
+  // Everything but these paths is a file made by `frk build web`. Unknown addresses open the app, which has its own pages.
   "assets": {
     "directory": "../build/web",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/fallback-fonts/*"]
+    "run_worker_first": ["/api/*", "/fallback-fonts/*", "/hotel-pictures/*"]
   },
   // The API's private way in for this app.
   "services": [{ "binding": "API", "service": "rtgt-api", "entrypoint": "CustomerApp" }]

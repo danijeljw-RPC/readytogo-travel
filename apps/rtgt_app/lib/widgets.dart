@@ -1,10 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
-import 'package:intl/intl.dart' show DateFormat;
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'booking.dart';
 import 'l10n/app_localizations.dart';
 import 'language.dart';
 import 'session.dart';
@@ -41,6 +42,19 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'adult_confirmation_required' => texts.errorAdult,
       'guardian_authority_required' => texts.errorGuardian,
       'trip_not_found' => texts.tripNotFound,
+      'checkout_not_found' => texts.bookingNotFound,
+      'ticket_not_found' => texts.requestNotFound,
+      'search_supplier_unavailable' || 'search_capability_unavailable' || 'search_rejected_by_supplier' => texts.errorSearch,
+      'checkout_offer_not_found' || 'checkout_offer_expired' || 'checkout_offer_unavailable' || 'booking_capability_unavailable' ||
+      'checkout_cannot_be_repriced' || 'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' => texts.errorOfferGone,
+      'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
+      'supplier_rejected_details' => texts.errorRejected,
+      'traveller_party_mismatch' || 'invalid_checkout_travellers' => texts.errorParty,
+      'booking_contact_required' || 'booking_contact_invalid' => texts.errorContact,
+      'passenger_details_required' || 'passenger_details_invalid' => texts.errorPassenger,
+      'passenger_gender_unsupported' => texts.errorGenderX,
+      'booking_not_cancellable' => texts.errorCannotCancel,
+      'cancellation_quote_changed' => texts.errorQuoteChanged,
       _ when failure.status == 429 => texts.errorTooMany,
       _ => texts.errorUnknown,
     };
@@ -206,7 +220,7 @@ class TickRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => CheckboxListTile(
-        value: value, onChanged: (next) => onChanged(next ?? false), title: Text(label), contentPadding: EdgeInsets.zero,
+        value: value, hoverColor: Colors.transparent, onChanged: (next) => onChanged(next ?? false), title: Text(label), contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading, activeColor: Brand.blue,
       );
 }
@@ -442,13 +456,13 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   String? validEmail(String value) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(value.trim()) ? null : context.texts.errorEmail;
 }
 
-Future<bool> confirm(BuildContext context, {required String title, String? detail, required String action}) async =>
+Future<bool> confirm(BuildContext context, {required String title, String? detail, required String action, String? keep}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(title), content: detail == null ? null : Text(detail),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(context.texts.cancel)),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
           OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
         ],
       ),
@@ -494,6 +508,30 @@ String tripDates(BuildContext context, DateTime? start, DateTime? end) => switch
       (final day?, null) || (null, final day?) => dateText(context, day),
       _ => context.texts.noDates,
     };
+
+/// "AUD 1,234.50", with the customer's own separators. The code is spelled out because many currencies share a sign.
+String moneyText(BuildContext context, Money money) {
+  final locale = Localizations.localeOf(context).toLanguageTag();
+  final digits = NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
+  return '${money.currency} ${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: digits).format(money.amount)}';
+}
+
+class BackLink extends StatelessWidget {
+  const BackLink(this.label, this.onPressed, {super.key});
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) =>
+      TextButton.icon(onPressed: onPressed, icon: const Icon(Icons.arrow_back, size: 20), label: Text(label));
+}
+
+/// A name or address from a supplier. The marks keep its own order, such as a street number first, inside right-to-left text.
+String asWritten(BuildContext context, String text) => Directionality.of(context) == TextDirection.rtl ? '\u2066$text\u2069' : text;
+
+/// Dates in Arabic use the same digits as the prices and booking references beside them.
+void useOneKindOfDigits() => DateFormat.useNativeDigitsByDefaultFor('ar', false);
 
 /// Turns the page's accessibility tree on from the start, so nobody has to find the switch for it.
 void alwaysDescribe() => RendererBinding.instance.ensureSemantics();

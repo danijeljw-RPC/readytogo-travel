@@ -55,6 +55,14 @@ describe("the customer app's own way in", () => {
     return { key, backupCodes: body.backupCodes as string[] };
   };
 
+  it("writes emailed codes in the app's language", async () => {
+    const client = browser({ registrationOpen: true });
+    await client.send("POST", "auth/sign-up/email", { email: "new@example.com", password, name: "New" }, { "accept-language": "vi" });
+    await client.send("POST", "auth/email-otp/request-password-reset", { email }, { "accept-language": "de" });
+    await client.send("POST", "auth/email-otp/reset-password", { email, otp: mail.emails.at(-1)!.code, password: `${password}!` }, { "accept-language": "it" });
+    expect(mail.emails.map(({ subject }) => subject)).toEqual(["Xác nhận địa chỉ email", "Passwort zurücksetzen", "La tua password è stata cambiata"]);
+  });
+
   it("signs in with a cookie that only this address can set and no script can read", async () => {
     const client = browser();
     const { status, setCookies } = await client.signIn();
