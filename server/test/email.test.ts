@@ -21,7 +21,7 @@ describe("the email sender", () => {
     const result = await sender(async (message) => { sent.push(message); return { messageId: "id-1" }; })(passwordCodeEmail("sam@example.co", "12345678"));
     expect(result).toEqual({ sent: true, reference: "id-1" });
     expect(sent).toMatchObject([{
-      to: "sam@example.co", from: { email: "no-reply@readytogo.travel", name: "Ready To Go Travel" }, subject: "Reset your password",
+      to: "sam@example.co", from: { email: "no-reply@readytogo.travel", name: "Ready To Go Travel" }, replyTo: "support@readytogo.travel", subject: "Reset your password",
       text: expect.stringContaining("12345678"), html: expect.stringContaining("12345678"),
     }]);
   });
