@@ -6,7 +6,8 @@ export type OfferFacts =
   | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string }
   | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string };
 
-export interface Line { label: string; values: string[] }
+/** Which details belong together: the room, when it happens, and the conditions. */
+export interface Line { kind: "room" | "time" | "terms"; label: string; values: string[] }
 export interface Description { title: string | null; lines: Line[] }
 
 /** One condition from its sentence, in the customer's language and without the full stop. */
@@ -20,8 +21,8 @@ const fareLines = (words: Words, terms: string): Line[] => {
   const { t } = words;
   const [fare, baggage, ...conditions] = terms.split(/(?<=\.) /);
   return [
-    { label: t`Fare`, values: [phrase(words, fare!)] }, { label: t`Baggage`, values: [phrase(words, baggage!)] },
-    { label: t`Conditions`, values: conditions.map((sentence) => phrase(words, sentence)) },
+    { kind: "terms" as const, label: t`Fare`, values: [phrase(words, fare!)] }, { kind: "terms" as const, label: t`Baggage`, values: [phrase(words, baggage!)] },
+    { kind: "terms" as const, label: t`Conditions`, values: conditions.map((sentence) => phrase(words, sentence)) },
   ];
 };
 
@@ -46,8 +47,8 @@ function describeSentence(words: Words, detail: string): Description {
   return {
     title: `${out!.from} – ${isReturn ? out!.to : ways.at(-1)!.to}`,
     lines: [
-      ...(isReturn ? [{ label: t`Outbound flight`, values: out!.values }, { label: t`Return flight`, values: back!.values }]
-        : [{ label: t`Flight`, values: ways.flatMap(({ values }) => values) }]),
+      ...(isReturn ? [{ kind: "time" as const, label: t`Outbound flight`, values: out!.values }, { kind: "time" as const, label: t`Return flight`, values: back!.values }]
+        : [{ kind: "time" as const, label: t`Flight`, values: ways.flatMap(({ values }) => values) }]),
       ...fareLines(words, flight["terms"]!),
     ],
   };
@@ -63,10 +64,10 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
     return {
       title: facts.property,
       lines: [
-        { label: t`Room`, values: [facts.room] }, { label: t`Check-in`, values: [date(facts.checkIn)] }, { label: t`Check-out`, values: [date(facts.checkOut)] },
-        { label: t`Meals`, values: [phrase(words, first!)] },
-        { label: t`Cancellation`, values: rest.filter((sentence) => !atProperty.includes(sentence)).map((sentence) => phrase(words, sentence)) },
-        ...(atProperty.length > 0 ? [{ label: t`At the property`, values: atProperty.map((sentence) => phrase(words, sentence)) }] : []),
+        { kind: "room" as const, label: t`Room`, values: [facts.room] }, { kind: "time" as const, label: t`Check-in`, values: [date(facts.checkIn)] }, { kind: "time" as const, label: t`Check-out`, values: [date(facts.checkOut)] },
+        { kind: "terms" as const, label: t`Meals`, values: [phrase(words, first!)] },
+        { kind: "terms" as const, label: t`Cancellation`, values: rest.filter((sentence) => !atProperty.includes(sentence)).map((sentence) => phrase(words, sentence)) },
+        ...(atProperty.length > 0 ? [{ kind: "terms" as const, label: t`At the property`, values: atProperty.map((sentence) => phrase(words, sentence)) }] : []),
       ],
     };
   }
@@ -79,7 +80,7 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
         const [start, end] = [way[0]!, way.at(-1)!];
         const isSameDay = start.departure.slice(0, 10) === end.arrival.slice(0, 10);
         return {
-          label: labels[index]!,
+          kind: "time" as const, label: labels[index]!,
           values: [
             [start.origin, ...way.map((segment) => segment.destination)].join(" – "),
             t`${dateTime(start.departure)} to ${isSameDay ? end.arrival.slice(11, 16) : dateTime(end.arrival)}`,

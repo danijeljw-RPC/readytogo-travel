@@ -46,9 +46,9 @@ class FakeApi {
             'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
             'lines': [
               if (!isOld && product == 'Flight') ...[
-                {'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 09:05 to 10:55', 'ZZ12']}, {'label': 'Return flight', 'values': ['HBA – SYD', '12 Jan 2027 18:00 to 19:50', 'ZZ12']},
+                {'kind': 'time', 'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 09:05 to 10:55', 'ZZ12']}, {'kind': 'time', 'label': 'Return flight', 'values': ['HBA – SYD', '12 Jan 2027 18:00 to 19:50', 'ZZ12']},
               ] else if (!isOld) ...[
-                {'label': 'Room', 'values': ['Queen room']}, {'label': 'Check-in', 'values': ['9 Jan 2027']}, {'label': 'Cancellation', 'values': ['Non-refundable']},
+                {'kind': 'room', 'label': 'Room', 'values': ['Queen room']}, {'kind': 'time', 'label': 'Check-in', 'values': ['9 Jan 2027']}, {'kind': 'time', 'label': 'Check-out', 'values': ['12 Jan 2027']}, {'kind': 'terms', 'label': 'Cancellation', 'values': ['Non-refundable']},
               ],
             ]}],
         },

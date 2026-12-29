@@ -5572,10 +5572,20 @@
             "items": {
               "type": "object",
               "required": [
+                "kind",
                 "label",
                 "values"
               ],
               "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "room",
+                    "time",
+                    "terms"
+                  ],
+                  "description": "Which details belong together."
+                },
                 "label": {
                   "type": "string"
                 },

@@ -37,30 +37,65 @@ class _State extends StatelessWidget {
   }
 }
 
-/// What was booked, one detail to a line.
+/// What was booked, in the order people read it: what, when, then the conditions.
 class BookingDetails extends StatelessWidget {
   const BookingDetails(this.booking, {super.key, this.isShort = false});
 
   final Booking booking;
 
-  /// Keeps each detail to a single line, for a list.
+  /// For a list: leaves out the travellers and keeps each group to a line or two.
   final bool isShort;
 
   @override
   Widget build(BuildContext context) {
-    final title = booking.title;
-    if (title == null) return Text(booking.detail, maxLines: isShort ? 3 : null, overflow: isShort ? TextOverflow.ellipsis : null);
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: isShort ? 4 : 14, children: [
-      Text(ownDirection(context, title), style: isShort ? context.type.titleMedium : context.type.titleLarge),
-      for (final (label, values) in booking.lines)
-        if (isShort)
+    final Booking(:title, :lines, :travellers) = booking;
+    final people = Fact(context.texts.travellers, travellers);
+    if (title == null) {
+      final detail = Text(booking.detail, maxLines: isShort ? 3 : null, overflow: isShort ? TextOverflow.ellipsis : null);
+      return isShort ? detail : Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [detail, people]);
+    }
+    Widget group(String kind) {
+      final found = lines.where((line) => line.kind == kind);
+      if (!isShort) {
+        return FactGrid(minimumWidth: booking.isFlight ? 220 : 120, [for (final line in found) Fact(line.label, line.values), if (kind == 'time') people]);
+      }
+      return Wrap(spacing: 22, runSpacing: 2, children: [
+        for (final line in found)
           Text.rich(TextSpan(children: [
-            TextSpan(text: '$label  ', style: context.font(16, color: Brand.muted)),
-            TextSpan(text: [for (final value in values) ownDirection(context, value)].join(' · '), style: context.font(16, weight: 600)),
-          ]))
-        else Fact(label, values),
+            TextSpan(text: '${line.label}  ', style: context.font(16, color: Brand.muted)),
+            TextSpan(text: [for (final value in line.values) ownDirection(context, value)].join(' · '), style: context.font(16, weight: 600)),
+          ])),
+      ]);
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: isShort ? 6 : 18, children: [
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(ownDirection(context, title), style: isShort ? context.type.titleMedium : context.type.titleLarge),
+        for (final line in lines)
+          if (line.kind == 'room') Text(ownDirection(context, line.values.join(', ')), style: context.font(isShort ? 16 : 17)),
+      ]),
+      group('time'), group('terms'),
     ]);
   }
+}
+
+/// A label and an amount at either end of a line.
+class AmountRow extends StatelessWidget {
+  const AmountRow(this.label, this.amount, {super.key, this.isMain = false});
+
+  final String label;
+  final String amount;
+  final bool isMain;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, children: [
+            Text(label, style: context.type.titleMedium), Text(amount, style: isMain ? context.type.headlineSmall : context.type.titleMedium),
+          ]),
+        ),
+      );
 }
 
 /// What a trip costs so far, and what is still to be paid.
@@ -205,7 +240,6 @@ class _BookingViewState extends State<_BookingView> with Sending {
     final booking = widget.booking;
     final state = booking.state;
     final refund = booking.refund;
-    Widget fact(String label, String value) => Padding(padding: const EdgeInsets.only(top: 14), child: Fact(label, [value]));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.backToTrip, () => context.go('/trips/${booking.tripId}')), const SizedBox(height: 12),
       Panel(
@@ -231,12 +265,12 @@ class _BookingViewState extends State<_BookingView> with Sending {
           width: double.infinity,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             BookingDetails(booking),
-            fact(texts.travellers, booking.travellers.join(', ')),
-            fact(texts.total, moneyText(context, booking.total)),
+            const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
+            AmountRow(texts.total, moneyText(context, booking.total), isMain: true),
             if (refund != null)
               refund.paid != null
-                  ? fact(texts.refundPaid, moneyText(context, Money(refund.currency, refund.paid!)))
-                  : fact(texts.refundOwed, refund.amount == null ? texts.amountUnknown : moneyText(context, Money(refund.currency, refund.amount!))),
+                  ? AmountRow(texts.refundPaid, moneyText(context, Money(refund.currency, refund.paid!)))
+                  : AmountRow(texts.refundOwed, refund.amount == null ? texts.amountUnknown : moneyText(context, Money(refund.currency, refund.amount!))),
           ]),
         ),
       ),

@@ -252,15 +252,9 @@ class _CheckoutState extends State<_Checkout> with Sending {
         if (_isChanged) ErrorNote(texts.priceChanged),
         Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            BookingDetails(booking), const SizedBox(height: 14),
-            Fact(texts.travellers, booking.travellers),
+            BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
-            SizedBox(
-              width: double.infinity,
-              child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, children: [
-                Text(texts.totalToPay, style: context.type.titleMedium), Text(moneyText(context, booking.total), style: context.type.headlineSmall),
-              ]),
-            ),
+            AmountRow(texts.totalToPay, moneyText(context, booking.total), isMain: true),
           ]),
         ),
         const SizedBox(height: 12),

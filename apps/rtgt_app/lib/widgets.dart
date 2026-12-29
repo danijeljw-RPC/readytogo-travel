@@ -552,6 +552,26 @@ class Fact extends StatelessWidget {
       );
 }
 
+/// Facts side by side in even columns, as many as fit, up to three.
+class FactGrid extends StatelessWidget {
+  const FactGrid(this.facts, {super.key, required this.minimumWidth});
+
+  final List<Fact> facts;
+  final double minimumWidth;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, size) {
+        const gap = 16.0;
+        final columns = ((size.maxWidth + gap) / (minimumWidth + gap)).floor().clamp(1, 3);
+        return Column(spacing: 14, children: [
+          for (var start = 0; start < facts.length; start += columns)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: gap, children: [
+              for (var index = start; index < start + columns; index++) Expanded(child: index < facts.length ? facts[index] : const SizedBox.shrink()),
+            ]),
+        ]);
+      });
+}
+
 /// A short, coloured mark that stands out in a list.
 class Tag extends StatelessWidget {
   const Tag(this.label, {super.key, required this.icon, required this.color, required this.fill});

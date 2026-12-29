@@ -102,8 +102,8 @@ describe("paying and booking", () => {
     const [chosen] = (await app.get(checkout)).currentRevision.components;
     expect(chosen.title).toBe("Novotel Melbourne South Wharf");
     expect(chosen.lines).toEqual([
-      { label: "Room", values: ["Superior Room with 1 King Bed"] }, { label: "Check-in", values: ["11 Feb 2027"] }, { label: "Check-out", values: ["13 Feb 2027"] },
-      { label: "Meals", values: ["Room Only"] }, { label: "Cancellation", values: ["Non-refundable"] },
+      { kind: "room", label: "Room", values: ["Superior Room with 1 King Bed"] }, { kind: "time", label: "Check-in", values: ["11 Feb 2027"] }, { kind: "time", label: "Check-out", values: ["13 Feb 2027"] },
+      { kind: "terms", label: "Meals", values: ["Room Only"] }, { kind: "terms", label: "Cancellation", values: ["Non-refundable"] },
     ]);
     const html = (await app.page(await app.openPayment(checkout))).body;
     expect(html).toContain("<dt>Check-in</dt><dd><bdi>11 Feb 2027</bdi></dd>");

@@ -512,6 +512,22 @@ void main() {
     });
   });
 
+  group('booking details', () {
+    for (final (name, size) in [('a computer', const Size(1280, 900)), ('a phone', phone)]) {
+      testWidgets('read as what, when, conditions and price on $name', (tester) async {
+        await open(tester, FakeApi(isSignedIn: true)..bookings.add(FakeApi.booking(status: 'Completed')), at: '/bookings/b1', size: size);
+        Offset at(String text) => tester.getTopLeft(find.text(text));
+        expect(find.text('Room'), findsNothing);
+        expect(at('Queen room').dy, greaterThan(at('Harbour Hotel').dy));
+        expect(at('Check-in').dy, greaterThan(at('Queen room').dy));
+        expect(at('Check-out').dy, at('Check-in').dy);
+        expect(at('Check-out').dx, greaterThan(at('Check-in').dx));
+        expect(at('Cancellation').dy, greaterThan(at('Check-in').dy));
+        expect(at('Total').dy, greaterThan(at('Cancellation').dy));
+      });
+    }
+  });
+
   group('requests', () {
     testWidgets('lists each request with its latest message, and marks the ones we answered', (tester) async {
       final api = FakeApi(isSignedIn: true)..tickets.addAll([

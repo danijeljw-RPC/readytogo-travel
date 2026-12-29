@@ -175,8 +175,8 @@ class Booking {
 
   /// The hotel, or the airline and route. Null for bookings made before the details were kept, which have only [detail].
   String? get title => _chosen['title'] as String?;
-  List<(String label, List<String> values)> get lines =>
-      [for (final line in _chosen['lines'] as List? ?? const []) ((line as Json)['label'] as String, (line['values'] as List).cast<String>())];
+  List<({String kind, String label, List<String> values})> get lines =>
+      [for (final line in _chosen['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
   String get detail => _chosen['productDetail'] as String;
   Money get total => Money(revision['currency'] as String, _number(revision['total'])!);
 }
