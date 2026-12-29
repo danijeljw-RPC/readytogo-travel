@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the customer app on this computer: a database, the API and the web app. Nothing here reaches the live database.
+# Runs the customer app on this computer: a database, the API, the web app and the staff site. Nothing here reaches the live database.
 # Usage: start.sh               Open it at http://localhost:8788
 #        start.sh --tailscale   Open it over HTTPS from any of your own Tailscale devices
 # NO_BUILD=1 reuses the last build of the web app. Ctrl-C stops everything but the database, which keeps its data.
@@ -9,15 +9,19 @@ cd "$(dirname "$0")/../.."
 root="$PWD"
 api_port=8787
 app_port=8788
+staff_port=8789
 db_url="postgres://postgres:demo@127.0.0.1:55433/postgres"
 api_origin="http://localhost:$api_port"
 app_origin="http://localhost:$app_port"
+staff_origin="http://admin.localhost:$staff_port"
+staff_email="staff@example.com"
 secrets="$root/deploy/local/.env.demo"
+staff_secrets="$root/deploy/local/.env.demo-staff"
 
 for tool in docker node flutter frk; do
   command -v "$tool" > /dev/null || { echo "This script needs $tool." >&2; exit 1; }
 done
-for port in "$api_port" "$app_port"; do
+for port in "$api_port" "$app_port" "$staff_port"; do
   if nc -z 127.0.0.1 "$port" 2> /dev/null; then echo "Port $port is in use. Is the demo already running?" >&2; exit 1; fi
 done
 
@@ -51,7 +55,11 @@ done
       echo "DUFFEL_ACCESS_TOKEN=$(key DUFFEL_API_KEY)"
     } > "$secrets"
   fi
+  [ -f "$staff_secrets" ] || echo "RTGT_ACCOUNT_PASSWORD=$(openssl rand -hex 12)" > "$staff_secrets"
 )
+if [ -z "$(docker exec rtgt-demo-db psql -U postgres -Atc "select 1 from auth.\"user\" where email = '$staff_email'")" ]; then
+  (cd server && PLANETSCALE_DATABASE_URL="$db_url" node --env-file="$staff_secrets" db/create-account.ts "$staff_email" "Demo Staff" support-agent,legal-hold-officer)
+fi
 
 if [ -z "${NO_BUILD:-}" ] || [ ! -f apps/rtgt_app/build/web/index.html ]; then
   frk -C apps/rtgt_app build web --prod --no-bump
@@ -60,19 +68,24 @@ fi
 trap 'trap - EXIT; kill $(jobs -p) 2> /dev/null; wait 2> /dev/null' EXIT
 trap 'exit 0' INT TERM
 export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
-(
-  cd server
-  export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$db_url"
-  exec npx wrangler dev --port "$api_port" --inspector-port 9331 --local-upstream "localhost:$api_port" --upstream-protocol http \
-    --env-file "$secrets" --show-interactive-dev-session=false \
-    --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "REGISTRATION_OPEN:true" --var "LOCAL_DEMO:true"
-) > >(
-  # Emails are not sent; this shows them, so codes can be copied from here.
+# Emails are not sent; this shows them, so codes can be copied from here.
+show_emails() {
   while IFS= read -r line; do
     printf '%s\n' "$line"
     [[ "$line" == "Text: "* ]] && sed 's/^/    | /' "${line#Text: }" && echo
   done
-) 2>&1 &
+}
+# The API decides from the address whether to answer as the staff site, so each has a server: NAME HOST PORT INSPECTOR_PORT
+serve_api() {
+  cd server
+  export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$db_url"
+  exec npx wrangler dev --name "$1" --port "$3" --inspector-port "$4" --local-upstream "$2:$3" --upstream-protocol http \
+    --env-file "$secrets" --show-interactive-dev-session=false \
+    --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "ADMIN_ORIGIN:$staff_origin" \
+    --var "REGISTRATION_OPEN:true" --var "LOCAL_DEMO:true"
+}
+(serve_api rtgt-api localhost "$api_port" 9331) > >(show_emails) 2>&1 &
+(serve_api rtgt-demo-staff admin.localhost "$staff_port" 9333) > >(show_emails) 2>&1 &
 # Without --local-upstream, Wrangler changes the Origin header to the live address and the API refuses it.
 (
   cd apps/rtgt_app/cloudflare
@@ -85,11 +98,11 @@ if [ "${1:-}" = --tailscale ]; then
 fi
 
 for _ in $(seq 1 120); do
-  curl -sf -o /dev/null "http://127.0.0.1:$app_port/api/v1/platform" && ready=1 && break
+  curl -sf -o /dev/null "http://127.0.0.1:$app_port/api/v1/platform" && curl -sf -o /dev/null "http://127.0.0.1:$staff_port/" && ready=1 && break
   sleep 0.5
 done
 [ -n "${ready:-}" ] || { echo "The demo did not start. The messages above say why." >&2; exit 1; }
 # Cloudflare runs the background jobs every minute: finishing bookings, and sending the emails about them.
 while sleep 15; do curl -s -o /dev/null "http://127.0.0.1:$api_port/cdn-cgi/handler/scheduled?cron=*+*+*+*+*" || true; done &
-printf '\n  Ready: %s\n\n' "$app_origin"
+printf '\n  Ready: %s\n  Staff: %s (%s, password in deploy/local/.env.demo-staff)\n\n' "$app_origin" "$staff_origin" "$staff_email"
 wait

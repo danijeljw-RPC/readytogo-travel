@@ -35,7 +35,7 @@ npm run deploy      # the first deploy also creates the DNS record and certifica
 deploy/local/start.sh
 ```
 
-This starts a database in Docker, the API and the customer app, and prints the app's address. Registration is open, and emails show in the terminal instead of being sent. Suppliers use their sandboxes: pay for a stay with a [Stripe test card](https://docs.stripe.com/testing), such as 4242 4242 4242 4242. Background jobs run every 15 seconds. It never uses the live database. For HTTPS, including on your phone, turn on Tailscale and add `--tailscale`. Safari needs this, because it refuses secure cookies on `http://localhost`.
+This starts a database in Docker, the API, the customer app and the staff site, and prints both addresses and the staff account. The first staff sign-in sets up two-step sign-in. The staff site opens only on this computer. Registration is open, and emails show in the terminal instead of being sent. Suppliers use their sandboxes: pay for a stay with a [Stripe test card](https://docs.stripe.com/testing), such as 4242 4242 4242 4242. Background jobs run every 15 seconds. It never uses the live database. For HTTPS, including on your phone, turn on Tailscale and add `--tailscale`. Safari needs this, because it refuses secure cookies on `http://localhost`.
 
 ## Secrets
 

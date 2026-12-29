@@ -24,6 +24,8 @@
     // The customer web app. Its cookies work at this address alone.
     "APP_ORIGIN": "https://app.readytogo.travel",
     // New customers can create an account.
+    // Where links in emails to staff lead.
+    "ADMIN_ORIGIN": "https://admin.readytogo.travel",
     "REGISTRATION_OPEN": "false",
     // Only deploy/local/start.sh turns this on.
     "LOCAL_DEMO": "false"

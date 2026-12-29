@@ -16,9 +16,6 @@ import { connectSuppliers } from "./suppliers/index.ts";
 /** In wrangler.jsonc; the other schedule runs every minute. */
 const dailyCron = "17 15 * * *";
 
-/** Where links in emails to staff lead. */
-const staffUrl = "https://admin.readytogo.travel";
-
 const airports: AirportCache = new Map();
 
 /** The local demo prints emails and sends none, so any address will do there. */
@@ -34,7 +31,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     payments: { baseUrl: env.API_ORIGIN, detailsKey: env.DATA_KEY, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` } },
     support: { linkKey: env.DATA_KEY, send: supportSender(sendEmail, env.API_ORIGIN) },
     sendCustomerMessage: customerMessageSender(sendEmail, db),
-    sendAlert: alertSender(sendEmail, staffUrl),
+    sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
     registrationOpen: false,
     webhooks: {
       isLive: false,
