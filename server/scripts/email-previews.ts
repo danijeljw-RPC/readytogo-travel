@@ -35,7 +35,7 @@ const hotel = {
 };
 const stay: Booked = {
   ...flight, product: "Hotel", amount: 734.81, trip: { confirmation: "HV-204518", hotel, flights: [] },
-  detail: "Harbour View Hotel Melbourne, Queen Room, 11 Feb 2027 to 13 Feb 2027. Breakfast included. Free cancellation until 9 Feb 2027 13:00 UTC.",
+  detail: "Harbour View Hotel Melbourne, Queen Room, 11 Feb 2027 to 13 Feb 2027. Breakfast included. Free cancellation until 10 Feb 2027 00:00 local time at the hotel.",
 };
 const request: CancellationRequest = {
   requestedAt: "2026-12-28T08:00:00Z", acceptedAt: null, refundAmount: 634.81, cancellationFee: 100, currency: "AUD", isEstimate: false,

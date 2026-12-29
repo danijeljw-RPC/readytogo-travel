@@ -1,3 +1,4 @@
+import findTimeZone from "@photostructure/tz-lookup";
 import { formatDate, wholeSecond } from "../lib/dates.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
@@ -73,6 +74,14 @@ export function readRates(rates: readonly Json[], currency: string) {
   };
 }
 
+function timeZoneOf(hotel: Json): string | null {
+  const [latitude, longitude] = [number(hotel, "latitude"), number(hotel, "longitude")];
+  if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
+  const found = findTimeZone(latitude, longitude);
+  // Open sea has only a nominal zone, so the position is wrong.
+  return found.startsWith("Etc/") ? null : found;
+}
+
 function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room: Json, expiresAt: Date): IssuedHotel | null {
   const rates = items(room, "rates");
   const supplierOfferId = text(room, "offerId");
@@ -91,7 +100,8 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
 
   const propertyName = text(hotel, "name")!;
   const roomName = [...new Set(rates.flatMap((rate) => text(rate, "name") ?? []))].join(" + ") || "Room";
-  const terms = hotelTerms(refundable, freeUntil, board, payAtProperty, currency);
+  const timeZone = timeZoneOf(hotel);
+  const terms = hotelTerms(refundable, freeUntil, timeZone, board, payAtProperty, currency);
   const offerId = newOfferId();
   return {
     offer: {
@@ -108,7 +118,7 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       // Only the amount charged at checkout; the rest is paid at the property.
       total: fromCents(toCents(charged)), currency, terms, carrierCode: null,
       party: { adults: search.adults, childAges: search.childAges, infants: 0, rooms: search.rooms },
-      travelDate: search.checkIn, issuedAt: context.searchedAt.toISOString(), expiresAt: expiresAt.toISOString(),
+      timeZone, travelDate: search.checkIn, issuedAt: context.searchedAt.toISOString(), expiresAt: expiresAt.toISOString(),
     },
   };
 }

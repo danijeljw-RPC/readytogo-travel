@@ -26,6 +26,8 @@ export interface IssuedOffer {
   terms: string;
   carrierCode: string | null;
   party: OfferParty;
+  /** Where the hotel is. Missing when unknown, and for flights. */
+  timeZone?: string | null;
   /** Check-in, or the last departure. */
   travelDate: string;
   issuedAt: string;

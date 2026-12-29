@@ -20,6 +20,16 @@ const offsetMinutes = (instant: number, timeZone: string): number => {
   return (Date.UTC(parts.year!, parts.month! - 1, parts.day, parts.hour, parts.minute, parts.second) - instant) / 60_000;
 };
 
+/** The wall-clock time somewhere at a moment, without an offset, or null when the time zone is unknown. */
+export function localTime(moment: Date, timeZone: string | null): string | null {
+  if (!timeZone) return null;
+  try {
+    return new Date(moment.getTime() + offsetMinutes(moment.getTime(), timeZone) * 60_000).toISOString().slice(0, 19);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Suppliers quote airport-local times without an offset. Returns the same wall-clock time with the
  * airport's real offset, or null when the time zone is unknown, so callers never guess.
