@@ -4,7 +4,7 @@ import { bearer, emailOTP, twoFactor } from "better-auth/plugins";
 import { PostgresDialect } from "kysely";
 import type { Pool } from "pg";
 import type { StaffSignIn } from "./admin/account.ts";
-import { addressCodeEmail, backupCodeUsedEmail, codeMinutes, passwordChangedEmail, passwordCodeEmail, twoStepOnEmail } from "./email/messages.ts";
+import { accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, codeMinutes, passwordChangedEmail, passwordCodeEmail, twoStepOnEmail } from "./email/messages.ts";
 import type { Email } from "./email/layout.ts";
 import type { SendAnEmail } from "./email/send.ts";
 import type { Principal, Services } from "./lib/api.ts";
@@ -37,6 +37,8 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
     emailAndPassword: {
       enabled: true, disableSignUp: !allowSignUp, minPasswordLength: minimumPassword, requireEmailVerification: true,
       revokeSessionsOnPasswordReset: true,
+      // The answer is the same as for a new address. Only the owner of the address learns that there is an account.
+      onExistingUserSignUp: async ({ user }) => { await sendEmail?.(accountExistsEmail(user.email)); },
       onPasswordReset: async ({ user }) => {
         console.info(JSON.stringify({ message: "password reset", subject: user.id }));
         await notify(passwordChangedEmail(user.email));
@@ -72,7 +74,13 @@ export const createAuth = (pool: Pool, { secret, baseURL, allowSignUp, sendEmail
       emailOTP({
         // Three guesses at eight digits, so many codes can be asked for before a guess is likely.
         otpLength: 8, allowedAttempts: 3, expiresIn: codeMinutes * 60, storeOTP: "hashed", disableSignUp: true, sendVerificationOnSignUp: true,
-        sendVerificationOTP: async ({ email, otp, type }) => {
+        sendVerificationOTP: async ({ email, otp, type }, context) => {
+          if (context?.path === "/sign-up/email") {
+            // For an address that has an account, the library answers with a made-up one, then still asks for a code to be sent.
+            // Confirming it could hand the owner an account whose password somebody else chose.
+            const { user } = (context.context as { returned?: unknown }).returned as { user: { id: string } };
+            if ((await context.context.internalAdapter.findUserByEmail(email))?.user.id !== user.id) return;
+          }
           if (type === "forget-password") await sendEmail?.(passwordCodeEmail(email, otp));
           if (type === "email-verification") await sendEmail?.(addressCodeEmail(email, otp));
         },
@@ -93,7 +101,8 @@ const publicPaths = new Set([
   "sign-in/email", "sign-up/email", "sign-out", "get-session", "two-factor/verify-totp", "two-factor/verify-backup-code",
   "email-otp/send-verification-otp", "email-otp/verify-email", "email-otp/request-password-reset", "email-otp/reset-password",
 ]);
-const sendsCode = new Set(["email-otp/send-verification-otp", "email-otp/request-password-reset"]);
+/** These email whatever address they are given. */
+const sendsEmail = new Set(["email-otp/send-verification-otp", "email-otp/request-password-reset", "sign-up/email"]);
 const refusal = (status: number, message: string) => Response.json({ message }, { status });
 
 export async function answerPublicAuth(auth: Auth, request: Request, allow: Services["allow"]): Promise<Response> {
@@ -101,7 +110,7 @@ export async function answerPublicAuth(auth: Auth, request: Request, allow: Serv
   if (!publicPaths.has(path)) return refusal(404, "Not found");
   const tooMany = () => refusal(429, "Too many attempts. Try again in a minute.");
   if (request.method === "POST" && !(await allow("SIGN_IN", request.headers.get("cf-connecting-ip") ?? "unknown"))) return tooMany();
-  if (request.method === "POST" && sendsCode.has(path)) {
+  if (request.method === "POST" && sendsEmail.has(path)) {
     // Read just as the library will read it, so the limit counts the address that gets the email.
     if (!/^application\/json\b/i.test(request.headers.get("content-type") ?? "")) return refusal(415, "Send JSON");
     const body = await request.clone().json().catch(() => null) as { email?: unknown } | null;

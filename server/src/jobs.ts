@@ -2,6 +2,7 @@ import { checkBookings } from "./booking/checks.ts";
 import { deliverCustomerMessages } from "./booking/customer-messages.ts";
 import { sweepCheckouts } from "./booking/sweep.ts";
 import type { Services } from "./lib/api.ts";
+import { alertStaff } from "./support/alerts.ts";
 import { deliverSupportMessages } from "./support/notifications.ts";
 import { processEvents } from "./webhooks/inbox.ts";
 
@@ -14,6 +15,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["booking checks", checkBookings],
   ["customer messages", deliverCustomerMessages],
   ["support messages", deliverSupportMessages],
+  ["staff alerts", alertStaff],
 ];
 
 export async function runJobs(services: JobServices): Promise<void> {

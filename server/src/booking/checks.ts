@@ -6,7 +6,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Component, type Product, recordCancellation } from "./checkout.ts";
-import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation } from "./customer-messages.ts";
+import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import type { BookingServices } from "./payment.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { loadCheckouts, saveCheckout } from "./store.ts";
@@ -141,6 +141,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         });
       }
     }
+    if (isBooked(component.status)) await scheduleReminder(tx, now, checkout!, componentId, tripOf(state));
     if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
     await finish(tx, "Succeeded", null, nextCheck(component, now));
   });

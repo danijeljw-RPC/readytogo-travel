@@ -1,9 +1,10 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
+import { payRefund } from "../booking/refunds.ts";
 import { findBookings, getBooking, listProblemCases } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
-import { displayMoney } from "../lib/money.ts";
+import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
 import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
@@ -68,12 +69,43 @@ ${table(["Trip", "Status", "Total", "Supplier reference", "Started"], bookings.m
     ]))}`}`);
 }
 
-async function showBooking(c: Ctx) {
+type StaffBooking = NonNullable<Awaited<ReturnType<typeof getBooking>>>;
+type OwedRefund = NonNullable<StaffBooking["components"][number]["refund"]>;
+const refundFacts = ({ amount, fee, currency, isEstimate, paidAmount, paidAt }: OwedRefund): [string, string][] => [
+  [isEstimate ? "Estimated refund owed" : "Refund owed", amount === null ? "Not known" : displayMoney(currency, amount)],
+  ...(fee ? [[isEstimate ? "Estimated cancellation fee" : "Cancellation fee", displayMoney(currency, fee)] as [string, string]] : []),
+  ...(paidAmount !== null && paidAt ? [["Refund paid", `${displayMoney(currency, paidAmount)}, ${time(paidAt)}`] as [string, string]] : []),
+];
+const refundForm = (checkoutId: string, componentId: string, { amount, currency, paidAt }: OwedRefund) => (paidAt || amount === 0 ? ""
+  : html`<details><summary>Record the refund as paid</summary><form method="post" action="/staff/bookings/${checkoutId}/refunds/${componentId}">
+<label for="refund-${componentId}">Amount paid (${currency})</label><input id="refund-${componentId}" name="amount" value="${amount === null ? "" : formatMoney(amount)}" inputmode="decimal" autocomplete="off" required>
+<button class="primary" type="submit">Record as paid</button></form></details>`);
+const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."] };
+const refundRefusals: Record<string, string> = {
+  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged.",
+  refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
+};
+
+async function payRefundFromForm(c: Ctx) {
+  const id = uuidParam(c);
+  const componentId = c.req.param("componentId")?.toLowerCase() ?? "";
+  const booking = await getBooking(c.get("services").db, id);
+  if (!booking?.components.some((component) => component.componentBookingId === componentId)) throw requestFailed(404);
+  const typed = await field(c, "amount");
+  const amount = /^\d{1,13}(\.\d{1,2})?$/.test(typed) ? Number(typed) : Number.NaN;
+  const refused = await payRefund(c.get("services"), id, componentId, amount, signedIn(c).subject);
+  if (refused) return showBooking(c, [refundRefusals[refused] ?? words(refused), true], refused === "refund_amount_invalid" ? 400 : 409);
+  console.info(JSON.stringify({ message: "refund recorded as paid", subject: signedIn(c).subject, checkoutId: id, componentId }));
+  return c.redirect(`/staff/bookings/${id}?done=refund-paid`, 303);
+}
+
+async function showBooking(c: Ctx, shown = bookingNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
+${shown ? notice(shown) : ""}
 <p>Started ${time(booking.createdAt)}. Last changed ${time(booking.updatedAt)}.</p>
 ${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(booking.problemCases, false)}</section>`}
 ${booking.components.map((component) => html`<section class="panel">
@@ -84,7 +116,9 @@ ${facts([
     ["Booking ID", code(component.componentBookingId)],
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
+    ...(component.refund ? refundFacts(component.refund) : []),
   ])}
+${component.refund ? refundForm(booking.checkoutId, component.componentBookingId, component.refund) : ""}
 ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
 </section>`)}
@@ -98,7 +132,7 @@ ${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
 <section class="panel"><h2>Travellers</h2>
 <ul>${booking.travellers.map((traveller) => html`<li>${traveller.name}${traveller.isMinor ? " (child)" : ""}</li>`)}</ul>
 ${facts([["Checkout ID", code(booking.checkoutId)], ["Customer ID", code(booking.customerId)]])}
-</section>`);
+</section>`, status);
 }
 
 async function showProblemCases(c: Ctx) {
@@ -116,7 +150,8 @@ ${tickets.length === 0 ? empty("No support tickets.") : table(["Ticket", "Status
   ]))}`);
 }
 
-const ticketNotices: Record<string, [text: string, isError?: boolean]> = {
+type Notice = [text: string, isError?: boolean];
+const ticketNotices: Record<string, Notice> = {
   replied: ["Your reply was added."],
   closed: ["The ticket is closed."],
   "already-closed": ["The ticket was closed before your reply was sent. Your reply was not added.", true],
@@ -124,7 +159,7 @@ const ticketNotices: Record<string, [text: string, isError?: boolean]> = {
   "link-not-sent": ["The old link no longer works, but the new one could not be sent.", true],
   "link-revoked": ["The customer's link no longer works."],
 };
-const notice = ([text, isError]: [string, boolean?]) =>
+const notice = ([text, isError]: Notice) =>
   html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
 
 const staffTicket = async (c: Ctx) => {
@@ -278,7 +313,8 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   const agents = new Hono<AppEnv>()
     .use(requireAccess(isAgent), limited("SUPPORT"))
     .get("/bookings", showBookings)
-    .get("/bookings/:id", showBooking)
+    .get("/bookings/:id", (c) => showBooking(c))
+    .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
     .get("/problem-cases", showProblemCases)
     .get("/support", showQueue)
     .get("/support/:id", (c) => showTicket(c))

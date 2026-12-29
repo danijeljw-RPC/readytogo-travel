@@ -4,11 +4,11 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  cancellationRequestedEmail, type Booked,
+  bookingReminderEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import type { SupportTemplate } from "../src/support/notifications.ts";
 
@@ -60,6 +60,8 @@ export const samples: Sample[] = [
     "Still being confirmed": bookingPendingEmail(to, flight),
     "Payment being checked": bookingPendingEmail(to, { ...stay, paymentStatus: "OutcomeUnknown" }),
     "Booking failed": bookingFailedEmail(to, { ...flight, trip: null }),
+    "Flight reminder": bookingReminderEmail(to, { ...flight, trip: flight.trip! }),
+    "Hotel reminder": bookingReminderEmail(to, { ...stay, trip: stay.trip! }),
   }),
   ...group("Cancellations", {
     "Cancellation requested": cancellationRequestedEmail(to, flight, flightRequest),
@@ -67,6 +69,7 @@ export const samples: Sample[] = [
     "Cancelled, estimated refund": bookingCancelledEmail(to, flight, { ...flightRequest, isEstimate: true }),
     "Cancelled, refund not known": bookingCancelledEmail(to, flight, { ...flightRequest, refundAmount: null, cancellationFee: null }),
     "Cancelled, no refund": bookingCancelledEmail(to, stay, { ...request, refundAmount: 0, cancellationFee: 734.81 }),
+    "Refund paid": refundPaidEmail(to, stay, { amount: 634.81, currency: "AUD" }),
     "Cancelled by the airline": bookingChangeEmail(to, flight, cancelled),
     "Cancelled by the hotel": bookingChangeEmail(to, stay, cancelled),
   }),
@@ -81,11 +84,17 @@ export const samples: Sample[] = [
   }),
   ...group("Account", {
     "Confirm email address": addressCodeEmail(to, "48213907"),
+    "Already has an account": accountExistsEmail(to),
     "Reset password": passwordCodeEmail(to, "48213907"),
     "Password changed": passwordChangedEmail(to),
     "Account closed": accountClosedEmail(to),
   }),
-  ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to) }),
+  ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to),
+    "New for support": staffAlertEmail({
+      requests: [{ category: "TravelWithin24Hours", isUrgent: true, count: 1 }, { category: "General", isUrgent: false, count: 2 }],
+      problems: [{ reason: "refund_required", count: 1 }],
+    }, "https://admin.readytogo.travel"),
+  }),
   ...group("Support", {
     "Guest request received": support("SupportTicketAcknowledgementGuest", guest),
     "Customer request received": support("SupportTicketAcknowledgementCustomer"),

@@ -293,6 +293,30 @@ describe("the staff site", () => {
     expect((await agent().get("/staff/bookings/nonsense")).status).toBe(404);
   });
 
+  it("records a refund as paid, once", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    app.supplier.reply("POST /v3.0/rates/book", { error: { code: 2001, description: "sold out" } }, 400);
+    await app.ok("POST", `${page}/complete`);
+    const path = `/staff/bookings/${checkout.id}`;
+    const pay = (amount: string, as = agent()) => as.post(`${path}/refunds/${checkout.componentId}`, { amount });
+    expect((await agent().get(path)).html).toMatch(/Refund owed[\s\S]*AUD 734\.81[\s\S]*name="amount" value="734\.81"/);
+    expect((await pay("734.81", officer())).status).toBe(403);
+    for (const amount of ["", "abc", "0", "734.82", "1.234", "1e2"]) {
+      const refused = await pay(amount);
+      expect([refused.status, refused.html.includes('role="alert"')], amount).toEqual([400, true]);
+    }
+    expect((await pay("734.81")).location).toBe(`${path}?done=refund-paid`);
+    const { html } = await agent().get(`${path}?done=refund-paid`);
+    expect(html).toMatch(/The refund is recorded as paid\.[\s\S]*Refund paid[\s\S]*AUD 734\.81/);
+    expect(html).toContain("Refunded");
+    expect(html).not.toContain('name="amount"');
+    expect((await pay("734.81")).status).toBe(409);
+    expect(await database.db.query("select paid_by, paid_amount from booking.refunds")).toEqual([{ paid_by: "staff-1", paid_amount: 734.81 }]);
+    expect((await agent().post(`${path}/refunds/${randomUUID()}`, { amount: "1" })).status).toBe(404);
+  });
+
   it("places and releases a legal hold", async () => {
     const subject = randomUUID();
     const form = { matter: "M-1", reason: "Dispute", review: "2027-06-01", records: "AbandonedCheckoutState", subject };
@@ -311,6 +335,7 @@ describe("the staff site", () => {
   });
 
   it("writes codes and times for people", () => {
+    expect(words("TravelWithin24Hours")).toBe("Travel within 24 hours");
     expect([words("BookingPending"), words("supplier_declined_booking"), words(null)]).toEqual(["Booking pending", "Supplier declined booking", ""]);
     expect(time("2026-12-28T08:05:00Z")).toBe("28 Dec 2026, 19:05 Sydney");
   });

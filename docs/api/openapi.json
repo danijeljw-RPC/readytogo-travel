@@ -4927,7 +4927,8 @@
           "product",
           "offerId",
           "status",
-          "failureCode"
+          "failureCode",
+          "refund"
         ],
         "type": "object",
         "properties": {
@@ -4949,6 +4950,16 @@
               "null",
               "string"
             ]
+          },
+          "refund": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BookingRefund"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -4959,7 +4970,8 @@
           "amount",
           "currency",
           "status",
-          "failureCode"
+          "failureCode",
+          "refundedAmount"
         ],
         "type": "object",
         "properties": {
@@ -4982,6 +4994,10 @@
               "null",
               "string"
             ]
+          },
+          "refundedAmount": {
+            "type": "number",
+            "format": "double"
           }
         },
         "additionalProperties": false
@@ -6331,7 +6347,8 @@
           "supplierReference",
           "failureCode",
           "lastCheckedAt",
-          "changes"
+          "changes",
+          "refund"
         ],
         "type": "object",
         "properties": {
@@ -6375,6 +6392,16 @@
             "items": {
               "$ref": "#/components/schemas/StaffBookingChange"
             }
+          },
+          "refund": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BookingRefund"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -6460,7 +6487,8 @@
           "status",
           "paymentReference",
           "failureCode",
-          "createdAt"
+          "createdAt",
+          "refundedAmount"
         ],
         "type": "object",
         "properties": {
@@ -6486,6 +6514,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "refundedAmount": {
+            "type": "number",
+            "format": "double"
           }
         },
         "additionalProperties": false
@@ -6808,6 +6840,59 @@
           },
           "adultConfirmed": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookingRefund": {
+        "required": [
+          "amount",
+          "fee",
+          "currency",
+          "isEstimate",
+          "createdAt",
+          "paidAmount",
+          "paidAt"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "fee": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "isEstimate": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paidAmount": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "paidAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false

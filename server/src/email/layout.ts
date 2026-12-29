@@ -18,7 +18,7 @@ export interface Email {
 const font = "font-family:'Avenir Next','Segoe UI',Helvetica,Arial,sans-serif";
 const company = "RePass Cloud Pty Ltd";
 const companyNumbers = "ABN 74 642 243 801, ACN 642 243 801";
-const contact = "support@readytogo.travel";
+export const contact = "support@readytogo.travel";
 const paragraph = (text: string) => html`<p style="margin:0 0 16px;font-size:16px;line-height:24px">${text}</p>`;
 
 const lines = (value: Fact["value"]) => (Array.isArray(value) ? value : [value]);

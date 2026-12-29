@@ -47,6 +47,12 @@ node db/remove-two-step.ts EMAIL
 
 Email goes out through Cloudflare Email Service from `no-reply@readytogo.travel`, using the `EMAIL` binding, so there is no key to store. Support, booking and account messages leave the queue every minute. Sign-in codes and security notices go out at once.
 
+Each run also emails `support@readytogo.travel` if there are new support requests or problem cases: one email for everything new, with kinds and counts but no customer details. If it cannot be sent, the next run tries again.
+
+A trip reminder is due 48 hours before the first flight, or at 9 am Sydney time two days before check-in. Every check of a booking moves it with the trip. A reminder that would fall between 10 pm and 7 am waits until 7 am. Bookings made closer to the trip get none.
+
+A refund is saved when a paid booking fails or is cancelled. Nothing pays it automatically. After paying it with the supplier, staff open the booking on the staff site and choose **Record the refund as paid**, which emails the customer.
+
 [The email previews](../emails/index.html) show every email with made-up details. Open the file in a browser. After changing an email, run `npm run emails` in `server/` to rebuild it; a test fails until you do.
 
 The domain was set up with `npx wrangler email sending enable readytogo.travel`, which added the MX, SPF, DKIM and DMARC records. DMARC tells mail providers to reject email from this domain that Cloudflare did not send. Before another service sends from it, add that service's own records.
