@@ -98,7 +98,7 @@ The module and data ownership, booking history, supplier, payment and attachment
 
 ### Risks
 
-- **Data location.** The database is in AWS `us-east-1` during testing. ADR-0010 requires Australia, so it must move to Sydney before real customer data is stored. The Worker's placement setting must move with it.
+- **Data location.** The database is in AWS Sydney (`ap-southeast-2`), as ADR-0010 requires. The Worker's placement setting must match its region.
 - **Platform limits.** Password checks and scheduled work need more CPU time and more Cron Triggers than the Workers Free plan allows.
 - **Sign-in is now our code to run.** Password reset, email verification and multi-factor sign-in for staff are not built yet.
 
