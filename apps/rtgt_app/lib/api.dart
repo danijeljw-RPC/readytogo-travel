@@ -79,6 +79,31 @@ DateTime? _date(dynamic value) => value == null ? null : DateTime.parse(value as
 String dayOf(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+/// Who to reach about bookings. Any part may be missing.
+class Contact {
+  const Contact({this.givenName = '', this.familyName = '', this.dialCode = '', this.phone = ''});
+
+  /// As typed: spaces, a plus sign and a leading zero are fine.
+  Contact.typed({required String givenName, required String familyName, required String dialCode, required String phone})
+      : givenName = givenName.trim(), familyName = familyName.trim(), dialCode = dialCode.replaceAll(RegExp(r'\D'), ''),
+        phone = phone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp('^0'), '');
+
+  Contact.fromJson(Map<String, dynamic>? json)
+      : givenName = json?['givenName'] as String? ?? '', familyName = json?['familyName'] as String? ?? '',
+        dialCode = json?['phoneCountryCode'] as String? ?? '', phone = json?['phoneNumber'] as String? ?? '';
+
+  final String givenName;
+  final String familyName;
+  final String dialCode;
+  final String phone;
+
+  bool get hasName => givenName.isNotEmpty && familyName.isNotEmpty;
+  bool get hasPhone => dialCode.isNotEmpty && phone.isNotEmpty;
+  bool get isEmpty => givenName.isEmpty && familyName.isEmpty && dialCode.isEmpty && phone.isEmpty;
+
+  Map<String, Object?> toJson() => {'givenName': givenName, 'familyName': familyName, 'phoneCountryCode': dialCode, 'phoneNumber': phone};
+}
+
 class Trip {
   Trip.fromJson(Map<String, dynamic> json)
       : id = json['id'] as String,

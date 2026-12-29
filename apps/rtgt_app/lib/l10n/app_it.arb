@@ -222,5 +222,9 @@
   "sortPrice": "Prezzo più basso",
   "sortStars": "Più stelle",
   "sortScore": "Miglior voto degli ospiti",
-  "breakfastOnly": "Solo con colazione inclusa"
+  "breakfastOnly": "Solo con colazione inclusa",
+  "clear": "Cancella dati",
+  "change": "Modifica",
+  "saved": "Salvato",
+  "saveToAccount": "Salva nel mio account"
 }

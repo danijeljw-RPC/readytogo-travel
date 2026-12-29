@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../api.dart';
+import '../fields.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -39,7 +41,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
           ]),
         ),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 16), const _ContactPanel(), const SizedBox(height: 16),
       Panel(
         color: session.hasTwoStep ? Brand.white : Brand.skyPale,
         child: SizedBox(
@@ -74,6 +76,78 @@ class _AccountPageState extends State<AccountPage> with Sending {
   Future<void> _open(Widget dialog) {
     final session = context.session;
     return showDialog<void>(context: context, barrierDismissible: false, builder: (_) => SessionScope(session: session, child: dialog));
+  }
+}
+
+/// What checkout fills in. Every part can be left empty.
+class _ContactPanel extends StatefulWidget {
+  const _ContactPanel();
+
+  @override
+  State<_ContactPanel> createState() => _ContactPanelState();
+}
+
+class _ContactPanelState extends State<_ContactPanel> with Sending {
+  final _given = TextEditingController();
+  final _family = TextEditingController();
+  final _dialCode = TextEditingController();
+  final _phone = TextEditingController();
+  bool _isFilled = false;
+
+  void _fill(Contact contact) {
+    _given.text = contact.givenName;
+    _family.text = contact.familyName;
+    _dialCode.text = contact.dialCode;
+    _phone.text = contact.phone;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_isFilled) _fill(context.session.contact);
+    _isFilled = true;
+  }
+
+  @override
+  void dispose() {
+    for (final field in [_given, _family, _dialCode, _phone]) {
+      field.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _save(Contact contact) async {
+    final session = context.session;
+    if (!await send(() => session.saveContact(contact)) || !mounted) return;
+    _fill(session.contact);
+    context.say(context.texts.saved);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
+        Heading(texts.contactDetails, style: context.type.titleLarge),
+        FieldRow([
+          LabelledField(label: texts.givenNames, controller: _given, maxLength: 100, capitalise: true, autofill: const [AutofillHints.givenName]),
+          LabelledField(label: texts.familyName, controller: _family, maxLength: 100, capitalise: true, autofill: const [AutofillHints.familyName]),
+        ]),
+        FieldRow([
+          LabelledField(label: texts.phoneCountryCode, controller: _dialCode, keyboard: TextInputType.phone, maxLength: 5),
+          LabelledField(label: texts.phoneNumber, controller: _phone, keyboard: TextInputType.phone, maxLength: 20),
+        ]),
+        if (error != null) ErrorNote(error),
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          SunButton(
+            label: texts.save, isBusy: isBusy,
+            onPressed: () => _save(Contact.typed(givenName: _given.text, familyName: _family.text, dialCode: _dialCode.text, phone: _phone.text))),
+          if (!context.session.contact.isEmpty)
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : () => _save(const Contact()), child: Text(texts.clear)),
+        ]),
+      ]),
+    );
   }
 }
 

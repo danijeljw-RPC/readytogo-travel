@@ -24,6 +24,20 @@ export const checkNewCustomer = (locale: string, adultConfirmed: boolean): Outco
 
 const optional = (value: string | null | undefined): string | null => value?.trim() || null;
 
+export interface SavedContact { givenName: string | null; familyName: string | null; phoneCountryCode: string | null; phoneNumber: string | null }
+
+/** Any part may be left out, so checkout asks only for what is missing. */
+export const checkContact = (input: SavedContact): Outcome<SavedContact> => {
+  const contact = {
+    givenName: optional(input.givenName), familyName: optional(input.familyName),
+    phoneCountryCode: optional(input.phoneCountryCode), phoneNumber: optional(input.phoneNumber),
+  };
+  const isName = (name: string | null) => name === null || name.length <= 100;
+  const isValid = isName(contact.givenName) && isName(contact.familyName)
+    && /^\d{1,3}$/.test(contact.phoneCountryCode ?? "1") && /^\d{5,14}$/.test(contact.phoneNumber ?? "00000");
+  return isValid ? ok(contact) : fail("contact_invalid");
+};
+
 export interface TripInput {
   title: string;
   primaryDestination?: string | null | undefined;

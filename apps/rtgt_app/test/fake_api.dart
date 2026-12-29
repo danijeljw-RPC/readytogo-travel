@@ -21,6 +21,7 @@ class FakeApi {
   bool isVerified = true;
   bool hasTwoStep = false;
   String locale;
+  Map<String, Object?> contact = {'givenName': null, 'familyName': null, 'phoneCountryCode': null, 'phoneNumber': null};
   final trips = <Map<String, Object?>>[];
   final travellers = <Map<String, Object?>>[];
   final calls = <String>[];
@@ -125,11 +126,14 @@ class FakeApi {
         isSignedIn = false;
         return (200, const {});
       case 'GET v1/me':
-        return hasProfile ? (200, {'status': isClosed ? 'Closed' : 'Active', 'preferredLocale': locale}) : refused(404, 'profile_not_found');
+        return hasProfile ? (200, {'status': isClosed ? 'Closed' : 'Active', 'preferredLocale': locale, 'contact': contact}) : refused(404, 'profile_not_found');
       case 'PUT v1/me':
         hasProfile = true;
         locale = body['preferredLocale'] as String;
         return (200, {'status': 'Active', 'preferredLocale': locale});
+      case 'PUT v1/me/contact':
+        contact = body;
+        return (200, contact);
       case 'GET v1/trips':
         return (200, trips);
       case 'POST v1/trips':

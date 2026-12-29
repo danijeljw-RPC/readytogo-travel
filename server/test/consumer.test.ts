@@ -52,7 +52,7 @@ describe("consumer API", () => {
   const database = useDatabase();
   const as = (subject: string) => testClient(database.db).as(subject);
 
-  it.each([["GET", "/me"], ["PUT", "/me"], ["POST", "/me/close"], ["GET", "/trips"], ["POST", "/trips"], ["GET", "/travellers"],
+  it.each([["GET", "/me"], ["PUT", "/me"], ["PUT", "/me/contact"], ["POST", "/me/close"], ["GET", "/trips"], ["POST", "/trips"], ["GET", "/travellers"],
     ["DELETE", "/travellers/0198a1b2-0000-7000-8000-000000000000"]])("rejects anonymous %s %s", async (method, path) => {
     expect((await testClient(database.db).send(method, path)).status).toBe(401);
   });
@@ -121,6 +121,25 @@ describe("consumer API", () => {
     const sooner = await client.send("POST", "/trips", { title: "Sooner", startDate: "2027-02-01" });
     expect((await client.send("GET", "/trips")).body.map((trip: any) => trip.title)).toEqual(["Sooner", "Later", "Undated"]);
     expect((await client.send("POST", `/trips/${sooner.body.id}/archive`)).body.status).toBe("Archived");
+  });
+
+  it("keeps contact details until they are cleared or the account is closed", async () => {
+    const client = as("saver");
+    const none = { givenName: null, familyName: null, phoneCountryCode: null, phoneNumber: null };
+    expect((await client.send("PUT", "/me/contact", none)).status).toBe(409);
+    expect((await activate(client)).contact).toEqual(none);
+    const saved = { givenName: "Marlowe", familyName: "Pemberton", phoneCountryCode: "61", phoneNumber: "400000000" };
+    expect((await client.send("PUT", "/me/contact", { ...saved, givenName: " Marlowe " })).body).toEqual(saved);
+    await client.send("PUT", "/me", { ...profile, preferredLocale: "de" });
+    expect((await client.send("GET", "/me")).body.contact).toEqual(saved);
+    for (const wrong of [{ phoneNumber: "0400 000 000" }, { phoneCountryCode: "+61" }, { givenName: "x".repeat(101) }]) {
+      expect((await client.send("PUT", "/me/contact", { ...saved, ...wrong })).body.code).toBe("contact_invalid");
+    }
+    expect((await client.send("PUT", "/me/contact", { ...none, familyName: "Pemberton", givenName: "" })).body).toEqual({ ...none, familyName: "Pemberton" });
+    await client.send("PUT", "/me/contact", saved);
+    await client.send("POST", "/me/close");
+    expect((await client.send("GET", "/me")).body.contact).toEqual(none);
+    expect((await client.send("PUT", "/me/contact", saved)).status).toBe(409);
   });
 
   it("closes an account once, for good", async () => {

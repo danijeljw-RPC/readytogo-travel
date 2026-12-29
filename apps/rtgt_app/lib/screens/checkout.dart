@@ -49,9 +49,14 @@ class _Checkout extends StatefulWidget {
 class _CheckoutState extends State<_Checkout> with Sending {
   final _given = TextEditingController();
   final _family = TextEditingController();
-  late final _email = TextEditingController(text: context.session.email);
-  final _dialCode = TextEditingController(text: '61');
+  final _email = TextEditingController();
+  final _dialCode = TextEditingController();
   final _phone = TextEditingController();
+  bool _isFilled = false;
+
+  /// Shows every contact field, not only the missing ones.
+  bool _isChangingContact = false;
+  bool _savesContact = false;
   final _going = <String, _Passenger>{};
   Booking? _booking;
   bool _isAccepted = false;
@@ -63,8 +68,16 @@ class _CheckoutState extends State<_Checkout> with Sending {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Read here, because the session cannot be looked up once the page is closing.
-    _email;
+    if (_isFilled) return;
+    _isFilled = true;
+    final session = context.session;
+    final Contact(:givenName, :familyName, :dialCode, :phone, :hasPhone) = session.contact;
+    _email.text = session.email;
+    _given.text = givenName;
+    _family.text = familyName;
+    _dialCode.text = dialCode.isEmpty ? '61' : dialCode;
+    _phone.text = phone;
+    _isChangingContact = !session.contact.hasName && !hasPhone;
   }
 
   @override
@@ -80,17 +93,21 @@ class _CheckoutState extends State<_Checkout> with Sending {
     final chosen = widget.travellers.where((traveller) => _going.containsKey(traveller.id));
     final fits = isFlight ? chosen.length == people : chosen.length <= people && chosen.any((traveller) => !traveller.isMinor);
     if (!fits) return setState(() => error = context.texts.errorParty);
+    final session = context.session;
     await send(() async {
-      final booking = await context.session.api.startBooking(widget.tripId, widget.choice.offerId, _going.keys);
+      if (_savesContact) {
+        await session.saveContact(_contact);
+        _savesContact = _isChangingContact = false;
+      }
+      final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, _going.keys);
       if (mounted) setState(() { _booking = booking; _isAccepted = _isChanged = _isPriceSettled = false; });
     });
   }
 
+  Contact get _contact => Contact.typed(givenName: _given.text, familyName: _family.text, dialCode: _dialCode.text, phone: _phone.text);
+
   Map<String, Object?> get _details => {
-        'contact': {
-          'givenName': _given.text.trim(), 'familyName': _family.text.trim(), 'email': _email.text.trim(),
-          'phoneCountryCode': _dialCode.text.replaceAll(RegExp(r'\D'), ''), 'phoneNumber': _phone.text.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp('^0'), ''),
-        },
+        'contact': {..._contact.toJson(), 'email': _email.text.trim()},
         if (widget.choice.isFlight)
           'passengers': [
             for (final MapEntry(:key, :value) in _going.entries)
@@ -182,21 +199,49 @@ class _CheckoutState extends State<_Checkout> with Sending {
           TextButton.icon(onPressed: _addTraveller, icon: const Icon(Icons.add, size: 20), label: Text(texts.addTraveller)),
           const SizedBox(height: 24),
           Heading(texts.contactDetails, style: context.type.headlineSmall), const SizedBox(height: 16),
-          FieldRow([
-            LabelledField(label: texts.givenNames, controller: _given, validator: notBlank, maxLength: 100, capitalise: true),
-            LabelledField(label: texts.familyName, controller: _family, validator: notBlank, maxLength: 100, capitalise: true),
-          ]),
-          const SizedBox(height: 18),
-          LabelledField(label: texts.email, controller: _email, validator: validEmail, keyboard: TextInputType.emailAddress), const SizedBox(height: 18),
-          FieldRow([
-            LabelledField(label: texts.phoneCountryCode, controller: _dialCode, validator: notBlank, keyboard: TextInputType.phone, maxLength: 5),
-            LabelledField(label: texts.phoneNumber, controller: _phone, validator: notBlank, keyboard: TextInputType.phone, maxLength: 20),
-          ]),
-          const SizedBox(height: 24), ErrorNote(error),
+          _contactForm(context), const SizedBox(height: 24), ErrorNote(error),
           SunButton(label: texts.continueLabel, onPressed: _review, isBusy: isBusy),
         ]),
       ),
     );
+  }
+
+  /// What the account already holds, then boxes for the rest.
+  Widget _contactForm(BuildContext context) {
+    final texts = context.texts;
+    final saved = context.session.contact;
+    final asksName = _isChangingContact || !saved.hasName;
+    final asksPhone = _isChangingContact || !saved.hasPhone;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
+      if (!_isChangingContact)
+        Panel(
+          color: Brand.skyPale,
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (!asksName) Text('${_given.text} ${_family.text}', style: context.type.titleMedium),
+                Text(_email.text),
+                if (!asksPhone) Text('+${_contact.dialCode} ${_contact.phone}', textDirection: TextDirection.ltr),
+              ]),
+              OutlinedButton(onPressed: () => setState(() => _isChangingContact = true), child: Text(texts.change)),
+            ]),
+          ),
+        ),
+      if (asksName)
+        FieldRow([
+          LabelledField(label: texts.givenNames, controller: _given, validator: notBlank, maxLength: 100, capitalise: true, autofill: const [AutofillHints.givenName]),
+          LabelledField(label: texts.familyName, controller: _family, validator: notBlank, maxLength: 100, capitalise: true, autofill: const [AutofillHints.familyName]),
+        ]),
+      if (_isChangingContact)
+        LabelledField(label: texts.email, controller: _email, validator: validEmail, keyboard: TextInputType.emailAddress, autofill: const [AutofillHints.email]),
+      if (asksPhone)
+        FieldRow([
+          LabelledField(label: texts.phoneCountryCode, controller: _dialCode, validator: notBlank, keyboard: TextInputType.phone, maxLength: 5),
+          LabelledField(label: texts.phoneNumber, controller: _phone, validator: notBlank, keyboard: TextInputType.phone, maxLength: 20),
+        ]),
+      if (asksName || asksPhone) TickRow(label: texts.saveToAccount, value: _savesContact, onChanged: (value) => setState(() => _savesContact = value)),
+    ]);
   }
 
   Widget _summary(BuildContext context, Booking booking) {

@@ -222,5 +222,9 @@
   "sortPrice": "Niedrigster Preis",
   "sortStars": "Meiste Sterne",
   "sortScore": "Beste Gästebewertung",
-  "breakfastOnly": "Nur mit Frühstück"
+  "breakfastOnly": "Nur mit Frühstück",
+  "clear": "Löschen",
+  "change": "Ändern",
+  "saved": "Gespeichert",
+  "saveToAccount": "In meinem Konto speichern"
 }

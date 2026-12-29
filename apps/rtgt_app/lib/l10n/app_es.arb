@@ -222,5 +222,9 @@
   "sortPrice": "Precio más bajo",
   "sortStars": "Más estrellas",
   "sortScore": "Mejor puntuación de huéspedes",
-  "breakfastOnly": "Solo con desayuno incluido"
+  "breakfastOnly": "Solo con desayuno incluido",
+  "clear": "Borrar",
+  "change": "Cambiar",
+  "saved": "Guardado",
+  "saveToAccount": "Guardar en mi cuenta"
 }

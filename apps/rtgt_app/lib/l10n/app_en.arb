@@ -341,5 +341,9 @@
   "sortPrice": "Lowest price",
   "sortStars": "Most stars",
   "sortScore": "Best guest score",
-  "breakfastOnly": "Breakfast included only"
+  "breakfastOnly": "Breakfast included only",
+  "clear": "Clear",
+  "change": "Change",
+  "saved": "Saved",
+  "saveToAccount": "Save to my account"
 }

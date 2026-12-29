@@ -41,6 +41,9 @@ class Session extends ChangeNotifier {
   String email = '';
   String name = '';
   bool hasTwoStep = false;
+
+  /// Kept in the account, to fill in the next booking.
+  Contact contact = const Contact();
   bool registrationOpen = false;
 
   /// Set when the person chose to leave, so whoever signs in next starts afresh.
@@ -97,6 +100,7 @@ class Session extends ChangeNotifier {
         isClosed = true;
         return await signOut();
       }
+      contact = Contact.fromJson(profile['contact'] as Map<String, dynamic>?);
       status = SessionStatus.signedIn;
       // The account's language wins, so it follows the customer between devices.
       final chosen = Language.of(profile['preferredLocale'] as String?);
@@ -111,8 +115,15 @@ class Session extends ChangeNotifier {
   void _ended() {
     status = SessionStatus.signedOut;
     email = '';
+    contact = const Contact();
     hasTwoStep = false;
     notifyListeners();
+  }
+
+  /// The page that saves is the only one showing it, and telling the router would reload a checkout.
+  Future<void> saveContact(Contact next) async {
+    final answer = await api.put('v1/me/contact', {for (final MapEntry(:key, :value) in next.toJson().entries) key: value == '' ? null : value});
+    contact = Contact.fromJson(answer as Map<String, dynamic>);
   }
 
   Future<SignInStep> signIn(String email, String password) async {

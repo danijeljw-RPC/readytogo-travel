@@ -222,5 +222,9 @@
   "sortPrice": "Menor preço",
   "sortStars": "Mais estrelas",
   "sortScore": "Melhor nota dos hóspedes",
-  "breakfastOnly": "Só com café da manhã incluído"
+  "breakfastOnly": "Só com café da manhã incluído",
+  "clear": "Limpar",
+  "change": "Alterar",
+  "saved": "Salvo",
+  "saveToAccount": "Salvar na minha conta"
 }

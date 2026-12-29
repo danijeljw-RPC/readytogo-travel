@@ -222,5 +222,9 @@
   "sortPrice": "Giá thấp nhất",
   "sortStars": "Nhiều sao nhất",
   "sortScore": "Khách đánh giá cao nhất",
-  "breakfastOnly": "Chỉ hiện chỗ có bữa sáng"
+  "breakfastOnly": "Chỉ hiện chỗ có bữa sáng",
+  "clear": "Xóa",
+  "change": "Thay đổi",
+  "saved": "Đã lưu",
+  "saveToAccount": "Lưu vào tài khoản của tôi"
 }

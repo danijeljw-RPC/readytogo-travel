@@ -6,10 +6,11 @@ import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
-import { checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
+import { checkContact, checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
 
 const customerColumns = `id, status, preferred_locale as "preferredLocale", display_currency as "displayCurrency",
-  adult_confirmed_at as "adultConfirmedAt"`;
+  adult_confirmed_at as "adultConfirmedAt", json_build_object('givenName', contact_given_name, 'familyName', contact_family_name,
+  'phoneCountryCode', contact_phone_country_code, 'phoneNumber', contact_phone_number) as contact`;
 const tripColumns = `id, title, primary_destination as "primaryDestination", start_date as "startDate",
   end_date as "endDate", status, created_at as "createdAt", updated_at as "updatedAt"`;
 const travellerColumns = `id, given_name as "givenName", family_name as "familyName",
@@ -17,6 +18,9 @@ const travellerColumns = `id, given_name as "givenName", family_name as "familyN
   guardian_authority_confirmed_at as "guardianAuthorityConfirmedAt", created_at as "createdAt"`;
 
 const profileBody = z.strictObject({ preferredLocale: z.string(), adultConfirmed: z.boolean() });
+const contactBody = z.strictObject({
+  givenName: z.string().nullable(), familyName: z.string().nullable(), phoneCountryCode: z.string().nullable(), phoneNumber: z.string().nullable(),
+});
 const tripBody = z.strictObject({
   title: z.string(),
   primaryDestination: z.string().nullish(),
@@ -85,13 +89,24 @@ export const consumerRoutes = new Hono<AppEnv>()
     if (!customer) throw new Problem(403, "profile_inactive", "Profile is not active");
     return c.json({ ...customer, email });
   })
+  .put("/me/contact", async (c) => {
+    const contact = accepted(checkContact(await readBody(c, contactBody)), "Contact details could not be saved");
+    const customer = await activeCustomer(c);
+    const { db, now } = c.get("services");
+    await db.run(
+      `update consumer.customers set contact_given_name = $2, contact_family_name = $3, contact_phone_country_code = $4, contact_phone_number = $5, updated_at = $6
+        where id = $1 and status = 'Active'`,
+      [customer.id, contact.givenName, contact.familyName, contact.phoneCountryCode, contact.phoneNumber, now()]);
+    return c.json(contact);
+  })
   .post("/me/close", async (c) => {
     const { db, now } = c.get("services");
     const { subject } = signedIn(c);
     await db.transaction(async (tx) => {
       const at = now();
       const closed = await tx.one<{ id: string; locale: string }>(
-        `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2
+        `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2,
+           contact_given_name = null, contact_family_name = null, contact_phone_country_code = null, contact_phone_number = null
           where subject = $1 and status <> 'Closed' returning id, preferred_locale as locale`, [subject, at]);
       if (closed) await enqueueAccountClosed(tx, at, closed.id, closed.locale);
       // Closing twice is fine and keeps the first closing time.

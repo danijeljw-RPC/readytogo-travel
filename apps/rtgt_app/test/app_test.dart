@@ -191,6 +191,18 @@ void main() {
     expect(find.text('On'), findsOneWidget);
   });
 
+  testWidgets('saves contact details, and clears them', (tester) async {
+    final api = FakeApi(isSignedIn: true);
+    await open(tester, api, at: '/account');
+    await type(tester, {'Given names': 'Sam', 'Family name': 'Taylor', 'Country code': '+61', 'Mobile number': '0400 000 000'});
+    await press(tester, 'Save');
+    expect(api.contact, {'givenName': 'Sam', 'familyName': 'Taylor', 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
+    await press(tester, 'Clear');
+    expect(api.contact.values, everyElement(isNull));
+    expect(tester.widget<TextField>(field('Given names')).controller!.text, isEmpty);
+    expect(find.text('Clear'), findsNothing);
+  });
+
   testWidgets('signs a closed account out', (tester) async {
     await open(tester, FakeApi()..isClosed = true);
     await signIn(tester);
@@ -271,6 +283,33 @@ void main() {
         'contact': {'givenName': 'Sam', 'familyName': 'Taylor', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'}, 'returnTo': 'app',
       });
       expect(opened, [Uri.parse('https://api.example.com/pay/secret')]);
+    });
+
+    testWidgets('asks only for the contact details that are missing, and saves them when asked', (tester) async {
+      final api = signedIn()..contact = {'givenName': 'Marlowe', 'familyName': 'Pemberton', 'phoneCountryCode': null, 'phoneNumber': null};
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      expect(find.text('Marlowe Pemberton'), findsOneWidget);
+      expect(find.text('Given names'), findsNothing);
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await tick(tester, 'Save to my account');
+      await press(tester, 'Continue');
+      expect(api.contact, {'givenName': 'Marlowe', 'familyName': 'Pemberton', 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
+
+      // Next time there is nothing left to ask, but it can still be changed.
+      await press(tester, 'Back');
+      expect(find.text('Mobile number'), findsNothing);
+      expect(find.text('+61 400000000'), findsOneWidget);
+      await press(tester, 'Change');
+      await type(tester, {'Given names': 'Alex'});
+      await press(tester, 'Continue');
+      expect(api.contact['givenName'], 'Marlowe');
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/payment-session']!['contact'],
+          {'givenName': 'Alex', 'familyName': 'Pemberton', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
     });
 
     testWidgets('sorts and filters stays, and marks what matters', (tester) async {

@@ -222,5 +222,9 @@
   "sortPrice": "الأقل سعرًا",
   "sortStars": "الأكثر نجومًا",
   "sortScore": "أعلى تقييم من الضيوف",
-  "breakfastOnly": "مع الإفطار فقط"
+  "breakfastOnly": "مع الإفطار فقط",
+  "clear": "مسح",
+  "change": "تغيير",
+  "saved": "تم الحفظ",
+  "saveToAccount": "حفظ في حسابي"
 }

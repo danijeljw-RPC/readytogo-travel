@@ -222,5 +222,9 @@
   "sortPrice": "价格最低",
   "sortStars": "星级最高",
   "sortScore": "住客评分最高",
-  "breakfastOnly": "仅显示含早餐"
+  "breakfastOnly": "仅显示含早餐",
+  "clear": "清除",
+  "change": "更改",
+  "saved": "已保存",
+  "saveToAccount": "保存到我的账户"
 }

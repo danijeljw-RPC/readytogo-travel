@@ -401,6 +401,91 @@
         ]
       }
     },
+    "/api/v1/me/contact": {
+      "put": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "operationId": "SaveContact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedContact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContact"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/close": {
       "post": {
         "tags": [
@@ -5574,7 +5659,8 @@
           "preferredLocale",
           "displayCurrency",
           "adultConfirmedAt",
-          "email"
+          "email",
+          "contact"
         ],
         "type": "object",
         "properties": {
@@ -5600,6 +5686,9 @@
               "null",
               "string"
             ]
+          },
+          "contact": {
+            "$ref": "#/components/schemas/SavedContact"
           }
         },
         "additionalProperties": false
@@ -7078,6 +7167,44 @@
               "string"
             ],
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SavedContact": {
+        "required": [
+          "givenName",
+          "familyName",
+          "phoneCountryCode",
+          "phoneNumber"
+        ],
+        "type": "object",
+        "properties": {
+          "givenName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "familyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phoneCountryCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Digits only, such as 61."
+          },
+          "phoneNumber": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Digits only, without the leading zero."
           }
         },
         "additionalProperties": false

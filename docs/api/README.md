@@ -18,7 +18,7 @@ Public discovery:
 
 Signed-in consumers:
 
-- `GET` and idempotent `PUT /api/v1/me`;
+- `GET` and idempotent `PUT /api/v1/me`, and `PUT /api/v1/me/contact` for the name and mobile number to reuse at checkout;
 - owned list, create, detail and archive operations under `/api/v1/trips`; and
 - owned list, create and remove operations under `/api/v1/travellers`.
 
