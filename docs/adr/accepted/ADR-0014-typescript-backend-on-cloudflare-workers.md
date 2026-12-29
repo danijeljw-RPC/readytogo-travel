@@ -106,7 +106,7 @@ The module and data ownership, booking history, supplier, payment and attachment
 
 - Workers Paid on the Cloudflare account.
 - An email sender. Until one is connected, customer messages wait in the queue.
-- The .NET code is removed only after the new API passes every acceptance check and the product owner agrees.
+- The .NET code was removed on 29 December 2026, after the new API passed the acceptance checks and the product owner agreed. It stays in Git history.
 - Production activation still requires the evidence in the [Remaining Review Register](../../decisions/review-register.md).
 
 ## Related Documents

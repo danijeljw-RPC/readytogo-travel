@@ -4,48 +4,33 @@
 
 `readytogo.travel` is a standalone consumer travel product centred on customer-owned trips, travellers and bookings. The product shortcode is `RTGT`, and `ReadyToGoTravel` is the default root namespace/package prefix where ecosystem conventions permit it.
 
-The repository contains the .NET 10 MVP foundation and its canonical product documentation. Start with the [documentation index](docs/README.md) for product direction, accepted decisions, remaining production reviews and active delivery plans. See [CHANGELOG.md](CHANGELOG.md) for what shipped in each delivery slice.
+The backend is one TypeScript Worker on Cloudflare ([ADR-0014](docs/adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md)). It serves the API and payment page at `api.readytogo.travel` and the staff site at `admin.readytogo.travel`, and stores its data in PlanetScale PostgreSQL. Start with the [documentation index](docs/README.md) for product direction, decisions and plans. [CHANGELOG.md](CHANGELOG.md) lists what shipped in each delivery slice.
 
-## Application Foundation
+## Build and Test
 
-The solution currently produces four independently deployable processes and four internal feature modules:
-
-- [`server/`](server/) — TypeScript API and staff site on Cloudflare Workers, which replace the .NET applications below ([ADR-0014](docs/adr/accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md)).
-- `ReadyToGoTravel.Api` — versioned ASP.NET Core Web API, health checks and OpenAPI.
-- `ReadyToGoTravel.Web` — Blazor SSR staff admin, plus temporary customer test screens, that consumes the public API.
-- `ReadyToGoTravel.Worker` — general durable background-work host.
-- `ReadyToGoTravel.FlightReconciliation.Worker` — isolated scheduled flight reconciliation host.
-- `ReadyToGoTravel.Consumer` — subject-owned customer, trip and low-risk traveller rules, persistence and API composition; it is not a deployable.
-- `ReadyToGoTravel.Search` — supplier-neutral search contracts, minimum-total pricing, capability policy and sanitized LiteAPI fixtures; it is not a deployable.
-- `ReadyToGoTravel.Booking` — durable checkout, hosted-payment orchestration, component booking, webhook inbox, reconciliation, immutable history and notification outbox state; it is not a deployable.
-- `ReadyToGoTravel.Support` — first-party support tickets, guest magic-link access, private S3-compatible attachments and fail-closed malware scanning; it is not a deployable.
-
-Run everything in Docker with `deploy/local/start.sh`; see the [Local Review Guide](docs/deployment/local-review.md).
-
-Build and verify locally with:
+From `server/`, with Node 26 and PostgreSQL 18 (see `server/test/database.ts`):
 
 ```bash
-dotnet restore ReadyToGoTravel.slnx --locked-mode
-dotnet format ReadyToGoTravel.slnx --verify-no-changes --no-restore
-dotnet build ReadyToGoTravel.slnx --configuration Release --no-restore
-dotnet test ReadyToGoTravel.slnx --configuration Release --no-build
-./scripts/validate-docs.sh
+npm ci
+npm run typecheck
+npm test
 ```
 
-For a working local PostgreSQL and Keycloak environment, follow the [local consumer foundation runbook](docs/deployment/local-development.md). It uses deterministic API/web ports, a public PKCE development client and an imported realm with no built-in users or secrets.
+Check the documentation with `./scripts/validate-docs.sh`. To deploy, follow [Cloudflare Deployment](docs/deployment/cloudflare.md).
 
-Slices 2 through 6 provide Keycloak-compatible consumer foundations, supplier-neutral search, authenticated checkout/booking, authenticated webhook receipt, scheduled reconciliation, immutable booking history, durable notification intents, and first-party support tickets with guest magic-link access and private attachments. Development uses sanitized LiteAPI fixtures at `/search` and `/checkout`; Production registers no payment, booking, notification, object-storage or malware-scanning provider, and webhook ingress defaults disabled. Qantas, Jetstar and Virgin Australia remain observed sandbox carriers rather than production booking claims. See the [Slice 5](docs/delivery/2026-08-08-slice-5-booking-reconciliation-outcome.md) and [Slice 6](docs/delivery/2026-08-09-slice-6-support-tickets-magic-links-outcome.md) outcome reports.
-
-The application foundation and sandbox development are approved. Supplier booking, payment, webhook, outbound notification, object-storage and malware-scanning capabilities must remain disabled in production until the corresponding gates in the [review register](docs/decisions/review-register.md) are approved.
-
-Package locks cover projects with explicit NuGet dependencies. The Blazor web project deliberately follows the installed SDK's implicit ASP.NET servicing assets, avoiding a machine-specific framework-asset lock while retaining locked restore for its dependencies elsewhere in the solution.
+Only sandbox supplier keys are accepted. Live booking, payment and retention sweeps stay off until their gates in the [review register](docs/decisions/review-register.md) are approved.
 
 ## Repository Layout
 
-- [`docs/`](docs/README.md) — canonical product, architecture, decision and planning documentation.
-- [`src/`](src/) — API, web, worker and shared .NET projects. Under [ADR-0011](docs/adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md), `ReadyToGoTravel.Web` becomes the staff admin, and a Flutter customer app (web, iOS, Android) will live in `apps/`.
-- [`wwwroot/`](wwwroot/) — static launch pages for `readytogo.travel` (app) and `readytogotravel.co` (corporate), served by Cloudflare Workers. [ADR-0013](docs/adr/accepted/ADR-0013-public-domain-allocation.md) sets the domain allocation.
-- [`scripts/`](scripts/) — project utilities, currently including travel-domain discovery.
-- [`tests/`](tests/) — contract, architecture and shared-hosting tests.
+- [`server/`](server/) — the API, payment page, staff site, background jobs and database migrations.
+- [`wwwroot/`](wwwroot/) — static websites for `readytogo.travel` and `readytogotravel.co`, served by Cloudflare Workers ([ADR-0013](docs/adr/accepted/ADR-0013-public-domain-allocation.md)).
+- [`design/`](design/) — shared drawings, icons and colours.
+- [`deploy/local/`](deploy/local/) — settings and the script that tests a booking journey.
+- [`docs/`](docs/README.md) — product, architecture, decision and planning documentation.
+- [`scripts/`](scripts/) — project utilities.
+
+The Flutter customer app (web, iOS and Android) will live in `apps/` ([ADR-0011](docs/adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md)).
+
+The .NET implementation of Slices 1 to 7 was removed after the TypeScript API replaced it. It remains in Git history.
 
 The original numbered planning pack was consolidated into `docs/` and removed from the working tree. Its source remains available through Git history.

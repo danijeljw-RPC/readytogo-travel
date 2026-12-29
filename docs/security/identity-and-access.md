@@ -2,21 +2,17 @@
 
 # Identity and Access
 
-## Proposed Identity Model
+## Identity Model
 
-Keycloak owns credentials, verification, recovery, multifactor authentication, external identity federation, sessions and token issuance. The application stores a platform customer linked to the stable Keycloak subject ID.
+Better Auth runs inside the Worker and owns credentials, verification, recovery, two-step sign-in and sessions. Its tables are in the `auth` schema. The application stores a platform customer linked to the stable account ID, never credentials.
 
-The platform customer record may hold its internal ID, Keycloak subject ID, status, profile-completion state, locale, currency, notification preferences, consent records and lifecycle timestamps. Authentication credentials remain exclusively in Keycloak.
+The platform customer record may hold its internal ID, account ID, status, profile-completion state, locale, currency, notification preferences, consent records and lifecycle timestamps.
 
 ## Clients
 
-Browser and native clients use OAuth 2.0/OpenID Connect flows appropriate to public clients, including PKCE. No client secret is embedded in a browser or mobile application.
+API clients send a bearer token. The API ignores cookies, so another website cannot act for a visitor. The staff site uses a cookie that scripts cannot read, and refuses changes requested by another site. No client secret is embedded in a browser or mobile application.
 
-## API Validation
-
-Validate issuer, audience, signature, expiry, not-before, token type and required permissions. Scopes communicate capability but never replace resource ownership checks.
-
-Potential scope areas include profile, travellers, trips, search, bookings, documents and notifications. The API derives identity from the non-reassignable subject identifier rather than mutable email.
+The API derives identity from the account ID rather than the email address, which can change. A role never replaces a resource ownership check.
 
 ## Ownership
 

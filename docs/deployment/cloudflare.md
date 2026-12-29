@@ -40,9 +40,9 @@ RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,le
 ## Check a deployment
 
 ```bash
-RTGT_API=https://api.readytogo.travel CARRIER=ZZ deploy/local/journey.sh flight
-RTGT_API=https://api.readytogo.travel REFUNDABLE=1 deploy/local/journey.sh hotel
-RTGT_API=https://api.readytogo.travel deploy/local/journey.sh cancel CHECKOUT_ID
+CARRIER=ZZ deploy/local/journey.sh flight
+REFUNDABLE=1 deploy/local/journey.sh hotel
+deploy/local/journey.sh cancel CHECKOUT_ID
 ```
 
 ## Moving the database

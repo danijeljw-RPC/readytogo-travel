@@ -14,9 +14,9 @@ The client direction is accepted in [ADR-0011](../adr/accepted/ADR-0011-flutter-
 | --- | --- | --- | --- |
 | Customer app | Flutter, one codebase for web, iOS and Android | Customers and guests | Flutter web at `app.readytogo.travel`; App Store and Google Play |
 | Marketing and corporate pages | Static HTML | Public and search engines | Cloudflare (`wwwroot/`): the `readytogo.travel` landing page and the `readytogotravel.co` corporate site ([ADR-0013](../adr/accepted/ADR-0013-public-domain-allocation.md)) |
-| Admin and back office | .NET 10 Blazor SSR, evolved from `src/ReadyToGoTravel.Web` | Staff with a Keycloak staff role | Container workload alongside the API |
+| Admin and back office | Server-rendered pages in the TypeScript Worker | Staff accounts with a staff role | `admin.readytogo.travel` |
 
-ASP.NET Core Web API remains the supplier-neutral application boundary for every surface.
+The platform API is the supplier-neutral application boundary for every surface.
 
 ## Customer App (Flutter)
 
@@ -33,7 +33,7 @@ The Flutter app covers:
 
 ### API client and versioning
 
-- The Dart API client is generated from the API's OpenAPI document. CI flags breaking contract changes.
+- The Dart API client is generated from the [OpenAPI document](../api/openapi.json). CI flags breaking contract changes.
 - The API publishes a minimum supported client version, so outdated installs are asked to upgrade.
 
 ### Platform differences
@@ -48,7 +48,7 @@ These sit behind small interfaces:
 
 ### Authentication
 
-- Mobile uses system-browser OIDC authorisation code flow with PKCE against Keycloak, with tokens in platform secure storage.
+- The app signs in through the API, which returns a bearer token. Mobile keeps it in platform secure storage.
 - Web token handling is decided in [OI-0013](../issues/open/OI-0013-flutter-web-authentication-and-token-storage.md).
 
 ### Payments
@@ -79,7 +79,7 @@ Sensitive documents require a deliberate offline-storage policy.
 
 Public pages stay static HTML, so they are indexable, fast to load and accessible without the app bundle. They link into the customer app and do not call authenticated APIs. Launch signups use the existing Cloudflare Worker endpoint until a product email platform replaces it.
 
-## Admin (Blazor SSR)
+## Admin
 
 The admin is staff-only and server-rendered. Planned uses:
 
@@ -88,7 +88,7 @@ The admin is staff-only and server-rendered. Planned uses:
 - booking history review;
 - retention and legal-hold actions.
 
-The existing customer pages in `src/ReadyToGoTravel.Web` are retired now; nothing was deployed publicly. Admin actions are authorised by Keycloak staff roles and audited, and they use the same module rules as the API.
+Admin actions are authorised by staff roles and audited, and they use the same rules as the API.
 
 ## Notifications
 
@@ -106,7 +106,7 @@ If a customer replies to a closed ticket, the accepted reply reopens the same th
 
 Preserve local date/time and timezone identifiers for travel schedules, plus UTC instants where determinable. Retain supplier original, transaction and charged currency separately from display conversion.
 
-The initial locale/currency decision is closed in [OI-0007](../issues/closed/OI-0007-launch-market-locale-and-currency.md). Anonymous visitors store a selected locale in a secure same-site cookie. Authenticated customers store their preferred BCP 47 locale in PostgreSQL, and the account preference becomes authoritative on sign-in. Customer app UI text uses version-controlled Flutter ARB resources, and API, admin and email text uses .NET localisation resources, both with `en-AU` fallback; the database does not act as the static translation catalogue. Language selection never overwrites supplier, transaction, charged, settlement or refund currency.
+The initial locale/currency decision is closed in [OI-0007](../issues/closed/OI-0007-launch-market-locale-and-currency.md). Anonymous visitors store a selected locale in a secure same-site cookie. Authenticated customers store their preferred BCP 47 locale in PostgreSQL, and the account preference becomes authoritative on sign-in. Customer app UI text uses version-controlled Flutter ARB resources, and API, admin and email text lives in the Worker, both with `en-AU` fallback; the database does not act as the static translation catalogue. Language selection never overwrites supplier, transaction, charged, settlement or refund currency.
 
 ## Customer Trust
 

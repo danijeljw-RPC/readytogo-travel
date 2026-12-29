@@ -3,25 +3,19 @@
 # Usage: journey.sh hotel|flight          Pay in the browser when the link is printed.
 #        journey.sh cancel CHECKOUT_ID    Show the refund on a confirmed booking, then cancel it.
 # REFUNDABLE=1 picks only refundable offers. CARRIER=ZZ picks one airline (ZZ is Duffel's test airline).
-# RTGT_API=https://api.readytogo.travel runs it against that API instead of the local one.
+# RTGT_API=http://localhost:8787 runs it against another copy of the API.
 # NO_WAIT=1 stops once the payment link is printed.
 set -euo pipefail
 cd "$(dirname "$0")"
 kind="${1:-hotel}"
-api="${RTGT_API:-http://localhost:5080}/api/v1"
+origin="${RTGT_API:-https://api.readytogo.travel}"
+api="$origin/api/v1"
 password="$(sed -n 's/^RTGT_DEMO_PASSWORD=//p' .env)"
 command -v jq > /dev/null || { echo "This script needs jq." >&2; exit 1; }
 
-if [ -n "${RTGT_API:-}" ]; then
-  token="$(jq -n --arg p "$password" '{email:"traveller@example.com",password:$p}' | curl -sS --fail -o /dev/null -D - \
-    "$RTGT_API/api/auth/sign-in/email" -H "Content-Type: application/json" --data @- \
-    | tr -d '\r' | sed -n 's/^set-auth-token: //Ip')"
-else
-  token="$(curl -sS --fail http://localhost:8080/realms/rtgt/protocol/openid-connect/token \
-    --data-urlencode grant_type=password --data-urlencode client_id=rtgt-local-cli \
-    --data-urlencode username=traveller@example.com --data-urlencode "password=$password" \
-    --data-urlencode "scope=openid profile email" | jq -r .access_token)"
-fi
+token="$(jq -n --arg p "$password" '{email:"traveller@example.com",password:$p}' | curl -sS --fail -o /dev/null -D - \
+  "$origin/api/auth/sign-in/email" -H "Content-Type: application/json" --data @- \
+  | tr -d '\r' | sed -n 's/^set-auth-token: //Ip')"
 [ -n "$token" ] || { echo "Sign-in failed." >&2; exit 1; }
 
 # call METHOD PATH [JSON]: prints the response, or stops with the API's error code.
@@ -84,7 +78,6 @@ done
 [ -n "$url" ] || { echo "No offer could be held for payment." >&2; exit 1; }
 
 echo "Checkout $id: $(jq -r '.currentRevision|"\(.currency) \(.total)  \(.components[0].productDetail)"' <<< "$session")"
-if [ "$url" = null ]; then echo "Canned test data has no payment page. Use the test screens at http://localhost:5081/search"; exit 0; fi
 echo
 echo "Pay here:  $url"
 echo "Test card: 4242 4242 4242 4242, any future expiry, any CVC"
