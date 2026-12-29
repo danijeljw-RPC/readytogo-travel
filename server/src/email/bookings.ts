@@ -49,7 +49,12 @@ const splitDetail = (detail: string): { trip: string; conditions: string | null 
   const [, trip, conditions] = /^(.*? \d{4}(?: \d\d:\d\d)?)\. (.+)$/s.exec(detail) ?? [];
   return { trip: trip ?? detail, conditions: conditions ?? null };
 };
-const conditionsOf = (detail: string): string | null => splitDetail(detail).conditions;
+/** Without what the hotel's own list already says is included. */
+const conditionsOf = ({ detail, trip }: Booked): string | null => {
+  const { conditions } = splitDetail(detail);
+  const repeated = trip?.hotel?.inclusions.find((item) => conditions?.toLowerCase().startsWith(`${item.toLowerCase()}. `));
+  return conditions && repeated ? conditions.slice(repeated.length + 2) : conditions;
+};
 /** The trip in a line or two, as it stands now. */
 const chosen = ({ trip, detail }: Booked, label = "You booked"): Fact => {
   if (trip?.hotel) return { label, value: [trip.hotel.propertyName, trip.hotel.room, `${formatDate(trip.hotel.checkIn)} to ${formatDate(trip.hotel.checkOut)}`] };
@@ -57,8 +62,8 @@ const chosen = ({ trip, detail }: Booked, label = "You booked"): Fact => {
 };
 
 export function bookingConfirmedEmail(to: string, booked: Booked): Email {
-  const { product, trip, travellers, detail } = booked;
-  const conditions = trip && conditionsOf(detail);
+  const { product, trip, travellers } = booked;
+  const conditions = trip && conditionsOf(booked);
   return {
     to, subject: "Your booking is confirmed",
     paragraphs: [`The ${supplierOf(product)} has confirmed your booking.`],

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CustomerMessage } from "../src/booking/customer-messages.ts";
-import { bookingCancelledEmail, bookingChangeEmail, bookingFailedEmail, type Booked, customerMessageSender } from "../src/email/bookings.ts";
+import { bookingCancelledEmail, bookingConfirmedEmail, bookingChangeEmail, bookingFailedEmail, type Booked, customerMessageSender } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import { passwordCodeEmail, supportEmail, supportSender } from "../src/email/messages.ts";
 import { emailSender } from "../src/email/send.ts";
@@ -95,6 +95,19 @@ describe("the messages", () => {
     expect(bookingFailedEmail("a@b.co", booked).facts).toContainEqual({ label: "You booked", value: ["ZZ0605 SYD to MEL, 11 Feb 2027 08:10"] });
     expect(bookingFailedEmail("a@b.co", { ...booked, trip: { confirmation: null, hotel: null, flights } }).facts)
       .toContainEqual({ label: "You booked", value: ["ZZ0605, SYD to MEL, 11 Feb 2027 09:10 to 10:40"] });
+  });
+
+  it("say once what a stay includes", () => {
+    const conditions = (inclusions: string[], detail: string) => bookingConfirmedEmail("a@b.co", {
+      ...booked, product: "Hotel", detail: `Harbour View, Queen Room, 11 Feb 2027 to 13 Feb 2027. ${detail}`,
+      trip: { confirmation: "HV1", flights: [], hotel: {
+        propertyName: "Harbour View", checkIn: "2027-02-11", checkOut: "2027-02-13", room: "Queen Room", inclusions, cancellationPolicy: "Non-refundable",
+      } },
+    }).facts!.find(({ label }) => label === "Conditions")?.value;
+    expect(conditions(["Breakfast Included"], "Breakfast included. Non-refundable.")).toBe("Non-refundable.");
+    // What was chosen stays when the hotel says something else, or nothing.
+    expect(conditions(["Room Only"], "Breakfast included. Non-refundable.")).toBe("Breakfast included. Non-refundable.");
+    expect(conditions([], "Breakfast included. Non-refundable.")).toBe("Breakfast included. Non-refundable.");
   });
 
   it("never promise more about a refund than we know", () => {
