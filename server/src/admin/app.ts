@@ -195,7 +195,7 @@ async function bookingOf(c: Ctx, reference: string | null, subject: string | nul
   if (!checkout) return "";
   return html`<section class="panel"><div class="title"><h2>Booking</h2>${pill(checkout.status)}</div>
 ${currentRevision(checkout).components.map((component) => {
-    const { title, lines } = describe(english, component.facts);
+    const { title, lines } = describe(english, component.facts, component.productDetail);
     return title ? html`<h3>${title}</h3>${facts(lines.map(({ label, values }) => [label, values.join(", ")]))}` : html`<p>${component.productDetail}</p>`;
   })}
 <p><a href="/staff/bookings/${checkout.id}">Open booking</a></p></section>`;

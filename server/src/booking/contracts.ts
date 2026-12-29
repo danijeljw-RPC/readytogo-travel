@@ -39,7 +39,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       termsHash: revision.termsHash, expiresAt: revision.expiresAt,
       components: revision.components.map((component) => ({
         product: component.product, offerId: component.offerId, productDetail: localDetail(words, component.productDetail),
-        ...describe(words, component.facts), minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
+        ...describe(words, component.facts, component.productDetail), minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
       })),
     },
     acceptance: checkout.acceptance,

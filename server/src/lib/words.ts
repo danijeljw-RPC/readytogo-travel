@@ -49,8 +49,8 @@ export function wordsFor(headers: Headers | null | undefined): Words {
 }
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const day = String.raw`\d{1,2} (?:${months.join("|")}) \d{4}`;
-const isoOf = (text: string) => {
+export const day = String.raw`\d{1,2} (?:${months.join("|")}) \d{4}`;
+export const isoOf = (text: string) => {
   const [number, month, year] = text.split(" ");
   return `${year}-${String(months.indexOf(month!) + 1).padStart(2, "0")}-${number!.padStart(2, "0")}`;
 };

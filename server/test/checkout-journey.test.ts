@@ -120,9 +120,11 @@ describe("paying and booking", () => {
   it("still describes a booking made before its details were kept", async () => {
     const app = start();
     const checkout = await app.acceptOffer(true);
+    const { title, lines } = (await app.get(checkout)).currentRevision.components[0];
     await database.db.run("update booking.checkout_revision_components set facts = null");
     const [chosen] = (await app.get(checkout)).currentRevision.components;
-    expect(chosen).toMatchObject({ title: null, lines: [] });
+    expect(chosen).toMatchObject({ title, lines });
+    expect(lines.length).toBeGreaterThan(4);
     expect(chosen.productDetail).toContain("Novotel");
   });
 
