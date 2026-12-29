@@ -65,7 +65,7 @@ export WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true
   export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="$db_url"
   exec npx wrangler dev --port "$api_port" --inspector-port 9331 --local-upstream "localhost:$api_port" --upstream-protocol http \
     --env-file "$secrets" --show-interactive-dev-session=false \
-    --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "REGISTRATION_OPEN:true"
+    --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "REGISTRATION_OPEN:true" --var "LOCAL_DEMO:true"
 ) > >(
   # Emails are not sent; this shows them, so codes can be copied from here.
   while IFS= read -r line; do

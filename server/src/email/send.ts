@@ -13,8 +13,8 @@ const permanent = new Set(["E_VALIDATION_ERROR", "E_RECIPIENT_NOT_ALLOWED", "E_R
 const reserved = /[@.](example\.(com|net|org)|example|test|invalid|localhost)$/i;
 
 /** Sends through Cloudflare Email Service. */
-export const emailSender = (binding: SendEmail): SendAnEmail => async (email) => {
-  if (reserved.test(email.to)) return { sent: false, retryable: false, errorCode: "recipient_address_reserved" };
+export const emailSender = (binding: SendEmail, { isDemo = false } = {}): SendAnEmail => async (email) => {
+  if (!isDemo && reserved.test(email.to)) return { sent: false, retryable: false, errorCode: "recipient_address_reserved" };
   try {
     const { messageId } = await binding.send({ to: email.to, from, replyTo, subject: email.subject, html: renderHtml(email), text: renderText(email) });
     return { sent: true, reference: messageId };

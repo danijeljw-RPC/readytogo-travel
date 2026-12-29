@@ -24,7 +24,9 @@
     // The customer web app. Its cookies work at this address alone.
     "APP_ORIGIN": "https://app.readytogo.travel",
     // New customers can create an account.
-    "REGISTRATION_OPEN": "false"
+    "REGISTRATION_OPEN": "false",
+    // Only deploy/local/start.sh turns this on.
+    "LOCAL_DEMO": "false"
   },
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@readytogo.travel"] }],
   "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "rtgt-support-attachments" }],

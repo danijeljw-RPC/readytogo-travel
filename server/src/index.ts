@@ -21,9 +21,12 @@ const staffUrl = "https://admin.readytogo.travel";
 
 const airports: AirportCache = new Map();
 
+/** The local demo prints emails and sends none, so any address will do there. */
+const senderFor = (env: Env) => emailSender(env.EMAIL, { isDemo: env.LOCAL_DEMO === "true" });
+
 const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => {
   const db = fromPool(pool);
-  const sendEmail = emailSender(env.EMAIL);
+  const sendEmail = senderFor(env);
   return {
     db,
     now: () => new Date(),
@@ -59,7 +62,7 @@ export class CustomerApp extends WorkerEntrypoint<Env> {
       services: { ...connect(env, pool), allow: allowWith(env), registrationOpen },
       auth: createCustomerAuth(pool, {
         secret: env.AUTH_SECRET, baseURL: env.APP_ORIGIN, allowSignUp: registrationOpen,
-        sendEmail: emailSender(env.EMAIL), waitUntil: (work) => ctx.waitUntil(work),
+        sendEmail: senderFor(env), waitUntil: (work) => ctx.waitUntil(work),
       }),
       origin: env.APP_ORIGIN,
     });
@@ -72,7 +75,7 @@ export default {
     const url = new URL(request.url);
     const pool = createPool(env.HYPERDRIVE.connectionString);
     const auth = createAuth(pool, {
-      secret: env.AUTH_SECRET, baseURL: url.origin, sendEmail: emailSender(env.EMAIL), waitUntil: (work) => ctx.waitUntil(work),
+      secret: env.AUTH_SECRET, baseURL: url.origin, sendEmail: senderFor(env), waitUntil: (work) => ctx.waitUntil(work),
     });
     const services = { ...connect(env, pool), allow: allowWith(env) };
     // The staff site has its own address, and answers nothing but its own pages.

@@ -46,6 +46,11 @@ describe("the email sender", () => {
     }
     expect(send).not.toHaveBeenCalled();
   });
+
+  it("shows them in the local demo, which sends nothing", async () => {
+    const send = vi.fn(async () => ({ messageId: "id-1" }));
+    expect(await emailSender({ send } as unknown as SendEmail, { isDemo: true })(passwordCodeEmail("a@example.com", "1"))).toMatchObject({ sent: true });
+  });
 });
 
 describe("the messages", () => {

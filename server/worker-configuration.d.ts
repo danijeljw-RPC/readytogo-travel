@@ -19,6 +19,7 @@ interface __BaseEnv_Env {
 	API_ORIGIN: string;
 	APP_ORIGIN: string;
 	REGISTRATION_OPEN: string;
+	LOCAL_DEMO: string;
 	AUTH_SECRET: string;
 	LITEAPI_PRIVATE_KEY: string;
 	DUFFEL_ACCESS_TOKEN: string;
@@ -35,7 +36,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "RETENTION_ENABLED" | "API_ORIGIN" | "APP_ORIGIN" | "REGISTRATION_OPEN" | "AUTH_SECRET" | "LITEAPI_PRIVATE_KEY" | "DUFFEL_ACCESS_TOKEN" | "DATA_KEY">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "RETENTION_ENABLED" | "API_ORIGIN" | "APP_ORIGIN" | "REGISTRATION_OPEN" | "LOCAL_DEMO" | "AUTH_SECRET" | "LITEAPI_PRIVATE_KEY" | "DUFFEL_ACCESS_TOKEN" | "DATA_KEY">> {}
 }
 declare module "*.txt" {
 	const value: string;
