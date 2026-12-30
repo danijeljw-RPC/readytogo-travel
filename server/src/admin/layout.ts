@@ -50,7 +50,7 @@ ${main}
 
 /** "BookingPending" and "supplier_declined_booking" both become plain words. */
 export function words(code: string | null): string {
-  const text = (code ?? "").replace(/[_-]+/g, " ").replace(/([^ ])([A-Z])/g, "$1 $2").replace(/([a-z])(\d)/g, "$1 $2").trim().toLowerCase();
+  const text = (code ?? "").replace(/[_-]+/g, " ").replace(/(?<=[^ ])(?=[A-Z])/g, " ").replace(/([a-z])(\d)/g, "$1 $2").trim().toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
@@ -68,6 +68,9 @@ const tones: Record<string, string> = {
   BookingPending: "wait", PaymentPending: "wait", RefundRequired: "wait", Authorised: "wait", Processing: "wait", WaitingOnSupport: "wait", Active: "wait",
 };
 export const pill = (status: string) => html`<span class="pill ${tones[status] ?? "plain"}">${words(status)}</span>`;
+
+/** Tags side by side, with a gap that stays when they wrap onto two lines. */
+export const pills = (...statuses: string[]) => html`<div class="pills">${statuses.map(pill)}</div>`;
 
 /** A table that turns into labelled rows on a phone. */
 export const table = (headings: string[], rows: (Html | string)[][]) => html`<div class="table"><table>

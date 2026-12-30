@@ -19,7 +19,7 @@ import { describe } from "../search/facts.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
-import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, table, time, words } from "./layout.ts";
+import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, pills, table, time, words } from "./layout.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -70,7 +70,7 @@ ${bookings.length === 0 ? empty(query ? "Nothing matches exactly. Check the refe
     : html`<h2>${query ? `${bookings.length} found` : "Most recent"}</h2>
 ${table(["Trip", "Status", "Total", "Supplier reference", "Started"], bookings.map((booking) => [
       html`<a href="/staff/bookings/${booking.checkoutId}">${booking.summary}</a>`,
-      html`${pill(booking.status)} ${booking.problemCaseCount > 0 ? pill("HasAProblem") : ""}`,
+      pills(booking.status, ...(booking.problemCaseCount > 0 ? ["HasAProblem"] : [])),
       displayMoney(booking.currency, booking.total), code(booking.supplierReferences.join(", ") || "None yet"), time(booking.createdAt),
     ]))}`}`);
 }
@@ -163,7 +163,7 @@ ${isClosedView && ratings.length > 0 ? facts([["Average rating", `${average.toFi
 ${shown.length === 0 ? empty(isClosedView ? "No closed tickets." : "No open tickets.")
     : table(["Ticket", "Latest message", isClosedView ? "Rating" : "Status", "Updated"], shown.map((ticket) => [
       html`<a href="/staff/support/${ticket.id}">${words(ticket.category)}</a>`, ticket.latestMessage,
-      isClosedView ? (ticket.rating ? starCount(ticket.rating) : "Not rated") : html`${pill(ticket.status)} ${ticket.isUrgent ? pill("Urgent") : ""}`,
+      isClosedView ? (ticket.rating ? starCount(ticket.rating) : "Not rated") : pills(ticket.status, ...(ticket.isUrgent ? ["Urgent"] : [])),
       time(ticket.updatedAt),
     ]))}`);
 }
@@ -223,7 +223,7 @@ async function showTicket(c: Ctx, draft = "", shown = ticketNotices[c.req.query(
   const ticket = await ticketResponse(c.get("services").db, id);
   const path = `/staff/support/${id}`;
   return page(c, "Support ticket", html`<p><a href="/staff/support">Support queue</a></p>
-<div class="title"><h1>${words(ticket.category)}</h1><span>${pill(ticket.status)} ${ticket.isUrgent ? pill("Urgent") : ""}</span></div>
+<div class="title"><h1>${words(ticket.category)}</h1>${pills(ticket.status, ...(ticket.isUrgent ? ["Urgent"] : []))}</div>
 ${shown ? notice(shown) : ""}
 ${facts([
     ["Name", ticket.contactName], ["Email", ticket.contactEmail],

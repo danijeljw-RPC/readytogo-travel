@@ -289,6 +289,19 @@ describe("the staff site", () => {
     expect((await agent().get(`/staff/support/${first}`)).html).toContain("5 stars");
   });
 
+  it("keeps two tags apart, however narrow the page", async () => {
+    const together = /<div class="pills"><span class="pill wait">Waiting on support<\/span><span class="pill bad">Urgent<\/span><\/div>/;
+    const id = await ticket();
+    for (const path of ["/staff/support", `/staff/support/${id}`]) expect((await agent().get(path)).html, path).toMatch(together);
+    const app = startJourney(database.db);
+    const { id: checkoutId } = await app.acceptOffer(true);
+    await database.db.run(
+      "insert into booking.booking_recovery_cases (id, checkout_session_id, dedupe_key, reason, created_at) values ($1, $2, 'one', 'refund_required', now())",
+      [randomUUID(), checkoutId]);
+    expect((await agent().get("/staff/bookings")).html)
+      .toMatch(/<div class="pills"><span class="pill plain">Ready for payment<\/span><span class="pill bad">Has a problem<\/span><\/div>/);
+  });
+
   it("makes web addresses clickable, and shows where they really lead", async () => {
     const message = "See https://example.com/a?b=1&c=2. Not https://bank.example@evil.example/ or https://b\u0430nk.example/ or javascript:alert(1)";
     const { html } = await agent().get(`/staff/support/${await ticket({ message })}`);
@@ -391,6 +404,7 @@ describe("the staff site", () => {
 
   it("writes codes and times for people", () => {
     expect(words("TravelWithin24Hours")).toBe("Travel within 24 hours");
+    expect(words("HasAProblem")).toBe("Has a problem");
     expect([words("BookingPending"), words("supplier_declined_booking"), words(null)]).toEqual(["Booking pending", "Supplier declined booking", ""]);
     expect(time("2026-12-28T08:05:00Z")).toBe("28 Dec 2026, 19:05 Sydney");
   });
