@@ -19,7 +19,9 @@ export function changedFacts(checkout: Checkout, componentId: string, facts: Off
   if (facts.product === "Flight") {
     if (latest.flights.length === 0) return null;
     const legs = facts.ways.map((way) => ({ origin: way[0]!.origin, destination: way.at(-1)!.destination, departureDate: way[0]!.departure.slice(0, 10) }));
-    const ways = splitLegs(latest.flights.map(segmentOf), legs);
+    const names = new Map(facts.ways.flat().flatMap((segment) => [[segment.origin, segment.originName], [segment.destination, segment.destinationName]] as const));
+    const ways = splitLegs(latest.flights.map(segmentOf), legs).map((way) => way.map((segment) =>
+      ({ ...segment, originName: names.get(segment.origin) ?? null, destinationName: names.get(segment.destination) ?? null })));
     return timetable(ways) === timetable(facts.ways) ? null : { ...facts, ways };
   }
   const { hotel } = latest;

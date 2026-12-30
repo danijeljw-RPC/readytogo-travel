@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
+import '../flight_view.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'bookings.dart';
@@ -140,13 +141,24 @@ class _CheckoutState extends State<_Checkout> with Sending {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.backToResults, () => context.canPop() ? context.pop() : context.go('/trips/${widget.tripId}')), const SizedBox(height: 12),
       Heading(texts.reviewBooking, style: context.isWide ? context.type.displaySmall : null), const SizedBox(height: 20),
-      if (booking == null)
+      if (booking == null && widget.choice.flight == null)
         Panel(
           color: Brand.skyPale,
           child: Row(children: [
             Expanded(child: Text(asWritten(context, widget.choice.title), style: context.type.titleLarge)), const SizedBox(width: 16),
             Text(moneyText(context, widget.choice.price), style: context.type.titleLarge),
           ]),
+        )
+      else if (booking == null)
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: Panel(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              FlightView(widget.choice.flight!),
+              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
+              AmountRow(texts.total, moneyText(context, widget.choice.price), isMain: true),
+            ]),
+          ),
         ),
       if (booking == null) ...[const SizedBox(height: 28), _form(context)] else _summary(context, booking),
     ]);

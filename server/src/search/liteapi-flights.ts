@@ -5,6 +5,7 @@ import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext,
 import { type AirportCache, getAirport } from "./places.ts";
 import { supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
+import { type Bag, fareRule, listBags } from "./terms.ts";
 
 const maximumFlights = 40;
 const defaultOfferLifeMs = 10 * 60_000;
@@ -58,11 +59,11 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
   if (!price) return null;
   return issueFlight(search, context, {
     provider: LITEAPI, supplierOfferId, price, ways: splitLegs(segments, search.legs),
-    baggage: baggageSummary(supplierOffer),
     carrierName: text(found[0], "carrier", "marketingName"),
-    fareName: text(supplierOffer, "fare", "family") ?? "Standard",
-    refundable: flag(supplierOffer, "terms", "refundable"),
-    changeable: flag(supplierOffer, "terms", "changeable"),
+    fare: {
+      name: text(supplierOffer, "fare", "family") ?? "Standard", bags: bagsOf(supplierOffer),
+      refund: ruleOf(supplierOffer, "refundable", "refundFee"), change: ruleOf(supplierOffer, "changeable", "changeFee"),
+    },
     expiresAt: instant(supplierOffer, "expiration") ?? new Date(context.searchedAt.getTime() + defaultOfferLifeMs),
   });
 }
@@ -80,15 +81,23 @@ export function liteApiSegment(segment: Json, zones: Map<string, string | null>)
   return {
     origin, destination, departure, arrival, marketingCarrier: carrier,
     operatingCarrier: text(segment, "carrier", "operatingCode") ?? carrier,
-    flightNumber: text(segment, "flight", "marketingNumber") ?? "",
+    flightNumber: text(segment, "flight", "marketingNumber") ?? "", originName: text(segment, "originName"), destinationName: text(segment, "destinationName"),
   };
 }
 
-const baggageSummary = (offer: Json): string => {
-  const bags = new Set(items(offer, "baggage", "included").map((bag) => {
-    const weight = number(bag, "weightKg");
-    const name = (text(bag, "description") ?? "Bag").toLowerCase();
-    return `${number(bag, "pieces") ?? 1} x ${name}${weight === null ? "" : ` (${Number(weight.toFixed(1))} kg)`}`;
-  }));
-  return bags.size ? `Includes ${[...bags].join(", ")}` : "No baggage included";
+const ruleOf = (offer: Json, allowed: string, fee: string) => {
+  // A fee for after departure says nothing about what most people ask: what it costs before.
+  const isBefore = text(offer, "terms", fee, "applicability") !== "afterDeparture";
+  const display = at(offer, "terms", fee, "pricing", "display");
+  return fareRule(flag(offer, "terms", allowed), isBefore ? number(display, "amount") : null, text(display, "currency"));
 };
+
+/** Its own names for bags, such as "Extra Bag For Pc", mean nothing to customers. Their types do. */
+const bagsOf = (offer: Json): Bag[] => listBags(items(offer, "baggage", "included").map((bag) => {
+  const type = text(bag, "bagType");
+  const weight = number(bag, "weightKg") ?? /(\d+) ?kg\b/i.exec(text(bag, "description") ?? "")?.[1];
+  return {
+    kind: type === "checked" || type === "cabin" || type === "personal" ? type : "other",
+    pieces: number(bag, "pieces") ?? 1, weightKg: weight === undefined ? null : Number(weight),
+  };
+}));

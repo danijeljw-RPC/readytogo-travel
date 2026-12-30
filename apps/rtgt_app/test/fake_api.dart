@@ -43,6 +43,7 @@ class FakeApi {
         'currentRevision': {
           'number': revision, 'currency': 'AUD', 'total': total, 'termsHash': 'hash$revision',
           'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
+            'flight': !isOld && product == 'Flight' ? details() : null,
             'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
             'lines': [
               if (!isOld && product == 'Flight') ...[
@@ -68,15 +69,38 @@ class FakeApi {
         'freeCancellationUntil': freeUntil, 'payAtProperty': 0,
       };
 
+  static Map<String, Object?> bag(String kind, {int pieces = 1, num? weight}) => {'kind': kind, 'pieces': pieces, 'weightKg': weight};
+  static Map<String, Object?> rule(bool? isAllowed, {bool isFree = false, num? fee}) =>
+      {'allowed': isAllowed, 'isFree': isFree, 'fee': fee == null ? null : {'amount': fee, 'currency': 'AUD'}};
+  static Map<String, Object?> fare({List<Map<String, Object?>>? bags, bool? isRefundable = false, num? changeFee = 95}) => {
+        'name': 'Basic', 'bags': bags ?? [bag('checked'), bag('cabin', pieces: 2)], 'refund': rule(isRefundable), 'change': rule(true, fee: changeFee),
+      };
+
+  /// What a booking says about its flights: there with a stop overnight, and straight back.
+  static Map<String, Object?> details({String leaves = '09:05'}) {
+    Map<String, Object?> hop(String from, String fromName, String to, String toName, String leaves, String lands) => {
+          'origin': from, 'originName': fromName, 'destination': to, 'destinationName': toName, 'marketingCarrier': 'ZZ', 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
+    return {
+      'carrierName': 'Duffel Airways', 'carrierCode': 'ZZ', 'fare': fare(),
+      'ways': [
+        [
+          hop('SYD', 'Sydney Airport', 'MEL', 'Melbourne Airport', '2027-01-09T$leaves:00+11:00', '2027-01-09T21:30:00+11:00'),
+          hop('MEL', 'Melbourne Airport', 'HBA', 'Hobart Airport', '2027-01-10T06:00:00+11:00', '2027-01-10T07:15:00+11:00'),
+        ],
+        [hop('HBA', 'Hobart Airport', 'SYD', 'Sydney Airport', '2027-01-12T18:00:00+11:00', '2027-01-12T19:50:00+11:00')],
+      ],
+    };
+  }
+
   List<Map<String, Object?>> flights = [flight(), flight(id: 'f2', isDirect: false)];
   static Map<String, Object?> flight({
-    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, String bags = 'Includes 1 x checked bag, 2 x cabin bag', String? leaves, String code = 'ZZ',
+    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, List<Map<String, Object?>>? bags, String? leaves, String code = 'ZZ',
   }) {
     Map<String, Object?> hop(String from, String to, String leaves, String lands) =>
         {'origin': from, 'destination': to, 'marketingCarrier': code, 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
     return {
       'offerId': id, 'marketingCarrier': code, 'carrierName': carrier ?? (isDirect ? 'Duffel Airways' : 'Slow Air'), 'stops': isDirect ? 0 : 1,
-      'fareName': 'Basic', 'baggageSummary': bags, 'refundable': isRefundable, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'},
+      'fare': fare(bags: bags, isRefundable: isRefundable), 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'},
       'segments': [
         if (isDirect) hop('SYD', 'HBA', '2027-01-09T${leaves ?? '09:05'}:00+11:00', '2027-01-09T${leaves == null ? '10:55' : '23:15'}:00+11:00')
         else ...[hop('SYD', 'MEL', '2027-01-09T20:00:00+11:00', '2027-01-09T21:30:00+11:00'), hop('MEL', 'HBA', '2027-01-10T06:00:00+11:00', '2027-01-10T07:15:00+11:00')],

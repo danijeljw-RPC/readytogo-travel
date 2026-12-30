@@ -233,6 +233,63 @@
     }
   },
   "noBags": "No baggage included",
+  "totalTravelTime": "Total travel time {time}",
+  "@totalTravelTime": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "layover": "{time} layover",
+  "@layover": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "baggage": "Baggage",
+  "conditions": "Conditions",
+  "personalItems": "{count, plural, one{1 personal item} other{{count} personal items}}",
+  "@personalItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "otherBags": "{count, plural, one{1 bag} other{{count} bags}}",
+  "@otherBags": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "refundFeeUnknown": "Refundable, the airline sets any fee",
+  "refundFree": "Refundable with no fee",
+  "refundFee": "Refundable, fee up to {amount}",
+  "@refundFee": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "refundUnknown": "Refund rules set by the airline",
+  "changeFeeUnknown": "Changes allowed, the airline sets any fee",
+  "changeFree": "Changes allowed with no fee",
+  "changeFee": "Changes allowed, fee up to {amount}",
+  "@changeFee": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "noChanges": "No changes",
+  "changeUnknown": "Change rules set by the airline",
   "whoTravels": "Who is travelling?",
   "chooseTravellers": "{count, plural, one{Choose 1 traveller} other{Choose {count} travellers}}",
   "@chooseTravellers": {

@@ -152,6 +152,7 @@ describe("checking bookings", () => {
     const shown = await booking.app.get(booking.checkout);
     expect(shown.components[0].itinerary.lines[0]).toEqual({ kind: "time", label: "Flight", values: ["SYD – AVV", "11 Feb 2027 09:10 to 09:40", "ZZ0605"] });
     expect(shown.components[0].itinerary.title).toBe("Duffel Airways, SYD – AVV");
+    expect(shown.components[0].itinerary.flight).toMatchObject({ ways: [[{ departure: "2027-02-11T09:10:00+11:00" }]], fare: { name: "Basic" } });
     expect(shown.currentRevision.components[0].lines[0].values[1]).toBe("11 Feb 2027 08:10 to 09:40");
     // Going back to the first schedule is a third version, not the first one again.
     booking.reply(order());

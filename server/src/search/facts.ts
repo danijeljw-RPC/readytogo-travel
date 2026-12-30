@@ -20,8 +20,9 @@ const segmentSentence = new RegExp(`^(\\S+) ([A-Z]{3}) to ([A-Z]{3}), (${day}) (
 const fareLines = (words: Words, terms: string): Line[] => {
   const { t } = words;
   const [fare, baggage, ...conditions] = terms.split(/(?<=\.) /);
+  const bags = baggage!.startsWith("Includes ") ? baggage!.slice("Includes ".length).split(", ") : [baggage!];
   return [
-    { kind: "terms" as const, label: t`Fare`, values: [phrase(words, fare!)] }, { kind: "terms" as const, label: t`Baggage`, values: [phrase(words, baggage!)] },
+    { kind: "terms" as const, label: t`Fare`, values: [phrase(words, fare!)] }, { kind: "terms" as const, label: t`Baggage`, values: bags.map((bag) => phrase(words, bag)) },
     { kind: "terms" as const, label: t`Conditions`, values: conditions.map((sentence) => phrase(words, sentence)) },
   ];
 };
