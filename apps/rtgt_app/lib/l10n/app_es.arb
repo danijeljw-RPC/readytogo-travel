@@ -238,5 +238,19 @@
   "removeFile": "Quitar {name}",
   "errorFileType": "Aceptamos archivos PDF, Word, de texto y fotos.",
   "errorFileSize": "Cada archivo puede tener hasta 10 MB.",
-  "errorFileLimit": "Puedes enviar hasta 5 archivos por mensaje y 50 MB por solicitud."
+  "errorFileLimit": "Puedes enviar hasta 5 archivos por mensaje y 50 MB por solicitud.",
+  "sortShortest": "Viaje más corto",
+  "sortEarliest": "Salida más temprana",
+  "airline": "Aerolínea",
+  "anyAirline": "Cualquiera",
+  "departureTime": "Hora de salida",
+  "anyTime": "Cualquier hora",
+  "morning": "Mañana, antes de las 12:00",
+  "afternoon": "Tarde, de 12:00 a 18:00",
+  "evening": "Noche, desde las 18:00",
+  "checkedBagOnly": "Solo con maleta facturada",
+  "refundableOnly": "Solo reembolsables",
+  "outboundFlight": "Ida",
+  "inboundFlight": "Vuelta",
+  "travelTime": "{hours} h {minutes} min"
 }

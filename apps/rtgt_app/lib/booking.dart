@@ -68,7 +68,8 @@ class StayOffer {
 class Segment {
   Segment.fromJson(Json json)
       : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
-        departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String);
+        departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
+        leavesAt = DateTime.parse(json['departure'] as String), landsAt = DateTime.parse(json['arrival'] as String);
 
   /// The clock at the airport, whatever the device's own time zone.
   static DateTime _wall(String time) => DateTime.parse(time.substring(0, 19));
@@ -78,6 +79,10 @@ class Segment {
   final String flight;
   final DateTime departure;
   final DateTime arrival;
+
+  /// The same moments, comparable between time zones.
+  final DateTime leavesAt;
+  final DateTime landsAt;
 }
 
 class FlightOffer {
@@ -104,6 +109,13 @@ class FlightOffer {
 
   /// The way there, and the way back when there is one.
   final List<List<Segment>> legs;
+
+  /// From the first take-off to the last landing.
+  static Duration lengthOf(List<Segment> leg) => leg.last.landsAt.difference(leg.first.leavesAt);
+  Duration get travelTime => legs.fold(Duration.zero, (sum, leg) => sum + lengthOf(leg));
+
+  /// Suppliers list bags in English, such as "Includes 1 x checked bag (23 kg)".
+  bool get hasCheckedBag => RegExp(r'\b[1-9]\d* x [^,]*\bchecked\b').hasMatch(baggage);
 }
 
 /// What the customer picked from the results, and who it was priced for.

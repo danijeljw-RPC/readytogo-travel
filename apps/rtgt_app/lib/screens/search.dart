@@ -57,14 +57,35 @@ class _Results extends StatelessWidget {
 
 enum StaySort { price, stars, score }
 
-/// In the chosen order. Equal ones keep the supplier's order, and an unknown rating goes last.
-List<StayOffer> sortStays(Iterable<StayOffer> offers, StaySort sort) {
-  final all = offers.indexed.toList();
-  double rank(StayOffer offer) => switch (sort) {
-        StaySort.price => offer.price.amount, StaySort.stars => -(offer.stars ?? 0), StaySort.score => -(offer.score ?? 0),
-      };
-  all.sort((a, b) => switch (rank(a.$2).compareTo(rank(b.$2))) { 0 => a.$1.compareTo(b.$1), final order => order });
+/// Lowest first. Equal ones keep the supplier's order.
+List<T> _ranked<T>(Iterable<T> offers, double Function(T) rank) {
+  final all = offers.indexed.toList()
+    ..sort((a, b) => switch (rank(a.$2).compareTo(rank(b.$2))) { 0 => a.$1.compareTo(b.$1), final order => order });
   return [for (final (_, offer) in all) offer];
+}
+
+/// In the chosen order. An unknown rating goes last.
+List<StayOffer> sortStays(Iterable<StayOffer> offers, StaySort sort) => _ranked(offers, (offer) => switch (sort) {
+      StaySort.price => offer.price.amount, StaySort.stars => -(offer.stars ?? 0), StaySort.score => -(offer.score ?? 0),
+    });
+
+enum FlightSort { price, shortest, earliest }
+
+List<FlightOffer> sortFlights(Iterable<FlightOffer> offers, FlightSort sort) => _ranked(offers, (offer) => switch (sort) {
+      FlightSort.price => offer.price.amount, FlightSort.shortest => offer.travelTime.inMinutes.toDouble(),
+      FlightSort.earliest => offer.legs.first.first.leavesAt.millisecondsSinceEpoch.toDouble(),
+    });
+
+/// When the way there leaves, by the clock at the airport.
+enum DayPart {
+  any(0, 24), morning(0, 12), afternoon(12, 18), evening(18, 24);
+
+  const DayPart(this.from, this.until);
+
+  final int from;
+  final int until;
+
+  bool holds(DateTime time) => time.hour >= from && time.hour < until;
 }
 
 class _StaySearch extends StatefulWidget {
@@ -250,6 +271,13 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   int _infants = 0;
   String _cabin = 'Economy';
   bool _isDirectOnly = false;
+  bool _hasCheckedBagOnly = false;
+  bool _isRefundableOnly = false;
+  FlightSort _sort = FlightSort.price;
+  DayPart _leavesIn = DayPart.any;
+
+  /// Empty for any.
+  String _airline = '';
   List<FlightOffer>? _found;
 
   /// What the results are for, whatever has been changed in the form since.
@@ -261,7 +289,12 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
       final asked = (adults: _adults, children: _children, infants: _infants);
       final found = await context.session.api.searchFlights(
         from: _from!.code, to: _to!.code, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin);
-      if (mounted) setState(() { _found = found; _asked = asked; });
+      if (!mounted) return;
+      setState(() {
+        _found = found;
+        _asked = asked;
+        if (!found.any((offer) => offer.carrier == _airline)) _airline = '';
+      });
     });
   }
 
@@ -277,7 +310,10 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final api = context.session.api;
-    final shown = _found?.where((offer) => !_isDirectOnly || offer.stops == 0).toList();
+    final found = _found ?? const [];
+    final airlines = {for (final offer in found) offer.carrier}.toList()..sort();
+    final shown = sortFlights(found.where((offer) => (!_isDirectOnly || offer.stops == 0) && (!_hasCheckedBagOnly || offer.hasCheckedBag) &&
+        (!_isRefundableOnly || offer.isRefundable == true) && (_airline.isEmpty || offer.carrier == _airline) && _leavesIn.holds(offer.legs.first.first.departure)), _sort);
     SuggestField<Airport> airport(String label, void Function(Airport?) onChanged) => SuggestField<Airport>(
         label: label, search: api.airports, show: (airport) => airport.label, detail: (airport) => airport.name, onChanged: (airport, _) => onChanged(airport));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -311,8 +347,27 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
       ),
       const SizedBox(height: 24), ErrorNote(error),
       _Results(isBusy: isBusy, count: _found?.length, children: [
-        TickRow(label: texts.directOnly, value: _isDirectOnly, onChanged: (value) => setState(() => _isDirectOnly = value)), const SizedBox(height: 12),
-        for (final offer in shown ?? const <FlightOffer>[])
+        FieldRow([
+          ChoiceField<FlightSort>(
+            label: texts.sortBy, value: _sort, onChanged: (value) => setState(() => _sort = value),
+            options: {FlightSort.price: texts.sortPrice, FlightSort.shortest: texts.sortShortest, FlightSort.earliest: texts.sortEarliest}),
+          ChoiceField<DayPart>(
+            label: texts.departureTime, value: _leavesIn, onChanged: (value) => setState(() => _leavesIn = value),
+            options: {DayPart.any: texts.anyTime, DayPart.morning: texts.morning, DayPart.afternoon: texts.afternoon, DayPart.evening: texts.evening}),
+          if (airlines.length > 1)
+            ChoiceField<String>(
+              label: texts.airline, value: _airline, onChanged: (value) => setState(() => _airline = value),
+              options: {'': texts.anyAirline, for (final name in airlines) name: name}),
+        ]),
+        const SizedBox(height: 8),
+        FieldRow([
+          TickRow(label: texts.directOnly, value: _isDirectOnly, onChanged: (value) => setState(() => _isDirectOnly = value)),
+          TickRow(label: texts.checkedBagOnly, value: _hasCheckedBagOnly, onChanged: (value) => setState(() => _hasCheckedBagOnly = value)),
+          TickRow(label: texts.refundableOnly, value: _isRefundableOnly, onChanged: (value) => setState(() => _isRefundableOnly = value)),
+        ]),
+        const SizedBox(height: 16),
+        if (shown.isEmpty) Heading(texts.noResults, style: context.type.titleLarge),
+        for (final offer in shown)
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
             child: _FlightCard(offer, onChoose: () => _choose(offer))),
@@ -328,47 +383,102 @@ class _FlightCard extends StatelessWidget {
   final VoidCallback onChoose;
 
   /// Suppliers describe bags in English. The two usual kinds are put in the customer's language.
-  String _bags(BuildContext context) {
+  Iterable<Tag> _bags(BuildContext context) sync* {
     final texts = context.texts;
-    if (offer.baggage == 'No baggage included') return texts.noBags;
-    final parts = offer.baggage.replaceFirst('Includes ', '').split(', ');
-    return [
-      for (final part in parts)
-        switch (RegExp(r'^(\d+) x (checked|cabin) bag$').firstMatch(part)) {
-          final match? => match[2] == 'checked' ? texts.checkedBags(int.parse(match[1]!)) : texts.cabinBags(int.parse(match[1]!)),
-          null => part,
-        },
-    ].join(', ');
+    if (offer.baggage == 'No baggage included') {
+      yield Tag.caution(texts.noBags, icon: Icons.no_luggage_outlined);
+      return;
+    }
+    for (final part in offer.baggage.replaceFirst('Includes ', '').split(', ')) {
+      final known = RegExp(r'^(\d+) x (checked|cabin) bag(?: (\(.+\)))?$').firstMatch(part);
+      final weight = known?[3] == null ? '' : ' ${ownDirection(context, known![3]!)}';
+      if (known?[2] == 'checked') {
+        yield Tag.good('${texts.checkedBags(int.parse(known![1]!))}$weight', icon: Icons.luggage_outlined);
+      } else {
+        yield Tag(known == null ? ownDirection(context, part) : '${texts.cabinBags(int.parse(known[1]!))}$weight',
+            icon: Icons.work_outline, color: Brand.muted, fill: Brand.white);
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
-    Widget leg(List<Segment> flights) {
-      final (first, last) = (flights.first, flights.last);
-      final days = DateUtils.dateOnly(last.arrival).difference(DateUtils.dateOnly(first.departure)).inHours / 24;
-      final later = days.round() == 0 ? '' : ' (+${days.round()})';
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(dateText(context, first.departure), style: context.font(16, color: Brand.muted)),
-          // Times and airport codes read from left to right in every language.
-          Text('${clock.format(first.departure)} ${first.origin} – ${clock.format(last.arrival)}$later ${last.destination}',
-              textDirection: TextDirection.ltr, style: context.type.titleLarge),
-          Text([flights.length == 1 ? texts.direct : texts.stops(flights.length - 1), for (final flight in flights) flight.flight].join(' · '),
-              style: context.font(16, color: Brand.muted)),
-        ]),
-      );
-    }
-
+    final legs = [
+      for (final (index, flights) in offer.legs.indexed)
+        _Leg(flights, label: offer.legs.length == 1 ? null : index == 0 ? texts.outboundFlight : texts.inboundFlight),
+    ];
     return Panel(
+      padding: EdgeInsets.all(context.isWide ? 20 : 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(offer.carrier, style: context.type.titleMedium), const SizedBox(height: 8),
-        for (final flights in offer.legs) leg(flights),
-        Text([offer.fare, _bags(context), if (offer.isRefundable case final isRefundable?) isRefundable ? texts.refundable : texts.nonRefundable].join(' · ')),
+        Row(children: [
+          Container(
+            width: 44, height: 44,
+            decoration: BoxDecoration(color: Brand.skyLight, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.flight_takeoff, size: 24, color: Brand.ink)),
+          const SizedBox(width: 12),
+          Expanded(child: Heading(asWritten(context, offer.carrier), style: context.type.titleLarge)),
+        ]),
+        const SizedBox(height: 16),
+        if (context.isWide && legs.length > 1)
+          Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 40, children: [for (final leg in legs) Expanded(child: leg)])
+        else
+          Column(spacing: 18, children: legs),
+        const SizedBox(height: 14),
+        Text(ownDirection(context, offer.fare), style: context.font(17, weight: 650)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          ..._bags(context),
+          if (offer.isRefundable case final isRefundable?)
+            isRefundable ? Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white) : Tag.caution(texts.nonRefundable, icon: Icons.money_off),
+        ]),
         const SizedBox(height: 14),
         _PriceRow(offer.price, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
+      ]),
+    );
+  }
+}
+
+/// One way of a flight: when and where it leaves and lands, and how long it takes.
+class _Leg extends StatelessWidget {
+  const _Leg(this.flights, {required this.label});
+
+  final List<Segment> flights;
+  final String? label;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final (first, last) = (flights.first, flights.last);
+    final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
+    final small = context.font(16, color: Brand.muted);
+    final length = FlightOffer.lengthOf(flights);
+    final days = (DateUtils.dateOnly(last.arrival).difference(DateUtils.dateOnly(first.departure)).inHours / 24).round();
+    final later = switch (days) { 0 => '', > 0 => ' +$days', _ => ' $days' };
+    Widget end(String time, String airport, CrossAxisAlignment side) =>
+        Column(textDirection: TextDirection.ltr, crossAxisAlignment: side, children: [Text(time, style: context.type.titleLarge), Text(airport, style: small)]);
+    const line = Expanded(child: Divider(color: Brand.muted, thickness: 2));
+    return MergeSemantics(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text([?label, dateText(context, first.departure)].join(' · '), style: small),
+        const SizedBox(height: 4),
+        // Times and airport codes read from left to right in every language.
+        Row(textDirection: TextDirection.ltr, crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+          end(clock.format(first.departure), first.origin, CrossAxisAlignment.start),
+          Expanded(
+            child: Column(children: [
+              Text(texts.travelTime(length.inHours, length.inMinutes % 60), textAlign: TextAlign.center, style: small),
+              const Row(spacing: 6, children: [line, RotatedBox(quarterTurns: 1, child: Icon(Icons.flight, size: 18, color: Brand.muted)), line]),
+              Text([
+                if (flights.length == 1) texts.direct else texts.stops(flights.length - 1),
+                if (flights.length > 1) flights.skip(1).map((flight) => flight.origin).join(', '),
+              ].join(' · '), textAlign: TextAlign.center, style: small),
+            ]),
+          ),
+          end('${clock.format(last.arrival)}$later', last.destination, CrossAxisAlignment.end),
+        ]),
+        Text(flights.map((flight) => flight.flight).join(', '), textDirection: TextDirection.ltr, style: small),
       ]),
     );
   }

@@ -443,6 +443,8 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   /// Returns true when the work succeeded.
   Future<bool> send(Future<void> Function() work, {bool checksForm = true}) async {
     if (isBusy || (checksForm && !(form.currentState?.validate() ?? true))) return false;
+    // The button cannot be pressed meanwhile, and its focus would go back to the last box and open the keyboard again.
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() { isBusy = true; error = null; });
     try {
       await work();

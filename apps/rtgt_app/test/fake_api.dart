@@ -68,14 +68,17 @@ class FakeApi {
         'freeCancellationUntil': freeUntil, 'payAtProperty': 0,
       };
 
-  static Map<String, Object?> flight({String id = 'f1', bool isDirect = true}) {
+  List<Map<String, Object?>> flights = [flight(), flight(id: 'f2', isDirect: false)];
+  static Map<String, Object?> flight({
+    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, String bags = 'Includes 1 x checked bag, 2 x cabin bag', String? leaves,
+  }) {
     Map<String, Object?> hop(String from, String to, String leaves, String lands) =>
         {'origin': from, 'destination': to, 'marketingCarrier': 'ZZ', 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
     return {
-      'offerId': id, 'marketingCarrier': 'ZZ', 'carrierName': isDirect ? 'Duffel Airways' : 'Slow Air', 'stops': isDirect ? 0 : 1,
-      'fareName': 'Basic', 'baggageSummary': 'Includes 1 x checked bag, 2 x cabin bag', 'refundable': false, 'price': {'minimumTotal': 210, 'returnedCurrency': 'AUD'},
+      'offerId': id, 'marketingCarrier': 'ZZ', 'carrierName': carrier ?? (isDirect ? 'Duffel Airways' : 'Slow Air'), 'stops': isDirect ? 0 : 1,
+      'fareName': 'Basic', 'baggageSummary': bags, 'refundable': isRefundable, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'},
       'segments': [
-        if (isDirect) hop('SYD', 'HBA', '2027-01-09T09:05:00+11:00', '2027-01-09T10:55:00+11:00')
+        if (isDirect) hop('SYD', 'HBA', '2027-01-09T${leaves ?? '09:05'}:00+11:00', '2027-01-09T${leaves == null ? '10:55' : '23:15'}:00+11:00')
         else ...[hop('SYD', 'MEL', '2027-01-09T20:00:00+11:00', '2027-01-09T21:30:00+11:00'), hop('MEL', 'HBA', '2027-01-10T06:00:00+11:00', '2027-01-10T07:15:00+11:00')],
         hop('HBA', 'SYD', '2027-01-12T18:00:00+11:00', '2027-01-12T19:50:00+11:00'),
       ],
@@ -178,7 +181,7 @@ class FakeApi {
       case ['POST v1', 'search', 'hotels']:
         return (200, {'offers': stays});
       case ['POST v1', 'search', 'flights']:
-        return (200, {'offers': [flight(), flight(id: 'f2', isDirect: false)]});
+        return (200, {'offers': flights});
       case ['GET v1', 'checkouts']:
         return (200, bookings);
       case ['POST v1', 'checkouts']:

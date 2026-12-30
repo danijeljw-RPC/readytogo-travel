@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
+import 'package:rtgt_app/fields.dart';
 import 'package:rtgt_app/files.dart';
 import 'package:rtgt_app/language.dart';
 import 'package:rtgt_app/screens/bookings.dart';
@@ -59,6 +60,15 @@ void main() {
     await tester.ensureVisible(button);
     await tester.pumpAndSettle();
     await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> suggest(WidgetTester tester, Finder box, String text, String option) async {
+    await tester.ensureVisible(box);
+    await tester.enterText(box, text);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(option).last);
     await tester.pumpAndSettle();
   }
 
@@ -270,15 +280,6 @@ void main() {
     final sam = {'id': 't1', 'givenName': 'Sam', 'familyName': 'Taylor', 'relationshipLabel': null, 'isMinor': false};
     FakeApi signedIn() => FakeApi(isSignedIn: true)..trips.add(trip)..travellers.add(sam);
 
-    Future<void> suggest(WidgetTester tester, String label, String text, String option) async {
-      await tester.ensureVisible(field(label));
-      await tester.enterText(field(label), text);
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(option).last);
-      await tester.pumpAndSettle();
-    }
-
     Future<void> tick(WidgetTester tester, String label) async {
       await tester.ensureVisible(find.text(label));
       await tester.pumpAndSettle();
@@ -397,6 +398,85 @@ void main() {
       expect(find.text('Nothing found for those details'), findsOneWidget);
     });
 
+    testWidgets('leaves the boxes and their suggestions alone while searching', (tester) async {
+      await open(tester, signedIn(), at: '/trips/a/flights');
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      final search = find.widgetWithText(SunButton, 'Search');
+      await tester.ensureVisible(search);
+      // As a browser does it: the button has the focus, and then cannot be pressed until the answer is there.
+      Focus.of(tester.element(find.descendant(of: search, matching: find.text('Search')))).requestFocus();
+      await tester.pump();
+      await press(tester, 'Search');
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.text('Hobart Airport'), findsNothing);
+
+      // Coming back to a box that is filled in does not offer the list again either.
+      await tester.showKeyboard(field('To'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hobart Airport'), findsNothing);
+    });
+
+    testWidgets('sorts and filters flights', (tester) async {
+      final api = signedIn()..flights = [
+        FakeApi.flight(id: 'a', carrier: 'Late', price: 300, leaves: '18:00', isRefundable: true, bags: 'Includes 1 x cabin bag (7 kg)'),
+        FakeApi.flight(id: 'b', carrier: 'Slow', price: 100, isDirect: false),
+        FakeApi.flight(id: 'c', carrier: 'Noon', price: 200, leaves: '12:00', bags: 'No baggage included', isRefundable: null),
+        FakeApi.flight(id: 'd', carrier: 'Early', price: 400),
+      ];
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      const carriers = {'Late', 'Slow', 'Noon', 'Early'};
+      List<String> order() => [for (final text in tester.widgetList<Text>(find.byType(Text))) if (carriers.contains(text.data)) text.data!];
+      Future<void> choose(Type list, String option) async {
+        await tester.ensureVisible(find.byType(list));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(list));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      expect(order(), ['Slow', 'Noon', 'Late', 'Early']);
+      expect(find.widgetWithText(Tag, '1 cabin bag (7 kg)'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'No baggage included'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Refundable, fees may apply'), findsOneWidget);
+      await choose(DropdownButtonFormField<FlightSort>, 'Shortest trip');
+      expect(order(), ['Early', 'Late', 'Slow', 'Noon']);
+      await choose(DropdownButtonFormField<FlightSort>, 'Earliest departure');
+      expect(order(), ['Early', 'Noon', 'Late', 'Slow']);
+
+      for (final (part, shown) in [('Morning, before 12:00', ['Early']), ('Afternoon, 12:00 to 18:00', ['Noon']), ('Evening, from 18:00', ['Late', 'Slow']), ('Any time', ['Early', 'Noon', 'Late', 'Slow'])]) {
+        await choose(DropdownButtonFormField<DayPart>, part);
+        expect(order(), shown, reason: part);
+      }
+      for (final (box, shown) in [('Checked bag included only', ['Early', 'Slow']), ('Refundable only', ['Late']), ('Direct flights only', ['Early', 'Noon', 'Late'])]) {
+        await tick(tester, box);
+        expect(order(), shown, reason: box);
+        await tick(tester, box);
+      }
+      await tick(tester, 'Refundable only');
+      await tick(tester, 'Checked bag included only');
+      expect(order(), isEmpty);
+      expect(find.text('Nothing found for those details'), findsOneWidget);
+      await tick(tester, 'Refundable only');
+      await tick(tester, 'Checked bag included only');
+
+      final airline = find.byWidgetPredicate((widget) => widget is ChoiceField<String> && widget.label == 'Airline');
+      await tester.ensureVisible(airline);
+      await tester.tap(find.descendant(of: airline, matching: find.byType(DropdownButtonFormField<String>)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Noon').last);
+      await tester.pumpAndSettle();
+      expect(order().toSet(), {'Noon'});
+      // An airline that a new search does not find is not left hiding everything.
+      api.flights = [FakeApi.flight(id: 'e', carrier: 'Late'), FakeApi.flight(id: 'f', carrier: 'Early')];
+      await press(tester, 'Search');
+      expect(order().toSet(), {'Late', 'Early'});
+    });
+
     testWidgets('adds up a trip, leaving out what will not be paid', (tester) async {
       final api = signedIn()..bookings.addAll([
         FakeApi.booking(status: 'Completed', total: 100), FakeApi.booking(id: 'b2', status: 'Completed', total: 20.5, product: 'Flight'),
@@ -463,16 +543,20 @@ void main() {
     testWidgets('finds a flight and sends what the airline needs', (tester) async {
       final api = signedIn();
       await open(tester, api, at: '/trips/a/flights', size: desktop);
-      await suggest(tester, 'From', 'syd', 'Sydney (SYD)');
-      await suggest(tester, 'To', 'hob', 'Hobart (HBA)');
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
       await press(tester, 'Search');
       expect(api.sent['POST v1/search/flights']!['legs'], [
         {'origin': 'SYD', 'destination': 'HBA', 'departureDate': leaves}, {'origin': 'HBA', 'destination': 'SYD', 'departureDate': returns},
       ]);
-      expect(find.text('09:05 SYD – 10:55 HBA'), findsOneWidget);
-      expect(find.text('20:00 SYD – 07:15 (+1) HBA'), findsOneWidget);
-      expect(find.text('18:00 HBA – 19:50 SYD'), findsNWidgets(2));
-      expect(find.textContaining('1 checked bag, 2 cabin bags'), findsNWidgets(2));
+      for (final text in ['09:05', '10:55', '1h 50m', '20:00', '07:15 +1', '11h 15m', '1 stop · MEL']) {
+        expect(find.text(text), text == '1h 50m' ? findsNWidgets(3) : findsOneWidget, reason: text);
+      }
+      expect(find.text('Outbound · Sat 9 Jan 2027'), findsNWidgets(2));
+      expect(find.text('Return · Tue 12 Jan 2027'), findsNWidgets(2));
+      expect(find.widgetWithText(Tag, '1 checked bag'), findsNWidgets(2));
+      expect(find.widgetWithText(Tag, '2 cabin bags'), findsNWidgets(2));
+      expect(find.widgetWithText(Tag, 'Non-refundable'), findsNWidgets(2));
       await tick(tester, 'Direct flights only');
       expect(find.text('Slow Air'), findsNothing);
       await press(tester, 'Choose');
@@ -486,7 +570,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('X (unspecified)').last);
       await tester.pumpAndSettle();
-      await suggest(tester, 'Nationality', 'ger', 'Germany');
+      await suggest(tester, field('Nationality'), 'ger', 'Germany');
       await type(tester, {'Mobile number': '400000000'});
       await press(tester, 'Continue');
       await press(tester, 'Back');
@@ -764,6 +848,17 @@ void main() {
           ('/help/h1', true)]) {
           await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.add(FakeApi.booking(status: 'Completed'))..tickets.add(ticket), at: path, language: language, size: const Size(320, 640));
           expect(tester.takeException(), isNull, reason: '$language $path');
+          if (path == '/trips/a/flights') {
+            for (final (index, city) in ['Sydney (SYD)', 'Hobart (HBA)'].indexed) {
+              await suggest(tester, find.byType(TextField).at(index), city.substring(0, 3), city);
+            }
+            await tester.ensureVisible(find.byType(SunButton).first);
+            await tester.pumpAndSettle();
+            await tester.tap(find.byType(SunButton).first);
+            await tester.pumpAndSettle();
+            expect(find.textContaining('9:05'), findsOneWidget, reason: '$language');
+            expect(tester.takeException(), isNull, reason: '$language flight results');
+          }
           if (path == '/trips/a/stays') {
             // On to the results, and from there to the checkout.
             for (final step in ['results', 'checkout']) {

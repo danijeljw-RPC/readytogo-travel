@@ -238,5 +238,19 @@
   "removeFile": "移除 {name}",
   "errorFileType": "我们可以接收 PDF、Word、文本和照片文件。",
   "errorFileSize": "每个文件不能超过 10 MB。",
-  "errorFileLimit": "每条消息最多可发送 5 个文件，每个请求最多 50 MB。"
+  "errorFileLimit": "每条消息最多可发送 5 个文件，每个请求最多 50 MB。",
+  "sortShortest": "用时最短",
+  "sortEarliest": "出发最早",
+  "airline": "航空公司",
+  "anyAirline": "不限",
+  "departureTime": "出发时段",
+  "anyTime": "不限",
+  "morning": "上午，12:00 前",
+  "afternoon": "下午，12:00 至 18:00",
+  "evening": "晚上，18:00 起",
+  "checkedBagOnly": "仅显示含托运行李",
+  "refundableOnly": "仅显示可退款",
+  "outboundFlight": "去程",
+  "inboundFlight": "回程",
+  "travelTime": "{hours} 小时 {minutes} 分钟"
 }

@@ -238,5 +238,19 @@
   "removeFile": "Xóa {name}",
   "errorFileType": "Chúng tôi nhận tệp PDF, Word, văn bản và ảnh.",
   "errorFileSize": "Mỗi tệp tối đa 10 MB.",
-  "errorFileLimit": "Bạn có thể gửi tối đa 5 tệp mỗi tin nhắn và 50 MB mỗi yêu cầu."
+  "errorFileLimit": "Bạn có thể gửi tối đa 5 tệp mỗi tin nhắn và 50 MB mỗi yêu cầu.",
+  "sortShortest": "Thời gian ngắn nhất",
+  "sortEarliest": "Khởi hành sớm nhất",
+  "airline": "Hãng bay",
+  "anyAirline": "Tất cả các hãng",
+  "departureTime": "Giờ khởi hành",
+  "anyTime": "Bất kỳ lúc nào",
+  "morning": "Sáng, trước 12:00",
+  "afternoon": "Chiều, 12:00 đến 18:00",
+  "evening": "Tối, từ 18:00",
+  "checkedBagOnly": "Chỉ hiện chuyến có hành lý ký gửi",
+  "refundableOnly": "Chỉ hiện vé được hoàn tiền",
+  "outboundFlight": "Chuyến đi",
+  "inboundFlight": "Chuyến về",
+  "travelTime": "{hours} giờ {minutes} phút"
 }
