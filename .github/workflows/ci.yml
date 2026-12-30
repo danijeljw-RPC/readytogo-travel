@@ -100,6 +100,8 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           npm ci --prefix cloudflare
+      - name: Check the bill of materials
+        run: dart run tool/bom.dart --check
       - name: Analyze
         run: flutter analyze
       - name: Test

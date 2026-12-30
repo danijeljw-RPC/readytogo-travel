@@ -256,5 +256,6 @@
   "adultCount": "{count, plural, other{{count} người lớn}}",
   "childCount": "{count, plural, other{{count} trẻ em}}",
   "infantCount": "{count, plural, other{{count} em bé}}",
-  "roomCount": "{count, plural, other{{count} phòng}}"
+  "roomCount": "{count, plural, other{{count} phòng}}",
+  "licences": "Giấy phép nguồn mở"
 }

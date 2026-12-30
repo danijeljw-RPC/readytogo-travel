@@ -256,5 +256,6 @@
   "adultCount": "{count, plural, one{1 Erwachsener} other{{count} Erwachsene}}",
   "childCount": "{count, plural, one{1 Kind} other{{count} Kinder}}",
   "infantCount": "{count, plural, one{1 Baby} other{{count} Babys}}",
-  "roomCount": "{count, plural, one{1 Zimmer} other{{count} Zimmer}}"
+  "roomCount": "{count, plural, one{1 Zimmer} other{{count} Zimmer}}",
+  "licences": "Open-Source-Lizenzen"
 }

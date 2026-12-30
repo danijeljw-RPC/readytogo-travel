@@ -6,14 +6,17 @@ import 'dart:io';
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:rtgt_app/airline_logos.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/fields.dart';
 import 'package:rtgt_app/files.dart';
 import 'package:rtgt_app/language.dart';
+import 'package:rtgt_app/licences.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
@@ -238,6 +241,17 @@ void main() {
     expect(find.text('Forgot your password?'), findsOneWidget);
   });
 
+  test('can draw every airline logo it ships', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    expect(airlineLogos.keys, containsAll(['QF', 'JQ', 'VA', 'NZ', 'SQ', 'EK']));
+    expect({for (final file in Directory('assets/airlines').listSync()) if (file.path.endsWith('.svg')) file.uri.pathSegments.last}, {for (final slug in airlineLogos.values) '$slug.svg'});
+    for (final slug in airlineLogos.values.toSet()) {
+      final picture = await vg.loadPicture(SvgStringLoader(File('assets/airlines/$slug.svg').readAsStringSync()), null);
+      expect(picture.size.shortestSide, greaterThan(0), reason: slug);
+      picture.picture.dispose();
+    }
+  });
+
   test('drops the first zero of a phone number, except where it belongs to the number', () {
     String typed(String dialCode, String phone) => Contact.typed(givenName: '', familyName: '', dialCode: dialCode, phone: phone).phone;
     expect(typed('+61', '0400 000 000'), '400000000');
@@ -418,6 +432,19 @@ void main() {
       await tester.showKeyboard(field('To'));
       await tester.pumpAndSettle();
       expect(find.text('Hobart Airport'), findsNothing);
+    });
+
+    testWidgets('shows the airline by its logo, or a plane when there is none', (tester) async {
+      final api = signedIn()..flights = [FakeApi.flight(carrier: 'Jetstar', code: 'JQ'), FakeApi.flight(id: 'f2', carrier: 'Unknown Air')];
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      Finder on(String airline, Finder finder) => find.descendant(of: find.widgetWithText(Panel, airline), matching: finder);
+      expect(on('Jetstar', find.byType(SvgPicture)), findsOneWidget);
+      expect(on('Jetstar', find.byIcon(Icons.flight_takeoff)), findsNothing);
+      expect(on('Unknown Air', find.byType(SvgPicture)), findsNothing);
+      expect(on('Unknown Air', find.byIcon(Icons.flight_takeoff)), findsOneWidget);
     });
 
     testWidgets('folds a flight search into one line on phones once it finds something', (tester) async {
@@ -934,6 +961,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Abmelden'), findsOneWidget);
       expect(api.locale, 'de');
+    });
+
+    testWidgets('gives the licence of everything that ships with the app', (tester) async {
+      await open(tester, FakeApi(isSignedIn: true), at: '/account', size: desktop);
+      await press(tester, 'Open source licences');
+      expect(find.byType(LicensePage), findsOneWidget);
+      final entries = await tester.runAsync(() => bundledLicences().toList());
+      String text(String name) => entries!.singleWhere((entry) => entry.packages.single == name).paragraphs.map((paragraph) => paragraph.text).join(' ');
+      expect(text('Soaring Symbols'), allOf(contains('Copyright (c) 2024 Anh Thang'), contains('trademarks')));
+      expect(text('Airline logos'), contains('is a trademark'));
+      expect(text('Gabarito'), contains('SIL OPEN FONT LICENSE'));
+      expect(text('Baloo Bhaijaan 2'), contains('SIL OPEN FONT LICENSE'));
+      expect(text('Material Icons'), contains('Attribution 4.0 International'));
+      expect(text('Roboto'), contains('Apache License'));
     });
 
     testWidgets('fits every page on a small phone in every language', (tester) async {

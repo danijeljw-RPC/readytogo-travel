@@ -67,6 +67,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
         ),
       ),
       const SizedBox(height: 32),
+      TextButton(onPressed: () => showLicensePage(context: context, applicationName: 'Ready To Go Travel'), child: Text(texts.licences)),
       TextButton(
         style: TextButton.styleFrom(foregroundColor: Brand.error), onPressed: isBusy ? null : _close, child: Text(texts.closeAccount)),
     ]);

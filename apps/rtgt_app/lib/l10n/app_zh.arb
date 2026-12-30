@@ -256,5 +256,6 @@
   "adultCount": "{count, plural, other{{count} 位成人}}",
   "childCount": "{count, plural, other{{count} 名儿童}}",
   "infantCount": "{count, plural, other{{count} 名婴儿}}",
-  "roomCount": "{count, plural, other{{count} 间客房}}"
+  "roomCount": "{count, plural, other{{count} 间客房}}",
+  "licences": "开源许可"
 }

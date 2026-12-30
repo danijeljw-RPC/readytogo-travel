@@ -87,7 +87,7 @@ class Segment {
 
 class FlightOffer {
   FlightOffer.fromJson(Json json)
-      : id = json['offerId'] as String, carrier = json['carrierName'] as String? ?? json['marketingCarrier'] as String, fare = json['fareName'] as String,
+      : id = json['offerId'] as String, carrier = json['carrierName'] as String? ?? json['marketingCarrier'] as String, carrierCode = json['marketingCarrier'] as String, fare = json['fareName'] as String,
         baggage = json['baggageSummary'] as String, price = _priceOf(json), stops = json['stops'] as int, isRefundable = json['refundable'] as bool?,
         legs = _legsOf(json);
 
@@ -101,6 +101,9 @@ class FlightOffer {
 
   final String id;
   final String carrier;
+
+  /// Its IATA code, such as "QF".
+  final String carrierCode;
   final String fare;
   final String baggage;
   final Money price;
