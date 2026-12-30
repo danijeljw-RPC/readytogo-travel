@@ -71,8 +71,8 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
       ],
     };
   }
-  const [out, back] = facts.ways;
-  const labels = back ? [t`Outbound flight`, t`Return flight`] : [t`Flight`];
+  const [out] = facts.ways;
+  const labels = facts.ways.length === 2 ? [t`Outbound flight`, t`Return flight`] : facts.ways.map(() => t`Flight`);
   return {
     title: `${facts.carrier}, ${out![0]!.origin} – ${out!.at(-1)!.destination}`,
     lines: [

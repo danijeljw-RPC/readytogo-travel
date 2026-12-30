@@ -5939,6 +5939,7 @@
           "stops",
           "baggageSummary",
           "segments",
+          "segmentsPerLeg",
           "price",
           "expiresAt",
           "requiresRevalidation",
@@ -5969,6 +5970,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FlightSegmentHttpResponse"
+            }
+          },
+          "segmentsPerLeg": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
             }
           },
           "price": {

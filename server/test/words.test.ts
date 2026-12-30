@@ -6,7 +6,7 @@ import { renderHtml, renderText } from "../src/email/layout.ts";
 import { supportEmail } from "../src/email/messages.ts";
 import { languages, translations } from "../src/lib/translations.ts";
 import { keyOf, localDetail, wordsFor, wordsIn } from "../src/lib/words.ts";
-import { describeFlight } from "../src/search/flights.ts";
+import { describeFlight, splitLegs } from "../src/search/flights.ts";
 import { flightTerms, hotelTerms } from "../src/search/terms.ts";
 
 const sources = readdirSync(`${import.meta.dirname}/../src`, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".ts"));
@@ -75,12 +75,26 @@ describe("customers' languages", () => {
     const out = [hop("SYD", "MEL", "2027-02-07T20:00:00+11:00", "2027-02-07T21:30:00+11:00"), hop("MEL", "HBA", "2027-02-08T06:00:00+11:00", "2027-02-08T07:15:00+11:00")];
     const back = hop("HBA", "SYD", "2027-02-09T18:00:00+11:00", "2027-02-09T19:50:00+11:00");
     const terms = flightTerms("Basic", "No baggage included", false, false);
-    expect(describeFlight(out, terms)).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00. ${terms}`);
-    const both = describeFlight([...out, back], terms);
+    expect(describeFlight([out], terms)).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00. ${terms}`);
+    const both = describeFlight([out, [back]], terms);
     expect(both).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00. ${terms}`);
     expect(localDetail(wordsIn("de"), both)).toBe(
       "ZZ12 SYD – HBA, 7. Feb. 2027 20:00; ZZ12 HBA – SYD, 9. Feb. 2027 18:00. Tarif Basic. Kein Gepäck enthalten. Nicht erstattbar. Keine Umbuchung.");
     expect(bookingPendingEmail("a@b.co", { ...booked, detail: both }).facts![0]!.value).toEqual(["ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00"]);
+  });
+
+  it("find where each leg of a flight ends", () => {
+    const hop = (route: string, departure: string, arrival: string) => ({
+      origin: route.slice(0, 3), destination: route.slice(4), departure: `${departure}:00Z`, arrival: `${arrival}:00Z`, marketingCarrier: "ZZ", operatingCarrier: "ZZ", flightNumber: "1" });
+    const legs = (...asked: string[]) => asked.map((leg) => ({ origin: leg.slice(0, 3), destination: leg.slice(4, 7), departureDate: leg.slice(8) }));
+    const split = (segments: ReturnType<typeof hop>[], asked: ReturnType<typeof legs>) => splitLegs(segments, asked).map((way) => way.map(({ origin, destination }) => `${origin}-${destination}`));
+    const [a, b, c] = [hop("SYD-SIN", "2027-02-11T08:00", "2027-02-11T14:00"), hop("SIN-BKK", "2027-02-12T12:00", "2027-02-12T14:00"), hop("BKK-SYD", "2027-02-13T06:00", "2027-02-13T15:00")];
+    expect(split([a, b, c], legs("SYD-BKK 2027-02-11", "BKK-SYD 2027-02-13"))).toEqual([["SYD-SIN", "SIN-BKK"], ["BKK-SYD"]]);
+    // Another airport in the same city, so only the date tells.
+    expect(split([a, b, hop("DMK-SYD", "2027-02-13T06:00", "2027-02-13T15:00")], legs("SYD-XXX 2027-02-11", "XXX-SYD 2027-02-13"))).toEqual([["SYD-SIN", "SIN-BKK"], ["DMK-SYD"]]);
+    expect(split([a, b], legs("SYD-BKK 2027-02-11"))).toEqual([["SYD-SIN", "SIN-BKK"]]);
+    expect(split([a, b, c], legs("SYD-SIN 2027-02-11", "SIN-BKK 2027-02-12", "BKK-SYD 2027-02-13"))).toEqual([["SYD-SIN"], ["SIN-BKK"], ["BKK-SYD"]]);
+    expect(split([a], legs("SYD-SIN 2027-02-11", "SIN-SYD 2027-02-12"))).toEqual([["SYD-SIN"]]);
   });
 
   it("follow what a browser asks for", () => {

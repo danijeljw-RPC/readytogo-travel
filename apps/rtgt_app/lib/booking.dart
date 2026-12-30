@@ -68,8 +68,7 @@ class StayOffer {
 class Segment {
   Segment.fromJson(Json json)
       : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
-        departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
-        _leaves = DateTime.parse(json['departure'] as String), _lands = DateTime.parse(json['arrival'] as String);
+        departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String);
 
   /// The clock at the airport, whatever the device's own time zone.
   static DateTime _wall(String time) => DateTime.parse(time.substring(0, 19));
@@ -79,15 +78,21 @@ class Segment {
   final String flight;
   final DateTime departure;
   final DateTime arrival;
-  final DateTime _leaves;
-  final DateTime _lands;
 }
 
 class FlightOffer {
   FlightOffer.fromJson(Json json)
       : id = json['offerId'] as String, carrier = json['carrierName'] as String? ?? json['marketingCarrier'] as String, fare = json['fareName'] as String,
         baggage = json['baggageSummary'] as String, price = _priceOf(json), stops = json['stops'] as int, isRefundable = json['refundable'] as bool?,
-        segments = [for (final segment in json['segments'] as List) Segment.fromJson(segment as Json)];
+        legs = _legsOf(json);
+
+  static List<List<Segment>> _legsOf(Json json) {
+    final segments = [for (final segment in json['segments'] as List) Segment.fromJson(segment as Json)].iterator;
+    return [
+      for (final count in json['segmentsPerLeg'] as List)
+        [for (var taken = 0; taken < (count as int); taken++) if (segments.moveNext()) segments.current],
+    ];
+  }
 
   final String id;
   final String carrier;
@@ -96,19 +101,9 @@ class FlightOffer {
   final Money price;
   final int stops;
   final bool? isRefundable;
-  final List<Segment> segments;
 
   /// The way there, and the way back when there is one.
-  List<List<Segment>> legs({required bool isReturn, required String destination}) {
-    if (!isReturn || segments.length < 2) return [segments];
-    var turn = segments.indexWhere((segment) => segment.destination == destination) + 1;
-    if (turn < 1 || turn >= segments.length) {
-      // A nearby airport was used, so the longest wait on the ground is the stay.
-      Duration wait(int index) => segments[index]._leaves.difference(segments[index - 1]._lands);
-      turn = [for (var index = 1; index < segments.length; index++) index].reduce((a, b) => wait(b) > wait(a) ? b : a);
-    }
-    return [segments.sublist(0, turn), segments.sublist(turn)];
-  }
+  final List<List<Segment>> legs;
 }
 
 /// What the customer picked from the results, and who it was priced for.

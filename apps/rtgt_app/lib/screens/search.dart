@@ -253,20 +253,20 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   List<FlightOffer>? _found;
 
   /// What the results are for, whatever has been changed in the form since.
-  ({bool isReturn, String to, int adults, int children, int infants}) _asked = (isReturn: false, to: '', adults: 1, children: 0, infants: 0);
+  ({int adults, int children, int infants}) _asked = (adults: 1, children: 0, infants: 0);
 
   Future<void> _search() async {
     if (_from != null && _from?.code == _to?.code) return setState(() => error = context.texts.errorSameAirport);
     await send(() async {
-      final asked = (isReturn: _isReturn, to: _to!.code, adults: _adults, children: _children, infants: _infants);
+      final asked = (adults: _adults, children: _children, infants: _infants);
       final found = await context.session.api.searchFlights(
-        from: _from!.code, to: asked.to, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin);
+        from: _from!.code, to: _to!.code, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin);
       if (mounted) setState(() { _found = found; _asked = asked; });
     });
   }
 
   void _choose(FlightOffer offer) => context.push('/trips/${widget.trip.id}/checkout', extra: Choice(
-      offerId: offer.id, isFlight: true, title: '${offer.carrier}, ${offer.segments.first.origin} – ${_asked.isReturn ? _asked.to : offer.segments.last.destination}',
+      offerId: offer.id, isFlight: true, title: '${offer.carrier}, ${offer.legs.first.first.origin} – ${offer.legs.first.last.destination}',
       price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants));
 
   PickField<DateTime> _day(String label, DateTime? value, DateTime first, ValueChanged<DateTime> onPicked) => PickField<DateTime>(
@@ -315,17 +315,16 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
         for (final offer in shown ?? const <FlightOffer>[])
           Padding(
             padding: const EdgeInsets.only(bottom: 16),
-            child: _FlightCard(offer, legs: offer.legs(isReturn: _asked.isReturn, destination: _asked.to), onChoose: () => _choose(offer))),
+            child: _FlightCard(offer, onChoose: () => _choose(offer))),
       ]),
     ]);
   }
 }
 
 class _FlightCard extends StatelessWidget {
-  const _FlightCard(this.offer, {required this.legs, required this.onChoose});
+  const _FlightCard(this.offer, {required this.onChoose});
 
   final FlightOffer offer;
-  final List<List<Segment>> legs;
   final VoidCallback onChoose;
 
   /// Suppliers describe bags in English. The two usual kinds are put in the customer's language.
@@ -366,10 +365,10 @@ class _FlightCard extends StatelessWidget {
     return Panel(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(offer.carrier, style: context.type.titleMedium), const SizedBox(height: 8),
-        for (final flights in legs) leg(flights),
+        for (final flights in offer.legs) leg(flights),
         Text([offer.fare, _bags(context), if (offer.isRefundable case final isRefundable?) isRefundable ? texts.refundable : texts.nonRefundable].join(' · ')),
         const SizedBox(height: 14),
-        _PriceRow(offer.price, name: '${offer.carrier}, ${clock.format(offer.segments.first.departure)}', onChoose: onChoose),
+        _PriceRow(offer.price, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
       ]),
     );
   }

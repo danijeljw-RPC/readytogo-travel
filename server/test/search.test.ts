@@ -188,6 +188,25 @@ describe("search API", () => {
       .toBe("JQ613 SYD to AVV, 11 Feb 2027 21:45. Starter fare. Includes 1 x cabin bag. Non-refundable. Changes allowed, fees may apply.");
   });
 
+  it("keeps a long connection apart from the stay, for either supplier", async () => {
+    const { client, supplier } = setup({ liteApi: true, duffel: true });
+    const hops = [["SYD", "SIN", "2027-02-11T08:00:00", "2027-02-11T14:00:00"], ["SIN", "BKK", "2027-02-12T12:00:00", "2027-02-12T14:00:00"], ["BKK", "SYD", "2027-02-13T06:00:00", "2027-02-13T19:00:00"]];
+    for (const [iata, tz] of [["SIN", "Asia/Singapore"], ["BKK", "Asia/Bangkok"]]) supplier.reply(`GET /v3.0/data/flights/airports/iatas/${iata}`, { data: [{ iata, name: iata, tz }] });
+    const journey = JSON.parse(recording("flight-rates"));
+    journey.data[0].journeys[0].segments = hops.map(([originCode, destinationCode, departureTime, arrivalTime]) =>
+      ({ ...journey.data[0].journeys[0].segments[0], originCode, destinationCode, departureTime, arrivalTime }));
+    supplier.reply("POST /v3.0/flights/rates", journey);
+    const zone = { SYD: "Australia/Sydney", SIN: "Asia/Singapore", BKK: "Asia/Bangkok" } as Record<string, string>;
+    const [slice] = duffelOffer.slices;
+    const segments = hops.map(([from, to, departing_at, arriving_at]) => ({ ...slice!.segments[0], departing_at, arriving_at,
+      origin: { iata_code: from, time_zone: zone[from!] }, destination: { iata_code: to, time_zone: zone[to!] } }));
+    supplier.reply("POST /air/offer_requests", { data: { offers: [{ ...duffelOffer, slices: [{ ...slice, segments: segments.slice(0, 2) }, { ...slice, segments: segments.slice(2) }] }] } });
+    const { body } = await client.send("POST", "/search/flights", { ...flights, legs: [
+      { origin: "SYD", destination: "BKK", departureDate: "2027-02-11" }, { origin: "BKK", destination: "SYD", departureDate: "2027-02-13" }] });
+    expect(body.offers.map((offer: any) => [offer.marketingCarrier, offer.segmentsPerLeg]).sort()).toEqual([["JQ", [2, 1]], ["ZZ", [2, 1]]]);
+    for (const { offerId } of body.offers) expect((await findOffer(database.db, offerId))!.productDetail).toMatch(/^\S+ SYD to BKK, 11 Feb 2027 08:00; \S+ BKK to SYD, 13 Feb 2027 06:00\. /);
+  });
+
   it("leaves out flights on another day", async () => {
     const { client } = setup();
     const { body } = await client.send("POST", "/search/flights", { ...flights, legs: [{ ...flights.legs[0], departureDate: "2027-02-12" }] });
