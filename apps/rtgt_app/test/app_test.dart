@@ -7,6 +7,7 @@ import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
@@ -412,9 +413,93 @@ void main() {
       expect(find.text('Hobart Airport'), findsNothing);
 
       // Coming back to a box that is filled in does not offer the list again either.
+      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.pumpAndSettle();
       await tester.showKeyboard(field('To'));
       await tester.pumpAndSettle();
       expect(find.text('Hobart Airport'), findsNothing);
+    });
+
+    testWidgets('folds a flight search into one line on phones once it finds something', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/flights');
+      double top(String label) => tester.getTopLeft(find.text(label)).dy;
+      double bottom(int index) => tester.getBottomLeft(find.byType(CountField).at(index)).dy;
+      expect(top('Departure date'), top('Return date'));
+      expect(tester.getBottomLeft(find.widgetWithText(ChoiceField<String>, 'Cabin')).dy, bottom(0));
+      expect(bottom(1), bottom(2));
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      Future<void> add(int index) async {
+        final more = find.descendant(of: find.byType(CountField).at(index), matching: find.byIcon(Icons.add));
+        await tester.ensureVisible(more);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+      }
+
+      await add(2);
+      await press(tester, 'Search');
+      String day(int days) => DateFormat('d MMM', 'en').format(DateTime.now().add(Duration(days: days)));
+      final summary = find.text('SYD – HBA · ${day(20)} – ${day(23)} · 1 adult, 1 infant');
+      expect(summary, findsOneWidget);
+      expect(find.text('Cabin'), findsNothing);
+      // In sight, though the search button was further down.
+      expect(tester.getRect(summary).top, inInclusiveRange(0, phone.height));
+
+      // It opens and closes with everything still filled in, and goes on naming what was searched for.
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      expect(find.text('Sydney (SYD)'), findsOneWidget);
+      await add(0);
+      expect(summary, findsOneWidget);
+      await tester.ensureVisible(summary);
+      await tester.pumpAndSettle();
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      expect(find.text('Cabin'), findsNothing);
+
+      // A wide window always shows the whole form.
+      tester.view.physicalSize = desktop;
+      await tester.pumpAndSettle();
+      expect(summary, findsNothing);
+      expect(find.text('Sydney (SYD)'), findsOneWidget);
+      tester.view.physicalSize = phone;
+      await tester.pumpAndSettle();
+
+      // Nothing found leaves the form open to change.
+      await tester.ensureVisible(summary);
+      await tester.pumpAndSettle();
+      await tester.tap(summary);
+      await tester.pumpAndSettle();
+      api.flights = [];
+      await press(tester, 'Search');
+      expect(find.text('Nothing found for those details'), findsOneWidget);
+      expect(find.text('Cabin'), findsOneWidget);
+    });
+
+    testWidgets('folds a stay search into one line on phones', (tester) async {
+      await open(tester, signedIn(), at: '/trips/a/stays');
+      double bottom(int index) => tester.getBottomLeft(find.byType(CountField).at(index)).dy;
+      expect(bottom(0), bottom(1));
+      expect(bottom(2), greaterThan(bottom(1)));
+      for (var child = 0; child < 2; child++) {
+        final more = find.descendant(of: find.byType(CountField).at(1), matching: find.byIcon(Icons.add));
+        await tester.ensureVisible(more);
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getTopLeft(find.text('Age of child 1')).dy, tester.getTopLeft(find.text('Age of child 2')).dy);
+      await press(tester, 'Search');
+      expect(find.textContaining(RegExp(r'^Hobart · .* · 1 adult, 2 children$')), findsOneWidget);
+      expect(find.text('Age of child 1'), findsNothing);
+      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.pumpAndSettle();
+      final room = find.descendant(of: find.byType(CountField).at(2), matching: find.byIcon(Icons.add));
+      await tester.ensureVisible(room);
+      await tester.tap(room);
+      await tester.pumpAndSettle();
+      await press(tester, 'Search');
+      expect(find.textContaining(RegExp(r'^Hobart · .* · 1 adult, 2 children, 2 rooms$')), findsOneWidget);
     });
 
     testWidgets('sorts and filters flights', (tester) async {
@@ -880,7 +965,7 @@ void main() {
       final start = DateTime.now().add(const Duration(days: 20));
       final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Hobart', 'startDate': dayOf(start), 'endDate': dayOf(start.add(const Duration(days: 3))), 'status': 'Planning'};
       await open(tester, FakeApi(isSignedIn: true, locale: 'ar')..trips.add(trip), at: '/trips/a/stays', language: Language.arabic);
-      expect(find.textContaining('${start.year}'), findsOneWidget);
+      expect(find.textContaining(DateFormat('EEE d MMM', 'ar').format(start)), findsOneWidget);
       await press(tester, 'بحث');
       expect(find.text('\u2066Queen room\u2069'), findsWidgets);
       expect(find.widgetWithText(Tag, 'يشمل الإفطار'), findsWidgets);

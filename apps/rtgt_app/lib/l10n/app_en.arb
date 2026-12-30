@@ -395,5 +395,37 @@
         "type": "int"
       }
     }
+  },
+  "adultCount": "{count, plural, one{1 adult} other{{count} adults}}",
+  "@adultCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "childCount": "{count, plural, one{1 child} other{{count} children}}",
+  "@childCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "infantCount": "{count, plural, one{1 infant} other{{count} infants}}",
+  "@infantCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "roomCount": "{count, plural, one{1 room} other{{count} rooms}}",
+  "@roomCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   }
 }

@@ -252,5 +252,9 @@
   "refundableOnly": "Chỉ hiện vé được hoàn tiền",
   "outboundFlight": "Chuyến đi",
   "inboundFlight": "Chuyến về",
-  "travelTime": "{hours} giờ {minutes} phút"
+  "travelTime": "{hours} giờ {minutes} phút",
+  "adultCount": "{count, plural, other{{count} người lớn}}",
+  "childCount": "{count, plural, other{{count} trẻ em}}",
+  "infantCount": "{count, plural, other{{count} em bé}}",
+  "roomCount": "{count, plural, other{{count} phòng}}"
 }

@@ -252,5 +252,9 @@
   "refundableOnly": "Solo reembolsables",
   "outboundFlight": "Ida",
   "inboundFlight": "Vuelta",
-  "travelTime": "{hours} h {minutes} min"
+  "travelTime": "{hours} h {minutes} min",
+  "adultCount": "{count, plural, one{1 adulto} other{{count} adultos}}",
+  "childCount": "{count, plural, one{1 niño} other{{count} niños}}",
+  "infantCount": "{count, plural, one{1 bebé} other{{count} bebés}}",
+  "roomCount": "{count, plural, one{1 habitación} other{{count} habitaciones}}"
 }

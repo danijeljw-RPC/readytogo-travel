@@ -117,12 +117,13 @@ class PickField<T extends Object> extends StatelessWidget {
           Semantics(
             label: label,
             child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 56), alignment: AlignmentDirectional.centerStart),
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 56), alignment: AlignmentDirectional.centerStart, padding: context.isWide ? null : const EdgeInsets.symmetric(horizontal: 14)),
               onPressed: () async {
                 final picked = await pick();
                 if (picked != null) onPicked(picked);
               },
-              icon: const Icon(Icons.calendar_today_outlined, size: 19), label: Text(value == null ? empty : show(value!)),
+              icon: const Icon(Icons.calendar_today_outlined, size: 19), label: FittedBox(fit: BoxFit.scaleDown, child: Text(value == null ? empty : show(value!))),
             ),
           ),
           if (field.hasError && value == null)
@@ -147,6 +148,10 @@ class ChoiceField<T extends Object> extends StatelessWidget {
         label: label,
         child: DropdownButtonFormField<T>(
           initialValue: value, isExpanded: true, borderRadius: BorderRadius.circular(14), dropdownColor: Brand.white,
+          // Next to another field on a phone, a long name gets smaller rather than being cut off.
+          selectedItemBuilder: (_) => [
+            for (final name in options.values) FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(name)),
+          ],
           items: [for (final MapEntry(:key, value: name) in options.entries) DropdownMenuItem(value: key, child: Text(name, overflow: TextOverflow.ellipsis))],
           onChanged: (next) => next == null ? null : onChanged(next),
           validator: (chosen) => chosen == null ? context.texts.errorRequired : null,
@@ -175,7 +180,7 @@ class CountField extends StatelessWidget {
       Row(children: [
         button(Icons.remove, context.texts.fewer(label), value - 1),
         SizedBox(
-          width: 44,
+          width: 36,
           child: Semantics(
             label: label, value: '$value', child: ExcludeSemantics(child: Text('$value', textAlign: TextAlign.center, style: context.type.titleMedium)))),
         button(Icons.add, context.texts.more(label), value + 1),
@@ -186,15 +191,22 @@ class CountField extends StatelessWidget {
 
 /// Puts fields side by side when there is room, and below each other when there is not.
 class FieldRow extends StatelessWidget {
-  const FieldRow(this.children, {super.key});
+  const FieldRow(this.children, {super.key}) : least = 242, align = WrapCrossAlignment.start;
+
+  /// Two to a line on most phones, for short fields only.
+  const FieldRow.short(this.children, {super.key, this.align = WrapCrossAlignment.end}) : least = 124;
 
   final List<Widget> children;
+
+  /// The narrowest a field may be.
+  final double least;
+  final WrapCrossAlignment align;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, size) {
         const gap = 18.0;
-        final columns = (size.maxWidth / 260).floor().clamp(1, children.length);
-        return Wrap(spacing: gap, runSpacing: gap, children: [
+        final columns = ((size.maxWidth + gap) / (least + gap)).floor().clamp(1, children.length);
+        return Wrap(spacing: gap, runSpacing: gap, crossAxisAlignment: align, children: [
           for (final child in children) SizedBox(width: (size.maxWidth - gap * (columns - 1)) / columns, child: child),
         ]);
       });

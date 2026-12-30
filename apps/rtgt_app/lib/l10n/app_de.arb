@@ -252,5 +252,9 @@
   "refundableOnly": "Nur erstattbar",
   "outboundFlight": "Hinflug",
   "inboundFlight": "Rückflug",
-  "travelTime": "{hours} Std. {minutes} Min."
+  "travelTime": "{hours} Std. {minutes} Min.",
+  "adultCount": "{count, plural, one{1 Erwachsener} other{{count} Erwachsene}}",
+  "childCount": "{count, plural, one{1 Kind} other{{count} Kinder}}",
+  "infantCount": "{count, plural, one{1 Baby} other{{count} Babys}}",
+  "roomCount": "{count, plural, one{1 Zimmer} other{{count} Zimmer}}"
 }

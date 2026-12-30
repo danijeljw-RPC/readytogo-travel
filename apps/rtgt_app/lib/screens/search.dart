@@ -37,6 +37,68 @@ DateTimeRange? _datesOf(Trip trip) {
   return (today, today.add(const Duration(days: 330)));
 }
 
+/// The search form. On a narrow window it folds into one line once it finds something, and a tap opens or closes it.
+class _SearchPanel extends StatefulWidget {
+  const _SearchPanel({required this.found, required this.summary, required this.children});
+
+  /// The latest results. Null before the first search.
+  final List<Object>? found;
+
+  /// What those results are for.
+  final String summary;
+  final List<Widget> children;
+
+  @override
+  State<_SearchPanel> createState() => _SearchPanelState();
+}
+
+class _SearchPanelState extends State<_SearchPanel> {
+  bool _isOpen = true;
+
+  @override
+  void didUpdateWidget(_SearchPanel old) {
+    super.didUpdateWidget(old);
+    if (identical(widget.found, old.found)) return;
+    _isOpen = widget.found?.isEmpty ?? true;
+    // The search button is at the bottom of the form, so the results would otherwise start out of sight.
+    if (!_isOpen && !context.isWide) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canFold = !context.isWide && (widget.found?.isNotEmpty ?? false);
+    return Panel(
+      color: Brand.skyPale, padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (canFold)
+          Semantics(
+            button: true, expanded: _isOpen,
+            child: InkWell(
+              onTap: () => setState(() => _isOpen = !_isOpen), hoverColor: Brand.skyLight,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                child: Row(spacing: 12, children: [
+                  Expanded(child: Text(widget.summary, style: context.type.titleSmall)),
+                  Icon(_isOpen ? Icons.expand_less : Icons.expand_more, color: Brand.ink),
+                ]),
+              ),
+            ),
+          ),
+        Visibility(
+          key: const ValueKey('form'), visible: _isOpen || !canFold, maintainState: true,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, canFold ? 6 : 20, 20, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: widget.children)),
+        ),
+      ]),
+    );
+  }
+}
+
 class _Results extends StatelessWidget {
   const _Results({required this.isBusy, required this.count, required this.children});
 
@@ -109,11 +171,11 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   StaySort _sort = StaySort.price;
   List<StayOffer>? _found;
 
-  /// Who the results are for, whatever has been changed in the form since.
-  ({int adults, int children}) _asked = (adults: 1, children: 0);
+  /// What the results are for, whatever has been changed in the form since.
+  ({String place, DateTimeRange? dates, int adults, int children, int rooms}) _asked = (place: '', dates: null, adults: 1, children: 0, rooms: 1);
 
   Future<void> _search() => send(() async {
-        final asked = (adults: _adults, children: _ages.length);
+        final asked = (place: _destination.trim(), dates: _dates, adults: _adults, children: _ages.length, rooms: _rooms);
         final found = await context.session.api.searchStays(
           destination: _destination.trim(), placeId: _place?.id, from: _dates!.start, to: _dates!.end, adults: _adults, childAges: [..._ages], rooms: _rooms);
         if (mounted) setState(() { _found = found; _asked = asked; });
@@ -130,32 +192,39 @@ class _StaySearchState extends State<_StaySearch> with Sending {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
-        child: Panel(
-          color: Brand.skyPale,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
+        child: _SearchPanel(
+          found: _found,
+          summary: [
+            ownDirection(context, _asked.place),
+            if (_asked.dates case final dates?) '${shortDate(context, dates.start)} – ${shortDate(context, dates.end)}',
+            [texts.adultCount(_asked.adults), if (_asked.children > 0) texts.childCount(_asked.children), if (_asked.rooms > 1) texts.roomCount(_asked.rooms)].join(', '),
+          ].join(' · '),
+          children: [
             FieldRow([
               SuggestField<Place>(
                 label: texts.whereTo, initialText: _destination, search: api.places, show: (place) => place.name, detail: (place) => place.region, acceptsText: true,
                 onChanged: (place, text) { _place = place; _destination = text; }),
               PickField<DateTimeRange>(
                 label: texts.stayDates, empty: texts.chooseDates, value: _dates, error: texts.errorDates, onPicked: (dates) => setState(() => _dates = dates),
-                show: (dates) => tripDates(context, dates.start, dates.end),
+                show: (dates) => context.isWide
+                    ? tripDates(context, dates.start, dates.end)
+                    : '${shortDate(context, dates.start, withWeekday: true)} – ${shortDate(context, dates.end, withWeekday: true)}',
                 pick: () => showDateRangePicker(context: context, firstDate: _bookable().$1, lastDate: _bookable().$2, initialDateRange: _dates)),
             ]),
-            FieldRow([
+            FieldRow.short([
               CountField(label: texts.adults, value: _adults, least: 1, most: 8, onChanged: (value) => setState(() => _adults = value)),
               CountField(label: texts.children, value: _ages.length, most: 6, onChanged: (value) => setState(() => value > _ages.length ? _ages.add(8) : _ages.removeLast())),
               CountField(label: texts.rooms, value: _rooms, least: 1, most: 4, onChanged: (value) => setState(() => _rooms = value)),
             ]),
             if (_ages.isNotEmpty)
-              FieldRow([
+              FieldRow.short([
                 for (final (index, age) in _ages.indexed)
                   ChoiceField<int>(
                     label: texts.childAge('${index + 1}'), value: age, options: {for (var years = 0; years < 18; years++) years: '$years'},
                     onChanged: (value) => setState(() => _ages[index] = value)),
               ]),
             SunButton(label: texts.search, icon: Icons.search, onPressed: _search, isBusy: isBusy),
-          ]),
+          ],
         ),
       ),
       const SizedBox(height: 24), ErrorNote(error),
@@ -281,12 +350,14 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   List<FlightOffer>? _found;
 
   /// What the results are for, whatever has been changed in the form since.
-  ({int adults, int children, int infants}) _asked = (adults: 1, children: 0, infants: 0);
+  ({String route, DateTime? leaves, DateTime? returns, int adults, int children, int infants}) _asked =
+      (route: '', leaves: null, returns: null, adults: 1, children: 0, infants: 0);
 
   Future<void> _search() async {
     if (_from != null && _from?.code == _to?.code) return setState(() => error = context.texts.errorSameAirport);
     await send(() async {
-      final asked = (adults: _adults, children: _children, infants: _infants);
+      final asked = (
+        route: '${_from!.code} – ${_to!.code}', leaves: _leaves, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants);
       final found = await context.session.api.searchFlights(
         from: _from!.code, to: _to!.code, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin);
       if (!mounted) return;
@@ -303,7 +374,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
       price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants));
 
   PickField<DateTime> _day(String label, DateTime? value, DateTime first, ValueChanged<DateTime> onPicked) => PickField<DateTime>(
-        label: label, empty: context.texts.chooseDate, value: value, error: context.texts.errorDates, show: (day) => dateText(context, day), onPicked: onPicked,
+        label: label, empty: context.texts.chooseDate, value: value, error: context.texts.errorDates, show: (day) => context.isWide ? dateText(context, day) : shortDate(context, day, withWeekday: true), onPicked: onPicked,
         pick: () => showDatePicker(context: context, firstDate: first, lastDate: _bookable().$2, initialDate: value == null || value.isBefore(first) ? first : value));
 
   @override
@@ -316,33 +387,45 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
         (!_isRefundableOnly || offer.isRefundable == true) && (_airline.isEmpty || offer.carrier == _airline) && _leavesIn.holds(offer.legs.first.first.departure)), _sort);
     SuggestField<Airport> airport(String label, void Function(Airport?) onChanged) => SuggestField<Airport>(
         label: label, search: api.airports, show: (airport) => airport.label, detail: (airport) => airport.name, onChanged: (airport, _) => onChanged(airport));
+    final dates = [
+      _day(texts.departureDate, _leaves, _bookable().$1, (day) => setState(() {
+            _leaves = day;
+            if (_returns?.isBefore(day) ?? false) _returns = null;
+          })),
+      if (_isReturn) _day(texts.returnDate, _returns, _leaves ?? _bookable().$1, (day) => setState(() => _returns = day)),
+    ];
+    final cabin = ChoiceField<String>(
+      label: texts.cabin, value: _cabin, onChanged: (value) => _cabin = value,
+      options: {'Economy': texts.economy, 'PremiumEconomy': texts.premiumEconomy, 'Business': texts.business, 'First': texts.first});
+    final party = [
+      CountField(label: texts.adults, value: _adults, least: _infants > 1 ? _infants : 1, most: 9 - _children - _infants, onChanged: (value) => setState(() => _adults = value)),
+      CountField(label: texts.childrenAges2To11, value: _children, most: 9 - _adults - _infants, onChanged: (value) => setState(() => _children = value)),
+      CountField(
+        label: texts.infants, value: _infants, most: _adults < 9 - _adults - _children ? _adults : 9 - _adults - _children,
+        onChanged: (value) => setState(() => _infants = value)),
+    ];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
-        child: Panel(
-          color: Brand.skyPale,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
+        child: _SearchPanel(
+          found: _found,
+          summary: [
+            asWritten(context, _asked.route),
+            [for (final day in [_asked.leaves, _asked.returns]) if (day != null) shortDate(context, day)].join(' – '),
+            [
+              texts.adultCount(_asked.adults), if (_asked.children > 0) texts.childCount(_asked.children), if (_asked.infants > 0) texts.infantCount(_asked.infants),
+            ].join(', '),
+          ].join(' · '),
+          children: [
             FieldRow([airport(texts.from, (airport) => _from = airport), airport(texts.to, (airport) => _to = airport)]),
             TickRow(label: texts.returnTrip, value: _isReturn, onChanged: (value) => setState(() => _isReturn = value)),
-            FieldRow([
-              _day(texts.departureDate, _leaves, _bookable().$1, (day) => setState(() {
-                    _leaves = day;
-                    if (_returns?.isBefore(day) ?? false) _returns = null;
-                  })),
-              if (_isReturn) _day(texts.returnDate, _returns, _leaves ?? _bookable().$1, (day) => setState(() => _returns = day)),
-              ChoiceField<String>(
-                label: texts.cabin, value: _cabin, onChanged: (value) => _cabin = value,
-                options: {'Economy': texts.economy, 'PremiumEconomy': texts.premiumEconomy, 'Business': texts.business, 'First': texts.first}),
-            ]),
-            FieldRow([
-              CountField(label: texts.adults, value: _adults, least: _infants > 1 ? _infants : 1, most: 9 - _children - _infants, onChanged: (value) => setState(() => _adults = value)),
-              CountField(label: texts.childrenAges2To11, value: _children, most: 9 - _adults - _infants, onChanged: (value) => setState(() => _children = value)),
-              CountField(
-                label: texts.infants, value: _infants, most: _adults < 9 - _adults - _children ? _adults : 9 - _adults - _children,
-                onChanged: (value) => setState(() => _infants = value)),
-            ]),
+            if (context.isWide) ...[
+              FieldRow([...dates, cabin]), FieldRow(party),
+            ] else ...[
+              FieldRow.short(dates, align: WrapCrossAlignment.start), FieldRow.short([cabin, ...party]),
+            ],
             SunButton(label: texts.search, icon: Icons.search, onPressed: _search, isBusy: isBusy),
-          ]),
+          ],
         ),
       ),
       const SizedBox(height: 24), ErrorNote(error),
