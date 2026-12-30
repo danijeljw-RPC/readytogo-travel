@@ -1,6 +1,7 @@
 @font-face { font-family: "Gabarito"; src: url("/pay/assets/gabarito-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
 *, *::before, *::after { box-sizing: border-box; }
-html { min-width: 320px; background: var(--white); color: var(--ink); font: var(--weight-text) 1.0625rem/1.5 var(--font); }
+/* Room for the scrollbar is always kept, so long and short pages line up. */
+html { scrollbar-gutter: stable; min-width: 320px; background: var(--white); color: var(--ink); font: var(--weight-text) 1.0625rem/1.5 var(--font); }
 body { margin: 0; }
 img { max-width: 100%; height: auto; }
 a { color: var(--blue-deep); font-weight: var(--weight-strong); text-underline-offset: .2em; }
