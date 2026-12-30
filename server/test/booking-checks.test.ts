@@ -148,11 +148,32 @@ describe("checking bookings", () => {
     expect(await booking.messages()).toMatchObject([{ severity: "Material", status: "Pending", template: "booking-change-v1", locale: "en-AU" }]);
     const history = await booking.app.ok("GET", `/checkouts/${booking.checkout.id}/history`);
     expect(history.components[0].versions).toMatchObject([{ number: 1 }, { number: 2, severity: "Material", flags: ["schedule"] }]);
+    // The customer sees the new time, and still the price and details that were accepted.
+    const shown = await booking.app.get(booking.checkout);
+    expect(shown.components[0].itinerary.lines[0]).toEqual({ kind: "time", label: "Flight", values: ["SYD – AVV", "11 Feb 2027 09:10 to 09:40", "ZZ0605"] });
+    expect(shown.components[0].itinerary.title).toBe("Duffel Airways, SYD – AVV");
+    expect(shown.currentRevision.components[0].lines[0].values[1]).toBe("11 Feb 2027 08:10 to 09:40");
     // Going back to the first schedule is a third version, not the first one again.
     booking.reply(order());
     await booking.dueNow();
     await booking.check();
+    expect((await booking.app.get(booking.checkout)).components[0].itinerary).toBeNull();
     expect((await booking.versions()).map((version) => version.version_number)).toEqual([1, 2, 3]);
+  });
+
+  it("shows a hotel that moved, but not a supplier's other name for the same room", async () => {
+    const booking = await book(true);
+    await booking.check();
+    expect((await booking.app.get(booking.checkout)).components[0].itinerary).toBeNull();
+    const { data } = JSON.parse(recording("hotel-booking"));
+    booking.app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, hotelName: "Elsewhere", hotel: { name: "Elsewhere" }, checkout: "2027-02-14" } });
+    await booking.dueNow();
+    await booking.check();
+    const shown = await booking.app.get(booking.checkout);
+    const [accepted] = shown.currentRevision.components;
+    const { title, lines } = shown.components[0].itinerary;
+    expect(title).toBe("Elsewhere");
+    expect(lines).toEqual(accepted.lines.map((line: any) => line.label === "Check-out" ? { ...line, values: ["14 Feb 2027"] } : line));
   });
 
   it("treats a supplier's cancellation as urgent and stops checking", async () => {

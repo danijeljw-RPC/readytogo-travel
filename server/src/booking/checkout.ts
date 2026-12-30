@@ -1,3 +1,4 @@
+import type { CheckedTrip } from "./itinerary.ts";
 import type { OfferFacts } from "../search/facts.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -124,6 +125,8 @@ export interface Checkout {
   payments: Payment[];
   recoveryCases: RecoveryCase[];
   refunds: Refund[];
+  /** How the supplier describes each booking, once it has been checked. Only read here. */
+  trips: CheckedTrip[];
 }
 
 /** What a supplier says about a payment. */
@@ -176,7 +179,7 @@ export function createCheckout(
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
         currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
       })),
-      payments: [], recoveryCases: [], refunds: [],
+      payments: [], recoveryCases: [], refunds: [], trips: [],
     },
   };
 }

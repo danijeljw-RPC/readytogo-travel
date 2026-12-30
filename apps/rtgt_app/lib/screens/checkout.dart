@@ -190,7 +190,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
                   ChoiceField<String>(
                     label: texts.gender, value: passenger.gender, options: {'F': texts.female, 'M': texts.male, 'X': texts.unspecified}, onChanged: (value) => passenger.gender = value),
                   SuggestField<Country>(
-                    label: texts.nationality, show: (country) => country.name, initialText: passenger.nationality?.name ?? '',
+                    label: texts.nationality, show: (country) => country.name, initial: passenger.nationality,
                     search: (text) async => [for (final country in widget.countries) if (country.name.toLowerCase().contains(text.toLowerCase())) country],
                     minimum: 1, onChanged: (country, _) => passenger.nationality = country),
                 ]),

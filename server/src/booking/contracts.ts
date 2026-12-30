@@ -1,6 +1,7 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type Checkout, currentRevision, type Refund, refundedPayment, refundOf } from "./checkout.ts";
+import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
 import { describe } from "../search/facts.ts";
 import { localDetail, wordsIn } from "../lib/words.ts";
@@ -32,6 +33,10 @@ export const refundResponse = (refund: Refund | undefined) => {
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);
   const words = wordsIn(checkout.customerLocale);
+  const itinerary = (componentId: string, offerId: string) => {
+    const facts = changedFacts(checkout, componentId, revision.components.find((component) => component.offerId === offerId)?.facts);
+    return facts && describe(words, facts);
+  };
   return {
     id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
     currentRevision: {
@@ -46,7 +51,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel }) =>
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
-      id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)),
+      id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)), itinerary: itinerary(id, offerId),
     })),
     payments: checkout.payments.map((payment) => {
       const { id, amount, currency, failureCode } = payment;

@@ -7,7 +7,7 @@ import 'widgets.dart';
 /// A box that suggests matches while the customer types.
 class SuggestField<T extends Object> extends StatefulWidget {
   const SuggestField({
-    super.key, required this.label, required this.search, required this.show, required this.onChanged, this.detail, this.initialText = '',
+    super.key, required this.label, required this.search, required this.show, required this.onChanged, this.detail, this.initial, this.initialText = '',
     this.acceptsText = false, this.minimum = 2,
   });
 
@@ -18,6 +18,8 @@ class SuggestField<T extends Object> extends StatefulWidget {
 
   /// The chosen match, or null with whatever has been typed.
   final void Function(T? chosen, String text) onChanged;
+  /// The match already chosen, when coming back to a form.
+  final T? initial;
   final String initialText;
 
   /// Whether words that match nothing in the list will do.
@@ -31,7 +33,7 @@ class SuggestField<T extends Object> extends StatefulWidget {
 }
 
 class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
-  T? _chosen;
+  late T? _chosen = widget.initial;
   String _latest = '';
 
   void _changed(String text) {
@@ -57,7 +59,7 @@ class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
   Widget build(BuildContext context) {
     final texts = context.texts;
     return LayoutBuilder(builder: (context, size) => Autocomplete<T>(
-          displayStringForOption: widget.show, optionsBuilder: _search, initialValue: TextEditingValue(text: widget.initialText),
+          displayStringForOption: widget.show, optionsBuilder: _search, initialValue: TextEditingValue(text: _chosen == null ? widget.initialText : widget.show(_chosen!)),
           onSelected: (chosen) {
             _chosen = chosen;
             widget.onChanged(chosen, widget.show(chosen));

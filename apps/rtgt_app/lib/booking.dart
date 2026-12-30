@@ -136,7 +136,7 @@ class Refund {
 class Booking {
   Booking.fromJson(Json json)
       : id = json['id'] as String, tripId = json['tripId'] as String, revision = json['currentRevision'] as Json,
-        componentId = _part(json)['id'] as String, isFlight = _part(json)['product'] == 'Flight',
+        _itinerary = _part(json)['itinerary'] as Json?, componentId = _part(json)['id'] as String, isFlight = _part(json)['product'] == 'Flight',
         refund = _part(json)['refund'] == null ? null : Refund.fromJson(_part(json)['refund'] as Json),
         travellers = [for (final person in json['travellers'] as List) '${(person as Json)['givenName']} ${person['familyName']}'],
         state = _stateOf(json);
@@ -160,6 +160,7 @@ class Booking {
   final String id;
   final String tripId;
   final Json revision;
+  final Json? _itinerary;
   final String componentId;
   final bool isFlight;
   final Refund? refund;
@@ -168,10 +169,13 @@ class Booking {
 
   Json get _chosen => (revision['components'] as List).first as Json;
 
+  /// What to show: the booking as the airline or hotel has changed it since, or else as it was accepted.
+  Json get _shown => _itinerary ?? _chosen;
+
   /// The hotel, or the airline and route. Null for bookings made before the details were kept, which have only [detail].
-  String? get title => _chosen['title'] as String?;
+  String? get title => _shown['title'] as String?;
   List<({String kind, String label, List<String> values})> get lines =>
-      [for (final line in _chosen['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
+      [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
   String get detail => _chosen['productDetail'] as String;
   Money get total => Money(revision['currency'] as String, _number(revision['total'])!);
 }

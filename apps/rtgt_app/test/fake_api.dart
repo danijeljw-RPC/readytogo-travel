@@ -35,10 +35,10 @@ class FakeApi {
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
   static Map<String, Object?> booking({
-    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, String? payment, Object? refund, bool isOld = false,
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, String? payment, Object? refund, bool isOld = false, Object? itinerary,
   }) => {
         'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
-        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund}],
+        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary}],
         'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
         'currentRevision': {
           'number': revision, 'currency': 'AUD', 'total': total, 'termsHash': 'hash$revision',

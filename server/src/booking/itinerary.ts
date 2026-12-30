@@ -1,0 +1,35 @@
+import type { OfferFacts } from "../search/facts.ts";
+import { type FlightSegment, splitLegs } from "../search/flights.ts";
+import type { Checkout } from "./checkout.ts";
+import type { BookingSegment } from "./suppliers.ts";
+import type { Trip } from "./versions.ts";
+
+/** A booking as the supplier first described it, and as it stands now. Null for a check from before this was kept. */
+export interface CheckedTrip { componentId: string; first: Trip | null; latest: Trip | null }
+
+const segmentOf = ({ origin, destination, scheduledDeparture, scheduledArrival, marketingCarrier, flightNumber }: BookingSegment): FlightSegment =>
+  ({ origin, destination, departure: scheduledDeparture, arrival: scheduledArrival, marketingCarrier, operatingCarrier: marketingCarrier, flightNumber });
+const timetable = (ways: readonly (readonly FlightSegment[])[]) => JSON.stringify(ways.map((way) => way.map((segment) =>
+  [segment.origin, segment.destination, segment.departure, segment.arrival, segment.marketingCarrier, segment.flightNumber])));
+
+/** What was booked with the supplier's later changes made to it, or null when nothing has changed. The accepted conditions stay. */
+export function changedFacts(checkout: Checkout, componentId: string, facts: OfferFacts | null | undefined): OfferFacts | null {
+  const { first, latest } = checkout.trips.find((trip) => trip.componentId === componentId) ?? {};
+  if (!facts || !latest) return null;
+  if (facts.product === "Flight") {
+    if (latest.flights.length === 0) return null;
+    const legs = facts.ways.map((way) => ({ origin: way[0]!.origin, destination: way.at(-1)!.destination, departureDate: way[0]!.departure.slice(0, 10) }));
+    const ways = splitLegs(latest.flights.map(segmentOf), legs);
+    return timetable(ways) === timetable(facts.ways) ? null : { ...facts, ways };
+  }
+  const { hotel } = latest;
+  if (!hotel) return null;
+  // Suppliers may write names one way in a search and another in a booking, so only a later change of name counts.
+  const isRenamed = first?.hotel && first.hotel.propertyName !== hotel.propertyName;
+  const isOtherRoom = first?.hotel && first.hotel.room !== hotel.room;
+  if (!isRenamed && !isOtherRoom && hotel.checkIn === facts.checkIn && hotel.checkOut === facts.checkOut) return null;
+  return {
+    ...facts, checkIn: hotel.checkIn, checkOut: hotel.checkOut, property: isRenamed ? hotel.propertyName : facts.property,
+    room: isOtherRoom ? hotel.room : facts.room,
+  };
+}

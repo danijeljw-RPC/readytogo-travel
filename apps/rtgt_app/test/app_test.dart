@@ -458,6 +458,8 @@ void main() {
       await suggest(tester, 'Nationality', 'ger', 'Germany');
       await type(tester, {'Mobile number': '400000000'});
       await press(tester, 'Continue');
+      await press(tester, 'Back');
+      await press(tester, 'Continue');
       await tick(tester, 'I accept this price and these conditions');
       api.refusals['POST v1/checkouts/b1/payment-session'] = (422, {'code': 'passenger_gender_unsupported'});
       await press(tester, 'Continue to payment');
@@ -465,6 +467,16 @@ void main() {
       expect(api.sent['POST v1/checkouts/b1/payment-session']!['passengers'], [
         {'travellerId': 't1', 'dateOfBirth': '1990-03-02', 'gender': 'X', 'nationality': 'DE'},
       ]);
+    });
+
+    testWidgets('shows a flight as the airline has it now, for the price that was accepted', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight', itinerary: {
+        'title': 'Duffel Airways, SYD – HBA', 'lines': [{'kind': 'time', 'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 11:05 to 12:55', 'ZZ12']}],
+      }));
+      await open(tester, api, at: '/bookings/b1');
+      expect(find.textContaining('11:05 to 12:55'), findsOneWidget);
+      expect(find.textContaining('09:05 to 10:55'), findsNothing);
+      expect(find.text('AUD 450.50'), findsOneWidget);
     });
 
     testWidgets('waits for the booking to be confirmed', (tester) async {

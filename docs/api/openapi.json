@@ -5361,7 +5361,8 @@
           "offerId",
           "status",
           "failureCode",
-          "refund"
+          "refund",
+          "itinerary"
         ],
         "type": "object",
         "properties": {
@@ -5391,6 +5392,63 @@
               },
               {
                 "$ref": "#/components/schemas/BookingRefund"
+              }
+            ]
+          },
+          "itinerary": {
+            "description": "The booking as it stands, once the airline or hotel has changed it. Null while it is as accepted.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "title",
+                  "lines"
+                ],
+                "properties": {
+                  "title": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "lines": {
+                    "type": "array",
+                    "description": "The details as they are now, with the accepted conditions.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "label",
+                        "values"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "room",
+                            "time",
+                            "terms"
+                          ],
+                          "description": "Which details belong together."
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "values": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             ]
           }
