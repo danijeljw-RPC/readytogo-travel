@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../booking.dart';
+import '../flight_view.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -50,6 +51,13 @@ class BookingDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final Booking(:title, :lines, :travellers) = booking;
     final people = Fact(context.texts.travellers, travellers);
+    if (booking.flight case final flight? when !isShort) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
+        FlightView(flight),
+        if (flight.fare == null) FactGrid(minimumWidth: 220, [for (final line in lines) if (line.kind == 'terms') Fact(line.label, line.values)]),
+        const Divider(), people,
+      ]);
+    }
     if (title == null) {
       final detail = Text(booking.detail, maxLines: isShort ? 3 : null, overflow: isShort ? TextOverflow.ellipsis : null);
       return isShort ? detail : Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [detail, people]);

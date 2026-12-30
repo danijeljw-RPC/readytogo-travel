@@ -3,7 +3,7 @@ import { type Environment } from "./capabilities.ts";
 import { type IssuedOffer, limitDetail, newOfferId, type OfferParty } from "./offers.ts";
 import type { OfferPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
-import { flightTerms } from "./terms.ts";
+import { type FlightFare, flightTerms } from "./terms.ts";
 
 export interface FlightSegment {
   origin: string;
@@ -13,6 +13,9 @@ export interface FlightSegment {
   marketingCarrier: string;
   operatingCarrier: string;
   flightNumber: string;
+  /** Missing on flights kept before we stored them. */
+  originName?: string | null;
+  destinationName?: string | null;
 }
 
 export interface FlightOffer {
@@ -20,7 +23,6 @@ export interface FlightOffer {
   marketingCarrier: string;
   cabinClass: string;
   stops: number;
-  baggageSummary: string;
   segments: FlightSegment[];
   /** How many of the segments belong to each leg, in order. */
   segmentsPerLeg: number[];
@@ -28,9 +30,7 @@ export interface FlightOffer {
   expiresAt: string;
   requiresRevalidation: boolean;
   carrierName: string | null;
-  fareName: string;
-  refundable: boolean | null;
-  changeable: boolean | null;
+  fare: FlightFare;
 }
 
 export interface SearchContext {
@@ -73,20 +73,19 @@ export const describeFlight = (ways: readonly (readonly FlightSegment[])[], term
 
 /** Pairs what the customer sees with the private record needed to book it. */
 export function issueFlight(search: FlightSearch, context: SearchContext, found: {
-  provider: string; supplierOfferId: string; price: OfferPrice; ways: FlightSegment[][]; baggage: string;
-  carrierName: string | null; fareName: string; refundable: boolean | null; changeable: boolean | null; expiresAt: Date;
+  provider: string; supplierOfferId: string; price: OfferPrice; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; expiresAt: Date;
 }): { offer: FlightOffer; issued: IssuedOffer } {
   const offerId = newOfferId();
   const expiresAt = wholeSecond(found.expiresAt).toISOString();
-  const terms = flightTerms(found.fareName, found.baggage, found.refundable, found.changeable);
+  const terms = flightTerms(found.fare);
   const segments = found.ways.flat();
   const marketingCarrier = segments[0]!.marketingCarrier;
   return {
     offer: {
       offerId, marketingCarrier, cabinClass: search.cabinClass,
       stops: segments.length - found.ways.length,
-      baggageSummary: found.baggage, segments, segmentsPerLeg: found.ways.map((way) => way.length), price: found.price, expiresAt, requiresRevalidation: true,
-      carrierName: found.carrierName, fareName: found.fareName, refundable: found.refundable, changeable: found.changeable,
+      segments, segmentsPerLeg: found.ways.map((way) => way.length), price: found.price, expiresAt, requiresRevalidation: true,
+      carrierName: found.carrierName, fare: found.fare,
     },
     issued: {
       facts: { product: "Flight", carrier: found.carrierName ?? marketingCarrier, ways: found.ways, terms },

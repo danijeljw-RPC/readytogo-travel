@@ -126,6 +126,34 @@ describe("paying and booking", () => {
     expect(flight.lines[0].values[0]).toBe("SYD – AVV");
   });
 
+  it("gives every flight, its times and its fare as separate fields, and lays them out on the payment page", async () => {
+    const app = start();
+    const reply = JSON.parse(recording("flight-rates"));
+    const [first] = reply.data[0].journeys[0].segments;
+    reply.data[0].journeys[0].segments = [
+      { ...first, originName: "Sydney Airport", destinationCode: "SIN", destinationName: "Changi Airport", departureTime: "2027-02-11T21:45:00", arrivalTime: "2027-02-12T03:15:00" },
+      { ...first, originCode: "SIN", originName: "Changi Airport", destinationName: "Avalon Airport", departureTime: "2027-02-12T05:50:00", arrivalTime: "2027-02-12T16:20:00" },
+    ];
+    app.supplier.reply("POST /v3.0/flights/rates", reply);
+    app.supplier.reply("GET /v3.0/data/flights/airports/iatas/SIN", { data: [{ iata: "SIN", name: "Changi", tz: "Asia/Singapore" }] });
+    const checkout = await app.acceptOffer(false);
+    const [chosen] = (await app.get(checkout)).currentRevision.components;
+    expect(chosen.flight).toMatchObject({
+      carrierName: "Jetstar Airways", carrierCode: "JQ",
+      ways: [[{ origin: "SYD", originName: "Sydney Airport", destination: "SIN", destinationName: "Changi Airport", flightNumber: "613" }, { origin: "SIN", destination: "AVV" }]],
+      fare: { name: "Starter", bags: [{ kind: "cabin", pieces: 1, weightKg: null }], refund: { allowed: false }, change: { allowed: true, fee: { amount: 102.14, currency: "AUD" } } },
+    });
+    const html = (await app.page(await app.openPayment(checkout, { gender: "F" }))).body;
+    for (const part of ["<h2>Flight</h2>", "Total travel time 18h 35m", "8h 30m", "Changi Airport (SIN)", "2h 35m layover", "7h 30m", "1 x cabin bag", "Non-refundable", "Changes allowed, fee up to AUD 102.14"]) {
+      expect(html, part).toContain(part);
+    }
+    expect(html.match(/<small>12 Feb 2027<\/small>/g)).toHaveLength(1);
+    // Hotels, and flights from before their details were kept, have none.
+    expect((await app.get(await app.acceptOffer(true))).currentRevision.components[0].flight).toBeNull();
+    await database.db.run("update booking.checkout_revision_components set facts = null");
+    expect((await app.get(checkout)).currentRevision.components[0].flight).toBeNull();
+  });
+
   it("still describes a booking made before its details were kept", async () => {
     const app = start();
     const checkout = await app.acceptOffer(true);

@@ -1,12 +1,11 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
-import '../airline_logos.dart';
 import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
+import '../flight_view.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -373,7 +372,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
 
   void _choose(FlightOffer offer) => context.push('/trips/${widget.trip.id}/checkout', extra: Choice(
       offerId: offer.id, isFlight: true, title: '${offer.carrier}, ${offer.legs.first.first.origin} – ${offer.legs.first.last.destination}',
-      price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants));
+      price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants, flight: offer.flight));
 
   PickField<DateTime> _day(String label, DateTime? value, DateTime first, ValueChanged<DateTime> onPicked) => PickField<DateTime>(
         label: label, empty: context.texts.chooseDate, value: value, error: context.texts.errorDates, show: (day) => context.isWide ? dateText(context, day) : shortDate(context, day, withWeekday: true), onPicked: onPicked,
@@ -386,7 +385,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
     final found = _found ?? const [];
     final airlines = {for (final offer in found) offer.carrier}.toList()..sort();
     final shown = sortFlights(found.where((offer) => (!_isDirectOnly || offer.stops == 0) && (!_hasCheckedBagOnly || offer.hasCheckedBag) &&
-        (!_isRefundableOnly || offer.isRefundable == true) && (_airline.isEmpty || offer.carrier == _airline) && _leavesIn.holds(offer.legs.first.first.departure)), _sort);
+        (!_isRefundableOnly || offer.fare.refund.isAllowed == true) && (_airline.isEmpty || offer.carrier == _airline) && _leavesIn.holds(offer.legs.first.first.departure)), _sort);
     SuggestField<Airport> airport(String label, void Function(Airport?) onChanged) => SuggestField<Airport>(
         label: label, search: api.airports, show: (airport) => airport.label, detail: (airport) => airport.name, onChanged: (airport, _) => onChanged(airport));
     final dates = [
@@ -467,28 +466,10 @@ class _FlightCard extends StatelessWidget {
   final FlightOffer offer;
   final VoidCallback onChoose;
 
-  /// Suppliers describe bags in English. The two usual kinds are put in the customer's language.
-  Iterable<Tag> _bags(BuildContext context) sync* {
-    final texts = context.texts;
-    if (offer.baggage == 'No baggage included') {
-      yield Tag.caution(texts.noBags, icon: Icons.no_luggage_outlined);
-      return;
-    }
-    for (final part in offer.baggage.replaceFirst('Includes ', '').split(', ')) {
-      final known = RegExp(r'^(\d+) x (checked|cabin) bag(?: (\(.+\)))?$').firstMatch(part);
-      final weight = known?[3] == null ? '' : ' ${ownDirection(context, known![3]!)}';
-      if (known?[2] == 'checked') {
-        yield Tag.good('${texts.checkedBags(int.parse(known![1]!))}$weight', icon: Icons.luggage_outlined);
-      } else {
-        yield Tag(known == null ? ownDirection(context, part) : '${texts.cabinBags(int.parse(known[1]!))}$weight',
-            icon: Icons.work_outline, color: Brand.muted, fill: Brand.white);
-      }
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
+    final fare = offer.fare;
     final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
     final legs = [
       for (final (index, flights) in offer.legs.indexed)
@@ -498,7 +479,7 @@ class _FlightCard extends StatelessWidget {
       padding: EdgeInsets.all(context.isWide ? 20 : 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          _AirlineLogo(offer.carrierCode),
+          AirlineLogo(offer.flight.carrierCode),
           const SizedBox(width: 12),
           Expanded(child: Heading(asWritten(context, offer.carrier), style: context.type.titleLarge)),
         ]),
@@ -508,34 +489,24 @@ class _FlightCard extends StatelessWidget {
         else
           Column(spacing: 18, children: legs),
         const SizedBox(height: 14),
-        Text(ownDirection(context, offer.fare), style: context.font(17, weight: 650)),
+        Text(ownDirection(context, fare.name), style: context.font(17, weight: 650)),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 8, children: [
-          ..._bags(context),
-          if (offer.isRefundable case final isRefundable?)
-            isRefundable ? Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white) : Tag.caution(texts.nonRefundable, icon: Icons.money_off),
+          if (fare.bags.isEmpty) Tag.caution(texts.noBags, icon: Icons.no_luggage_outlined),
+          for (final bag in fare.bags)
+            bag.kind == BagKind.checked
+                ? Tag.good(bagText(context, bag), icon: bagIcon(bag.kind))
+                : Tag(bagText(context, bag), icon: bagIcon(bag.kind), color: Brand.muted, fill: Brand.white),
+          fare.refund.isAllowed == false
+              ? Tag.caution(texts.nonRefundable, icon: Icons.money_off)
+              : Tag(refundText(context, fare.refund), icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
+          fare.change.isAllowed == false
+              ? Tag.caution(texts.noChanges, icon: Icons.event_busy_outlined)
+              : Tag(changeText(context, fare.change), icon: Icons.edit_calendar_outlined, color: Brand.muted, fill: Brand.white),
         ]),
         const SizedBox(height: 14),
         _PriceRow(offer.price, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
       ]),
-    );
-  }
-}
-
-/// The airline's own logo, or a plane when we have none. The airline's name is always next to it.
-class _AirlineLogo extends StatelessWidget {
-  const _AirlineLogo(this.code);
-
-  final String code;
-
-  @override
-  Widget build(BuildContext context) {
-    final logo = airlineLogos[code];
-    return Container(
-      width: 52, height: 52, padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: logo == null ? Brand.skyLight : Brand.white, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
-      child: logo == null ? const Icon(Icons.flight_takeoff, size: 26, color: Brand.ink) : SvgPicture.asset('assets/airlines/$logo.svg', excludeFromSemantics: true),
     );
   }
 }
@@ -553,7 +524,7 @@ class _Leg extends StatelessWidget {
     final (first, last) = (flights.first, flights.last);
     final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
     final small = context.font(16, color: Brand.muted);
-    final length = FlightOffer.lengthOf(flights);
+    final length = FlightDetails.lengthOf(flights);
     final days = (DateUtils.dateOnly(last.arrival).difference(DateUtils.dateOnly(first.departure)).inHours / 24).round();
     final later = switch (days) { 0 => '', > 0 => ' +$days', _ => ' $days' };
     Widget end(String time, String airport, CrossAxisAlignment side) =>
@@ -568,7 +539,7 @@ class _Leg extends StatelessWidget {
           end(clock.format(first.departure), first.origin, CrossAxisAlignment.start),
           Expanded(
             child: Column(children: [
-              Text(texts.travelTime(length.inHours, length.inMinutes % 60), textAlign: TextAlign.center, style: small),
+              Text(durationText(context, length), textAlign: TextAlign.center, style: small),
               const Row(spacing: 6, children: [line, RotatedBox(quarterTurns: 1, child: Icon(Icons.flight, size: 18, color: Brand.muted)), line]),
               Text([
                 if (flights.length == 1) texts.direct else texts.stops(flights.length - 1),

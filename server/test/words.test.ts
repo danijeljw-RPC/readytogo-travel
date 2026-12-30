@@ -7,16 +7,19 @@ import { supportEmail } from "../src/email/messages.ts";
 import { languages, translations } from "../src/lib/translations.ts";
 import { keyOf, localDetail, wordsFor, wordsIn } from "../src/lib/words.ts";
 import { describeFlight, splitLegs } from "../src/search/flights.ts";
-import { flightTerms, hotelTerms } from "../src/search/terms.ts";
+import { fareOf, type FlightFare, flightTerms, hotelTerms } from "../src/search/terms.ts";
 
 const sources = readdirSync(`${import.meta.dirname}/../src`, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".ts"));
 const used = new Set(sources.flatMap((path) =>
   [...readFileSync(`${import.meta.dirname}/../src/${path}`, "utf8").matchAll(/(?<![\w`])t`([^`]+)`/g)]
     .map(([, text]) => keyOf(text!.split(/\$\{[^}]+\}/)))));
 
+const terms = (name: string, bags: FlightFare["bags"], refund: boolean | null, change: boolean | null) =>
+  flightTerms({ name, bags, refund: { allowed: refund, isFree: false, fee: null }, change: { allowed: change, isFree: false, fee: null } });
+const [checked, cabin] = [{ kind: "checked" as const, pieces: 1, weightKg: null }, { kind: "cabin" as const, pieces: 2, weightKg: null }];
 const booked = {
   product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Sam Taylor"], trip: null,
-  detail: `ZZ437 SYD to MEL, 11 Feb 2027 14:00. ${flightTerms("Saver", "Includes 1 x checked bag, 2 x cabin bag", true, false)}`,
+  detail: `ZZ437 SYD to MEL, 11 Feb 2027 14:00. ${terms("Saver", [checked, cabin], true, false)}`,
 };
 
 describe("customers' languages", () => {
@@ -53,19 +56,23 @@ describe("customers' languages", () => {
       "Harbour Hotel, Queen Room, 7 feb 2027 – 9 feb 2027. Solo alojamiento. "
       + "Cancelación gratuita hasta el 5 feb 2027 21:00, hora local del hotel. AUD 20,09 se pagan en el alojamiento.");
     expect(localDetail(wordsIn("de"), booked.detail)).toBe(
-      "ZZ437 SYD – MEL, 11. Feb. 2027 14:00. Tarif Saver. Enthält 1 × Aufgabegepäck, 2 × Handgepäck. Erstattbar, ggf. mit Gebühren. Keine Umbuchung.");
+      "ZZ437 SYD – MEL, 11. Feb. 2027 14:00. Tarif Saver. Enthält 1 × Aufgabegepäck, 2 × Handgepäck. Erstattbar, Gebühr legt die Fluglinie fest. Keine Umbuchung.");
     // Without the marks around it, the day would be drawn as part of the hotel's Latin name.
     expect(localDetail(wordsIn("ar"), stay)).toContain("Queen Room, \u20687 فبراير 2027\u2069 – \u20689 فبراير 2027\u2069.");
     // Emails list the conditions on their own.
     expect(localDetail(wordsIn("it"), "Basic fare. No changes.")).toBe("Tariffa Basic. Nessuna modifica.");
     expect(localDetail(wordsIn("it"), "Room Only. Non-refundable.")).toBe("Solo pernottamento. Non rimborsabile.");
     // Every phrase we can write is known, so none is left in English.
-    for (const terms of [
+    for (const conditions of [
       hotelTerms(false, null, null, "Breakfast Included", 0, "AUD"), hotelTerms(true, null, null, "Room Only", 0, "AUD"),
       hotelTerms(true, new Date("2027-02-05T10:00:00Z"), null, "Room Only", 0, "AUD"),
-      flightTerms("X", "No baggage included", null, null), flightTerms("X", "Includes 1 x checked bag (23.5 kg), 1 x cabin bag (7 kg)", false, true),
+      terms("X", [], null, null), terms("X", [{ ...checked, weightKg: 23.5 }, { ...cabin, weightKg: 7 }], false, true), terms("X", [], true, true),
+      flightTerms({ ...fareOf(terms("X", [{ ...checked, kind: "personal" }, { ...checked, kind: "other" }], true, true))!,
+        refund: { allowed: true, isFree: false, fee: { amount: 50, currency: "AUD" } }, change: { allowed: true, isFree: true, fee: null } }),
+      flightTerms({ name: "X", bags: [], refund: { allowed: true, isFree: true, fee: null }, change: { allowed: true, isFree: false, fee: { amount: 50, currency: "AUD" } } }),
+      "X fare. No baggage included. Refundable, fees may apply. Changes allowed, fees may apply.",
     ]) {
-      expect(localDetail(wordsIn("zh-Hans"), `A, 7 Feb 2027 14:00. ${terms}`).replace(/\b(kg|UTC|X|A|Feb)\b/g, "")).not.toMatch(/[a-z]{2}/i);
+      expect(localDetail(wordsIn("zh-Hans"), `A, 7 Feb 2027 14:00. ${conditions}`).replace(/\b(kg|UTC|X|A|Feb|AUD)\b/g, "")).not.toMatch(/[a-z]{2}/i);
     }
   });
 
@@ -74,10 +81,10 @@ describe("customers' languages", () => {
       ({ origin, destination, departure, arrival, marketingCarrier: "ZZ", operatingCarrier: "ZZ", flightNumber: "12" });
     const out = [hop("SYD", "MEL", "2027-02-07T20:00:00+11:00", "2027-02-07T21:30:00+11:00"), hop("MEL", "HBA", "2027-02-08T06:00:00+11:00", "2027-02-08T07:15:00+11:00")];
     const back = hop("HBA", "SYD", "2027-02-09T18:00:00+11:00", "2027-02-09T19:50:00+11:00");
-    const terms = flightTerms("Basic", "No baggage included", false, false);
-    expect(describeFlight([out], terms)).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00. ${terms}`);
-    const both = describeFlight([out, [back]], terms);
-    expect(both).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00. ${terms}`);
+    const basic = terms("Basic", [], false, false);
+    expect(describeFlight([out], basic)).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00. ${basic}`);
+    const both = describeFlight([out, [back]], basic);
+    expect(both).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00. ${basic}`);
     expect(localDetail(wordsIn("de"), both)).toBe(
       "ZZ12 SYD – HBA, 7. Feb. 2027 20:00; ZZ12 HBA – SYD, 9. Feb. 2027 18:00. Tarif Basic. Kein Gepäck enthalten. Nicht erstattbar. Keine Umbuchung.");
     expect(bookingPendingEmail("a@b.co", { ...booked, detail: both }).facts![0]!.value).toEqual(["ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00"]);

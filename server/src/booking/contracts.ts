@@ -3,7 +3,8 @@ import { z } from "zod";
 import { type Checkout, currentRevision, type Refund, refundedPayment, refundOf } from "./checkout.ts";
 import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
-import { describe } from "../search/facts.ts";
+import { describe, type OfferFacts } from "../search/facts.ts";
+import { fareOf } from "../search/terms.ts";
 import { localDetail, wordsIn } from "../lib/words.ts";
 
 export const createBody = z.strictObject({
@@ -29,13 +30,19 @@ export const refundResponse = (refund: Refund | undefined) => {
   return { amount, fee, currency, isEstimate, createdAt, paidAmount, paidAt };
 };
 
+/** A flight as separate details. Null for hotels, and for flights booked before those were kept. */
+const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null : {
+  carrierName: facts.carrier, carrierCode: facts.ways[0]![0]!.marketingCarrier, fare: fareOf(facts.terms),
+  ways: facts.ways.map((way) => way.map((segment) => ({ ...segment, originName: segment.originName ?? null, destinationName: segment.destinationName ?? null }))),
+};
+
 /** The checkout as customers see it. Supplier names, references and bindings are left out. */
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);
   const words = wordsIn(checkout.customerLocale);
   const itinerary = (componentId: string, offerId: string) => {
     const facts = changedFacts(checkout, componentId, revision.components.find((component) => component.offerId === offerId)?.facts);
-    return facts && describe(words, facts);
+    return facts && { ...describe(words, facts), flight: flightOf(facts) };
   };
   return {
     id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
@@ -44,7 +51,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       termsHash: revision.termsHash, expiresAt: revision.expiresAt,
       components: revision.components.map((component) => ({
         product: component.product, offerId: component.offerId, productDetail: localDetail(words, component.productDetail),
-        ...describe(words, component.facts, component.productDetail), minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
+        ...describe(words, component.facts, component.productDetail), flight: flightOf(component.facts), minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
       })),
     },
     acceptance: checkout.acceptance,

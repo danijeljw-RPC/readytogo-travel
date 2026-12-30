@@ -1,9 +1,10 @@
 import { withOffset } from "../lib/dates.ts";
 import { DUFFEL, type DuffelClient } from "../suppliers/duffel.ts";
-import { flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
+import { at, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext } from "./flights.ts";
 import { supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
+import { type Bag, type FlightFare, fareRule, listBags } from "./terms.ts";
 
 const maximumFlights = 40;
 const cabinCodes = { Economy: "economy", PremiumEconomy: "premium_economy", Business: "business", First: "first" };
@@ -39,17 +40,20 @@ function mapOffer(search: FlightSearch, context: SearchContext, offer: Json): Is
   const price = supplierPrice({ total, currency, requestedCurrency: search.requestedCurrency, base: total - taxes, taxes, fees: 0 });
   if (!price) return null;
   return issueFlight(search, context, {
-    provider: DUFFEL, supplierOfferId, price, ways, expiresAt, ...duffelFare(offer),
+    provider: DUFFEL, supplierOfferId, price, ways, expiresAt, fare: duffelFare(offer),
     carrierName: text(found[0]![0], "marketing_carrier", "name"),
   });
 }
 
-/** The parts of an offer that make up its terms. */
-export const duffelFare = (offer: Json) => ({
-  fareName: text(items(offer, "slices")[0], "fare_brand_name") ?? "Standard",
-  baggage: baggageSummary(items(items(offer, "slices")[0], "segments")[0]),
-  refundable: flag(offer, "conditions", "refund_before_departure", "allowed"),
-  changeable: flag(offer, "conditions", "change_before_departure", "allowed"),
+const ruleOf = (offer: Json, name: string) => {
+  const rule = at(offer, "conditions", name);
+  return fareRule(flag(rule, "allowed"), number(rule, "penalty_amount"), text(rule, "penalty_currency"));
+};
+const duffelFare = (offer: Json): FlightFare => ({
+  name: text(items(offer, "slices")[0], "fare_brand_name") ?? "Standard",
+  bags: bagsOf(items(items(offer, "slices")[0], "segments")[0]),
+  refund: ruleOf(offer, "refund_before_departure"),
+  change: ruleOf(offer, "change_before_departure"),
 });
 
 export function duffelSegment(segment: Json): FlightSegment | null {
@@ -65,13 +69,10 @@ export function duffelSegment(segment: Json): FlightSegment | null {
   return {
     origin, destination, departure, arrival, marketingCarrier: carrier,
     operatingCarrier: text(segment, "operating_carrier", "iata_code") ?? carrier,
-    flightNumber: text(segment, "marketing_carrier_flight_number") ?? "",
+    flightNumber: text(segment, "marketing_carrier_flight_number") ?? "", originName: text(segment, "origin", "name"), destinationName: text(segment, "destination", "name"),
   };
 }
 
-const baggageSummary = (segment: Json): string => {
-  const bags = items(items(segment, "passengers")[0], "baggages")
-    .filter((bag) => (number(bag, "quantity") ?? 0) > 0)
-    .map((bag) => `${number(bag, "quantity")} x ${text(bag, "type") === "checked" ? "checked bag" : "cabin bag"}`);
-  return bags.length ? `Includes ${bags.join(", ")}` : "No baggage included";
-};
+const bagsOf = (segment: Json): Bag[] => listBags(items(items(segment, "passengers")[0], "baggages")
+  .filter((bag) => (number(bag, "quantity") ?? 0) > 0)
+  .map((bag) => ({ kind: text(bag, "type") === "checked" ? "checked" : "cabin", pieces: number(bag, "quantity")!, weightKg: null })));

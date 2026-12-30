@@ -5484,7 +5484,8 @@
                 "type": "object",
                 "required": [
                   "title",
-                  "lines"
+                  "lines",
+                  "flight"
                 ],
                 "properties": {
                   "title": {
@@ -5525,6 +5526,17 @@
                       },
                       "additionalProperties": false
                     }
+                  },
+                  "flight": {
+                    "description": "Null for hotels, and for flights booked before their details were kept separately.",
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/components/schemas/FlightDetails"
+                      }
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -5676,7 +5688,8 @@
           "minimumTotal",
           "currency",
           "title",
-          "lines"
+          "lines",
+          "flight"
         ],
         "type": "object",
         "properties": {
@@ -5735,6 +5748,17 @@
               },
               "additionalProperties": false
             }
+          },
+          "flight": {
+            "description": "Null for hotels, and for flights booked before their details were kept separately.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FlightDetails"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -6074,16 +6098,13 @@
           "marketingCarrier",
           "cabinClass",
           "stops",
-          "baggageSummary",
           "segments",
           "segmentsPerLeg",
           "price",
           "expiresAt",
           "requiresRevalidation",
           "carrierName",
-          "fareName",
-          "refundable",
-          "changeable"
+          "fare"
         ],
         "type": "object",
         "properties": {
@@ -6099,9 +6120,6 @@
           "stops": {
             "type": "integer",
             "format": "int32"
-          },
-          "baggageSummary": {
-            "type": "string"
           },
           "segments": {
             "type": "array",
@@ -6132,23 +6150,8 @@
               "string"
             ]
           },
-          "fareName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "refundable": {
-            "type": [
-              "null",
-              "boolean"
-            ]
-          },
-          "changeable": {
-            "type": [
-              "null",
-              "boolean"
-            ]
+          "fare": {
+            "$ref": "#/components/schemas/FlightFare"
           }
         },
         "additionalProperties": false
@@ -6224,7 +6227,9 @@
           "arrival",
           "marketingCarrier",
           "operatingCarrier",
-          "flightNumber"
+          "flightNumber",
+          "originName",
+          "destinationName"
         ],
         "type": "object",
         "properties": {
@@ -6250,6 +6255,18 @@
           },
           "flightNumber": {
             "type": "string"
+          },
+          "originName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "destinationName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false
@@ -7612,6 +7629,146 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 5
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlightFare": {
+        "type": "object",
+        "required": [
+          "name",
+          "bags",
+          "refund",
+          "change"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "bags": {
+            "type": "array",
+            "description": "Empty when no baggage is included.",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "pieces",
+                "weightKg"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "checked",
+                    "cabin",
+                    "personal",
+                    "other"
+                  ]
+                },
+                "pieces": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "weightKg": {
+                  "type": [
+                    "null",
+                    "number"
+                  ],
+                  "format": "double"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "refund": {
+            "$ref": "#/components/schemas/FareRule"
+          },
+          "change": {
+            "$ref": "#/components/schemas/FareRule"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FareRule": {
+        "type": "object",
+        "required": [
+          "allowed",
+          "isFree",
+          "fee"
+        ],
+        "properties": {
+          "allowed": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when the airline's rules are not known."
+          },
+          "isFree": {
+            "type": "boolean"
+          },
+          "fee": {
+            "description": "The most it can cost. Null when it is not allowed, free or not known.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "amount",
+                  "currency"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlightDetails": {
+        "type": "object",
+        "required": [
+          "carrierName",
+          "carrierCode",
+          "ways",
+          "fare"
+        ],
+        "properties": {
+          "carrierName": {
+            "type": "string"
+          },
+          "carrierCode": {
+            "type": "string"
+          },
+          "ways": {
+            "type": "array",
+            "description": "The way there, and the way back when there is one, with every flight in each.",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/FlightSegmentHttpResponse"
+              }
+            }
+          },
+          "fare": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FlightFare"
+              }
+            ]
           }
         },
         "additionalProperties": false

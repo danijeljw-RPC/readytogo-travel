@@ -4,6 +4,7 @@ import { type AppEnv, type Ctx, limited } from "../lib/api.ts";
 import { Problem } from "../lib/problem.ts";
 import { localDetail, type Words, wordsFor, wordsIn } from "../lib/words.ts";
 import { describe } from "../search/facts.ts";
+import type { FlightSegment } from "../search/flights.ts";
 import { findOffer } from "../search/offers.ts";
 import { type Checkout, isDropped, lastPayment } from "./checkout.ts";
 import { paymentFormEnvironment } from "./payment.ts";
@@ -88,6 +89,34 @@ const unknownPayment = (c: Ctx) => {
   return message(c, words, t`We can't find this payment`, t`Check the link, or go back to the app and start again.`, 404);
 };
 
+const minutesBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 60_000);
+
+/** Each way by itself: how long it takes, then every flight and the wait between them. */
+function flightWays(words: Words, ways: readonly (readonly FlightSegment[])[]) {
+  const { t, date } = words;
+  const lasting = (minutes: number) => t`${Math.trunc(minutes / 60)}h ${minutes % 60}m`;
+  return ways.map((way, index) => {
+    let day = way[0]!.departure.slice(0, 10);
+    // Says the day again only when it has changed since the line above.
+    const stop = (moment: string, code: string, name: string | null | undefined) => {
+      const isNewDay = moment.slice(0, 10) !== day;
+      day = moment.slice(0, 10);
+      return html`<p class="stop"><time datetime="${moment}">${moment.slice(11, 16)}</time><span>${name ? html`<bdi>${name} (${code})</bdi>` : code}${
+        isNewDay ? html`<small>${date(moment)}</small>` : ""}</span></p>`;
+    };
+    const [first, last] = [way[0]!, way.at(-1)!];
+    return html`<div class="way">
+    <h2>${ways.length !== 2 ? t`Flight` : index === 0 ? t`Outbound flight` : t`Return flight`}</h2>
+    <p>${date(first.departure)}<br>${t`Total travel time ${lasting(minutesBetween(first.departure, last.arrival))}`}</p>
+    <ol>${way.map((segment, position) => html`${position === 0 ? ""
+      : html`<li class="layover">${t`${lasting(minutesBetween(way[position - 1]!.arrival, segment.departure))} layover`}</li>`}
+    <li>${stop(segment.departure, segment.origin, segment.originName)}
+      <p class="hop"><bdi>${segment.marketingCarrier}${segment.flightNumber}</bdi> · ${lasting(minutesBetween(segment.departure, segment.arrival))}</p>
+      ${stop(segment.arrival, segment.destination, segment.destinationName)}</li>`)}</ol>
+  </div>`;
+  });
+}
+
 async function show(c: Ctx) {
   const { db, now, payments, suppliers } = c.get("services");
   const prebook = await findPrebookByToken(db, c.req.param("token")!);
@@ -111,8 +140,9 @@ async function show(c: Ctx) {
   const secret = details.paymentSecret;
   const summary = html`<section aria-labelledby="summary">
   <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>
-  ${chosen.lines.length === 0 ? html`<p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>` : html`<p class="chosen">${chosen.title}</p>
-  <dl>${chosen.lines.map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>`}
+  ${chosen.lines.length === 0 ? html`<p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>` : html`<p class="chosen">${offer?.facts?.product === "Flight" ? offer.facts.carrier : chosen.title}</p>
+  ${offer?.facts?.product === "Flight" ? flightWays(words, offer.facts.ways) : ""}
+  <dl>${chosen.lines.filter(({ kind }) => offer?.facts?.product !== "Flight" || kind !== "time").map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>`}
   <div class="total"><span>${secret === null ? t`Total` : t`Total to pay now`}</span><strong>${total}</strong></div>
 </section>`;
   const unpaid = c.req.query("unpaid") === undefined ? ""

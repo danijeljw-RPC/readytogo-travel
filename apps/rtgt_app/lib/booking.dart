@@ -69,7 +69,8 @@ class Segment {
   Segment.fromJson(Json json)
       : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
         departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
-        leavesAt = DateTime.parse(json['departure'] as String), landsAt = DateTime.parse(json['arrival'] as String);
+        leavesAt = DateTime.parse(json['departure'] as String), landsAt = DateTime.parse(json['arrival'] as String),
+        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?;
 
   /// The clock at the airport, whatever the device's own time zone.
   static DateTime _wall(String time) => DateTime.parse(time.substring(0, 19));
@@ -83,13 +84,75 @@ class Segment {
   /// The same moments, comparable between time zones.
   final DateTime leavesAt;
   final DateTime landsAt;
+
+  /// The airports' names, when the supplier gives them.
+  final String? originName;
+  final String? destinationName;
+
+  Duration get length => landsAt.difference(leavesAt);
+}
+
+enum BagKind { checked, cabin, personal, other }
+
+class Bag {
+  Bag.fromJson(Json json) : kind = BagKind.values.byName(json['kind'] as String), pieces = json['pieces'] as int, weight = _number(json['weightKg']);
+
+  final BagKind kind;
+  final int pieces;
+
+  /// In kilograms.
+  final double? weight;
+}
+
+/// Whether a fare can be refunded or changed, and the most that costs. Nulls are what the supplier does not say.
+class FareRule {
+  FareRule.fromJson(Json json)
+      : isAllowed = json['allowed'] as bool?, isFree = json['isFree'] as bool,
+        fee = json['fee'] == null ? null : Money((json['fee'] as Json)['currency'] as String, _number((json['fee'] as Json)['amount'])!);
+
+  final bool? isAllowed;
+  final bool isFree;
+  final Money? fee;
+}
+
+class Fare {
+  Fare.fromJson(Json json)
+      : name = json['name'] as String, bags = [for (final bag in json['bags'] as List) Bag.fromJson(bag as Json)],
+        refund = FareRule.fromJson(json['refund'] as Json), change = FareRule.fromJson(json['change'] as Json);
+
+  final String name;
+  final List<Bag> bags;
+  final FareRule refund;
+  final FareRule change;
+}
+
+/// Every flight there and back, and what the fare includes.
+class FlightDetails {
+  const FlightDetails({required this.carrier, required this.carrierCode, required this.legs, required this.fare});
+  FlightDetails.fromJson(Json json)
+      : carrier = json['carrierName'] as String, carrierCode = json['carrierCode'] as String,
+        legs = [for (final way in json['ways'] as List) [for (final segment in way as List) Segment.fromJson(segment as Json)]],
+        fare = json['fare'] == null ? null : Fare.fromJson(json['fare'] as Json);
+
+  final String carrier;
+
+  /// Its IATA code, such as "QF".
+  final String carrierCode;
+
+  /// The way there, and the way back when there is one.
+  final List<List<Segment>> legs;
+  final Fare? fare;
+
+  /// From the first take-off to the last landing.
+  static Duration lengthOf(List<Segment> leg) => leg.last.landsAt.difference(leg.first.leavesAt);
 }
 
 class FlightOffer {
   FlightOffer.fromJson(Json json)
-      : id = json['offerId'] as String, carrier = json['carrierName'] as String? ?? json['marketingCarrier'] as String, carrierCode = json['marketingCarrier'] as String, fare = json['fareName'] as String,
-        baggage = json['baggageSummary'] as String, price = _priceOf(json), stops = json['stops'] as int, isRefundable = json['refundable'] as bool?,
-        legs = _legsOf(json);
+      : id = json['offerId'] as String, price = _priceOf(json), stops = json['stops'] as int, fare = Fare.fromJson(json['fare'] as Json),
+        flight = FlightDetails(
+          carrier: json['carrierName'] as String? ?? json['marketingCarrier'] as String, carrierCode: json['marketingCarrier'] as String,
+          legs: _legsOf(json), fare: Fare.fromJson(json['fare'] as Json));
 
   static List<List<Segment>> _legsOf(Json json) {
     final segments = [for (final segment in json['segments'] as List) Segment.fromJson(segment as Json)].iterator;
@@ -100,30 +163,20 @@ class FlightOffer {
   }
 
   final String id;
-  final String carrier;
-
-  /// Its IATA code, such as "QF".
-  final String carrierCode;
-  final String fare;
-  final String baggage;
   final Money price;
   final int stops;
-  final bool? isRefundable;
+  final Fare fare;
+  final FlightDetails flight;
 
-  /// The way there, and the way back when there is one.
-  final List<List<Segment>> legs;
-
-  /// From the first take-off to the last landing.
-  static Duration lengthOf(List<Segment> leg) => leg.last.landsAt.difference(leg.first.leavesAt);
-  Duration get travelTime => legs.fold(Duration.zero, (sum, leg) => sum + lengthOf(leg));
-
-  /// Suppliers list bags in English, such as "Includes 1 x checked bag (23 kg)".
-  bool get hasCheckedBag => RegExp(r'\b[1-9]\d* x [^,]*\bchecked\b').hasMatch(baggage);
+  String get carrier => flight.carrier;
+  List<List<Segment>> get legs => flight.legs;
+  Duration get travelTime => legs.fold(Duration.zero, (sum, leg) => sum + FlightDetails.lengthOf(leg));
+  bool get hasCheckedBag => fare.bags.any((bag) => bag.kind == BagKind.checked);
 }
 
 /// What the customer picked from the results, and who it was priced for.
 class Choice {
-  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0});
+  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight});
 
   final String offerId;
   final bool isFlight;
@@ -132,6 +185,9 @@ class Choice {
   final int adults;
   final int children;
   final int infants;
+
+  /// Null for a stay.
+  final FlightDetails? flight;
 
   int get people => adults + children + infants;
 }
@@ -191,6 +247,7 @@ class Booking {
   String? get title => _shown['title'] as String?;
   List<({String kind, String label, List<String> values})> get lines =>
       [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
+  late final FlightDetails? flight = _shown['flight'] == null ? null : FlightDetails.fromJson(_shown['flight'] as Json);
   String get detail => _chosen['productDetail'] as String;
   Money get total => Money(revision['currency'] as String, _number(revision['total'])!);
 }

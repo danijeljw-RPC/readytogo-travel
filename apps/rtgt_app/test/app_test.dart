@@ -14,6 +14,7 @@ import 'package:rtgt_app/airline_logos.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/fields.dart';
+import 'package:rtgt_app/flight_view.dart';
 import 'package:rtgt_app/files.dart';
 import 'package:rtgt_app/language.dart';
 import 'package:rtgt_app/licences.dart';
@@ -543,9 +544,9 @@ void main() {
 
     testWidgets('sorts and filters flights', (tester) async {
       final api = signedIn()..flights = [
-        FakeApi.flight(id: 'a', carrier: 'Late', price: 300, leaves: '18:00', isRefundable: true, bags: 'Includes 1 x cabin bag (7 kg)'),
+        FakeApi.flight(id: 'a', carrier: 'Late', price: 300, leaves: '18:00', isRefundable: true, bags: [FakeApi.bag('cabin', weight: 7)]),
         FakeApi.flight(id: 'b', carrier: 'Slow', price: 100, isDirect: false),
-        FakeApi.flight(id: 'c', carrier: 'Noon', price: 200, leaves: '12:00', bags: 'No baggage included', isRefundable: null),
+        FakeApi.flight(id: 'c', carrier: 'Noon', price: 200, leaves: '12:00', bags: const [], isRefundable: null),
         FakeApi.flight(id: 'd', carrier: 'Early', price: 400),
       ];
       await open(tester, api, at: '/trips/a/flights', size: desktop);
@@ -566,7 +567,9 @@ void main() {
       expect(order(), ['Slow', 'Noon', 'Late', 'Early']);
       expect(find.widgetWithText(Tag, '1 cabin bag (7 kg)'), findsOneWidget);
       expect(find.widgetWithText(Tag, 'No baggage included'), findsOneWidget);
-      expect(find.widgetWithText(Tag, 'Refundable, fees may apply'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Refundable, the airline sets any fee'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Refund rules set by the airline'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Changes allowed, fee up to AUD 95.00'), findsNWidgets(4));
       await choose(DropdownButtonFormField<FlightSort>, 'Shortest trip');
       expect(order(), ['Early', 'Late', 'Slow', 'Noon']);
       await choose(DropdownButtonFormField<FlightSort>, 'Earliest departure');
@@ -711,11 +714,45 @@ void main() {
     testWidgets('shows a flight as the airline has it now, for the price that was accepted', (tester) async {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight', itinerary: {
         'title': 'Duffel Airways, SYD – HBA', 'lines': [{'kind': 'time', 'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 11:05 to 12:55', 'ZZ12']}],
+        'flight': FakeApi.details(leaves: '11:05'),
       }));
       await open(tester, api, at: '/bookings/b1');
-      expect(find.textContaining('11:05 to 12:55'), findsOneWidget);
-      expect(find.textContaining('09:05 to 10:55'), findsNothing);
+      expect(find.text('11:05'), findsOneWidget);
+      expect(find.text('09:05'), findsNothing);
       expect(find.text('AUD 450.50'), findsOneWidget);
+    });
+
+    testWidgets('shows every flight, wait, bag and condition before paying and after', (tester) async {
+      Future<void> isInFull(String stopover) async {
+        for (final text in ['Duffel Airways', 'Basic', 'Outbound', 'Return', 'Total travel time 11h 15m · 1 stop', 'Total travel time 1h 50m · Direct',
+          '$stopover layover', 'Baggage', '1 checked bag', '2 cabin bags', 'Conditions', 'Non-refundable', 'Changes allowed, fee up to AUD 95.00']) {
+          expect(find.text(text), findsOneWidget, reason: text);
+        }
+        expect(find.byType(AirlineLogo), findsOneWidget);
+      }
+
+      final api = signedIn()..flights = [FakeApi.flight(carrier: 'Duffel Airways', isDirect: false)]..bookings.add(FakeApi.booking(id: 'b9', status: 'Completed', product: 'Flight'));
+      await open(tester, api, at: '/bookings/b9');
+      for (final text in ['Sydney Airport (SYD)', 'Melbourne Airport (MEL)', 'Hobart Airport (HBA)']) {
+        expect(find.text(text), findsNWidgets(2), reason: text);
+      }
+      expect(find.text('ZZ12 · 1h 15m'), findsOneWidget);
+      // The day is said again only when it changes.
+      expect(find.text('Sun 10 Jan 2027'), findsOneWidget);
+      expect(find.text('Total travel time 22h 10m · 1 stop'), findsOneWidget);
+      expect(find.text('8h 30m layover'), findsOneWidget);
+      expect(find.text('Sam Taylor'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      expect(find.text('Who is travelling?'), findsOneWidget);
+      expect(find.text('Total'), findsOneWidget);
+      expect(find.text('AUD 210.00'), findsOneWidget);
+      await isInFull('8h 30m');
     });
 
     testWidgets('waits for the booking to be confirmed', (tester) async {
@@ -1014,9 +1051,9 @@ void main() {
       for (final language in Language.values) {
         final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': dayOf(DateTime.now().add(const Duration(days: 20))), 'endDate': dayOf(DateTime.now().add(const Duration(days: 23))), 'status': 'Planning'};
         for (final (path, isSignedIn) in [('/sign-in', false), ('/register', false), ('/reset-password', false), ('/trips', true), ('/trips/a', true),
-          ('/travellers', true), ('/account', true), ('/trips/a/stays', true), ('/trips/a/flights', true), ('/bookings/b1', true), ('/help', true), ('/help/new', true),
+          ('/travellers', true), ('/account', true), ('/trips/a/stays', true), ('/trips/a/flights', true), ('/bookings/b1', true), ('/bookings/b2', true), ('/help', true), ('/help/new', true),
           ('/help/h1', true)]) {
-          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.add(FakeApi.booking(status: 'Completed'))..tickets.add(ticket), at: path, language: language, size: const Size(320, 640));
+          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.addAll([FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight')])..tickets.add(ticket), at: path, language: language, size: const Size(320, 640));
           expect(tester.takeException(), isNull, reason: '$language $path');
           if (path == '/trips/a/flights') {
             for (final (index, city) in ['Sydney (SYD)', 'Hobart (HBA)'].indexed) {
@@ -1028,6 +1065,12 @@ void main() {
             await tester.pumpAndSettle();
             expect(find.textContaining('9:05'), findsOneWidget, reason: '$language');
             expect(tester.takeException(), isNull, reason: '$language flight results');
+            await tester.ensureVisible(find.byType(SunButton).at(1));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byType(SunButton).at(1));
+            await tester.pumpAndSettle();
+            expect(find.byType(FlightView), findsOneWidget, reason: '$language');
+            expect(tester.takeException(), isNull, reason: '$language flight checkout');
           }
           if (path == '/trips/a/stays') {
             // On to the results, and from there to the checkout.

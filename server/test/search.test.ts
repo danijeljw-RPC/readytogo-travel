@@ -179,13 +179,44 @@ describe("search API", () => {
     const { status, body } = await client.send("POST", "/search/flights", { ...flights, cabinClass: "economy" });
     expect(status).toBe(200);
     expect(body.offers.map((offer: any) => [offer.marketingCarrier, offer.price.minimumTotal])).toEqual([["ZZ", 99], ["JQ", 119.36]]);
-    expect(body.offers[0]).toMatchObject({ carrierName: "Duffel Airways", fareName: "Basic", cabinClass: "Economy", stops: 0,
-      baggageSummary: "Includes 1 x checked bag", refundable: false, changeable: true, expiresAt: "2026-12-28T08:30:00.000Z" });
-    expect(body.offers[1]).toMatchObject({ baggageSummary: "Includes 1 x cabin bag", fareName: "Starter" });
+    expect(body.offers[0]).toMatchObject({ carrierName: "Duffel Airways", cabinClass: "Economy", stops: 0, expiresAt: "2026-12-28T08:30:00.000Z",
+      fare: { name: "Basic", bags: [{ kind: "checked", pieces: 1, weightKg: null }], refund: { allowed: false, isFree: false, fee: null }, change: { allowed: true, isFree: false, fee: null } } });
+    expect(body.offers[1]).toMatchObject({ fare: {
+      name: "Starter", bags: [{ kind: "cabin", pieces: 1, weightKg: null }], refund: { allowed: false }, change: { allowed: true, isFree: false, fee: { amount: 102.14, currency: "AUD" } } } });
     expect(body.offers[1].segments[0]).toMatchObject({ departure: "2027-02-11T21:45:00+11:00", flightNumber: "613" });
     expect(JSON.stringify(body)).not.toMatch(/supplier-flight-offer|off_example/);
     expect((await findOffer(database.db, body.offers[1].offerId))!.productDetail)
-      .toBe("JQ613 SYD to AVV, 11 Feb 2027 21:45. Starter fare. Includes 1 x cabin bag. Non-refundable. Changes allowed, fees may apply.");
+      .toBe("JQ613 SYD to AVV, 11 Feb 2027 21:45. Starter fare. Includes 1 x cabin bag. Non-refundable. Changes allowed, fee up to AUD 102.14.");
+  });
+
+  it("reads each bag, and the fees that apply before departure", async () => {
+    const { client, supplier } = setup({ liteApi: true, duffel: true });
+    const reply = JSON.parse(recording("flight-rates"));
+    const offer = reply.data[0].journeys[0].cheapestOffer;
+    const bag = (bagType: string | null, description: string, pieces: number | null, weightKg: number | null) => ({ bagType, description, pieces, weightKg });
+    offer.baggage.included = [bag("personal", "Handbag", 1, null), bag("cabin", "1 Cabin Bag", 1, 8), bag("checked", "1 Checked Bag", 1, 23), bag("checked", "1 Checked Bag", 1, 23),
+      bag("checked", "Extra Bag For Pc", 1, 32), bag("checked", "2 Pieces Per", 2, null), bag("checked", "Checked bag 20.5kg", null, null), bag(null, "Golf clubs", 1, null)];
+    const fee = (amount: number, applicability: string) => ({ pricing: { display: { amount, currency: "AUD" }, converted: true }, applicability });
+    offer.terms = { refundable: true, changeable: true, refundFee: fee(856.04, "anytime"), changeFee: fee(90, "afterDeparture") };
+    supplier.reply("POST /v3.0/flights/rates", reply);
+    const conditions = { refund_before_departure: { allowed: true, penalty_amount: "250", penalty_currency: "USD" }, change_before_departure: { allowed: true, penalty_amount: "0.00", penalty_currency: "AUD" } };
+    supplier.reply("POST /air/offer_requests", { data: { offers: [{ ...duffelOffer, conditions }] } });
+    const { body } = await client.send("POST", "/search/flights", flights);
+    const fareFrom = (carrier: string) => body.offers.find((found: any) => found.marketingCarrier === carrier).fare;
+    expect(fareFrom("JQ")).toMatchObject({
+      bags: [
+        { kind: "checked", pieces: 1, weightKg: 23 }, { kind: "checked", pieces: 1, weightKg: 32 }, { kind: "checked", pieces: 2, weightKg: null }, { kind: "checked", pieces: 1, weightKg: 20.5 },
+        { kind: "cabin", pieces: 1, weightKg: 8 }, { kind: "personal", pieces: 1, weightKg: null }, { kind: "other", pieces: 1, weightKg: null }],
+      refund: { allowed: true, isFree: false, fee: { amount: 856.04, currency: "AUD" } }, change: { allowed: true, isFree: false, fee: null },
+    });
+    expect(fareFrom("ZZ")).toMatchObject({ refund: { allowed: true, isFree: false, fee: { amount: 250, currency: "USD" } }, change: { allowed: true, isFree: true, fee: null } });
+
+    // Not turning up has a fee of its own, which says nothing about cancelling or changing in time.
+    offer.terms = { refundable: true, changeable: true, refundFee: fee(0, "noShow"), changeFee: fee(75, "beforeDeparture") };
+    supplier.reply("POST /v3.0/flights/rates", reply);
+    const again = await client.send("POST", "/search/flights", flights);
+    expect(again.body.offers.find((found: any) => found.marketingCarrier === "JQ").fare).toMatchObject({
+      refund: { allowed: true, isFree: false, fee: null }, change: { allowed: true, isFree: false, fee: { amount: 75, currency: "AUD" } } });
   });
 
   it("leaves Duffel out of search until it is turned on, because its flights take no payment", async () => {
