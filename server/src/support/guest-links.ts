@@ -1,4 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
+import type { DataKeys } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 
@@ -54,20 +55,22 @@ export const revokeGuestLink = (db: Db, now: Date, ticketId: string, actor: stri
 /**
  * The token for one acknowledgement email. It is derived from a secret, so a repeated delivery
  * carries the same link and an email that did arrive keeps working. Returns null when staff have
- * since revoked or replaced the link, in which case the email must not go out.
+ * since revoked or replaced the link, in which case the email must not go out. While the secret is being
+ * changed, a link made with the previous one is sent again as it was.
  */
 export const guestLinkFor = (
-  db: Db, now: Date, secret: string, ticketId: string, outboxItemId: string,
+  db: Db, now: Date, keys: DataKeys, ticketId: string, outboxItemId: string,
 ): Promise<string | null> => db.transaction(async (tx) => {
   await lockTicket(tx, ticketId);
   const current = await tx.one<{ token_hash: string; issued_for_outbox_item_id: string | null }>(
     "select token_hash, issued_for_outbox_item_id from support.support_guest_access_tokens where ticket_id = $1 and revoked_at is null", [ticketId]);
   if (current?.issued_for_outbox_item_id !== outboxItemId) return null;
-  const token = createHmac("sha256", secret).update(`guest-link:${ticketId}:${outboxItemId}`).digest("base64url");
-  if (current.token_hash === hash(token)) return token;
-  await insertLink(tx, now, ticketId, token, await revokeCurrent(tx, now, ticketId), outboxItemId);
+  const [token, earlier] = keys.map((key) => key && createHmac("sha256", key).update(`guest-link:${ticketId}:${outboxItemId}`).digest("base64url"));
+  if (current.token_hash === hash(token!)) return token!;
+  if (earlier && current.token_hash === hash(earlier)) return earlier;
+  await insertLink(tx, now, ticketId, token!, await revokeCurrent(tx, now, ticketId), outboxItemId);
   await audit(tx, now, ticketId, "GuestLinkRotated", "Guest link rotated for notification delivery.");
-  return token;
+  return token!;
 });
 
 /** Returns the ticket a link opens. Every attempt, good or bad, is audited once. */

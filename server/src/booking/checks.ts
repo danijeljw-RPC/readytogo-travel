@@ -19,7 +19,7 @@ const hour = 60 * 60_000;
 const day = 24 * hour;
 
 interface Work {
-  id: string; component_booking_id: string; attempts: number; consecutive_failures: number; source: string; correlation_id: string;
+  id: string; component_booking_id: string; attempts: number; consecutive_failures: number; source: string; correlation_id: string; created_at: Date;
 }
 type Outcome = "Succeeded" | "IgnoredStale" | "Retrying" | "Failed";
 interface Previous { id: string; canonical_snapshot_json: string; metadata_json: string; effective_at: Date | null }
@@ -92,7 +92,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
     const now = services.now();
     if (isStale(state, component, previous?.effective_at ?? null)) {
-      return finish(tx, "IgnoredStale", "supplier_state_stale", nextCheck(component, now));
+      return finish(tx, "IgnoredStale", "supplier_state_stale", nextCheck(component, work.created_at, now));
     }
 
     const snapshot = canonicalSnapshot(state);
@@ -143,7 +143,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout!, componentId, tripOf(state));
     if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
-    await finish(tx, "Succeeded", null, nextCheck(component, now));
+    await finish(tx, "Succeeded", null, nextCheck(component, work.created_at, now));
   });
 }
 
@@ -162,8 +162,19 @@ function nextDeparture(state: RetrievedState, now: Date): string | null {
   return departures.filter((departure) => departure > now.toISOString()).sort()[0] ?? null;
 }
 
+const minute = 60_000;
+/** How soon to ask again about a paid booking the supplier has not confirmed: often at first, then less so. */
+const pendingInterval = (waited: number): number => waited < hour ? 5 * minute : waited < day ? 30 * minute : 6 * hour;
+
+/** A paid booking is watched closely until it is confirmed or its flights have left. After that it follows the usual schedule. */
+function nextCheck(component: Component, askedSince: Date, now: Date): Date | null {
+  const usual = usualCheck(component, now);
+  if (!usual || component.status !== "BookingPending") return usual;
+  return new Date(Math.min(usual.getTime(), now.getTime() + pendingInterval(now.getTime() - askedSince.getTime())));
+}
+
 /** Hotels are checked daily. Flights are too, then hourly in the last day before departure. */
-function nextCheck(component: Component, now: Date): Date | null {
+function usualCheck(component: Component, now: Date): Date | null {
   if (isOver(component)) return null;
   const tomorrow = now.getTime() + day;
   if (component.product === "Hotel") return new Date(tomorrow);

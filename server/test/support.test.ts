@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DataKeys } from "../src/lib/api.ts";
 import type { SendResult } from "../src/lib/queue.ts";
 import { deliverSupportMessages, type SupportMessage } from "../src/support/notifications.ts";
 import { closeTicket, lockOldTickets, reply } from "../src/support/tickets.ts";
@@ -12,10 +13,11 @@ describe("support", () => {
   let now: Date;
   let outbox: SupportMessage[];
   let sendResult: SendResult | Error;
+  let linkKeys: DataKeys;
   const services = () => ({
     db: database.db, now: () => now,
     support: {
-      linkKey: "test-only-link-key",
+      linkKeys,
       send: async (message: SupportMessage) => {
         outbox.push(message);
         if (sendResult instanceof Error) throw sendResult;
@@ -26,6 +28,7 @@ describe("support", () => {
   beforeEach(async () => {
     now = new Date("2026-12-28T08:00:00Z");
     outbox = [];
+    linkKeys = ["test-only-link-key"];
     sendResult = { sent: true, reference: "sent-1" };
     await database.db.run("truncate support.support_tickets, support.support_audit_events cascade");
   });
@@ -447,7 +450,7 @@ describe("support", () => {
 
     it("waits, untouched, until there is a sender", async () => {
       await create();
-      await deliverSupportMessages({ ...services(), support: { linkKey: "k", send: null } });
+      await deliverSupportMessages({ ...services(), support: { linkKeys: ["k"] as const, send: null } });
       expect(await queue()).toMatchObject([{ status: "Pending", attempts: 0 }]);
     });
 
@@ -464,6 +467,32 @@ describe("support", () => {
       expect(outbox).toHaveLength(3);
       expect(new Set(outbox.map((message) => `${message.dedupeKey} ${message.payload.guestToken}`)).size).toBe(1);
       expect((await openLink(outbox[0]!.payload.guestToken!)).status).toBe(200);
+    });
+
+    it.each([[["new", "test-only-link-key"], true], [["new"], false]] as const)(
+      "repeats a delivery after the key changed to %j (same link: %s)", async (changed, isSame) => {
+        sendResult = new Error("lost reply");
+        await create();
+        await deliver();
+        linkKeys = changed;
+        now = new Date(now.getTime() + 2 * 60_000);
+        sendResult = { sent: true, reference: "sent-2" };
+        await deliver();
+        const [first, second] = outbox.map((message) => message.payload.guestToken!);
+        expect(first === second).toBe(isSame);
+        expect((await openLink(first!)).status === 200).toBe(isSame);
+        expect((await openLink(second!)).status).toBe(200);
+      });
+
+    it("makes new links with the new key while it is being changed", async () => {
+      linkKeys = ["new", "test-only-link-key"];
+      await create();
+      await deliver();
+      linkKeys = ["new"];
+      await database.db.run("update support.support_notification_outbox set status = 'Pending'");
+      await deliver();
+      expect(outbox).toHaveLength(2);
+      expect(outbox[0]!.payload.guestToken).toBe(outbox[1]!.payload.guestToken);
     });
 
     it("gives up after eight attempts, or at once when trying again cannot help", async () => {

@@ -110,6 +110,12 @@ class FakeApi {
     };
   }
 
+  Map<String, Object?>? hotel;
+  static Map<String, Object?> hotelDetails({String? phone = '+61 3 9000 0000', String? until, List<String> notes = const ['A deposit of AUD 1 is taken on arrival.'], int facilities = 7}) => {
+        'name': 'Harbour Hotel', 'address': '1 Quay Street, Hobart 7000, Australia', 'phone': phone, 'email': null, 'checkInFrom': '14:00', 'checkInUntil': until, 'checkOutBy': '10:00',
+        'overview': ['By the water.'], 'notes': notes, 'facilities': [for (var i = 1; i <= facilities; i++) 'Facility $i'],
+      };
+
   late final http.Client client = MockClient((request) async {
     if (isOffline) throw http.ClientException('offline');
     final call = '${request.method} ${request.url.path.substring('/api/'.length)}';
@@ -217,6 +223,8 @@ class FakeApi {
         return (200, bookings.last);
       case ['POST v1', 'checkouts', _, 'payment-session']:
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
+      case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:
+        return hotel == null ? refused(404, 'hotel_details_not_found') : (200, hotel);
       case ['GET v1', 'checkouts', _, 'components', _, 'cancellation-quote']:
         return (200, quote);
       case ['POST v1', 'checkouts', _, 'components', _, 'cancellation']:

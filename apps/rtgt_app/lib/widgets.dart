@@ -592,34 +592,46 @@ String ownDirection(BuildContext context, String text) => Directionality.of(cont
 
 /// A label above what it describes.
 class Fact extends StatelessWidget {
-  const Fact(this.label, this.values, {super.key});
+  const Fact(this.label, this.values, {super.key}) : link = null;
+  Fact.link(this.label, String value, Uri this.link, {super.key}) : values = [value];
 
   final String label;
   final List<String> values;
 
+  /// Opened by a tap, such as to call a number.
+  final Uri? link;
+
   @override
-  Widget build(BuildContext context) => MergeSemantics(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: context.font(16, color: Brand.muted)),
-          for (final value in values) Text(ownDirection(context, value), style: context.font(17, weight: 650)),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final style = context.font(17, weight: 650, color: link == null ? Brand.ink : Brand.blue);
+    final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: context.font(16, color: Brand.muted)),
+      // A phone number reads from the left in every language.
+      for (final value in values) Text(link == null ? ownDirection(context, value) : asWritten(context, value), style: style),
+    ]);
+    return MergeSemantics(
+      child: link == null ? words : Semantics(link: true, child: InkWell(onTap: () => context.session.openLink(link!), child: words)),
+    );
+  }
 }
 
-/// Facts side by side in even columns, as many as fit, up to three.
+/// Things side by side in even columns, as many as fit, up to three.
 class FactGrid extends StatelessWidget {
-  const FactGrid(this.facts, {super.key, required this.minimumWidth});
+  const FactGrid(this.facts, {super.key, required this.minimumWidth, this.gap = 14});
 
-  final List<Fact> facts;
+  final List<Widget> facts;
   final double minimumWidth;
+
+  /// Between one row and the next.
+  final double gap;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, size) {
-        const gap = 16.0;
-        final columns = ((size.maxWidth + gap) / (minimumWidth + gap)).floor().clamp(1, 3);
-        return Column(spacing: 14, children: [
+        const between = 16.0;
+        final columns = ((size.maxWidth + between) / (minimumWidth + between)).floor().clamp(1, 3);
+        return Column(spacing: gap, children: [
           for (var start = 0; start < facts.length; start += columns)
-            Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: gap, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: between, children: [
               for (var index = start; index < start + columns; index++) Expanded(child: index < facts.length ? facts[index] : const SizedBox.shrink()),
             ]),
         ]);

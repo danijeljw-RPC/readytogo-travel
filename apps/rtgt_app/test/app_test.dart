@@ -22,6 +22,7 @@ import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
 import 'package:rtgt_app/screens/search.dart';
+import 'package:rtgt_app/screens/trips.dart';
 import 'package:rtgt_app/session.dart';
 import 'package:rtgt_app/theme.dart';
 import 'package:rtgt_app/widgets.dart';
@@ -89,6 +90,20 @@ void main() {
     await signIn(tester);
     expect(find.text('Hobart'), findsOneWidget);
     expect(find.text('Sat 9 Jan 2027'), findsOneWidget);
+  });
+
+  testWidgets('goes back to the trips from the name at the top', (tester) async {
+    for (final size in [phone, desktop]) {
+      for (final path in ['/help/new', '/account', '/trips/a']) {
+        final api = FakeApi(isSignedIn: true);
+        api.trips.add({'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': null, 'endDate': null, 'status': 'Planning'});
+        await open(tester, api, at: path, size: size);
+        await tester.tap(find.text('Ready To Go Travel'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TripsPage), findsOneWidget, reason: path);
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
   });
 
   testWidgets('says why signing in failed', (tester) async {
@@ -792,6 +807,28 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(find.text('Booked'), findsOneWidget);
+    });
+
+    testWidgets('shows where the hotel is, how to reach it and what it offers', (tester) async {
+      final api = signedIn()..hotel = FakeApi.hotelDetails()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      for (final text in ['1 Quay Street, Hobart 7000, Australia', 'From 14:00', 'By 10:00', 'A deposit of AUD 1 is taken on arrival.', 'By the water.', 'Facility 6']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Email'), findsNothing);
+      expect(find.text('Facility 7'), findsNothing);
+      await press(tester, 'Show all 7');
+      expect(find.text('Facility 7'), findsOneWidget);
+      await tester.ensureVisible(find.text('+61 3 9000 0000'));
+      await tester.tap(find.text('+61 3 9000 0000'));
+      expect(links, [Uri.parse('tel:+61390000000')]);
+    });
+
+    testWidgets('shows a booking whose hotel details cannot be read', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Completed')), at: '/bookings/b1');
+      expect(find.text('Booked'), findsOneWidget);
+      expect(find.text('Address'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
     });
 
     testWidgets('says that a booking that was not made cost nothing', (tester) async {

@@ -21,11 +21,14 @@ export type LimitName =
   | "PUBLIC_API" | "SEARCH" | "CHECKOUT" | "WEBHOOK" | "SUPPORT"
   | "SUPPORT_GUEST" | "SUPPORT_GUEST_ADDRESS" | "TICKET_CREATE" | "SIGN_IN" | "EMAIL_CODE";
 
+/** The key in use, then the one before it while it is being changed. */
+export type DataKeys = readonly [current: string, previous?: string];
+
 export interface PaymentSettings {
   /** Where the hosted payment page is served. */
   baseUrl: string;
   /** Encrypts what a waiting payment still needs. */
-  detailsKey: string;
+  dataKeys: DataKeys;
   /**
    * Named places a customer may be sent after paying; "{checkoutId}" is replaced. Clients pick a
    * name, never an address, so the payment page cannot be used to send people elsewhere.
@@ -33,6 +36,8 @@ export interface PaymentSettings {
   returnTargets: Record<string, string>;
   /** Where the same names lead after giving up; "{tripId}" is replaced. */
   cancelTargets?: Record<string, string>;
+  /** Where the name at the top of the payment pages leads: the customer's trips. */
+  homeUrl?: string;
 }
 
 /** A private place for files. Cloudflare's R2 buckets fit it. */
@@ -53,7 +58,7 @@ export interface Services {
   payments: PaymentSettings;
   support: {
     /** Derives the links sent to guests. */
-    linkKey: string;
+    linkKeys: DataKeys;
     /** Null until an email sender is connected. */
     send: SendSupportMessage | null;
   };

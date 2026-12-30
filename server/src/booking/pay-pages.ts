@@ -57,7 +57,11 @@ const contentSecurityPolicy = [
   "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
 ].join("; ");
 
-const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404 | 410 = 200) => c.html(html`<!DOCTYPE html>
+const brand = html`<img src="/pay/assets/brand-mark.svg" alt="">Ready To Go Travel`;
+
+const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404 | 410 = 200) => {
+  const home = c.get("services").payments.homeUrl;
+  return c.html(html`<!DOCTYPE html>
 <html lang="${words.locale}" dir="${words.direction}">
 <head>
 <meta charset="utf-8">
@@ -68,7 +72,7 @@ const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404
 <link rel="stylesheet" href="/pay/assets/pay.css">
 </head>
 <body>
-<header><img src="/pay/assets/brand-mark.svg" alt="">Ready To Go Travel</header>
+<header>${home ? html`<a href="${home}">${brand}</a>` : html`<span>${brand}</span>`}</header>
 ${main}
 <script src="/pay/assets/pay.js"></script>
 </body>
@@ -79,7 +83,8 @@ ${main}
   "x-robots-tag": "noindex",
   "permissions-policy": 'payment=(self "https://js.stripe.com"), camera=(), microphone=(), geolocation=()',
   "content-security-policy": contentSecurityPolicy,
-});
+  });
+};
 
 const message = (c: Ctx, words: Words, title: string, body: string, status: 200 | 404 | 410 = 200) =>
   page(c, words, title, html`<main class="single"><section><h1>${title}</h1><p>${body}</p></section></main>`, status);
@@ -128,7 +133,7 @@ async function show(c: Ctx) {
   const isCurrent = checkout && lastPayment(checkout)?.providerPaymentReference === prebook.paymentReference;
   if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome, lastPayment(checkout)!.isCollected));
 
-  const details = readDetails(payments.detailsKey, prebook);
+  const details = readDetails(payments.dataKeys, prebook);
   if (!isCurrent || isDropped(checkout) || !details || prebook.expiresAt <= now()) {
     return message(c, words, t`This payment has expired`,
       t`The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.`,

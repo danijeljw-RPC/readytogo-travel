@@ -44,7 +44,8 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | Secret | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Signs sessions. Changing it signs everyone out. |
-| `DATA_KEY` | Encrypts held payment details and derives guest support links. Changing it breaks open payments and links. |
+| `DATA_KEY` | Encrypts held payment details and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
+| `PREVIOUS_DATA_KEY` | Optional. Still opens payments and guest links made before `DATA_KEY` changed. Delete it a day after the change. |
 | `LITEAPI_PRIVATE_KEY` | LiteAPI key. Only sandbox keys are accepted. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel token. Only test tokens are accepted. |
 | `DUFFEL_WEBHOOK_SECRET` | Checks Duffel events. Duffel shows it once, when the webhook is created. |

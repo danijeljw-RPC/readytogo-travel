@@ -488,5 +488,47 @@
       }
     }
   },
-  "licences": "Open source licences"
+  "licences": "Open source licences",
+  "address": "Address",
+  "phone": "Phone",
+  "checkIn": "Check-in",
+  "checkOut": "Check-out",
+  "timeFrom": "From {time}",
+  "@timeFrom": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "timeBetween": "{from} to {until}",
+  "@timeBetween": {
+    "placeholders": {
+      "from": {
+        "type": "String"
+      },
+      "until": {
+        "type": "String"
+      }
+    }
+  },
+  "timeBy": "By {time}",
+  "@timeBy": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "goodToKnow": "Good to know",
+  "aboutHotel": "About the hotel",
+  "facilities": "Facilities",
+  "showAll": "Show all {count}",
+  "@showAll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

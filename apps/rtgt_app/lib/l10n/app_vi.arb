@@ -275,5 +275,16 @@
   "childCount": "{count, plural, other{{count} trẻ em}}",
   "infantCount": "{count, plural, other{{count} em bé}}",
   "roomCount": "{count, plural, other{{count} phòng}}",
-  "licences": "Giấy phép nguồn mở"
+  "licences": "Giấy phép nguồn mở",
+  "address": "Địa chỉ",
+  "phone": "Điện thoại",
+  "checkIn": "Nhận phòng",
+  "checkOut": "Trả phòng",
+  "timeFrom": "Từ {time}",
+  "timeBetween": "{from} đến {until}",
+  "timeBy": "Trước {time}",
+  "goodToKnow": "Thông tin cần biết",
+  "aboutHotel": "Về khách sạn",
+  "facilities": "Tiện nghi",
+  "showAll": "Hiện tất cả {count}"
 }

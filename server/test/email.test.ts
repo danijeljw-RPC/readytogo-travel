@@ -139,7 +139,7 @@ describe("messages from the queues", () => {
 
   it("tell a guest about our reply", async () => {
     const mail = mailbox();
-    const services = { ...testServices(database.db), support: { linkKey: "k", send: supportSender(mail.sendEmail, site) } };
+    const services = { ...testServices(database.db), support: { linkKeys: ["k"] as const, send: supportSender(mail.sendEmail, site) } };
     const { body } = await testClient(database.db).send("POST", "/support/tickets",
       { contactName: "Gale", contactEmail: "gale@b.co", category: "General", message: "Hello" });
     await reply(database.db, new Date(), body.id, "Support", "agent-1", "Hi Gale");

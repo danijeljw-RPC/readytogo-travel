@@ -261,6 +261,30 @@ List<Money> totalOf(Iterable<Booking> bookings) {
   return [for (final MapEntry(:key, :value) in sums.entries) Money(key, value)];
 }
 
+/// What a hotel says about itself. Any part may be missing. Times are on a 24-hour clock at the hotel.
+class Hotel {
+  Hotel.fromJson(Json json)
+      : address = json['address'] as String?, phone = json['phone'] as String?, email = json['email'] as String?,
+        checkInFrom = json['checkInFrom'] as String?, checkInUntil = json['checkInUntil'] as String?, checkOutBy = json['checkOutBy'] as String?,
+        overview = _texts(json['overview']), notes = _texts(json['notes']), facilities = _texts(json['facilities']);
+
+  static List<String> _texts(dynamic list) => (list as List).cast<String>();
+
+  final String? address;
+  final String? phone;
+  final String? email;
+  final String? checkInFrom;
+  final String? checkInUntil;
+  final String? checkOutBy;
+  final List<String> overview;
+
+  /// Deposits, fees and rules.
+  final List<String> notes;
+  final List<String> facilities;
+
+  bool get isEmpty => [address, phone, email, checkInFrom, checkOutBy].every((part) => part == null) && overview.isEmpty && notes.isEmpty && facilities.isEmpty;
+}
+
 class CancellationQuote {
   CancellationQuote.fromJson(Json json)
       : canCancel = json['canCancel'] as bool, isEstimate = json['isEstimate'] as bool, refund = _number(json['refundAmount']),
@@ -371,6 +395,7 @@ extension BookingApi on Api {
   }
 
   String _part(Booking booking) => 'v1/checkouts/${booking.id}/components/${booking.componentId}';
+  Future<Hotel> bookedHotel(Booking booking) async => Hotel.fromJson(await get('${_part(booking)}/hotel') as Json);
   Future<CancellationQuote> quoteCancellation(Booking booking) async =>
       CancellationQuote.fromJson(await get('${_part(booking)}/cancellation-quote') as Json);
   Future<Booking> cancelBooking(Booking booking, double? refund) async =>

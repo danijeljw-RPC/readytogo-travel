@@ -2535,6 +2535,101 @@
         ]
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/hotel": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetBookedHotel",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HotelDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/cancellation-quote": {
       "get": {
         "tags": [
@@ -7798,6 +7893,87 @@
                 "$ref": "#/components/schemas/FlightFare"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "HotelDetails": {
+        "type": "object",
+        "required": [
+          "name",
+          "address",
+          "phone",
+          "email",
+          "checkInFrom",
+          "checkInUntil",
+          "checkOutBy",
+          "overview",
+          "notes",
+          "facilities"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkInFrom": {
+            "description": "On a 24-hour clock at the hotel, such as \"14:00\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkInUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkOutBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overview": {
+            "description": "One paragraph to an entry.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "description": "Deposits, fees and rules, one paragraph to an entry.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false

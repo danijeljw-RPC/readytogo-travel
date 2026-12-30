@@ -125,6 +125,41 @@ describe("checking bookings", () => {
     expect(await booking.hoursUntilNext()).toBeCloseTo(hours, 2);
   });
 
+  /** The airline has been paid but has not confirmed. */
+  const bookPending = async (departing?: string) => {
+    const booking = await book();
+    const pending = order(departing ? { departing } : {});
+    booking.reply({ data: { ...pending.data, payment_status: { awaiting_payment: true } } });
+    await database.db.run("update booking.component_bookings set status = 'BookingPending'");
+    await database.db.run("update booking.checkout_sessions set status = 'BookingPending'");
+    return booking;
+  };
+
+  it.each([[0, 5], [59, 5], [60, 30], [23 * 60, 30], [24 * 60, 360]])(
+    "asks again about a flight still pending after %i minutes in %i minutes", async (waited, minutes) => {
+      const booking = await bookPending();
+      booking.app.advance(waited);
+      await booking.check();
+      expect((await booking.component()).status).toBe("BookingPending");
+      expect(await booking.hoursUntilNext()).toBeCloseTo(minutes / 60, 3);
+    });
+
+  it("goes back to the usual checks once a pending flight is confirmed", async () => {
+    const booking = await bookPending();
+    await booking.check();
+    booking.reply(order());
+    booking.app.advance(5);
+    await booking.check();
+    expect((await booking.component()).status).toBe("Confirmed");
+    expect(await booking.hoursUntilNext()).toBe(24);
+  });
+
+  it("stops asking about a pending flight that has left", async () => {
+    const booking = await bookPending("2026-12-28T10:00:00");
+    await booking.check();
+    expect(await booking.work()).toMatchObject({ status: "Completed", due_at: null });
+  });
+
   it("stops once the flight has left, but not before the flight home", async () => {
     const booking = await book();
     const home = { ...duffelOffer.slices[0]!.segments[0]!, departing_at: "2027-01-10T08:00:00" };

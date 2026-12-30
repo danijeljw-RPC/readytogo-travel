@@ -42,7 +42,7 @@ Decision 5 (payments) is replaced by [ADR-0012](ADR-0012-hosted-payment-page-and
 - The staff admin in `src/ReadyToGoTravel.Web` has the support queue, booking lookup, problem cases and legal holds.
 - The customer pages were kept as temporary test screens instead of being retired at once. They go when the Flutter app replaces them.
 - Staff roles must be in the web client's ID token. Keycloak puts realm roles only in the access token by default, so every environment needs the realm-role mapper found in `deploy/local/keycloak/rtgt-realm.json`.
-- The OpenAPI document names every operation and describes its answers, sign-in and required headers, ready for generating the Dart client. CI checks for breaking changes are not built yet.
+- The OpenAPI document names every operation and describes its answers, sign-in and required headers, ready for generating the Dart client. CI fails a pull request that breaks it, unless the change is approved with a label.
 
 ## Context
 

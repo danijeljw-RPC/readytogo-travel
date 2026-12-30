@@ -1,0 +1,45 @@
+name: API
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  api-compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge result, with the branch it goes into as its first parent.
+          fetch-depth: 2
+      - name: Install oasdiff
+        env:
+          VERSION: 1.46.0
+          SHA256: f426537c8798109d096d2b72e63b02bfcc1de03f3b732c215032b872f76b39c9
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/oasdiff.tar.gz" "https://github.com/oasdiff/oasdiff/releases/download/v${VERSION}/oasdiff_${VERSION}_linux_amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/oasdiff.tar.gz" | sha256sum --check
+          mkdir "$RUNNER_TEMP/oasdiff"
+          tar -xzf "$RUNNER_TEMP/oasdiff.tar.gz" -C "$RUNNER_TEMP/oasdiff" oasdiff
+      - name: Look for changes that break clients
+        env:
+          IS_APPROVED: ${{ contains(github.event.pull_request.labels.*.name, 'breaking-api-approved') }}
+        run: |
+          git show HEAD^1:docs/api/openapi.json > "$RUNNER_TEMP/before.json"
+          if "$RUNNER_TEMP/oasdiff/oasdiff" breaking --fail-on ERR --severity-levels .github/api-compatibility.txt "$RUNNER_TEMP/before.json" docs/api/openapi.json; then
+            exit 0
+          fi
+          if [ "$IS_APPROVED" = true ]; then
+            echo "::warning::This breaks the API. It was approved with the breaking-api-approved label."
+            exit 0
+          fi
+          echo "::error::This breaks the API for existing clients. Keep it compatible, or add the breaking-api-approved label."
+          exit 1
