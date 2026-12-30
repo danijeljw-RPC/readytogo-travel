@@ -17,7 +17,7 @@ import { policies, type RecordClass, type Subject } from "../retention/policies.
 import { downloadAttachment } from "../support/attachments.ts";
 import { revokeGuestLink } from "../support/guest-links.ts";
 import { linkParts } from "../support/links.ts";
-import { replaceGuestLink } from "../support/notifications.ts";
+import { replaceGuestLink, undeliveredEmails } from "../support/notifications.ts";
 import { describe } from "../search/facts.ts";
 import type { HotelContent } from "../search/hotel-content.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -324,7 +324,12 @@ const staffTicket = async (c: Ctx) => {
 };
 async function showTicket(c: Ctx, draft = "", shown = ticketNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
   const { id, customerSubject } = await staffTicket(c);
-  const ticket = await ticketResponse(c.get("services").db, id);
+  const { db } = c.get("services");
+  const [ticket, undelivered] = await Promise.all([ticketResponse(db, id), undeliveredEmails(db, id)]);
+  const notDelivered = (messageId: string) => {
+    const reason = undelivered.get(messageId);
+    return reason ? html`<p class="undelivered">Email not delivered: ${words(reason.replace(/^email_/, ""))}</p>` : "";
+  };
   const path = `/staff/support/${id}`;
   return page(c, "Support ticket", html`<p><a href="/staff/support">Support queue</a></p>
 <div class="title"><h1>${words(ticket.category)}</h1>${pills(ticket.status, ...(ticket.lockedAt ? ["Locked"] : []), ...(ticket.isUrgent ? ["Urgent"] : []))}</div>
@@ -338,7 +343,7 @@ ${facts([
   ])}
 ${await bookingOf(c, ticket.bookingReference, customerSubject)}
 <section class="thread"><h2>Messages</h2>
-${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}</article>`)}
+${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}${notDelivered(message.id)}</article>`)}
 </section>
 ${ticket.status === "Closed" ? ticket.lockedAt ? "" : html`<form method="post" action="${path}/lock"><button type="submit">Lock ticket</button></form>` : html`<form class="panel" method="post" action="${path}/reply">
 <label for="body">Reply</label><textarea id="body" name="body" rows="5" maxlength="4000" required>${draft}</textarea>
