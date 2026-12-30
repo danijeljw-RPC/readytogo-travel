@@ -155,7 +155,7 @@ describe("search API", () => {
       const { client, supplier, reply: { status, body } } = await open(undefined, { ...hotels, adults: 2, childAges: [4] });
       expect(status).toBe(200);
       expect(body).toMatchObject({
-        checkIn: "2027-02-11", checkOut: "2027-02-13", adults: 2, children: 1,
+        checkIn: "2027-02-11", checkOut: "2027-02-13", adults: 2, children: 1, roomCount: 1,
         hotel: { name: "Novotel Melbourne South Wharf", phone: "+61 3 9000 0000", starRating: 4, guestRating: 8.7, reviewCount: 6812, photos: ["https://p.example/1.jpg", "https://p.example/2.jpg"] },
         reviews: [{ name: "Ana", date: "2026-12-26", score: 9, headline: null, liked: "Great view", disliked: null }],
       });
@@ -177,6 +177,36 @@ describe("search API", () => {
       expect(body.hotel).toMatchObject({ name: "Novotel Melbourne South Wharf", address: "7 Convention Centre Place", starRating: 4, photos: ["https://static.cupid.travel/hotels/220456803.jpg"] });
       expect(body.rooms.map((item: any) => item.name)).toEqual(["TWIN", "KING", "Attic"]);
       expect(body.reviews).toEqual([]);
+    });
+
+    it("keeps different pairs of rooms apart, and names both", async () => {
+      const pair = (amount: number, id: string, ...rooms: [string | null, string][]) => {
+        const priced = room(null, "", "Room Only", amount, id);
+        return { ...priced, rates: rooms.map(([mappedRoomId, name]) => ({ ...priced.rates[0], mappedRoomId, name })) };
+      };
+      const { reply: { body } } = await open((supplier) => {
+        const rates = JSON.parse(recording("hotel-rates"));
+        rates.data[0].roomTypes = [pair(100, "a", ["7", "KING"], ["7", "KING"]), pair(110, "b", ["7", "KING"], ["9", "SUITE"]), pair(120, "c", ["9", "SUITE"], ["7", "KING"]), pair(130, "d", ["7", "KING"], [null, "Attic"])];
+        supplier.reply("POST /v3.0/hotels/rates", rates);
+        supplier.reply("GET /v3.0/data/hotel", { data: { rooms: [
+          { id: 7, roomName: "King Room", maxOccupancy: 2, bedTypes: [{ quantity: 1, bedType: "King bed" }] }, { id: 9, roomName: "Suite", maxOccupancy: 4, bedTypes: [{ quantity: 2, bedType: "Twin bed" }] }] } });
+      }, { ...hotels, adults: 3, rooms: 2 });
+      expect(body.roomCount).toBe(2);
+      expect(body.rooms.map((item: any) => [item.name, item.sleeps, item.beds, item.offers.map((offer: any) => offer.price.minimumTotal)])).toEqual([
+        ["King Room", 2, ["1 × King bed"], [100]], ["King Room + Suite", null, ["1 × King bed", "2 × Twin bed"], [110]], ["KING + Attic", null, [], [130]]]);
+    });
+
+    it("keeps a dearer rate that can be cancelled for longer", async () => {
+      const until = (time: string, amount: number) => {
+        const priced = room("7", "KING", "Room Only", amount, time);
+        return { ...priced, rates: [{ ...priced.rates[0], cancellationPolicies: { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: time }] } }] };
+      };
+      const { reply: { body } } = await open((supplier) => {
+        const rates = JSON.parse(recording("hotel-rates"));
+        rates.data[0].roomTypes = [until("2027-02-09 00:00:00", 100), until("2027-02-09 23:00:00", 110), until("2027-02-09 23:00:00", 120)];
+        supplier.reply("POST /v3.0/hotels/rates", rates);
+      });
+      expect(body.rooms[0].offers.map((offer: any) => offer.price.minimumTotal)).toEqual([100, 110]);
     });
 
     it("says when the hotel is full, unknown or out of reach", async () => {

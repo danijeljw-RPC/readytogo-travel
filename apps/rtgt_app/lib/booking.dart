@@ -323,7 +323,7 @@ class HotelDetails {
       : hotel = Hotel.fromJson(profile), name = profile['name'] as String, stars = _number(profile['starRating']), score = _number(profile['guestRating']),
         reviewCount = profile['reviewCount'] as int?, photos = Hotel._texts(profile['photos']),
         checkIn = DateTime.parse(json['checkIn'] as String), checkOut = DateTime.parse(json['checkOut'] as String),
-        adults = json['adults'] as int, children = json['children'] as int,
+        adults = json['adults'] as int, children = json['children'] as int, roomCount = json['roomCount'] as int,
         rooms = [for (final room in json['rooms'] as List) HotelRoom.fromJson(room as Json)],
         reviews = [for (final review in json['reviews'] as List) HotelReview.fromJson(review as Json)];
 
@@ -337,6 +337,9 @@ class HotelDetails {
   final DateTime checkOut;
   final int adults;
   final int children;
+
+  /// Every price is for this many rooms together.
+  final int roomCount;
   final List<HotelRoom> rooms;
   final List<HotelReview> reviews;
 }

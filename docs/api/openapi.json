@@ -8226,7 +8226,8 @@
             "description": "Cheapest first."
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "A room, or the different rooms that one price is for."
       },
       "HotelReview": {
         "type": "object",
@@ -8288,6 +8289,7 @@
           "checkOut",
           "adults",
           "children",
+          "roomCount",
           "rooms",
           "reviews"
         ],
@@ -8308,6 +8310,10 @@
           },
           "children": {
             "type": "integer"
+          },
+          "roomCount": {
+            "type": "integer",
+            "description": "Every price is for this many rooms together."
           },
           "rooms": {
             "type": "array",

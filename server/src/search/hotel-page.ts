@@ -13,6 +13,7 @@ const mostRoomPhotos = 10;
 const mostReviews = 10;
 
 export interface HotelReview { name: string | null; date: string | null; score: number | null; headline: string | null; liked: string | null; disliked: string | null }
+/** A room, or the different rooms that one price is for. */
 export interface HotelRoom {
   name: string;
   description: string[];
@@ -30,6 +31,8 @@ export interface HotelPage {
   checkOut: string;
   adults: number;
   children: number;
+  /** Every price is for this many rooms together. */
+  roomCount: number;
   /** Rooms that are free, cheapest first. */
   rooms: HotelRoom[];
   reviews: HotelReview[];
@@ -71,18 +74,20 @@ export async function readHotelPage(
         starRating: number(hotel, "starRating") ?? first?.offer.starRating ?? null, guestRating: number(hotel, "rating") ?? first?.offer.guestRating ?? null,
         reviewCount: number(hotel, "reviewCount"), photos: photos.length > 0 ? photos : [first?.offer.imageUrl ?? []].flat(),
       },
-      checkIn, checkOut, adults: party.adults, children: party.childAges.length,
+      checkIn, checkOut, adults: party.adults, children: party.childAges.length, roomCount: Math.min(party.rooms, party.adults),
       rooms: roomsOf(kept, items(hotel, "rooms")), reviews: reviewsOf(items(reviews, "data")),
     },
   };
 }
 
+const roomKey = ({ roomIds, offer }: RoomRate): string => roomIds.length > 0 ? JSON.stringify(roomIds) : offer.roomName;
+
 /** Hotels sell one room on the same conditions through several channels. Only the cheapest is worth showing. */
 function withoutRepeats(rates: readonly RoomRate[]): RoomRate[] {
   const cheapest = new Map<string, RoomRate>();
   for (const rate of [...rates].sort((a, b) => a.offer.price.minimumTotal - b.offer.price.minimumTotal)) {
-    const { roomName, rateName, refundable, freeCancellationUntil } = rate.offer;
-    const key = JSON.stringify([rate.roomId ?? roomName, rateName.toLowerCase(), refundable, freeCancellationUntil?.slice(0, 10)]);
+    const { rateName, refundable, freeCancellationUntil } = rate.offer;
+    const key = JSON.stringify([roomKey(rate), rateName.toLowerCase(), refundable, freeCancellationUntil]);
     if (!cheapest.has(key)) cheapest.set(key, rate);
   }
   return [...cheapest.values()];
@@ -91,21 +96,25 @@ function withoutRepeats(rates: readonly RoomRate[]): RoomRate[] {
 function roomsOf(rates: readonly RoomRate[], described: readonly Json[]): HotelRoom[] {
   const groups = new Map<string, RoomRate[]>();
   for (const rate of rates) {
-    const key = rate.roomId ?? rate.offer.roomName;
-    groups.set(key, [...(groups.get(key) ?? []), rate]);
+    groups.set(roomKey(rate), [...(groups.get(roomKey(rate)) ?? []), rate]);
   }
-  return [...groups].map(([key, group]) => {
-    const room = described.find((item) => text(item, "id") === key);
-    const size = number(room, "roomSizeSquare");
-    const inFeet = /f(ee)?t/i.test(text(room, "roomSizeUnit") ?? "");
+  return [...groups.values()].map((group) => {
+    const { roomIds, offer } = group[0]!;
+    const rooms = roomIds.flatMap((id) => described.find((item) => text(item, "id") === id) ?? []);
+    // Sizes and facilities say nothing clear about two different rooms.
+    const only = rooms.length === 1 && roomIds.length === 1 ? rooms[0] : undefined;
+    const names = rooms.flatMap((room) => text(room, "roomName") ?? []);
+    const size = number(only, "roomSizeSquare");
+    const inFeet = /f(ee)?t/i.test(text(only, "roomSizeUnit") ?? "");
     return {
-      name: text(room, "roomName") ?? group[0]!.offer.roomName, description: paragraphs(text(room, "description")), photos: photosOf(room, "photos", mostRoomPhotos),
-      beds: items(room, "bedTypes").flatMap((bed) => {
+      name: names.length > 0 && names.length === roomIds.length ? names.join(" + ") : offer.roomName,
+      description: paragraphs(text(only, "description")), photos: rooms.flatMap((room) => photosOf(room, "photos", Math.floor(mostRoomPhotos / rooms.length))),
+      beds: rooms.flatMap((room) => items(room, "bedTypes")).flatMap((bed) => {
         const name = text(bed, "bedType");
         return name ? `${number(bed, "quantity") ?? 1} × ${name}` : [];
       }),
-      squareMetres: size ? Math.round(inFeet ? size * 0.092903 : size) : null, sleeps: number(room, "maxOccupancy") || null,
-      facilities: [...new Set(items(room, "roomAmenities").flatMap((amenity) => text(amenity, "name") ?? []))], offers: group.map(({ offer }) => offer),
+      squareMetres: size ? Math.round(inFeet ? size * 0.092903 : size) : null, sleeps: number(only, "maxOccupancy") || null,
+      facilities: [...new Set(items(only, "roomAmenities").flatMap((amenity) => text(amenity, "name") ?? []))], offers: group.map((rate) => rate.offer),
     };
   });
 }

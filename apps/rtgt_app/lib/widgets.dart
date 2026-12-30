@@ -507,6 +507,8 @@ class FormDialog extends StatelessWidget {
       );
 }
 
+String clockText(BuildContext context, DateTime time) => DateFormat.jm(Localizations.localeOf(context).toLanguageTag()).format(time);
+
 String dateText(BuildContext context, DateTime date) => DateFormat('EEE d MMM y', Localizations.localeOf(context).toLanguageTag()).format(date);
 
 /// Without the year, for a trip that is less than a year away.

@@ -46,7 +46,7 @@ class _Hotel extends StatelessWidget {
       const SizedBox(height: 16),
       if (photos.isNotEmpty) ...[PhotoWall(photos), const SizedBox(height: 28)],
       Heading(texts.rooms, style: context.type.headlineSmall),
-      Text('${tripDates(context, found.checkIn, found.checkOut)} · ${[texts.adultCount(found.adults), if (found.children > 0) texts.childCount(found.children)].join(', ')}',
+      Text('${tripDates(context, found.checkIn, found.checkOut)} · ${[texts.adultCount(found.adults), if (found.children > 0) texts.childCount(found.children), if (found.roomCount > 1) texts.roomCount(found.roomCount)].join(', ')}',
           style: context.font(17, color: Brand.muted)),
       const SizedBox(height: 14),
       if (rooms.isEmpty) Panel(child: SizedBox(width: double.infinity, child: Text(texts.noRooms, style: context.type.titleMedium))),
@@ -115,7 +115,7 @@ class _RateRow extends StatelessWidget {
     final board = boardText(context, offer);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
       if (board != null) Text(board, style: context.font(17, weight: 650)),
-      StayTags(offer),
+      StayTags(offer, withTime: true),
       PriceRow(offer.price, name: '$room, ${board ?? context.texts.breakfastIncluded}', action: context.texts.choose, onChoose: onChoose),
     ]);
   }

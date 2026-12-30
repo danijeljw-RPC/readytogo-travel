@@ -40,8 +40,8 @@ export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSe
   return (await askRates(client, search, context, { placeId, limit: maximumHotels, maxRatesPerHotel: 3 })).map(({ offer, issued }) => ({ offer, issued }));
 }
 
-/** An offer, and the room it is for when the supplier links the two. */
-export interface RoomRate extends IssuedHotel { roomId: string | null }
+/** An offer, and the different rooms it is for. No rooms when the supplier does not link them all. */
+export interface RoomRate extends IssuedHotel { roomIds: string[] }
 
 /** Every rate of one hotel. The search shows only its cheapest few. */
 export const findRoomRates = (client: LiteApiClient, hotelId: string, search: HotelSearch, context: SearchContext): Promise<RoomRate[]> =>
@@ -62,7 +62,8 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
     const expiresAt = wholeSecond(new Date(context.searchedAt.getTime() + life * 1000));
     return items(availability, "roomTypes").flatMap((room) => {
       const found = mapRoom(search, context, hotel, room, expiresAt);
-      return found ? { ...found, roomId: text(items(room, "rates")[0], "mappedRoomId") } : [];
+      const roomIds = items(room, "rates").map((rate) => text(rate, "mappedRoomId"));
+      return found ? { ...found, roomIds: roomIds.includes(null) ? [] : [...new Set(roomIds as string[])].sort() } : [];
     });
   });
 }

@@ -91,9 +91,12 @@ String? boardText(BuildContext context, StayOffer offer) => switch (offer.board.
 
 /// What matters about a stay's conditions, and what is paid on arrival.
 class StayTags extends StatelessWidget {
-  const StayTags(this.offer, {super.key});
+  const StayTags(this.offer, {super.key, this.withTime = false});
 
   final StayOffer offer;
+
+  /// Rates of one room can differ by only the hour.
+  final bool withTime;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +106,7 @@ class StayTags extends StatelessWidget {
         if (offer.hasBreakfast) Tag.good(texts.breakfastIncluded, icon: Icons.free_breakfast_outlined),
         if (!offer.isRefundable) Tag.caution(texts.nonRefundable, icon: Icons.money_off)
         else if (offer.freeUntil case final until?)
-          Tag.good(texts.freeCancellationUntil(dateText(context, until.toLocal())), icon: Icons.event_available)
+          Tag.good(texts.freeCancellationUntil([dateText(context, until.toLocal()), if (withTime) clockText(context, until.toLocal())].join(', ')), icon: Icons.event_available)
         else Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
       ]),
       if (offer.payAtProperty > 0) Text(texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))), style: context.font(16, color: Brand.muted)),

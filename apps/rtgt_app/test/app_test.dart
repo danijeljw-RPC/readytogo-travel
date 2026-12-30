@@ -450,13 +450,13 @@ void main() {
     testWidgets('shows a hotel\'s rooms, pictures and reviews, and books the rate that was picked', (tester) async {
       const photo = 'https://static.cupid.travel/rooms-large-pictures';
       final api = signedIn()..hotelPage = FakeApi.hotelWith(
-        [FakeApi.room([FakeApi.stay(id: 'cheap', hasBreakfast: false), FakeApi.stay(id: 'dear', price: 520, freeUntil: '2027-01-05T00:00:00Z')], photos: ['$photo/1.jpg', '$photo/2.jpg', '$photo/3.jpg']),
+        [FakeApi.room([FakeApi.stay(id: 'cheap', hasBreakfast: false), FakeApi.stay(id: 'dear', price: 520, freeUntil: '2027-01-05T09:30:00')], photos: ['$photo/1.jpg', '$photo/2.jpg', '$photo/3.jpg']),
           FakeApi.room([FakeApi.stay(id: 'suite', price: 900)], name: 'Suite')],
-        photos: [for (var i = 0; i < 6; i++) '$photo/$i.jpg'],
+        photos: [for (var i = 0; i < 6; i++) '$photo/$i.jpg'], adults: 3, roomCount: 2,
         reviews: [{'name': 'Ana', 'date': '2026-12-26', 'score': 9, 'headline': null, 'liked': 'The view', 'disliked': 'The lift'}]);
       await open(tester, api, at: '/trips/a/stays/o1', size: desktop);
       expect(api.asked.last.queryParameters, {'locale': 'en-AU'});
-      for (final text in ['4 stars · Guest score 8.6 · 6812 reviews', '1 × Queen bed · 28 m² · Sleeps 2', 'Room only', 'AUD 520.00', 'Suite', '1 Quay Street, Hobart 7000, Australia', 'The view', 'The lift']) {
+      for (final text in ['Sat 9 Jan 2027 – Tue 12 Jan 2027 · 3 adults, 2 rooms', '4 stars · Guest score 8.6 · 6812 reviews', '1 × Queen bed · 28 m² · Sleeps 2', 'Room only', 'AUD 520.00', 'Free cancellation until Tue 5 Jan 2027, 9:30\u202fam', 'Suite', '1 Quay Street, Hobart 7000, Australia', 'The view', 'The lift']) {
         expect(find.text(text), findsWidgets, reason: text);
       }
       expect(find.text('Sat 26 Dec 2026'), findsNothing);
