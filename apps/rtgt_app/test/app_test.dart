@@ -225,6 +225,13 @@ void main() {
     expect(find.text('Forgot your password?'), findsOneWidget);
   });
 
+  test('drops the first zero of a phone number, except where it belongs to the number', () {
+    String typed(String dialCode, String phone) => Contact.typed(givenName: '', familyName: '', dialCode: dialCode, phone: phone).phone;
+    expect(typed('+61', '0400 000 000'), '400000000');
+    expect(typed('39', '06 1234 5678'), '0612345678');
+    expect(typed('225', '07 12 34 56 78'), '0712345678');
+  });
+
   test('shows small hotel pictures, from our own address only', () {
     final base = Uri.parse('https://app.example.com/');
     expect(pictureAddress(base, 'https://static.cupid.travel/hotels/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));

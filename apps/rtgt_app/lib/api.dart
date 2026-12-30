@@ -97,10 +97,17 @@ String dayOf(DateTime date) =>
 class Contact {
   const Contact({this.givenName = '', this.familyName = '', this.dialCode = '', this.phone = ''});
 
-  /// As typed: spaces, a plus sign and a leading zero are fine.
-  Contact.typed({required String givenName, required String familyName, required String dialCode, required String phone})
-      : givenName = givenName.trim(), familyName = familyName.trim(), dialCode = dialCode.replaceAll(RegExp(r'\D'), ''),
-        phone = phone.replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp('^0'), '');
+  /// As typed: spaces, a plus sign and the zero dialled first at home are fine.
+  factory Contact.typed({required String givenName, required String familyName, required String dialCode, required String phone}) {
+    String digits(String text) => text.replaceAll(RegExp(r'\D'), '');
+    final code = digits(dialCode);
+    return Contact(
+      givenName: givenName.trim(), familyName: familyName.trim(), dialCode: code,
+      phone: _keepsZero.contains(code) ? digits(phone) : digits(phone).replaceFirst(RegExp('^0'), ''));
+  }
+
+  /// Italy, San Marino, Ivory Coast, the Congo and Benin, where the first zero is part of the number from abroad too.
+  static const _keepsZero = {'39', '378', '225', '242', '229'};
 
   Contact.fromJson(Map<String, dynamic>? json)
       : givenName = json?['givenName'] as String? ?? '', familyName = json?['familyName'] as String? ?? '',
