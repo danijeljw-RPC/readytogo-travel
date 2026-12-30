@@ -1,8 +1,10 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { currentRevision } from "../booking/checkout.ts";
+import { bookedHotel } from "../booking/hotel-details.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
+import { logSupplierFailure } from "../booking/suppliers.ts";
 import { findBookings, getBooking, listProblemCases } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { english } from "../lib/words.ts";
@@ -16,6 +18,9 @@ import { revokeGuestLink } from "../support/guest-links.ts";
 import { linkParts } from "../support/links.ts";
 import { replaceGuestLink } from "../support/notifications.ts";
 import { describe } from "../search/facts.ts";
+import type { HotelContent } from "../search/hotel-content.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
@@ -105,25 +110,58 @@ async function payRefundFromForm(c: Ctx) {
   return c.redirect(`/staff/bookings/${id}?done=refund-paid`, 303);
 }
 
+type StaffComponent = StaffBooking["components"][number];
+/** Nuitee's own page for a stay. It asks for a sign-in when there is none. */
+const supplierReference = ({ product, supplier, supplierReference: reference }: StaffComponent) => (reference === null ? code("None yet")
+  : product === "Hotel" && supplier === LITEAPI
+    ? html`<a href="https://connect.nuitee.com/booking/${encodeURIComponent(reference)}/" target="_blank" rel="noopener noreferrer">${code(reference)}</a>` : code(reference));
+
+/** The rest of the page still helps when the supplier does not answer. */
+async function hotelFor(c: Ctx, { product, supplier, supplierReference: reference }: StaffComponent): Promise<HotelContent | "unavailable" | null> {
+  try {
+    return await bookedHotel(c.get("services").suppliers, { product, supplier, reference }, english);
+  } catch (error) {
+    if (!(error instanceof SupplierError)) throw error;
+    logSupplierFailure(error);
+    return "unavailable";
+  }
+}
+const hotelSection = (hotel: HotelContent | "unavailable" | null) => {
+  if (!hotel) return "";
+  if (hotel === "unavailable") return html`<h3>Hotel</h3><p>The supplier did not answer. Reload the page to try again.</p>`;
+  const { address, phone, email, checkInFrom, checkInUntil, checkOutBy, notes, overview, facilities } = hotel;
+  const known = ([
+    ["Address", address], ["Phone", phone && html`<a href="tel:${phone.replace(/[^+\d]/g, "")}">${phone}</a>`], ["Email", email && html`<a href="mailto:${email}">${email}</a>`],
+    ["Check-in", checkInFrom && (checkInUntil ? `${checkInFrom} to ${checkInUntil}` : `From ${checkInFrom}`)], ["Check-out", checkOutBy && `By ${checkOutBy}`],
+  ] as [string, Html | string | null][]).flatMap(([name, value]) => (value ? [[name, value] as [string, Html | string]] : []));
+  const lines = (title: string, texts: string[]) => (texts.length === 0 ? "" : html`<details><summary>${title}</summary>${texts.map((text) => html`<p>${text}</p>`)}</details>`);
+  return html`<h3>Hotel</h3>${known.length === 0 ? "" : facts(known)}
+${notes.map((note) => html`<p>${note}</p>`)}
+${lines("Overview", overview)}
+${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>${facilities.map((name) => html`<li>${name}</li>`)}</ul></details>`}`;
+};
+
 async function showBooking(c: Ctx, shown = bookingNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
+  const hotels = await Promise.all(booking.components.map((component) => hotelFor(c, component)));
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
 <p>Started ${time(booking.createdAt)}. Last changed ${time(booking.updatedAt)}.</p>
 ${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(booking.problemCases, false)}</section>`}
-${booking.components.map((component) => html`<section class="panel">
+${booking.components.map((component, index) => html`<section class="panel">
 <div class="title"><h2>${component.product}</h2>${pill(component.status)}</div>
 <p>${component.detail}</p>
 ${facts([
-    ["Supplier", component.supplier], ["Supplier reference", code(component.supplierReference ?? "None yet")],
+    ["Supplier", component.supplier], ["Supplier reference", supplierReference(component)],
     ["Booking ID", code(component.componentBookingId)],
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),
   ])}
+${hotelSection(hotels[index]!)}
 ${component.refund ? refundForm(booking.checkoutId, component.componentBookingId, component.refund) : ""}
 ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}

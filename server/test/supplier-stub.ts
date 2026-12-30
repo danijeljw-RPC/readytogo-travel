@@ -39,6 +39,7 @@ export class SupplierStub {
     this.reply("POST /v3.0/rates/prebook", recording("hotel-prebook"));
     this.reply("POST /v3.0/rates/book", recording("hotel-booking"));
     this.reply("GET /v3.0/bookings/hotel-booking-1", recording("hotel-booking"));
+    this.reply("GET /v3.0/data/hotel", recording("hotel-details"));
     this.reply("POST /v3.0/flights/prebooks", recording("flight-prebook"));
     this.reply("POST /v3.0/flights/bookings/", recording("flight-booking"));
     this.reply("GET /v3.0/flights/bookings/flight-booking-1", recording("flight-booking"));
