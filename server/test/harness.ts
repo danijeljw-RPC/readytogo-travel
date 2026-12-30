@@ -9,7 +9,7 @@ import { asAdmin, template, urlFor } from "./database.ts";
 
 export const testPayments: Services["payments"] = {
   baseUrl: "http://localhost",
-  detailsKey: "test-only-details-key",
+  dataKeys: ["test-only-details-key"],
   returnTargets: { default: "https://app.example.test/return", app: "rtgt://trips/{checkoutId}" },
 };
 
@@ -37,7 +37,7 @@ export const testServices = (db: Db): Services => ({
   allow: async (_: LimitName) => true,
   registrationOpen: false,
   payments: testPayments,
-  support: { linkKey: "test-only-link-key", send: null },
+  support: { linkKeys: ["test-only-link-key"], send: null },
   files: new MemoryFiles(),
   sendCustomerMessage: null,
   sendAlert: null,

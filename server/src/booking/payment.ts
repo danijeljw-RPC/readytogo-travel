@@ -33,7 +33,7 @@ export async function preparePayment(
 ): Promise<PaymentSession | "offer_changed"> {
   const { db, suppliers, payments } = services;
   const sessionFor = (prebook: Prebook): PaymentSession | null => {
-    const token = readDetails(payments.detailsKey, prebook)?.browserToken;
+    const token = readDetails(payments.dataKeys, prebook)?.browserToken;
     return token ? {
       paymentReference: prebook.paymentReference, browserToken: token, browserTokenExpiresAt: prebook.expiresAt.toISOString(),
       paymentUrl: new URL(`/pay/${token}`, payments.baseUrl).href,
@@ -71,7 +71,7 @@ export async function preparePayment(
   const prebook: Prebook = {
     id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, provider, product: component.product,
     supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
-    protectedDetails: protect(payments.detailsKey, paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
+    protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
     browserTokenHash: hashToken(browserToken), returnTo, amount: total, currency: hold.currency, status: "AwaitingPayment",
     bookingReference: null, createdAt: now, expiresAt: new Date(now.getTime() + paymentWindowMs),
   };
@@ -88,7 +88,7 @@ export async function preparePayment(
  */
 export async function checkPayment(services: BookingServices, paymentReference: string, completionReference: string | null): Promise<PaymentReport> {
   const prebook = await findPrebookByPayment(services.db, paymentReference);
-  const details = prebook && readDetails(services.payments.detailsKey, prebook);
+  const details = prebook && readDetails(services.payments.dataKeys, prebook);
   if (!prebook || !details) return { status: "OutcomeUnknown", returnReference: null, errorCode: null };
   const status = details.paymentSecret !== null
     ? await verifyPayment(services.suppliers, details.paymentSecret, prebook.amount, prebook.currency)

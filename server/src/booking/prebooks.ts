@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import type { DataKeys } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import type { Product } from "./checkout.ts";
@@ -67,10 +68,19 @@ export function protect(secret: string, paymentReference: string, details: Prebo
   return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
 }
 
-export function readDetails(secret: string, prebook: Prebook): PrebookDetails | null {
+/** Opens the details with the current key, or with the one before it for a payment that began before a change. */
+export function readDetails([current, previous]: DataKeys, prebook: Prebook): PrebookDetails | null {
   if (!prebook.protectedDetails) return null;
   const data = Buffer.from(prebook.protectedDetails, "base64");
-  const decipher = createDecipheriv("aes-256-gcm", keyFrom(secret), data.subarray(0, 12))
-    .setAAD(Buffer.from(prebook.paymentReference)).setAuthTag(data.subarray(12, 28));
-  return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8")) as PrebookDetails;
+  const open = (secret: string) => {
+    const decipher = createDecipheriv("aes-256-gcm", keyFrom(secret), data.subarray(0, 12))
+      .setAAD(Buffer.from(prebook.paymentReference)).setAuthTag(data.subarray(12, 28));
+    return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8")) as PrebookDetails;
+  };
+  if (!previous) return open(current);
+  try {
+    return open(current);
+  } catch {
+    return open(previous);
+  }
 }

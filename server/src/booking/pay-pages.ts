@@ -133,7 +133,7 @@ async function show(c: Ctx) {
   const isCurrent = checkout && lastPayment(checkout)?.providerPaymentReference === prebook.paymentReference;
   if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome, lastPayment(checkout)!.isCollected));
 
-  const details = readDetails(payments.detailsKey, prebook);
+  const details = readDetails(payments.dataKeys, prebook);
   if (!isCurrent || isDropped(checkout) || !details || prebook.expiresAt <= now()) {
     return message(c, words, t`This payment has expired`,
       t`The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.`,

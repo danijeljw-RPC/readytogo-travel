@@ -202,7 +202,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   }
   if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
   const prebook = await findPrebookByPayment(db, session.paymentReference);
-  const isCollected = readDetails(services.payments.detailsKey, prebook!)?.paymentSecret !== null;
+  const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
   const code = beginPayment(checkout, session.paymentReference, isCollected, now());
   if (code) return completed(409, checkout, code);
   await saveCheckout(db, checkout);
@@ -315,7 +315,7 @@ async function bookWithSupplier(services: BookingServices, checkout: Checkout, c
   // An earlier attempt booked this but stopped before the checkout recorded it.
   if (prebook?.bookingReference) return retrieveBooking(services, prebook.bookingReference);
   const offer = prebook && await findOffer(db, prebook.offerId);
-  const details = prebook && readDetails(payments.detailsKey, prebook);
+  const details = prebook && readDetails(payments.dataKeys, prebook);
   if (!prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const execution = await supplierCheckout(suppliers, prebook.provider)
     .book({ prebook, offer, party: details.party, reference: `rtgt-${compact(component.id)}` });

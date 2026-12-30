@@ -7,7 +7,7 @@ import { customerMessageSender } from "./email/bookings.ts";
 import { alertSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
 import { type JobServices, runJobs } from "./jobs.ts";
-import type { LimitName } from "./lib/api.ts";
+import type { DataKeys, LimitName } from "./lib/api.ts";
 import { createPool, fromPool } from "./lib/db.ts";
 import { sweepRetention } from "./retention/sweep.ts";
 import { lockOldTickets } from "./support/tickets.ts";
@@ -26,13 +26,14 @@ const senderFor = (env: Env) => emailSender(env.EMAIL, { isDemo: env.LOCAL_DEMO 
 const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => {
   const db = fromPool(pool);
   const sendEmail = senderFor(env);
+  const dataKeys: DataKeys = env.PREVIOUS_DATA_KEY ? [env.DATA_KEY, env.PREVIOUS_DATA_KEY] : [env.DATA_KEY];
   return {
     db,
     now: () => new Date(),
     files: env.ATTACHMENTS,
     suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN, sellsDuffel: env.SELL_DUFFEL_FLIGHTS === "true" }, airports),
-    payments: { baseUrl: env.API_ORIGIN, detailsKey: env.DATA_KEY, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` }, homeUrl: `${env.APP_ORIGIN}/trips` },
-    support: { linkKey: env.DATA_KEY, send: supportSender(sendEmail, env.API_ORIGIN) },
+    payments: { baseUrl: env.API_ORIGIN, dataKeys, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` }, homeUrl: `${env.APP_ORIGIN}/trips` },
+    support: { linkKeys: dataKeys, send: supportSender(sendEmail, env.API_ORIGIN) },
     sendCustomerMessage: customerMessageSender(sendEmail, db),
     sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
     registrationOpen: false,

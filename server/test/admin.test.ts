@@ -344,7 +344,7 @@ describe("the staff site", () => {
   it("replaces a guest's link without showing it", async () => {
     const id = await ticket();
     const sent: SupportMessage[] = [];
-    const support = { linkKey: "k", send: async (message: SupportMessage) => { sent.push(message); return { sent: true as const, reference: "m" }; } };
+    const support = { linkKeys: ["k"] as const, send: async (message: SupportMessage) => { sent.push(message); return { sent: true as const, reference: "m" }; } };
     const done = await agent({ support }).post(`/staff/support/${id}/new-link`);
     expect(done.location).toBe(`/staff/support/${id}?done=link-sent`);
     expect((await agent().get(done.location!)).html).not.toContain(sent[0]!.payload.guestToken);

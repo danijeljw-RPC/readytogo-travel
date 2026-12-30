@@ -47,7 +47,7 @@ interface Item {
 
 /** Sends what is due. Without an email sender everything stays queued, and no attempts are used up. */
 export async function deliverSupportMessages({ db, now, support }: Pick<Services, "db" | "now" | "support">, limit = 50): Promise<void> {
-  const { send, linkKey } = support;
+  const { send, linkKeys } = support;
   if (!send) return;
   for (let count = 0; count < limit; count++) {
     const item = await claimNext<Item>(db, table, "not_before", now());
@@ -59,7 +59,7 @@ export async function deliverSupportMessages({ db, now, support }: Pick<Services
          left join consumer.customers c on c.subject = t.customer_subject where m.id = $1`, [item.message_id]))!;
     Object.assign(payload, about);
     if (item.template === "SupportTicketAcknowledgementGuest") {
-      const guestToken = await guestLinkFor(db, now(), linkKey, item.ticket_id, item.id);
+      const guestToken = await guestLinkFor(db, now(), linkKeys, item.ticket_id, item.id);
       if (!guestToken) {
         await cancelMessage(db, now(), item, "support_notification_superseded_by_guest_link_change");
         continue;
