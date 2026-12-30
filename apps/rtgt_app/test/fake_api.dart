@@ -70,12 +70,12 @@ class FakeApi {
 
   List<Map<String, Object?>> flights = [flight(), flight(id: 'f2', isDirect: false)];
   static Map<String, Object?> flight({
-    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, String bags = 'Includes 1 x checked bag, 2 x cabin bag', String? leaves,
+    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, String bags = 'Includes 1 x checked bag, 2 x cabin bag', String? leaves, String code = 'ZZ',
   }) {
     Map<String, Object?> hop(String from, String to, String leaves, String lands) =>
-        {'origin': from, 'destination': to, 'marketingCarrier': 'ZZ', 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
+        {'origin': from, 'destination': to, 'marketingCarrier': code, 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
     return {
-      'offerId': id, 'marketingCarrier': 'ZZ', 'carrierName': carrier ?? (isDirect ? 'Duffel Airways' : 'Slow Air'), 'stops': isDirect ? 0 : 1,
+      'offerId': id, 'marketingCarrier': code, 'carrierName': carrier ?? (isDirect ? 'Duffel Airways' : 'Slow Air'), 'stops': isDirect ? 0 : 1,
       'fareName': 'Basic', 'baggageSummary': bags, 'refundable': isRefundable, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'},
       'segments': [
         if (isDirect) hop('SYD', 'HBA', '2027-01-09T${leaves ?? '09:05'}:00+11:00', '2027-01-09T${leaves == null ? '10:55' : '23:15'}:00+11:00')

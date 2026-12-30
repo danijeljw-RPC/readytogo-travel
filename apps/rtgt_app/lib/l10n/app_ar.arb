@@ -256,5 +256,6 @@
   "adultCount": "{count, plural, one{بالغ واحد} two{بالغان} few{{count} بالغين} many{{count} بالغًا} other{{count} بالغ}}",
   "childCount": "{count, plural, one{طفل واحد} two{طفلان} few{{count} أطفال} many{{count} طفلًا} other{{count} طفل}}",
   "infantCount": "{count, plural, one{رضيع واحد} two{رضيعان} few{{count} رضّع} many{{count} رضيعًا} other{{count} رضيع}}",
-  "roomCount": "{count, plural, one{غرفة واحدة} two{غرفتان} few{{count} غرف} many{{count} غرفة} other{{count} غرفة}}"
+  "roomCount": "{count, plural, one{غرفة واحدة} two{غرفتان} few{{count} غرف} many{{count} غرفة} other{{count} غرفة}}",
+  "licences": "تراخيص المصادر المفتوحة"
 }

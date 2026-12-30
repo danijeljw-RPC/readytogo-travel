@@ -427,5 +427,6 @@
         "type": "int"
       }
     }
-  }
+  },
+  "licences": "Open source licences"
 }

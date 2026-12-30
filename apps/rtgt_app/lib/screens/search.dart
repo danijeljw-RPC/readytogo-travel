@@ -1,7 +1,9 @@
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
+import '../airline_logos.dart';
 import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
@@ -496,10 +498,7 @@ class _FlightCard extends StatelessWidget {
       padding: EdgeInsets.all(context.isWide ? 20 : 18),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Container(
-            width: 44, height: 44,
-            decoration: BoxDecoration(color: Brand.skyLight, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
-            child: const Icon(Icons.flight_takeoff, size: 24, color: Brand.ink)),
+          _AirlineLogo(offer.carrierCode),
           const SizedBox(width: 12),
           Expanded(child: Heading(asWritten(context, offer.carrier), style: context.type.titleLarge)),
         ]),
@@ -519,6 +518,24 @@ class _FlightCard extends StatelessWidget {
         const SizedBox(height: 14),
         _PriceRow(offer.price, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
       ]),
+    );
+  }
+}
+
+/// The airline's own logo, or a plane when we have none. The airline's name is always next to it.
+class _AirlineLogo extends StatelessWidget {
+  const _AirlineLogo(this.code);
+
+  final String code;
+
+  @override
+  Widget build(BuildContext context) {
+    final logo = airlineLogos[code];
+    return Container(
+      width: 52, height: 52, padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: logo == null ? Brand.skyLight : Brand.white, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
+      child: logo == null ? const Icon(Icons.flight_takeoff, size: 26, color: Brand.ink) : SvgPicture.asset('assets/airlines/$logo.svg', excludeFromSemantics: true),
     );
   }
 }

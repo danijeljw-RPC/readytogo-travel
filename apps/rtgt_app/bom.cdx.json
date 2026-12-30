@@ -1,0 +1,1469 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.6.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "rtgt_app",
+      "name": "rtgt_app",
+      "description": "The Ready To Go Travel customer app, for the web, iOS and Android"
+    }
+  },
+  "components": [
+    {
+      "type": "framework",
+      "bom-ref": "flutter",
+      "name": "Flutter",
+      "version": "3.47.9",
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:github/flutter/flutter@3.47.9"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/args@2.7.0",
+      "name": "args",
+      "version": "2.7.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d0481093c50b1da8910eb0bb301626d4d8eb7284aa739614d2b394ee09e3ea04"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/args@2.7.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/async@2.13.1",
+      "name": "async",
+      "version": "2.13.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e2eb0491ba5ddb6177742d2da23904574082139b07c1e33b8503b9f46f3e1a37"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/async@2.13.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/characters@1.4.1",
+      "name": "characters",
+      "version": "1.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "faf38497bda5ead2a8c7615f4f7939df04333478bf32e4173fcb06d428b5716b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/characters@1.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/cli_util@0.6.2",
+      "name": "cli_util",
+      "version": "0.6.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d074d976edc0137e8730a064b22c8e5ea25c7ef7dde32bd94ab736934fb815f5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/cli_util@0.6.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/clock@1.1.3",
+      "name": "clock",
+      "version": "1.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e51d50bca3217c9a9fa2b41a30e4a38971133f5f9ec7a3d57bae095007f1d28e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pub/clock@1.1.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/collection@1.19.1",
+      "name": "collection",
+      "version": "1.19.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2f5709ae4d3d59dd8f7cd309b4e023046b57d8a6c82130785d2b0e5868084e76"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/collection@1.19.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/cross_file@0.3.5+5",
+      "name": "cross_file",
+      "version": "0.3.5+5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f141ea4f277af142a0356955707f6556f37b03947d39d55585981a06ca437bd6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/cross_file@0.3.5+5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/cupertino_ui@1.1.8",
+      "name": "cupertino_ui",
+      "version": "1.1.8",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "97e193a476a8aae209594f9378dfffe4912ab9a4fe9616a8caacdcb788a8133f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/cupertino_ui@1.1.8"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/ffi@2.2.0",
+      "name": "ffi",
+      "version": "2.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6d7fd89431262d8f3125e81b50d3847a091d846eafcd4fdb88dd06f36d705a45"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/ffi@2.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file@7.0.1",
+      "name": "file",
+      "version": "7.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a3b4f84adafef897088c160faf7dfffb7696046cb13ae90b508c2cbc95d3b8d4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file@7.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector@1.1.0",
+      "name": "file_selector",
+      "version": "1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "bd15e43e9268db636b53eeaca9f56324d1622af30e5c34d6e267649758c84d9a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector@1.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_android@0.5.2+13",
+      "name": "file_selector_android",
+      "version": "0.5.2+13",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "944cc90a64dff8198abf280d96efb79ef1ebc634a4f8b7f23ed6e3b1c26faded"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_android@0.5.2+13"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_ios@0.5.3+7",
+      "name": "file_selector_ios",
+      "version": "0.5.3+7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5b42ec0ef7626124b4624ea244341e9df780406793c204e89fa68a2e71af115c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_ios@0.5.3+7"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_linux@0.9.4+1",
+      "name": "file_selector_linux",
+      "version": "0.9.4+1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "da76400e7872ce7637ffdce12749ec24169c25f6195c28372208e65a24bcd2ab"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_linux@0.9.4+1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_macos@0.9.5+2",
+      "name": "file_selector_macos",
+      "version": "0.9.5+2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d785431f1910aac8a50e5c492cae912320158030a88703c67b9ef7f1f96fd7ba"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_macos@0.9.5+2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_platform_interface@2.7.0",
+      "name": "file_selector_platform_interface",
+      "version": "2.7.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "35e0bd61ebcdb91a3505813b055b09b79dfdc7d0aee9c09a7ba59ae4bb13dc85"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_platform_interface@2.7.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_web@0.9.5",
+      "name": "file_selector_web",
+      "version": "0.9.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "73181fbc5257776d8ecaa6a94ab3c8e920ad143b9132a6d984a9271dfc6928d3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_web@0.9.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/file_selector_windows@0.9.3+6",
+      "name": "file_selector_windows",
+      "version": "0.9.3+6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "fbefc5fb92c6d3cbe8d284a2cd971b593bb07d2cd6da8557b81a862250b4acec"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/file_selector_windows@0.9.3+6"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/flutter_svg@2.6.0",
+      "name": "flutter_svg",
+      "version": "2.6.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "3122d9b4bca546250b635096913d35a5e7ffd646a71fc31f83460a74d6132ac8"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pub/flutter_svg@2.6.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/go_router@18.2.1",
+      "name": "go_router",
+      "version": "18.2.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e6a22be350fee0b36b17cbb9f786fec804d314b9187149353877a575ef25ef2c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/go_router@18.2.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/http@1.7.0",
+      "name": "http",
+      "version": "1.7.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "79f17b885a65319586e991fd2a5adaf1cb5d42e2a5c284ed9eb214fb7fa0346c"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/http@1.7.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/http_parser@4.1.3",
+      "name": "http_parser",
+      "version": "4.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4cd9cbf928bc9317e66a752acb5a2bc04b35a69d3297526d6e754eca29b672be"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/http_parser@4.1.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/intl@0.20.3",
+      "name": "intl",
+      "version": "0.20.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1ca20c894b1717686a2319b8548763d812bc0aabdac580420a44c5178c57a867"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/intl@0.20.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/jni@1.3.0",
+      "name": "jni",
+      "version": "1.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d8a582a3d24d7445b96497f9b0a02c6b12d58f3d8100135c35f5b0d4a6e8fdc6"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/jni@1.3.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/jni_util@1.0.1",
+      "name": "jni_util",
+      "version": "1.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ed3b9d3bad508b9fe91fcd7bfc8dc0d45c24173ecad2c48a035a2eec1f8b09e1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/jni_util@1.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/logging@1.3.0",
+      "name": "logging",
+      "version": "1.3.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c8245ada5f1717ed44271ed1c26b8ce85ca3228fd2ffdb75468ab01979309d61"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/logging@1.3.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/material_color_utilities@0.13.0",
+      "name": "material_color_utilities",
+      "version": "0.13.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "9c337007e82b1889149c82ed242ed1cb24a66044e30979c44912381e9be4c48b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "purl": "pkg:pub/material_color_utilities@0.13.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/material_ui@1.14.0",
+      "name": "material_ui",
+      "version": "1.14.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "78e38fa3f51c5210da9f4880a5ced6104286d03bec9852bc36339f204e80c626"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/material_ui@1.14.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/meta@1.18.3",
+      "name": "meta",
+      "version": "1.18.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c82594181e3312f3d0695fc95aaaf7758d75b8d4ae2bbecf223b9fd5109a059d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/meta@1.18.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/package_config@3.0.0",
+      "name": "package_config",
+      "version": "3.0.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ffcf4cf3d6c0b74ac43708d9f56625506e8a68aa935abe9d267a7330f320eb5d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/package_config@3.0.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/path@1.9.1",
+      "name": "path",
+      "version": "1.9.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "75cca69d1490965be98c73ceaea117e8a04dd21217b37b292c9ddbec0d955bc5"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/path@1.9.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/path_parsing@1.1.0",
+      "name": "path_parsing",
+      "version": "1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "883402936929eac138ee0a45da5b0f2c80f89913e6dc3bf77eb65b84b409c6ca"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pub/path_parsing@1.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/path_provider_linux@2.2.3",
+      "name": "path_provider_linux",
+      "version": "2.2.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ecd7eae0db36b742336cf775faffc863214082b931525500eb28eb7e9fd4f498"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/path_provider_linux@2.2.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/path_provider_platform_interface@2.1.3",
+      "name": "path_provider_platform_interface",
+      "version": "2.1.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "484838772624c3a4b94f1e44a3e19897fee738f2d5c4ce448443b0417f7c9dda"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/path_provider_platform_interface@2.1.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/path_provider_windows@2.3.1",
+      "name": "path_provider_windows",
+      "version": "2.3.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "55c8a9db8b7ff3c0daac6f1072388de2a5b340a7e3b3ce144bb3948f8a371cf3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/path_provider_windows@2.3.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/petitparser@7.0.2",
+      "name": "petitparser",
+      "version": "7.0.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "91bd59303e9f769f108f8df05e371341b15d59e995e6806aefab827b58336675"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pub/petitparser@7.0.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/platform@3.2.0",
+      "name": "platform",
+      "version": "3.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "a36d119c13416516a7b5913fbe8af8531e11633d784c550b2125f76c758524ec"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/platform@3.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/plugin_platform_interface@2.1.8",
+      "name": "plugin_platform_interface",
+      "version": "2.1.8",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "4820fbfdb9478b1ebae27888254d445073732dae3d6ea81f0b7e06d5dedc3f02"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/plugin_platform_interface@2.1.8"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/qr@3.0.3",
+      "name": "qr",
+      "version": "3.0.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2c0189dca64a3ab08dda7acd7911c89af2374f08eb4eaded3e8ef4609f3b9c8b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/qr@3.0.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/qr_flutter@4.1.0",
+      "name": "qr_flutter",
+      "version": "4.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5095f0fc6e3f71d08adef8feccc8cea4f12eec18a2e31c2e8d82cb6019f4b097"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/qr_flutter@4.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences@2.5.6",
+      "name": "shared_preferences",
+      "version": "2.5.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1e85e0dccf5b4a016077fea7dfbb4a7cb39c759ac1596fcf60c06deadb7da91f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences@2.5.6"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences_android@2.5.5",
+      "name": "shared_preferences_android",
+      "version": "2.5.5",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "137dedccacb394b8f470d6c9b435ffc3d33faaa6ce2949c4f54a61007d64396d"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences_android@2.5.5"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences_foundation@2.5.7",
+      "name": "shared_preferences_foundation",
+      "version": "2.5.7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "2ec3934efa51e46117f23031cc141b8fc878e8525b94ec1ea4f7f586cf1b47ea"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences_foundation@2.5.7"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences_linux@2.4.1",
+      "name": "shared_preferences_linux",
+      "version": "2.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "580abfd40f415611503cae30adf626e6656dfb2f0cee8f465ece7b6defb40f2f"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences_linux@2.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences_platform_interface@2.4.2",
+      "name": "shared_preferences_platform_interface",
+      "version": "2.4.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "649dc798a33931919ea356c4305c2d1f81619ea6e92244070b520187b5140ef9"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences_platform_interface@2.4.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences_web@2.4.3",
+      "name": "shared_preferences_web",
+      "version": "2.4.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c49bd060261c9a3f0ff445892695d6212ff603ef3115edbb448509d407600019"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences_web@2.4.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/shared_preferences_windows@2.4.1",
+      "name": "shared_preferences_windows",
+      "version": "2.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "94ef0f72b2d71bc3e700e025db3710911bd51a71cefb65cc609dd0d9a982e3c1"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/shared_preferences_windows@2.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/source_span@1.10.2",
+      "name": "source_span",
+      "version": "1.10.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "56a02f1f4cd1a2d96303c0144c93bd6d909eea6bee6bf5a0e0b685edbd4c47ab"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/source_span@1.10.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/string_scanner@1.4.1",
+      "name": "string_scanner",
+      "version": "1.4.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "921cd31725b72fe181906c6a94d987c78e3b98c2e205b397ea399d4054872b43"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/string_scanner@1.4.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/term_glyph@1.2.2",
+      "name": "term_glyph",
+      "version": "1.2.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7f554798625ea768a7518313e58f83891c7f5024f88e46e7182a4558850a4b8e"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/term_glyph@1.2.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/typed_data@1.4.0",
+      "name": "typed_data",
+      "version": "1.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "f9049c039ebfeb4cf7a7104a675823cd72dba8297f264b6637062516699fa006"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/typed_data@1.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher@6.3.3",
+      "name": "url_launcher",
+      "version": "6.3.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e8cc955c97e06df9879140a1fe301f3d493f01b7c62dec7f46834be31d7e9fda"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher@6.3.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_android@6.3.35",
+      "name": "url_launcher_android",
+      "version": "6.3.35",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b8073b1e5173d63afe1a18985a75896d72f759d3bc1817eb1ae8d26e8527cceb"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_android@6.3.35"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_ios@6.4.2",
+      "name": "url_launcher_ios",
+      "version": "6.4.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8faa1aab294f1ab4040b43660c887b0418d5fa4f0cffef76a484e6aa1092eb4a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_ios@6.4.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_linux@3.2.3",
+      "name": "url_launcher_linux",
+      "version": "3.2.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "10f86fef4c2c43563fa6c211ff9cf757adf4d3ab762c56bd430664a947d70cd0"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_linux@3.2.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_macos@3.2.6",
+      "name": "url_launcher_macos",
+      "version": "3.2.6",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "5e835a3b869c2d70325349c81c5a45c28e20791265b67b2669da6b08c5cd5201"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_macos@3.2.6"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_platform_interface@2.3.2",
+      "name": "url_launcher_platform_interface",
+      "version": "2.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "552f8a1e663569be95a8190206a38187b531910283c3e982193e4f2733f01029"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_platform_interface@2.3.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_web@2.4.3",
+      "name": "url_launcher_web",
+      "version": "2.4.3",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "85c81589622fbc87c1c683aaea164d3604a7777495a79d91e39ffcdec39ddb34"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_web@2.4.3"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/url_launcher_windows@3.1.7",
+      "name": "url_launcher_windows",
+      "version": "3.1.7",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "6c8c27735f7fe778dce3d6e534d3b480ca58ad82432514c9d8c43bf94290e665"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/url_launcher_windows@3.1.7"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/vector_graphics@1.3.2",
+      "name": "vector_graphics",
+      "version": "1.3.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "51a00c9930636deb1c03e2ea7d47145fcc86e04a8824184f60596f4c94fd125a"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/vector_graphics@1.3.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/vector_graphics_codec@1.2.0",
+      "name": "vector_graphics_codec",
+      "version": "1.2.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "023f3afd1b08d040406e7ccc324f5173c04762a59e374f29d04cef00a4940742"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/vector_graphics_codec@1.2.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/vector_graphics_compiler@1.3.10",
+      "name": "vector_graphics_compiler",
+      "version": "1.3.10",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "8e162c883f9ce3b937ea444d08c04922f8896a3e4a98b32d40e601050e1e79d7"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/vector_graphics_compiler@1.3.10"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/vector_math@2.4.0",
+      "name": "vector_math",
+      "version": "2.4.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1d774bbdf6b72a0b12122fc1560c9c2d2a67db5a4a4cc2bd8a5c990ab20e3188"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/vector_math@2.4.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/web@1.1.2",
+      "name": "web",
+      "version": "1.1.2",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "e119e82ac4795c7925103b7cf3768191f33941b99e7ccffbd6c645201d9f606b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/web@1.1.2"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/xdg_directories@1.1.0",
+      "name": "xdg_directories",
+      "version": "1.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7a3f37b05d989967cdddcbb571f1ea834867ae2faa29725fd085180e0883aa15"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "BSD-3-Clause"
+          }
+        }
+      ],
+      "purl": "pkg:pub/xdg_directories@1.1.0"
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:pub/xml@7.0.1",
+      "name": "xml",
+      "version": "7.0.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "67f0aff7be013d107995e9b75bf4e7f2c3ef2dfdb2c8e68024bba0a7fd5756a4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:pub/xml@7.0.1"
+    },
+    {
+      "type": "library",
+      "bom-ref": "soaring-symbols",
+      "name": "soaring-symbols",
+      "version": "1.0.0",
+      "description": "Airline codes and logos, in assets/airlines and lib/airline_logos.dart",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "copyright": "Copyright (c) 2024 Anh Thang",
+      "purl": "pkg:npm/soaring-symbols@1.0.0",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/soaring-symbols/soaring-symbols"
+        }
+      ],
+      "components": [
+        {
+          "type": "data",
+          "bom-ref": "airline-logos",
+          "name": "Airline logos",
+          "version": "1.0.0",
+          "description": "190 logos that identify the airlines they belong to",
+          "licenses": [
+            {
+              "license": {
+                "name": "Trademarks of their airlines, not covered by the MIT licence",
+                "url": "https://github.com/soaring-symbols/soaring-symbols/blob/v1.0.0/DISCLAIMER.md"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "font-gabarito",
+      "name": "Gabarito",
+      "description": "Font",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "copyright": "Copyright 2023 The Gabarito Project Authors",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/naipefoundry/gabarito"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "font-baloo-bhaijaan-2",
+      "name": "Baloo Bhaijaan 2",
+      "description": "Font",
+      "licenses": [
+        {
+          "license": {
+            "id": "OFL-1.1"
+          }
+        }
+      ],
+      "copyright": "Copyright 2019 The Baloo 2 Project Authors",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/EkType/Baloo2"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "font-material-icons",
+      "name": "Material Icons",
+      "description": "Font",
+      "licenses": [
+        {
+          "license": {
+            "id": "CC-BY-4.0"
+          }
+        }
+      ],
+      "copyright": "Google",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/google/material-design-icons"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "font-roboto",
+      "name": "Roboto",
+      "description": "Font",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0"
+          }
+        }
+      ],
+      "copyright": "Google",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/googlefonts/roboto"
+        }
+      ]
+    }
+  ]
+}

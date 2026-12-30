@@ -12,6 +12,7 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
+  flutter_svg: ^2.6.0
   flutter_web_plugins:
     sdk: flutter
   go_router: ^18.2.1
@@ -31,7 +32,11 @@ flutter:
   uses-material-design: true
   generate: true
   assets:
+    - assets/airlines/
     - assets/brand-mark.png
+    - assets/fonts/baloo/OFL.txt
+    - assets/fonts/flutter/
+    - assets/fonts/gabarito/OFL.txt
     - assets/scenes/
   fonts:
     - family: Gabarito

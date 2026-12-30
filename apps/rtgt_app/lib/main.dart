@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show LicenseRegistry;
 import 'package:flutter_web_plugins/url_strategy.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'api.dart';
 import 'app.dart';
 import 'files.dart';
 import 'language.dart';
+import 'licences.dart';
 import 'session.dart';
 import 'widgets.dart';
 
@@ -15,6 +17,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   usePathUrlStrategy();
   alwaysDescribe();
+  LicenseRegistry.addLicense(bundledLicences);
   final saved = await SharedPreferences.getInstance();
   runApp(RtgtApp(
     session: Session(
