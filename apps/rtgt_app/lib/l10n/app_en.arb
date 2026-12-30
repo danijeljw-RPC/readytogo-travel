@@ -371,5 +371,29 @@
   },
   "errorFileType": "We can take PDF, Word, text and photo files.",
   "errorFileSize": "Each file can be up to 10 MB.",
-  "errorFileLimit": "You can send up to 5 files with a message, and 50 MB with a request."
+  "errorFileLimit": "You can send up to 5 files with a message, and 50 MB with a request.",
+  "sortShortest": "Shortest trip",
+  "sortEarliest": "Earliest departure",
+  "airline": "Airline",
+  "anyAirline": "Any airline",
+  "departureTime": "Departure time",
+  "anyTime": "Any time",
+  "morning": "Morning, before 12:00",
+  "afternoon": "Afternoon, 12:00 to 18:00",
+  "evening": "Evening, from 18:00",
+  "checkedBagOnly": "Checked bag included only",
+  "refundableOnly": "Refundable only",
+  "outboundFlight": "Outbound",
+  "inboundFlight": "Return",
+  "travelTime": "{hours}h {minutes}m",
+  "@travelTime": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  }
 }

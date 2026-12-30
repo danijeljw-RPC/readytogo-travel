@@ -238,5 +238,19 @@
   "removeFile": "{name} entfernen",
   "errorFileType": "Wir nehmen PDF-, Word-, Text- und Fotodateien an.",
   "errorFileSize": "Jede Datei darf höchstens 10 MB groß sein.",
-  "errorFileLimit": "Du kannst bis zu 5 Dateien pro Nachricht und 50 MB pro Anfrage senden."
+  "errorFileLimit": "Du kannst bis zu 5 Dateien pro Nachricht und 50 MB pro Anfrage senden.",
+  "sortShortest": "Kürzeste Reise",
+  "sortEarliest": "Früheste Abreise",
+  "airline": "Fluggesellschaft",
+  "anyAirline": "Alle",
+  "departureTime": "Abflugzeit",
+  "anyTime": "Beliebig",
+  "morning": "Morgens, vor 12:00",
+  "afternoon": "Nachmittags, 12:00 bis 18:00",
+  "evening": "Abends, ab 18:00",
+  "checkedBagOnly": "Nur mit Aufgabegepäck",
+  "refundableOnly": "Nur erstattbar",
+  "outboundFlight": "Hinflug",
+  "inboundFlight": "Rückflug",
+  "travelTime": "{hours} Std. {minutes} Min."
 }

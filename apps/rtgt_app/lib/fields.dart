@@ -68,11 +68,12 @@ class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
             label: widget.label,
             child: TextFormField(
               controller: controller, focusNode: focus, autocorrect: false, enableSuggestions: false, onChanged: _changed,
-              onFieldSubmitted: (_) => submit(),
+              onFieldSubmitted: (_) => _chosen == null ? submit() : null,
               validator: (value) => (value ?? '').trim().isEmpty ? texts.errorRequired : _chosen == null && !widget.acceptsText ? texts.errorChoose : null,
             ),
           ),
-          optionsViewBuilder: (context, choose, options) => Align(
+          // The last suggestions are kept, and would show again when coming back to a box that is filled in.
+          optionsViewBuilder: (context, choose, options) => _chosen != null ? const SizedBox.shrink() : Align(
             alignment: AlignmentDirectional.topStart,
             child: Material(
               color: Brand.white, clipBehavior: Clip.antiAlias, elevation: 0,

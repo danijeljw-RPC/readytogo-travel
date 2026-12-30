@@ -238,5 +238,19 @@
   "removeFile": "إزالة {name}",
   "errorFileType": "يمكننا استلام ملفات PDF وWord والنصوص والصور.",
   "errorFileSize": "يمكن أن يصل حجم كل ملف إلى 10 ميغابايت.",
-  "errorFileLimit": "يمكنك إرسال ما يصل إلى 5 ملفات مع كل رسالة و50 ميغابايت مع كل طلب."
+  "errorFileLimit": "يمكنك إرسال ما يصل إلى 5 ملفات مع كل رسالة و50 ميغابايت مع كل طلب.",
+  "sortShortest": "الأقصر مدة",
+  "sortEarliest": "الأبكر مغادرة",
+  "airline": "شركة الطيران",
+  "anyAirline": "أي شركة",
+  "departureTime": "وقت المغادرة",
+  "anyTime": "أي وقت",
+  "morning": "صباحًا، قبل 12:00",
+  "afternoon": "بعد الظهر، 12:00 إلى 18:00",
+  "evening": "مساءً، من 18:00",
+  "checkedBagOnly": "مع حقيبة مسجّلة فقط",
+  "refundableOnly": "القابلة للاسترداد فقط",
+  "outboundFlight": "الذهاب",
+  "inboundFlight": "العودة",
+  "travelTime": "{hours} س {minutes} د"
 }
