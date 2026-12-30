@@ -102,6 +102,8 @@ class FakeApi {
   http.Response _upload(http.Request request, String messageId) {
     final name = Uri.decodeComponent(request.headers['x-file-name']!);
     if (name == refusedFile) return http.Response('{"code": "attachment_type_unsupported"}', 422);
+    final isTheirs = (tickets.last['messages']! as List).any((message) => (message as Map)['id'] == messageId && message['authorType'] == 'Customer');
+    if (!isTheirs) return http.Response('{"code": "message_not_found"}', 404);
     final files = tickets.last['attachments']! as List;
     files.add({'id': 'f${files.length + 1}', 'messageId': messageId, 'originalFileName': name, 'sizeBytes': request.bodyBytes.length});
     return http.Response(jsonEncode(files.last), 201);
@@ -201,8 +203,10 @@ class FakeApi {
         tickets.add(ticket(category: body['category'] as String, latest: body['message'] as String, booking: body['bookingReference'] as String?));
         return (201, tickets.last);
       case ['POST v1', 'support', 'tickets', _, 'messages']:
+        final isClosed = tickets.last['status'] == 'Closed';
         tickets.last.addAll({'status': 'WaitingOnSupport', 'rating': null, 'archivedAt': null});
         (tickets.last['messages']! as List).add({'id': 'm${(tickets.last['messages']! as List).length + 1}', 'authorType': 'Customer', 'body': body['body'], 'createdAt': '2027-01-02T00:00:00Z'});
+        if (isClosed) (tickets.last['messages']! as List).add({'id': 'm${(tickets.last['messages']! as List).length + 1}', 'authorType': 'System', 'body': 'Ticket reopened.', 'createdAt': '2027-01-02T00:00:00Z'});
         return (200, tickets.last);
       case [_, 'support', 'tickets', _, final action] when const {'close', 'rating', 'archive', 'restore'}.contains(action):
         tickets.last.addAll(switch (action) {

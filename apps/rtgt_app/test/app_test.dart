@@ -665,6 +665,18 @@ void main() {
       expect(find.textContaining('a.pdf'), findsOneWidget);
     });
 
+    testWidgets('go with the message that reopens a closed request', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket(status: 'Closed'));
+      await open(tester, api, at: '/help/h1');
+      picked = [file('passport.pdf')];
+      await press(tester, 'Add files');
+      await type(tester, {'Still need help?': 'One more thing'});
+      await press(tester, 'Send');
+      expect(api.calls, contains('POST v1/support/tickets/h1/messages/m2/attachments'));
+      expect(find.byTooltip('Remove passport.pdf'), findsNothing);
+      expect(find.textContaining('passport.pdf'), findsOneWidget);
+    });
+
     test('link only to where they say they lead', () {
       List<String> found(String text) => [for (final part in linkParts(text)) if (part.link != null) part.text];
       expect(found('See https://example.com/a?b=1&c=2. And (http://example.com/x).'), ['https://example.com/a?b=1&c=2', 'http://example.com/x']);

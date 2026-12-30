@@ -238,6 +238,9 @@ class HelpRequest {
   final List<Message> messages;
   final List<Attachment> files;
 
+  /// The customer's newest message. A note from the system can come after it, such as when a request is reopened.
+  Message get newestOwnMessage => messages.lastWhere((message) => !message.isOurs && !message.isFromSystem);
+
   /// The start of the newest message. Only the list has it.
   final String latest;
   final int? rating;

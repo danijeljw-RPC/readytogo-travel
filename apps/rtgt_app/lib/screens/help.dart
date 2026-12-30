@@ -254,7 +254,7 @@ class _NewRequestPageState extends State<NewRequestPage> with Sending, _Attachin
     final isSent = await send(() async {
       final sent = request = await session.api.askForHelp(name: session.name, category: _topic, message: _message.text.trim(), bookingId: widget.bookingId);
       try {
-        await sendFiles(session.api, sent.id, sent.messages.last.id);
+        await sendFiles(session.api, sent.id, sent.newestOwnMessage.id);
       } on ApiFailure {
         request = await session.api.helpRequest(sent.id);
         rethrow;
@@ -328,7 +328,7 @@ class _ConversationState extends State<_Conversation> with Sending, _Attaching {
   late HelpRequest _request = widget.request;
 
   /// The message that the remaining files belong to, when it went without them.
-  late String? _messageId = widget.unsent.isEmpty ? null : widget.request.messages.last.id;
+  late String? _messageId = widget.unsent.isEmpty ? null : widget.request.newestOwnMessage.id;
 
   @override
   void initState() {
@@ -361,7 +361,7 @@ class _ConversationState extends State<_Conversation> with Sending, _Attaching {
       final id = _request.id;
       if (_message.text.trim() case final text when text.isNotEmpty) {
         final next = await api.addMessage(id, text);
-        _messageId = next.messages.last.id;
+        _messageId = next.newestOwnMessage.id;
         _message.clear();
         if (mounted) setState(() => _request = next);
       }
