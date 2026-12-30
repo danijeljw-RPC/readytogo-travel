@@ -55,6 +55,7 @@ main > * { min-width: 0; }
 .welcome { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 3rem; }
 .empty { display: grid; justify-items: center; gap: 1rem; padding: 2rem 1rem; text-align: center; }
 .pill { display: inline-block; padding: .15rem .65rem; border: 2px solid var(--outline); border-radius: var(--radius-s); background: var(--white); font-size: .95rem; font-weight: var(--weight-strong); white-space: nowrap; }
+.pills { display: flex; flex-wrap: wrap; gap: .5rem; }
 .pill.good { background: #b9efd5; }
 .pill.wait { background: #ffe3a6; }
 .pill.bad { background: #ffd0d8; }
