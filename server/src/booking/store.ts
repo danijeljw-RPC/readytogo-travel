@@ -44,7 +44,7 @@ const loadSql = `
       "booking.component_bookings", "x.product desc")} where x.checkout_session_id = s.id),
     'payments', ${rows("id provider providerPaymentReference amount currency status providerReturnReference failureCode isCollected createdAt updatedAt",
       "booking.payment_attempts", "x.created_at, x.id")} where x.checkout_session_id = s.id),
-    'recoveryCases', ${rows("id componentBookingId dedupeKey reason createdAt",
+    'recoveryCases', ${rows("id componentBookingId dedupeKey reason createdAt resolvedAt",
       "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'refunds', ${rows("id componentBookingId amount fee currency isEstimate createdAt paidAmount paidBy paidAt",
       "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),

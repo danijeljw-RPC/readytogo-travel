@@ -1,11 +1,12 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
+import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases } from "../booking/cases.ts";
 import { currentRevision } from "../booking/checkout.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
-import { findBookings, getBooking, listProblemCases } from "../booking/views.ts";
+import { findBookings, getBooking } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { english } from "../lib/words.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
@@ -62,8 +63,8 @@ ${isAgent(c) ? bookingSearch("") : ""}
 }
 
 const problemTable = (cases: Awaited<ReturnType<typeof listProblemCases>>, withBooking: boolean) => table(
-  ["Problem", "Type", "Raised", ...(withBooking ? ["Booking"] : [])],
-  cases.map((item) => [words(item.reason), words(item.category), time(item.createdAt),
+  ["Problem", "Type", "Raised", "Assigned to", ...(withBooking ? ["Booking"] : [])],
+  cases.map((item) => [html`<a href="/staff/problem-cases/${item.id}">${words(item.reason)}</a>`, words(item.category), time(item.createdAt), item.assignedTo ?? "No one",
     ...(withBooking ? [item.checkoutId ? html`<a href="/staff/bookings/${item.checkoutId}">Open booking</a>` : "Not linked"] : [])]));
 
 async function showBookings(c: Ctx) {
@@ -180,9 +181,72 @@ ${facts([["Checkout ID", code(booking.checkoutId)], ["Customer ID", code(booking
 }
 
 async function showProblemCases(c: Ctx) {
-  const cases = await listProblemCases(c.get("services").db);
+  const isResolved = c.req.query("view") === "resolved";
+  const cases = await listProblemCases(c.get("services").db, { isResolved });
+  const view = (path: string, name: string, isShown: boolean) => html`<a href="${path}"${isShown ? html` aria-current="page"` : ""}>${name}</a>`;
   return page(c, "Problem cases", html`<h1>Problem cases</h1>
-${cases.length === 0 ? empty("No problem cases.") : problemTable(cases, true)}`);
+<nav class="views" aria-label="Cases">${view("/staff/problem-cases", "Open", !isResolved)}${view("/staff/problem-cases?view=resolved", "Resolved", isResolved)}</nav>
+${cases.length === 0 ? empty(isResolved ? "No resolved cases." : "No open cases.") : problemTable(cases, true)}`);
+}
+
+const caseNotices: Record<string, Notice> = {
+  assigned: ["The case is assigned."], unassigned: ["No one is assigned to the case now."], commented: ["Your comment was added."], resolved: ["The case is resolved."],
+  "already-resolved": ["The case was already resolved.", true],
+};
+const eventText = ({ action, assignedTo }: CaseEvent): string => (action === "Assigned" ? `Assigned to ${assignedTo}` : words(action));
+
+async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = caseNotices[c.req.query("done") ?? ""], status: 200 | 400 = 200) {
+  const { db } = c.get("services");
+  const item = await findProblemCase(db, uuidParam(c));
+  if (!item) throw requestFailed(404);
+  const [events, agents] = await Promise.all([caseHistory(db, item.id), caseWorkers(db)]);
+  const me = signedIn(c).subject;
+  const path = `/staff/problem-cases/${item.id}`;
+  return page(c, "Problem case", html`<p><a href="/staff/problem-cases">Problem cases</a></p>
+<div class="title"><h1>${words(item.reason)}</h1>${pill(item.resolvedAt ? "Resolved" : "Open")}</div>
+${shown ? notice(shown) : ""}
+${facts([
+    ["Type", words(item.category)], ["Raised", time(item.createdAt)], ["Assigned to", item.assignedTo ?? "No one"],
+    ["Booking", item.checkoutId ? html`<a href="/staff/bookings/${item.checkoutId}">Open booking</a>` : "Not linked"],
+  ])}
+${events.length === 0 ? "" : html`<section class="thread"><h2>History</h2>
+${events.map((event) => html`<article><p class="meta">${eventText(event)}, ${event.actor}, ${time(event.createdAt)}</p>${event.note ? html`<p class="body">${withLinks(event.note)}</p>` : ""}</article>`)}
+</section>`}
+${item.resolvedAt ? "" : html`<form class="panel" method="post" action="${path}/assign">
+<label for="to">Assign to</label><select id="to" name="to"><option value="${me}">Me</option>${agents.filter(({ id }) => id !== me).map(({ id, name }) => html`<option value="${id}">${name}</option>`)}<option value="">No one</option></select>
+<button type="submit">Assign</button>
+</form>`}
+<form class="panel" method="post" action="${path}/comment">
+<label for="comment">Comment</label><textarea id="comment" name="note" rows="3" maxlength="2000" required>${draft.comment ?? ""}</textarea>
+<button type="submit">Add comment</button>
+</form>
+${item.resolvedAt ? "" : html`<form class="panel" method="post" action="${path}/resolve">
+<label for="resolution">How it was resolved</label><textarea id="resolution" name="note" rows="3" maxlength="2000" required>${draft.resolve ?? ""}</textarea>
+<button class="primary" type="submit">Resolve case</button>
+</form>`}`, status);
+}
+
+async function changeProblemCase(c: Ctx) {
+  const { db, now } = c.get("services");
+  const id = uuidParam(c);
+  if (!(await findProblemCase(db, id))) throw requestFailed(404);
+  const me = signedIn(c).subject;
+  const action = c.req.param("action");
+  let change: CaseChange;
+  if (action === "assign") {
+    const to = await field(c, "to") || null;
+    if (to && to !== me && !(await caseWorkers(db)).some((agent) => agent.id === to)) return showProblemCase(c, {}, ["Choose someone from the list.", true], 400);
+    change = { action, to };
+  } else if (action === "comment" || action === "resolve") {
+    const note = await field(c, "note");
+    if (!note || note.length > 2000) {
+      return showProblemCase(c, { [action]: note }, [note ? "Shorten it to 2,000 characters." : action === "comment" ? "Write a comment first." : "Say how it was resolved.", true], 400);
+    }
+    change = { action, note };
+  } else throw requestFailed(404);
+  const isChanged = await changeCase(db, now(), id, me, change);
+  const done = !isChanged ? "already-resolved" : change.action === "assign" ? (change.to ? "assigned" : "unassigned") : change.action === "comment" ? "commented" : "resolved";
+  return c.redirect(`/staff/problem-cases/${id}?done=${done}`, 303);
 }
 
 const starCount = (rating: number) => `${rating} star${rating === 1 ? "" : "s"}`;
@@ -409,6 +473,8 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/bookings/:id", (c) => showBooking(c))
     .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
     .get("/problem-cases", showProblemCases)
+    .get("/problem-cases/:id", (c) => showProblemCase(c))
+    .post("/problem-cases/:id/:action", changeProblemCase)
     .get("/support", showQueue)
     .get("/support/:id", (c) => showTicket(c))
     .get("/support/:id/files/:fileId", downloadFile)

@@ -93,6 +93,8 @@ export interface RecoveryCase {
   dedupeKey: string;
   reason: string;
   createdAt: string;
+  /** When staff dealt with it. The same problem after that is a new case. */
+  resolvedAt: string | null;
 }
 /** What a customer is owed for a booking that stopped after they paid. */
 export interface Refund {
@@ -402,11 +404,11 @@ export function openRecoveryCase(checkout: Checkout, componentBookingId: string 
   move(checkout, "RequiresSupport", now);
 }
 
-/** Returns false when staff already have this case. */
+/** Returns false when staff already have this case open. */
 function addRecoveryCase(checkout: Checkout, componentBookingId: string | null, reason: string, now: Date): boolean {
-  if (checkout.recoveryCases.some((item) => item.componentBookingId === componentBookingId && item.reason === reason)) return false;
+  if (checkout.recoveryCases.some((item) => !item.resolvedAt && item.componentBookingId === componentBookingId && item.reason === reason)) return false;
   checkout.recoveryCases.push({
-    id: uuidv7(now), componentBookingId, reason, createdAt: now.toISOString(),
+    id: uuidv7(now), componentBookingId, reason, createdAt: now.toISOString(), resolvedAt: null,
     dedupeKey: componentBookingId?.replaceAll("-", "") ?? "payment",
   });
   return true;

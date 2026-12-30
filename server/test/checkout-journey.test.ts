@@ -579,6 +579,13 @@ describe("paying and booking", () => {
       payments: [{ status: "OutcomeUnknown" }], problemCases: [{ category: "Checkout", reason: "payment_outcome_unknown" }],
     });
     expect((await staff("problem-cases")).map((item: any) => item.checkoutId)).toContain(checkout.id);
+    expect((await staff("problem-cases?view=resolved")).map((item: any) => item.checkoutId)).not.toContain(checkout.id);
+
+    // Asking again brings no news about the payment, so a case that staff settled stays settled.
+    const cases = () => database.db.query("select id from booking.booking_recovery_cases where checkout_session_id = $1", [checkout.id]);
+    await database.db.run("update booking.booking_recovery_cases set resolved_at = now() where checkout_session_id = $1", [checkout.id]);
+    await app.send("POST", `/checkouts/${checkout.id}/recover`, {});
+    expect(await cases()).toHaveLength(1);
     expect((await staff(`bookings?query=${"x".repeat(201)}`)).code).toBe("booking_query_invalid");
     expect((await staff("bookings/00000000-0000-0000-0000-000000000000")).code).toBe("booking_not_found");
   });
