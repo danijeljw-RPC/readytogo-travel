@@ -401,12 +401,15 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
         if (code) openRecoveryCase(checkout, null, code, now());
       }
     } else if (checkout.status === "RequiresSupport") {
+      // Nothing is checked again here, so a case that staff resolved counts too.
       for (const component of checkout.components.filter((item) => item.status === "RequiresSupport")) {
         if (checkout.recoveryCases.every((item) => item.componentBookingId !== component.id)) {
           openRecoveryCase(checkout, component.id, "booking_outcome_unknown", now());
         }
       }
-      if (lastPayment(checkout)?.status === "OutcomeUnknown") openRecoveryCase(checkout, null, "payment_outcome_unknown", now());
+      if (lastPayment(checkout)?.status === "OutcomeUnknown" && checkout.recoveryCases.every((item) => item.componentBookingId !== null)) {
+        openRecoveryCase(checkout, null, "payment_outcome_unknown", now());
+      }
     } else if (checkout.status !== "Completed") {
       return failure(409, "checkout_recovery_not_available");
     }
