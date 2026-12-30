@@ -759,6 +759,18 @@ void main() {
       expect(find.text('Stay and flight'), findsNothing);
     });
 
+    testWidgets('opens the other booking of a trip in place of this one', (tester) async {
+      final api = signedIn()..bookings.addAll([FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight')]);
+      await open(tester, api, at: '/bookings/b1', size: desktop);
+      BookingDetails details() => tester.widget<BookingDetails>(find.byType(BookingDetails).first);
+      expect(details().booking.id, 'b1');
+      await tester.ensureVisible(find.byType(BookingCard));
+      await tester.tap(find.byType(BookingCard));
+      await tester.pumpAndSettle();
+      expect(details().booking.id, 'b2');
+      expect(tester.widget<BookingCard>(find.byType(BookingCard)).booking.id, 'b1');
+    });
+
     testWidgets('shows which of the two was not booked, and what happens to its payment', (tester) async {
       final api = signedIn()..bookings.addAll([
         FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b0', status: 'Failed', product: 'Flight'), FakeApi.booking(id: 'b2', status: 'Failed', product: 'Flight')]);
