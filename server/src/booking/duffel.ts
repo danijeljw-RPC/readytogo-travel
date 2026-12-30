@@ -9,6 +9,8 @@ import {
   type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
+const creditRefunds = new Set(["airline_credits", "voucher"]);
+
 /** Duffel orders are paid from our Duffel balance, so there is no supplier payment form to show. */
 export function duffelCheckout(client: DuffelClient): SupplierCheckout {
   const getOffer = (id: string) => client.get(`air/offers/${id}`, "offer check");
@@ -52,6 +54,8 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
     async quote(_, reference) {
       try {
         const cancellation = await createCancellation(reference);
+        // Flight credit is not the customer's money back, so staff arrange those cancellations.
+        if (creditRefunds.has(text(cancellation, "refund_to") ?? "")) return notCancellable("refund_is_flight_credit");
         const refundAmount = number(cancellation, "refund_amount");
         return {
           canCancel: true, isEstimate: refundAmount === null, refundAmount, cancellationFee: null,

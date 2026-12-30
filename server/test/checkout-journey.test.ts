@@ -559,6 +559,17 @@ describe("paying and booking", () => {
     expect(await app.ok("POST", `${path}/cancellation`, { acceptedRefundAmount: 0 })).toMatchObject({ status: "Cancelled", components: [{ refund: null }] });
   });
 
+  it("leaves a cancellation that the airline refunds with flight credit to staff", async () => {
+    const app = start({ duffel: true });
+    const checkout = await app.acceptOffer(false);
+    await app.ok("POST", `${await app.openPayment(checkout, { gender: "M" })}/complete?confirmed=true`);
+    app.supplier.reply("POST /air/order_cancellations", { data: { id: "ore_1", refund_to: "airline_credits", refund_amount: "90.80", refund_currency: "AUD" } });
+    const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: false, refundAmount: null, reasonCode: "refund_is_flight_credit" });
+    expect((await app.send("POST", `${path}/cancellation`, { acceptedRefundAmount: 90.8 })).status).toBe(409);
+    expect(app.supplier.count("POST /air/order_cancellations/ore_1/actions/confirm")).toBe(0);
+  });
+
   it("lets staff find a booking and its problems, but not customers", async () => {
     const app = start();
     app.supplier.paidAmount = 100;
