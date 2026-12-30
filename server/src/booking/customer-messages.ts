@@ -111,11 +111,11 @@ export async function scheduleReminder(db: Db, now: Date, checkout: Checkout, co
   if (!isMoved && dueAt > now) await enqueue(db, now, { ...about(checkout, componentId), template: "booking-reminder-v1", dueAt });
 }
 
-/** Called with every save of a checkout: tells the customer how a booking they paid for has moved on. */
+/** Called with every save of a checkout: tells the customer how a booking they paid for, or confirmed, has moved on. */
 export async function enqueueProgress(db: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus>): Promise<void> {
   const now = new Date(checkout.updatedAt);
   const payment = lastPayment(checkout);
-  const paid = hasPaid(payment);
+  const paid = hasPaid(payment) || (payment?.status === "Failed" && !payment.isCollected);
   for (const component of checkout.components) {
     const message = await progressOf(db, component, before.get(component.id) ?? component.status, paid, now);
     if (message) await enqueue(db, now, { ...about(checkout, component.id), ...message });

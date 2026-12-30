@@ -82,6 +82,8 @@ export interface Payment {
   status: PaymentStatus;
   providerReturnReference: string | null;
   failureCode: string | null;
+  /** False when the supplier has no payment form, so confirming takes no money from the customer. */
+  isCollected: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -219,14 +221,14 @@ export function acceptRevision(checkout: Checkout, request: AcceptanceRequest, n
   return null;
 }
 
-export function beginPayment(checkout: Checkout, providerPaymentReference: string, now: Date): string | null {
+export function beginPayment(checkout: Checkout, providerPaymentReference: string, isCollected: boolean, now: Date): string | null {
   if (checkout.status !== "ReadyForPayment" || !checkout.acceptance) return "checkout_not_ready_for_payment";
   const at = now.toISOString();
   if (at >= checkout.expiresAt) return "checkout_expired";
   const { total, transactionCurrency } = currentRevision(checkout);
   checkout.payments.push({
     id: uuidv7(now), provider: "hosted-payment", providerPaymentReference, amount: total, currency: transactionCurrency,
-    status: "ActionRequired", providerReturnReference: null, failureCode: null, createdAt: at, updatedAt: at,
+    status: "ActionRequired", providerReturnReference: null, failureCode: null, isCollected, createdAt: at, updatedAt: at,
   });
   for (const component of checkout.components) move(component, "PaymentPending", now);
   move(checkout, "PaymentPending", now);
@@ -312,6 +314,8 @@ export function recordBooking(checkout: Checkout, componentId: string, report: B
   const payment = lastPayment(checkout);
   const any = (status: ComponentStatus) => checkout.components.some((item) => item.status === status);
   const all = (status: ComponentStatus) => checkout.components.every((item) => item.status === status);
+  // There is nothing to give back when no money was taken.
+  if (all("Failed") && payment && isPaid(payment) && !payment.isCollected) move(payment, "Failed", now);
   if (any("Failed") && payment && isPaid(payment)) {
     for (const item of checkout.components) {
       if (item.status !== "Failed") continue;

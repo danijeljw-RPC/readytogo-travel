@@ -7,7 +7,8 @@ import { loadCheckout, saveCheckout, StaleCheckout } from "./store.ts";
 
 /** Called with every save of a checkout: keeps what is owed for a booking that has just stopped. */
 export async function oweRefunds(db: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus>): Promise<void> {
-  if (!hasPaid(lastPayment(checkout))) return;
+  const payment = lastPayment(checkout);
+  if (!hasPaid(payment) || !payment!.isCollected) return;
   const now = new Date(checkout.updatedAt);
   const revision = currentRevision(checkout);
   for (const component of checkout.components) {

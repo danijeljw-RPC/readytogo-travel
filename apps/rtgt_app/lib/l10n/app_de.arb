@@ -167,6 +167,7 @@
   "statusCancelled": "Storniert",
   "statusExpired": "Angebot abgelaufen",
   "doNotPayAgain": "Bitte nicht erneut zahlen oder buchen. Wir schreiben dir, sobald es geklärt ist.",
+  "notCharged": "Dir wurde nichts berechnet.",
   "payNow": "Jetzt bezahlen",
   "total": "Gesamt",
   "refundOwed": "Ausstehende Erstattung",

@@ -69,6 +69,6 @@ export class SupplierStub {
     return this.routes.get(route)?.() ?? new Response(JSON.stringify({ error: { code: 404, description: `no stub for ${route}` } }), { status: 404 });
   };
 
-  suppliers = (use: { liteApi?: boolean; duffel?: boolean } = { liteApi: true }) => connectSuppliers(
-    { liteApi: use.liteApi ? "sand_test" : undefined, duffel: use.duffel ? "duffel_test_example" : undefined }, new Map(), this.fetch);
+  suppliers = (use: { liteApi?: boolean; duffel?: boolean; sellsDuffel?: boolean } = { liteApi: true }) => connectSuppliers(
+    { liteApi: use.liteApi ? "sand_test" : undefined, duffel: use.duffel ? "duffel_test_example" : undefined, sellsDuffel: use.duffel && use.sellsDuffel !== false }, new Map(), this.fetch);
 }

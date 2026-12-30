@@ -15,7 +15,7 @@ const used = new Set(sources.flatMap((path) =>
     .map(([, text]) => keyOf(text!.split(/\$\{[^}]+\}/)))));
 
 const booked = {
-  product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", travellers: ["Sam Taylor"], trip: null,
+  product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Sam Taylor"], trip: null,
   detail: `ZZ437 SYD to MEL, 11 Feb 2027 14:00. ${flightTerms("Saver", "Includes 1 x checked bag, 2 x cabin bag", true, false)}`,
 };
 

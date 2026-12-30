@@ -167,6 +167,7 @@
   "statusCancelled": "Đã hủy",
   "statusExpired": "Ưu đãi đã hết hạn",
   "doNotPayAgain": "Vui lòng không thanh toán hoặc đặt lại. Chúng tôi sẽ gửi email khi có kết quả.",
+  "notCharged": "Bạn chưa bị trừ tiền.",
   "payNow": "Thanh toán ngay",
   "total": "Tổng cộng",
   "refundOwed": "Tiền sẽ được hoàn",

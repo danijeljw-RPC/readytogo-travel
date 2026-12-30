@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { type AppEnv, type Ctx, readBody } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
+import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { LiteApiClient } from "../suppliers/liteapi.ts";
 import { type Capability, canSearch } from "./capabilities.ts";
@@ -90,7 +91,7 @@ export const searchRoutes = new Hono<AppEnv>()
     const context = { environment, searchedAt: now() };
     const results = await Promise.allSettled([
       ...(liteApi ? [searchLiteApiFlights(liteApi, airports, search, context)] : []),
-      ...(duffel ? [searchDuffelFlights(duffel, search, context)] : []),
+      ...(duffel && capabilities.some((capability) => capability.provider === DUFFEL) ? [searchDuffelFlights(duffel, search, context)] : []),
     ]);
     // One supplier failing never hides the others.
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));

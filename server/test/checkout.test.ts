@@ -36,7 +36,7 @@ const accepted = (...offers: CheckoutOffer[]) => {
 };
 const paying = (...offers: CheckoutOffer[]) => {
   const checkout = accepted(...offers);
-  expect(beginPayment(checkout, `payment-${checkout.id}`, now)).toBeNull();
+  expect(beginPayment(checkout, `payment-${checkout.id}`, true, now)).toBeNull();
   return checkout;
 };
 const captured = { status: "Captured", returnReference: "return-1", errorCode: null } as const;
@@ -79,11 +79,11 @@ describe("checkout rules", () => {
   });
 
   it("only takes payment for an accepted, unexpired price", () => {
-    expect(beginPayment(create(hotel), "payment", now)).toBe("checkout_not_ready_for_payment");
+    expect(beginPayment(create(hotel), "payment", true, now)).toBe("checkout_not_ready_for_payment");
     const later = new Date("2026-07-29T13:00:00Z");
     const checkout = create(hotel);
     expect(acceptRevision(checkout, acceptance(checkout), later)).toBe("checkout_expired");
-    expect(beginPayment(accepted(hotel), "payment", later)).toBe("checkout_expired");
+    expect(beginPayment(accepted(hotel), "payment", true, later)).toBe("checkout_expired");
   });
 
   it("never moves a captured payment backwards", () => {
@@ -150,7 +150,7 @@ describe("checkout storage", () => {
     await saveCheckout(database.db, checkout);
     expect(await loadCheckout(database.db, checkout.id)).toEqual(checkout);
     acceptRevision(checkout, acceptance(checkout), now);
-    beginPayment(checkout, "payment-stored", now);
+    beginPayment(checkout, "payment-stored", true, now);
     recordPayment(checkout, captured, now);
     beginBooking(checkout, now);
     recordBooking(checkout, checkout.components[0]!.id, { status: "Confirmed", reference: "stored-1", errorCode: null }, now);

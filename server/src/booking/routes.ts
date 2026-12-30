@@ -81,8 +81,8 @@ export const checkoutRoutes = new Hono<AppEnv>()
     return respond(c, await service.recover(c.get("services"), await owned(c)));
   })
   .get("/:checkoutId/components/:componentId/cancellation-quote", async (c) => {
-    const { component } = await ownedComponent(c);
-    const quote = await service.quoteCancellation(c.get("services"), component);
+    const { checkout, component } = await ownedComponent(c);
+    const quote = await service.quoteCancellation(c.get("services"), checkout, component);
     if ("errorCode" in quote) throw problem(failure(502, quote.errorCode));
     return c.json(quote);
   })

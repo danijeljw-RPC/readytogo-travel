@@ -167,6 +167,7 @@
   "statusCancelled": "已取消",
   "statusExpired": "报价已过期",
   "doNotPayAgain": "请勿重复付款或预订。处理完成后，我们会通过电子邮件通知您。",
+  "notCharged": "您未被收取任何费用。",
   "payNow": "立即付款",
   "total": "总计",
   "refundOwed": "应退款",

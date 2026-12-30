@@ -82,7 +82,7 @@ describe("search rules", () => {
 
 describe("search API", () => {
   const database = useDatabase();
-  const setup = (use?: { liteApi?: boolean; duffel?: boolean }) => {
+  const setup = (use?: { liteApi?: boolean; duffel?: boolean; sellsDuffel?: boolean }) => {
     const supplier = new SupplierStub();
     const suppliers = supplier.suppliers(use);
     return { supplier, suppliers, client: testClient(database.db, { suppliers, now: () => now }) };
@@ -186,6 +186,15 @@ describe("search API", () => {
     expect(JSON.stringify(body)).not.toMatch(/supplier-flight-offer|off_example/);
     expect((await findOffer(database.db, body.offers[1].offerId))!.productDetail)
       .toBe("JQ613 SYD to AVV, 11 Feb 2027 21:45. Starter fare. Includes 1 x cabin bag. Non-refundable. Changes allowed, fees may apply.");
+  });
+
+  it("leaves Duffel out of search until it is turned on, because its flights take no payment", async () => {
+    const { client, supplier } = setup({ liteApi: true, duffel: true, sellsDuffel: false });
+    const { body } = await client.send("POST", "/search/flights", flights);
+    expect(body.offers.map((offer: any) => offer.marketingCarrier)).toEqual(["JQ"]);
+    expect(supplier.count("POST /air/offer_requests")).toBe(0);
+    const { body: capabilities } = await client.send("GET", "/search/capabilities?pointOfSale=AU");
+    expect(capabilities.filter((capability: any) => capability.provider === "Duffel")).toEqual([]);
   });
 
   it("keeps a long connection apart from the stay, for either supplier", async () => {

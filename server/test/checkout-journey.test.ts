@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { Db } from "../src/lib/db.ts";
@@ -442,6 +445,49 @@ describe("paying and booking", () => {
       });
     });
 
+  it("owes nothing when a flight we took no payment for is declined", async () => {
+    const app = start({ duffel: true });
+    const checkout = await app.acceptOffer(false);
+    const page = await app.openPayment(checkout, { gender: "M" });
+    app.supplier.reply("POST /air/orders", { errors: [{ code: "price_changed", message: "Please retrieve the offer again" }] }, 422);
+    expect((await app.ok("POST", `${page}/complete?confirmed=true`)).status).toBe("failed");
+    expect(await app.get(checkout)).toMatchObject({
+      status: "Failed", payments: [{ status: "Failed" }], recoveryCaseCount: 0,
+      components: [{ status: "Failed", failureCode: "supplier_declined_booking", refund: null }],
+    });
+    expect((await app.page(page)).body).toContain("Your booking was not made");
+    const staff = app.everyone.as("staff", ["support-agent"]);
+    expect((await staff.send("GET", "/staff/problem-cases")).body).toEqual([]);
+    expect((await staff.send("GET", `/staff/bookings/${checkout.id}`)).body).toMatchObject({ status: "Failed", components: [{ refund: null }] });
+    expect(await database.db.query("select template from booking.notification_outbox")).toContainEqual({ template: "booking-failed-v1" });
+  });
+
+  it("corrects bookings that were given a refund for money we never took", async () => {
+    const app = start({ duffel: true });
+    const wrong = async (isPaidBack: boolean) => {
+      const checkout = await app.acceptOffer(false);
+      await app.openPayment(checkout, { gender: "M" });
+      await database.db.run("update booking.checkout_sessions set status = 'RequiresSupport' where id = $1", [checkout.id]);
+      await database.db.run("update booking.component_bookings set status = 'RefundRequired' where checkout_session_id = $1", [checkout.id]);
+      await database.db.run("update booking.payment_attempts set status = 'RefundRequired' where checkout_session_id = $1", [checkout.id]);
+      await database.db.run(
+        "insert into booking.booking_recovery_cases (id, checkout_session_id, component_booking_id, dedupe_key, reason, created_at) values ($1, $2, $3, 'one', 'refund_required', now())",
+        [randomUUID(), checkout.id, checkout.componentId]);
+      await database.db.run(
+        `insert into booking.refunds (id, checkout_session_id, component_booking_id, amount, currency, is_estimate, created_at, paid_amount, paid_at)
+         values ($1, $2, $3, 119.36, 'AUD', false, now(), $4, $5)`,
+        [randomUUID(), checkout.id, checkout.componentId, isPaidBack ? 119.36 : null, isPaidBack ? new Date() : null]);
+      return checkout;
+    };
+    const [unpaid, paid] = [await wrong(false), await wrong(true)];
+    const migration = readFileSync(join(import.meta.dirname, "../db/migrations/0014_money_collected.sql"), "utf8");
+    await database.db.run("alter table booking.payment_attempts drop column is_collected");
+    await database.pool.query(migration);
+    expect(await app.get(unpaid)).toMatchObject({ status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", refund: null }], recoveryCaseCount: 0 });
+    // Staff recorded real money here, so it is theirs to look at.
+    expect(await app.get(paid)).toMatchObject({ status: "RequiresSupport", components: [{ refund: { paidAmount: 119.36 } }], recoveryCaseCount: 1 });
+  });
+
   it("reports Duffel's gender limit before payment", async () => {
     const app = start({ duffel: true });
     const checkout = await app.acceptOffer(false);
@@ -450,7 +496,7 @@ describe("paying and booking", () => {
     expect(app.supplier.count("GET /air/offers/off_example")).toBe(0);
   });
 
-  it("quotes and confirms a Duffel cancellation", async () => {
+  it("confirms a Duffel cancellation, and offers no refund of money we never took", async () => {
     const app = start({ duffel: true });
     const checkout = await app.acceptOffer(false);
     await app.ok("POST", `${await app.openPayment(checkout, { gender: "M" })}/complete?confirmed=true`);
@@ -458,8 +504,8 @@ describe("paying and booking", () => {
     app.supplier.reply("POST /air/order_cancellations/ore_1/actions/confirm",
       { data: { id: "ore_1", confirmed_at: "2026-12-28T08:01:00Z", refund_amount: "90.80", refund_currency: "AUD" } });
     const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
-    expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: true, isEstimate: false, refundAmount: 90.8 });
-    expect((await app.ok("POST", `${path}/cancellation`, { acceptedRefundAmount: 90.8 })).status).toBe("Cancelled");
+    expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: true, isEstimate: false, refundAmount: 0, cancellationFee: null });
+    expect(await app.ok("POST", `${path}/cancellation`, { acceptedRefundAmount: 0 })).toMatchObject({ status: "Cancelled", components: [{ refund: null }] });
   });
 
   it("lets staff find a booking and its problems, but not customers", async () => {

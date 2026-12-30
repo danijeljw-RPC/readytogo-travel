@@ -167,6 +167,7 @@
   "statusCancelled": "Annullato",
   "statusExpired": "Offerta scaduta",
   "doNotPayAgain": "Non pagare e non prenotare di nuovo. Ti scriveremo quando sarà risolto.",
+  "notCharged": "Non ti è stato addebitato nulla.",
   "payNow": "Paga ora",
   "total": "Totale",
   "refundOwed": "Rimborso dovuto",

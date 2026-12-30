@@ -28,7 +28,7 @@ const back = {
 };
 const flight: Booked = {
   product: "Flight", detail: "ZZ437 SYD to MEL, 11 Feb 2027 14:00. Economy Saver fare. 1 checked bag. Refundable, fees may apply. Changes allowed, fees may apply.",
-  amount: 1284.6, currency: "AUD", paymentStatus: "Captured", travellers: ["Marlowe Pemberton", "Robin Pemberton"],
+  amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton", "Robin Pemberton"],
   trip: { confirmation: "RZPNX8", hotel: null, flights: [out, back] },
 };
 const hotel = {

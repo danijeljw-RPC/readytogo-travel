@@ -29,11 +29,11 @@ const outcomeOf = (checkout: Checkout | null | undefined): Outcome => {
   }
 };
 
-const outcomeIn = ({ t }: Words, outcome: Exclude<Outcome, "unpaid">): [title: string, body: string] => {
+const outcomeIn = ({ t }: Words, outcome: Exclude<Outcome, "unpaid">, isCollected: boolean): [title: string, body: string] => {
   switch (outcome) {
     case "confirmed": return [t`Your trip is booked`, t`There is nothing more to pay. You can close this page.`];
     case "pending": return [t`Your booking is being confirmed`, t`This can take a few minutes. There is nothing more to pay.`];
-    case "failed": return [t`This payment was not completed`, t`You have not been booked. Search again to get a new price.`];
+    case "failed": return [isCollected ? t`This payment was not completed` : t`Your booking was not made`, t`You have not been booked. Search again to get a new price.`];
     case "cancelled": return [t`This booking is cancelled`, t`There is nothing more to pay.`];
     case "support": return [t`We are checking your booking`, t`It needs a closer look before we can confirm it. Please do not pay again.`];
   }
@@ -97,7 +97,7 @@ async function show(c: Ctx) {
   const { t } = words;
   const outcome = outcomeOf(checkout);
   const isCurrent = checkout && lastPayment(checkout)?.providerPaymentReference === prebook.paymentReference;
-  if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome));
+  if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome, lastPayment(checkout)!.isCollected));
 
   const details = readDetails(payments.detailsKey, prebook);
   if (!isCurrent || isDropped(checkout) || !details || prebook.expiresAt <= now()) {

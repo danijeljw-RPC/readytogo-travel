@@ -32,6 +32,8 @@ describe("emails about a booking", () => {
     const app = startJourney(database.db, { duffel: !hotel, subject: await createAccount(database, email, "a long enough password") });
     const checkout = await app.acceptOffer(hotel);
     const page = await app.openPayment(checkout, { gender: "F" });
+    // Duffel takes no payment yet. These tests are about customers who did pay.
+    await database.db.run("update booking.payment_attempts set is_collected = true");
     const mail = mailbox();
     const deliver = () => {
       // Each save moves on by at least a millisecond, which this clock does not do by itself.

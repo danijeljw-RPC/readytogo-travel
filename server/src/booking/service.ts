@@ -201,7 +201,9 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
       ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
   }
   if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
-  const code = beginPayment(checkout, session.paymentReference, now());
+  const prebook = await findPrebookByPayment(db, session.paymentReference);
+  const isCollected = readDetails(services.payments.detailsKey, prebook!)?.paymentSecret !== null;
+  const code = beginPayment(checkout, session.paymentReference, isCollected, now());
   if (code) return completed(409, checkout, code);
   await saveCheckout(db, checkout);
   return completed(200, checkout, null, session);
@@ -420,13 +422,19 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
   return { ...reply.value, status: reply.status as ContentfulStatusCode };
 }
 
+/** What a supplier gives back to us is not the customer's when they were never charged. */
+const forCustomer = (checkout: Checkout, quote: CancellationQuote): CancellationQuote =>
+  quote.canCancel && lastPayment(checkout)?.isCollected === false ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : quote;
+
 /** What cancelling would refund right now, or the code of what stopped the quote. */
-export async function quoteCancellation(services: BookingServices, component: Component): Promise<CancellationQuote | { errorCode: string }> {
+export async function quoteCancellation(
+  services: BookingServices, checkout: Checkout, component: Component,
+): Promise<CancellationQuote | { errorCode: string }> {
   const reference = component.providerBookingReference;
   if (component.status !== "Confirmed" || !reference) return notCancellable("booking_not_cancellable");
   try {
     const { supplier, product } = await bookedWith(services, reference);
-    return await supplier.quote(product, reference, services.now());
+    return forCustomer(checkout, await supplier.quote(product, reference, services.now()));
   } catch (error) {
     if (error instanceof SupplierError) return { errorCode: "supplier_unavailable" };
     throw error;
@@ -453,7 +461,7 @@ export async function cancel(
     let finished: boolean;
     try {
       const { supplier, product } = await bookedWith(services, reference);
-      const quote = await supplier.quote(product, reference, now());
+      const quote = forCustomer(checkout, await supplier.quote(product, reference, now()));
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.

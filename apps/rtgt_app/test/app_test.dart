@@ -735,6 +735,12 @@ void main() {
       expect(find.text('Booked'), findsOneWidget);
     });
 
+    testWidgets('says that a booking that was not made cost nothing', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Failed', product: 'Flight', payment: 'Failed')), at: '/bookings/b1');
+      expect(find.text('Not booked'), findsOneWidget);
+      expect(find.text('You have not been charged.'), findsOneWidget);
+    });
+
     testWidgets('opens the payment page again for an unpaid booking', (tester) async {
       await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired')), at: '/trips/a');
       await tester.ensureVisible(find.text('Waiting for payment').first);

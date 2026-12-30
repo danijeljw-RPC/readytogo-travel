@@ -11,7 +11,9 @@ That run showed two rules that the adapter now follows:
 - Duffel accepts only `m` or `f` for gender. A traveller with X is told so before payment (`passenger_gender_unsupported`), not after.
 - Duffel requires a title. If none was given, the adapter sends `mr` or `ms` to match the gender.
 
-It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied.
+It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied. `SELL_DUFFEL_FLIGHTS` in `server/wrangler.jsonc` turns its flights on in search. While it is `false`, bookings already made with Duffel can still be checked and cancelled.
+
+A Duffel booking takes no payment from the customer: the order is paid from our Duffel balance. Each payment records whether money was collected (`is_collected`), so a declined Duffel order ends as not booked, with nothing to refund.
 
 ## Integration Boundary
 
