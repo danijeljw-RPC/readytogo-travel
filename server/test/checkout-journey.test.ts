@@ -440,6 +440,13 @@ describe("paying and booking", () => {
     }
   });
 
+  it("keeps an open payment working while the data key is being changed", async () => {
+    const before = start();
+    const page = await before.openPayment(await before.acceptOffer(true));
+    expect((await start({ payments: { dataKeys: ["new", "test-only-details-key"] } }).page(page)).body).toContain("Payment details");
+    expect((await start({ payments: { dataKeys: ["new"] } }).page(page)).body).not.toContain("Payment details");
+  });
+
   it("leads from the name at the top back to the trips, on every payment page", async () => {
     const app = start({ payments: { homeUrl: "https://app.example.com/trips" } });
     const page = await app.openPayment(await app.acceptOffer(true));
