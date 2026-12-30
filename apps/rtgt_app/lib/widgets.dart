@@ -508,6 +508,13 @@ class FormDialog extends StatelessWidget {
 
 String dateText(BuildContext context, DateTime date) => DateFormat('EEE d MMM y', Localizations.localeOf(context).toLanguageTag()).format(date);
 
+/// Without the year, for a trip that is less than a year away.
+String shortDate(BuildContext context, DateTime date, {bool withWeekday = false}) {
+  final locale = Localizations.localeOf(context).toLanguageTag();
+  if (locale.startsWith('zh')) return (withWeekday ? DateFormat.MMMEd(locale) : DateFormat.MMMd(locale)).format(date);
+  return DateFormat(withWeekday ? 'EEE d MMM' : 'd MMM', locale).format(date);
+}
+
 String tripDates(BuildContext context, DateTime? start, DateTime? end) => switch ((start, end)) {
       (final start?, final end?) => '${dateText(context, start)} – ${dateText(context, end)}',
       (final day?, null) || (null, final day?) => dateText(context, day),
