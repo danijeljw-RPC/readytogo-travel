@@ -3,6 +3,7 @@ import { createAdminApp } from "./admin/app.ts";
 import { createApp } from "./app.ts";
 import { answerPublicAuth, authenticateBearer, authenticateCookie, createAuth, createCustomerAuth, staffSignIn } from "./auth.ts";
 import { createCustomerApp } from "./customer-app.ts";
+import { recordBounces } from "./email/bounces.ts";
 import { customerMessageSender } from "./email/bookings.ts";
 import { alertSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
@@ -95,6 +96,16 @@ export default {
       if (controller.cron === ticketLockCron) await lockOldTickets(services);
       else if (controller.cron !== dailyCron) await runJobs(services);
       else if (env.RETENTION_ENABLED === "true") await sweepRetention(services);
+    } finally {
+      await pool.end();
+    }
+  },
+
+  /** Emails that did not arrive. */
+  async queue(batch, env) {
+    const pool = createPool(env.HYPERDRIVE.connectionString);
+    try {
+      await recordBounces(connect(env, pool), batch.messages);
     } finally {
       await pool.end();
     }

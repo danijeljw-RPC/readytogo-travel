@@ -73,6 +73,11 @@ export async function deliverSupportMessages({ db, now, support }: Pick<Services
   }
 }
 
+/** Why the emails about a ticket did not arrive, by the message they were about. */
+export const undeliveredEmails = async (db: Db, ticketId: string): Promise<Map<string, string>> => new Map((await db.query<{ messageId: string; reason: string }>(
+  `select message_id as "messageId", coalesce(error_code, 'email_delivery_failed') as reason from ${table} where ticket_id = $1 and status in ('Failed', 'Bounced')`,
+  [ticketId])).map(({ messageId, reason }) => [messageId, reason]));
+
 /** Gives the guest a new link and says whether it was delivered. Staff never see the link itself. */
 export async function replaceGuestLink(
   { db, now, support: { send } }: Pick<Services, "db" | "now" | "support">, ticket: Recipient, actor: string,

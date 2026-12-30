@@ -63,7 +63,7 @@ const sweeps: Sweep[] = [
   {
     recordClass: "NotificationRenderedContent", scope: "notification-rendered-content", failure: "redact_failed",
     candidates: `select id, component_booking_id as subject, updated_at as trigger_at from booking.notification_outbox
-                  where status in ('Sent', 'Failed') and payload_json <> ''`,
+                  where status in ('Sent', 'Failed', 'Bounced') and payload_json <> ''`,
     act: (db, id) => db.run("update booking.notification_outbox set payload_json = '' where id = $1 and payload_json <> ''", [id]),
   },
   {

@@ -83,6 +83,20 @@ Replies go to `support@readytogo.travel`, a shared mailbox in Microsoft 365, whi
 
 Addresses at `example.com` and other reserved domains are never sent to, because bounces harm the domain's standing.
 
+### Emails that do not arrive
+
+Cloudflare accepts an email before it knows whether it arrives, and reports the ones that do not to the `rtgt-email-events` queue. The Worker marks the message, shows it on the support ticket, and opens a problem case when it was about a booking. Sign-in codes, staff alerts and replacement guest links are not tracked.
+
+Set the queue up once from `server/`, before deploying. The Worker cannot be deployed without it. The zone ID is on the domain's overview page in the Cloudflare dashboard:
+
+```bash
+npx wrangler queues create rtgt-email-events
+npx wrangler queues subscription create rtgt-email-events --source email.sending \
+  --zone-id ZONE_ID --domain readytogo.travel --events message.bounced,message.failed,message.rejected
+```
+
+Then open a support request with an address that does not exist at a domain you own, and check that its ticket says "Email not delivered". Cloudflare's documentation does not say clearly whether it reports on every recipient or only on verified destination addresses, so this check matters.
+
 ## Check a deployment
 
 ```bash

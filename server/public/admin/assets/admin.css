@@ -52,6 +52,7 @@ main > * { min-width: 0; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
 .tiles a { padding: 1.25rem; border: var(--line) solid var(--outline); border-radius: var(--radius-m); color: var(--ink); font-size: 1.25rem; text-decoration: none; }
 .tiles a:hover { background: var(--sky-pale); }
+.undelivered { color: var(--error); font-weight: 650; }
 .meta, dt { color: var(--muted); }
 .welcome { display: grid; grid-template-columns: 1fr 1.1fr; align-items: center; gap: 3rem; }
 .empty { display: grid; justify-items: center; gap: 1rem; padding: 2rem 1rem; text-align: center; }

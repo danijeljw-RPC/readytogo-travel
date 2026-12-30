@@ -7,8 +7,9 @@ import { authenticateCookie, createAuth, staffSignIn } from "../src/auth.ts";
 import { listProblemCases, openCase } from "../src/booking/cases.ts";
 import { openRecoveryCase } from "../src/booking/checkout.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
+import { recordBounces } from "../src/email/bounces.ts";
 import type { LimitName, Services } from "../src/lib/api.ts";
-import type { SupportMessage } from "../src/support/notifications.ts";
+import { deliverSupportMessages, type SupportMessage } from "../src/support/notifications.ts";
 import { appCode, authSettings, createAccount, mailbox } from "./accounts.ts";
 import { MemoryFiles, samples } from "./files.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
@@ -390,6 +391,16 @@ describe("the staff site", () => {
     const { html } = await agent().get(`/staff/support/${await ticket({ message })}`);
     expect(html).toContain('<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">https://example.com/a?b=1&amp;c=2</a>. Not');
     expect(html).not.toMatch(/href="[^"]*(evil|\u0430|javascript)/);
+  });
+
+  it("shows on a ticket which email did not arrive", async () => {
+    const id = await ticket();
+    const send = async () => ({ sent: true as const, reference: "ref-1" });
+    await deliverSupportMessages({ db: database.db, now: () => new Date(Date.now() + 1000), support: { linkKeys: ["k"], send } });
+    expect((await agent().get(`/staff/support/${id}`)).html).not.toContain("Email not delivered");
+    const body = { type: "cf.email.sending.message.bounced", payload: { messageId: "ref-1", delivery: { smtpStatusCode: "551", smtpResponse: "<script>" } } };
+    await recordBounces({ db: database.db, now: () => new Date() }, [{ body, attempts: 1, ack: () => {}, retry: () => {} }]);
+    expect((await agent().get(`/staff/support/${id}`)).html).toContain("Email not delivered: Bounced 551");
   });
 
   it("shows a customer's own booking on their ticket, and nobody else's", async () => {

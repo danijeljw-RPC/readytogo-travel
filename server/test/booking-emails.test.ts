@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkBookings } from "../src/booking/checks.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { recordBounces } from "../src/email/bounces.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { renderText } from "../src/email/layout.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
@@ -521,6 +522,29 @@ describe("emails about a booking", () => {
     await booking.check();
     await deliverCustomerMessages({ ...booking.app.services, sendCustomerMessage: async () => ({ sent: false, retryable: false, errorCode: "refused" }) });
     expect(await booking.cases()).toEqual([{ reason: "refused" }]);
+  });
+
+  it("asks staff for help once when an email bounces, however often and late that is reported", async () => {
+    const booking = await booked();
+    await booking.check();
+    await deliverCustomerMessages({ ...booking.app.services, sendCustomerMessage: async () => ({ sent: true, reference: "ref-1" }) });
+    expect(await booking.cases()).toEqual([]);
+    const calls: string[] = [];
+    const report = (type: string, messageId: string, attempts = 1) => ({
+      attempts, ack: () => calls.push("ack"), retry: () => calls.push("retry"),
+      body: { type: `cf.email.sending.message.${type}`, payload: { messageId, recipient: "sam@b.co", delivery: { smtpEnhancedStatusCode: "5.1.1", smtpResponse: "550 5.1.1 sam@b.co unknown" } } },
+    });
+    await recordBounces(booking.app.services, [report("delivered", "ref-1"), report("bounced", "ref-1"), report("bounced", "ref-1")]);
+    await recordBounces(booking.app.services, [report("failed", "ref-1")]);
+    expect(await booking.cases()).toEqual([{ reason: "email_bounced" }]);
+    expect(await database.db.query("select distinct status, error_code from booking.notification_outbox where delivery_reference = 'ref-1'"))
+      .toEqual([{ status: "Bounced", error_code: "email_bounced_5.1.1" }]);
+    // One that matches nothing may only be early. Later it is let go.
+    calls.length = 0;
+    await recordBounces(booking.app.services, [report("bounced", "ref-2"), report("bounced", "ref-2", 3)]);
+    const broken = { ...booking.app.services, db: { ...booking.app.services.db, transaction: async () => { throw new Error("down"); } } };
+    await recordBounces(broken as never, [report("bounced", "ref-1", 9)]);
+    expect(calls).toEqual(["retry", "ack", "retry"]);
   });
 
   it("confirms once that an account is closed", async () => {

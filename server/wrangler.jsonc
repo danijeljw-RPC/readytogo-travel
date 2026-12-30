@@ -33,6 +33,8 @@
     "LOCAL_DEMO": "false"
   },
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@readytogo.travel"] }],
+  // Cloudflare reports emails that did not arrive here. See docs/deployment/cloudflare.md.
+  "queues": { "consumers": [{ "queue": "rtgt-email-events", "max_batch_size": 10, "max_retries": 10 }] },
   "r2_buckets": [{ "binding": "ATTACHMENTS", "bucket_name": "rtgt-support-attachments" }],
   "secrets": { "required": ["AUTH_SECRET", "LITEAPI_PRIVATE_KEY", "DUFFEL_ACCESS_TOKEN", "DATA_KEY"] },
   "ratelimits": [
