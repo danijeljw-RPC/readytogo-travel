@@ -195,7 +195,7 @@ describe("search API", () => {
     const offer = reply.data[0].journeys[0].cheapestOffer;
     const bag = (bagType: string | null, description: string, pieces: number | null, weightKg: number | null) => ({ bagType, description, pieces, weightKg });
     offer.baggage.included = [bag("personal", "Handbag", 1, null), bag("cabin", "1 Cabin Bag", 1, 8), bag("checked", "1 Checked Bag", 1, 23), bag("checked", "1 Checked Bag", 1, 23),
-      bag("checked", "Extra Bag For Pc", 1, 32), bag("checked", "2 Pieces Per", 2, null), bag("checked", "Checked bag 20kg", null, null), bag(null, "Golf clubs", 1, null)];
+      bag("checked", "Extra Bag For Pc", 1, 32), bag("checked", "2 Pieces Per", 2, null), bag("checked", "Checked bag 20.5kg", null, null), bag(null, "Golf clubs", 1, null)];
     const fee = (amount: number, applicability: string) => ({ pricing: { display: { amount, currency: "AUD" }, converted: true }, applicability });
     offer.terms = { refundable: true, changeable: true, refundFee: fee(856.04, "anytime"), changeFee: fee(90, "afterDeparture") };
     supplier.reply("POST /v3.0/flights/rates", reply);
@@ -205,7 +205,7 @@ describe("search API", () => {
     const fareFrom = (carrier: string) => body.offers.find((found: any) => found.marketingCarrier === carrier).fare;
     expect(fareFrom("JQ")).toMatchObject({
       bags: [
-        { kind: "checked", pieces: 1, weightKg: 23 }, { kind: "checked", pieces: 1, weightKg: 32 }, { kind: "checked", pieces: 2, weightKg: null }, { kind: "checked", pieces: 1, weightKg: 20 },
+        { kind: "checked", pieces: 1, weightKg: 23 }, { kind: "checked", pieces: 1, weightKg: 32 }, { kind: "checked", pieces: 2, weightKg: null }, { kind: "checked", pieces: 1, weightKg: 20.5 },
         { kind: "cabin", pieces: 1, weightKg: 8 }, { kind: "personal", pieces: 1, weightKg: null }, { kind: "other", pieces: 1, weightKg: null }],
       refund: { allowed: true, isFree: false, fee: { amount: 856.04, currency: "AUD" } }, change: { allowed: true, isFree: false, fee: null },
     });

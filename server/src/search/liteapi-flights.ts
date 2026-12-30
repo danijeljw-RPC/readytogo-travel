@@ -95,7 +95,7 @@ const ruleOf = (offer: Json, allowed: string, fee: string) => {
 /** Its own names for bags, such as "Extra Bag For Pc", mean nothing to customers. Their types do. */
 const bagsOf = (offer: Json): Bag[] => listBags(items(offer, "baggage", "included").map((bag) => {
   const type = text(bag, "bagType");
-  const weight = number(bag, "weightKg") ?? /(\d+) ?kg\b/i.exec(text(bag, "description") ?? "")?.[1];
+  const weight = number(bag, "weightKg") ?? /(\d+(?:[.,]\d+)?) ?kg\b/i.exec(text(bag, "description") ?? "")?.[1]?.replace(",", ".");
   return {
     kind: type === "checked" || type === "cabin" || type === "personal" ? type : "other",
     pieces: number(bag, "pieces") ?? 1, weightKg: weight === undefined ? null : Number(weight),
