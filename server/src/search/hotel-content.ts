@@ -68,7 +68,7 @@ export function hotelContent(words: Words, sources: readonly Json[], remarks: re
     return null;
   };
   const time = (name: string) => first((source) => clockTime(text(source, "checkinCheckoutTimes", name)));
-  const list = (source: Json, ...path: string[]) => items(source, ...path).flatMap((item) => (typeof item === "string" ? item : []));
+  const instructions = (source: Json) => items(source, "checkinCheckoutTimes", "instructions").map((item) => (typeof item === "string" ? item : text(item, "instruction")));
   const facilities = sources.flatMap((source) => items(source, "facilities").flatMap((facility) => text(facility, "name") ?? []));
   return {
     name: first((source) => text(source, "name")),
@@ -79,7 +79,7 @@ export function hotelContent(words: Words, sources: readonly Json[], remarks: re
     notes: [...new Set([
       ...remarks,
       ...sources.flatMap((source) => [
-        ...list(source, "checkinCheckoutTimes", "instructions"), text(source, "checkinCheckoutTimes", "special_instructions"), text(source, "hotelImportantInformation"),
+        ...instructions(source), text(source, "checkinCheckoutTimes", "special_instructions"), text(source, "hotelImportantInformation"),
       ]),
     ].flatMap(paragraphs))],
     facilities: [...new Set(facilities)],

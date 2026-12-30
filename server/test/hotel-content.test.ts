@@ -20,6 +20,11 @@ describe("what a hotel says about itself", () => {
     expect(hotelContent(english, [{ address: "1 Quay St" }]).address).toBe("1 Quay St");
   });
 
+  it("keeps what to do on arrival, however it is listed", () => {
+    const times = { instructions: [{ instruction: "Call reception first.<br>Ring the bell." }, "Bring photo ID.", {}, null], special_instructions: "Front desk shuts at 22:00." };
+    expect(hotelContent(english, [{ checkinCheckoutTimes: times }]).notes).toEqual(["Call reception first.", "Ring the bell.", "Bring photo ID.", "Front desk shuts at 22:00."]);
+  });
+
   it("asks in the customer's language, or in English where the supplier has none", async () => {
     const asked: string[] = [];
     const client = { getData: async (path: string) => { asked.push(new URL(path, "https://x").searchParams.get("language")!); return {}; } } as unknown as LiteApiClient;
