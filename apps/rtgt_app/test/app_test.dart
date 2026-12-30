@@ -477,6 +477,18 @@ void main() {
       expect(find.text('Cabin'), findsOneWidget);
     });
 
+    testWidgets('keeps short fields whole on every width of phone', (tester) async {
+      for (final kind in ['flights', 'stays']) {
+        await open(tester, signedIn(), at: '/trips/a/$kind', size: const Size(320, 740));
+        for (var width = 320.0; width <= 440; width += 2) {
+          tester.view.physicalSize = Size(width, 740);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: '$kind at $width');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('folds a stay search into one line on phones', (tester) async {
       await open(tester, signedIn(), at: '/trips/a/stays');
       double bottom(int index) => tester.getBottomLeft(find.byType(CountField).at(index)).dy;

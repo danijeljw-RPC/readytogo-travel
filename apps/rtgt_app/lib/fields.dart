@@ -193,8 +193,8 @@ class CountField extends StatelessWidget {
 class FieldRow extends StatelessWidget {
   const FieldRow(this.children, {super.key}) : least = 242, align = WrapCrossAlignment.start;
 
-  /// Two to a line on most phones, for short fields only.
-  const FieldRow.short(this.children, {super.key, this.align = WrapCrossAlignment.end}) : least = 124;
+  /// Two to a line on most phones, for short fields only. A count needs 132: two 48 wide touch areas and its number.
+  const FieldRow.short(this.children, {super.key, this.align = WrapCrossAlignment.end}) : least = 132;
 
   final List<Widget> children;
 
