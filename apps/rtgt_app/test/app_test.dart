@@ -809,6 +809,28 @@ void main() {
       expect(find.text('Booked'), findsOneWidget);
     });
 
+    testWidgets('shows where the hotel is, how to reach it and what it offers', (tester) async {
+      final api = signedIn()..hotel = FakeApi.hotelDetails()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      for (final text in ['1 Quay Street, Hobart 7000, Australia', 'From 14:00', 'By 10:00', 'A deposit of AUD 1 is taken on arrival.', 'By the water.', 'Facility 6']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Email'), findsNothing);
+      expect(find.text('Facility 7'), findsNothing);
+      await press(tester, 'Show all 7');
+      expect(find.text('Facility 7'), findsOneWidget);
+      await tester.ensureVisible(find.text('+61 3 9000 0000'));
+      await tester.tap(find.text('+61 3 9000 0000'));
+      expect(links, [Uri.parse('tel:+61390000000')]);
+    });
+
+    testWidgets('shows a booking whose hotel details cannot be read', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Completed')), at: '/bookings/b1');
+      expect(find.text('Booked'), findsOneWidget);
+      expect(find.text('Address'), findsNothing);
+      expect(find.text('Try again'), findsNothing);
+    });
+
     testWidgets('says that a booking that was not made cost nothing', (tester) async {
       await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Failed', product: 'Flight', payment: 'Failed')), at: '/bookings/b1');
       expect(find.text('Not booked'), findsOneWidget);

@@ -367,6 +367,24 @@ describe("the staff site", () => {
     expect((await agent().get("/staff/bookings/nonsense")).status).toBe(404);
   });
 
+  it("shows where the hotel is, how to reach it and what it asks of guests", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    const page = `/staff/bookings/${checkout.id}`;
+    const staff = agent({ suppliers: app.services.suppliers });
+    expect((await staff.get(page)).html).not.toContain("connect.nuitee.com");
+    await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+    const { html } = await staff.get(page);
+    for (const text of ['<a href="https://connect.nuitee.com/booking/hotel-booking-1/"', "7 Convention Centre Place, South Wharf 3006, Australia", 'href="tel:+61390000000"',
+      'href="mailto:stay@example.com"', "14:00 to 23:30", "By 10:00", "security deposit of AUD 1", "By the river.", "<li>Free WiFi</li>"]) expect(html).toContain(text);
+
+    app.supplier.fail("GET /v3.0/bookings/hotel-booking-1");
+    const without = await staff.get(page);
+    expect(without.status).toBe(200);
+    expect(without.html).toContain("The supplier did not answer");
+    expect(without.html).toContain("hotel-booking-1");
+  });
+
   it("records a refund as paid, once", async () => {
     const app = startJourney(database.db);
     const checkout = await app.acceptOffer(true);

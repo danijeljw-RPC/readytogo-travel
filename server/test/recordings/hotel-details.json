@@ -1,0 +1,35 @@
+{
+  "data": {
+    "id": "lp3995e",
+    "name": "Novotel Melbourne South Wharf",
+    "hotelDescription": "<p><strong>Central Location</strong><br>By the river.</p><p>Rooms with <em>views</em>.</p>",
+    "hotelImportantInformation": "Please bring photo ID.\n\nPlease bring photo ID.",
+    "checkinCheckoutTimes": {
+      "checkin_start": "02:00 PM",
+      "checkin_end": "11:30 PM",
+      "checkout": "10:00 AM",
+      "instructions": [],
+      "special_instructions": ""
+    },
+    "country": "au",
+    "city": "South Wharf",
+    "address": "7 Convention Centre Place",
+    "zip": "3006",
+    "facilities": [
+      {
+        "facilityId": 107,
+        "name": "Free WiFi"
+      },
+      {
+        "facilityId": 2,
+        "name": "Parking"
+      },
+      {
+        "facilityId": 2,
+        "name": "Parking"
+      }
+    ],
+    "phone": "+61 3 9000 0000",
+    "email": "stay@example.com"
+  }
+}

@@ -2,10 +2,14 @@ import { Hono } from "hono";
 import { type AppEnv, type Ctx, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
 import { isUuid } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
+import { wordsIn } from "../lib/words.ts";
+import { SupplierError } from "../suppliers/http.ts";
 import type { Checkout, Component } from "./checkout.ts";
 import { acceptanceBody, cancellationBody, type CheckoutResult, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
+import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
+import { logSupplierFailure } from "./suppliers.ts";
 import { findBookings, getBooking, getHistory, listProblemCases } from "./views.ts";
 
 const titles: Record<string, string> = {
@@ -79,6 +83,18 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .post("/:checkoutId/recover", async (c) => {
     await readBody(c, emptyBody);
     return respond(c, await service.recover(c.get("services"), await owned(c)));
+  })
+  .get("/:checkoutId/components/:componentId/hotel", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    try {
+      const hotel = await bookedHotel(c.get("services").suppliers, stayOf(component), wordsIn(checkout.customerLocale));
+      if (!hotel) throw new Problem(404, "hotel_details_not_found", "Hotel details not found");
+      return c.json(hotel);
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+      throw problem(failure(502, "supplier_unavailable"));
+    }
   })
   .get("/:checkoutId/components/:componentId/cancellation-quote", async (c) => {
     const { checkout, component } = await ownedComponent(c);

@@ -4,7 +4,21 @@
     "status": "CONFIRMED",
     "hotelName": "Novotel Melbourne South Wharf",
     "hotel": {
-      "name": "Novotel Melbourne South Wharf"
+      "hotelId": "lp3995e",
+      "name": "Novotel Melbourne South Wharf",
+      "address": "7 Convention Centre Place",
+      "city": "South Wharf",
+      "country": "AU",
+      "zip": "3006",
+      "phone": "+61 3 9000 0000",
+      "email": "",
+      "checkinCheckoutTimes": {
+        "checkin_start": "02:00 PM",
+        "checkin_end": "",
+        "checkout": "10:00 AM",
+        "instructions": [],
+        "special_instructions": ""
+      }
     },
     "checkin": "2027-02-11",
     "checkout": "2027-02-13",
@@ -23,6 +37,7 @@
         },
         "boardName": "Room Only"
       }
-    ]
+    ],
+    "hotelRemarks": "<br/><br/>A credit card security deposit of AUD 1 is required upon check-in. <br/> Parking is AUD 45per night &amp; limited.<br/>"
   }
 }

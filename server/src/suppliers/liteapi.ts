@@ -15,9 +15,9 @@ const classify = (status: number): SupplierFailureKind => {
 
 /** Nuitee Connect (LiteAPI). Holds no business rules. */
 export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
-  const send = (method: "GET" | "POST" | "PUT", url: string, operation: string, body?: unknown): Promise<Json> =>
+  const send = (method: "GET" | "POST" | "PUT", url: string, operation: string, body?: unknown, timeoutMs = 60_000): Promise<Json> =>
     callSupplier(fetcher, {
-      provider: LITEAPI, operation, url, method, body, timeoutMs: 60_000,
+      provider: LITEAPI, operation, url, method, body, timeoutMs,
       headers: { "x-api-key": privateKey },
       explain: (status, reply) => ({
         kind: classify(status),
@@ -26,9 +26,9 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
       }),
     });
   return {
-    getData: (path: string, operation: string) => send("GET", DATA + path, operation),
+    getData: (path: string, operation: string, timeoutMs?: number) => send("GET", DATA + path, operation, undefined, timeoutMs),
     postData: (path: string, body: unknown, operation: string) => send("POST", DATA + path, operation, body),
-    getBooking: (path: string, operation: string) => send("GET", BOOKING + path, operation),
+    getBooking: (path: string, operation: string, timeoutMs?: number) => send("GET", BOOKING + path, operation, undefined, timeoutMs),
     postBooking: (path: string, body: unknown, operation: string) => send("POST", BOOKING + path, operation, body),
     putBooking: (path: string, operation: string) => send("PUT", BOOKING + path, operation),
   };

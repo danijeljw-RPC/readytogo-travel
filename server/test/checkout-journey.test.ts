@@ -49,6 +49,14 @@ describe("paying and booking", () => {
     expect((await app.page(page)).body).toContain("Your trip is booked");
 
     const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    expect(await app.ok("GET", `${path}/hotel`)).toEqual({
+      name: "Novotel Melbourne South Wharf", address: "7 Convention Centre Place, South Wharf 3006, Australia", phone: "+61 3 9000 0000", email: "stay@example.com",
+      checkInFrom: "14:00", checkInUntil: "23:30", checkOutBy: "10:00", overview: ["Central Location", "By the river.", "Rooms with views."],
+      notes: ["A credit card security deposit of AUD 1 is required upon check-in.", "Parking is AUD 45per night & limited.", "Please bring photo ID."], facilities: ["Free WiFi", "Parking"],
+    });
+    // The booking still says how to reach the hotel when its own page cannot be read.
+    app.supplier.fail("GET /v3.0/data/hotel");
+    expect(await app.ok("GET", `${path}/hotel`)).toMatchObject({ phone: "+61 3 9000 0000", email: null, checkInUntil: null, checkOutBy: "10:00", overview: [], facilities: [] });
     expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: true, refundAmount: 0, cancellationFee: 734.81 });
     const wrong = await app.send("POST", `${path}/cancellation`, { acceptedRefundAmount: 734.81 });
     expect([wrong.status, wrong.body.code]).toEqual([409, "cancellation_quote_changed"]);
@@ -590,6 +598,7 @@ describe("checkout API", () => {
       const hidden = await other.send("GET", `/checkouts/${checkout.id}${path}`);
       expect([hidden.status, hidden.body.code]).toEqual([404, "checkout_not_found"]);
     }
+    expect((await other.send("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/hotel`)).body.code).toBe("booking_not_found");
     expect((await other.send("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation-quote`)).body.code).toBe("booking_not_found");
     expect(await app.ok("GET", `/checkouts/${checkout.id}/history`)).toMatchObject({
       checkoutId: checkout.id, components: [{ componentId: checkout.componentId, product: "Hotel", currentVersionNumber: 0, versions: [] }],
