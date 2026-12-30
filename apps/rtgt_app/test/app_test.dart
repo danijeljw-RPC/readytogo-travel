@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'dart:convert';
 import 'dart:io';
 
+import 'dart:ui' show SemanticsAction, SemanticsFlag;
+
 import 'package:flutter/services.dart' show FontLoader, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -230,6 +232,28 @@ void main() {
     expect(typed('+61', '0400 000 000'), '400000000');
     expect(typed('39', '06 1234 5678'), '0612345678');
     expect(typed('225', '07 12 34 56 78'), '0712345678');
+  });
+
+  // Flutter's web engine keeps the last scroll offset of a page that stops scrolling, and puts every button's
+  // clickable area that far from where it is drawn. It has to hear that the page is at the top first.
+  testWidgets('goes back to the top for clicks before a page stops scrolling', (tester) async {
+    final height = ValueNotifier<double>(2000);
+    addTearDown(height.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: PageScroll(child: ValueListenableBuilder(valueListenable: height, builder: (_, value, _) => SizedBox(height: value, child: const Text('Page'))))));
+    ({double at, bool scrolls}) described() {
+      final page = find.semantics.byFlag(SemanticsFlag.hasImplicitScrolling).evaluate().single.getSemanticsData();
+      return (at: page.scrollPosition!, scrolls: page.hasAction(SemanticsAction.scrollUp) || page.hasAction(SemanticsAction.scrollDown));
+    }
+
+    await tester.drag(find.byType(PageScroll), const Offset(0, -700));
+    await tester.pumpAndSettle();
+    expect(described(), (at: 700.0, scrolls: true));
+    height.value = 100;
+    final seen = [for (var frame = 0; frame < 4; frame++) await tester.pump().then((_) => described())];
+    expect(seen, contains((at: 0.0, scrolls: true)));
+    expect(seen.last, (at: 0.0, scrolls: false));
+    expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
   test('shows small hotel pictures, from our own address only', () {

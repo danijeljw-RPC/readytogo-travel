@@ -23,7 +23,7 @@ class EntryPage extends StatelessWidget {
     ]));
     if (!context.isWide) {
       return Scaffold(
-        body: ListView(children: [
+        body: PageScroll(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Container(
             decoration: const BoxDecoration(color: Brand.skyLight, border: Border(bottom: Brand.border)),
             padding: EdgeInsets.fromLTRB(20, 16 + MediaQuery.paddingOf(context).top, 20, 0),
@@ -31,8 +31,8 @@ class EntryPage extends StatelessWidget {
               const _EntryBar(), const SizedBox(height: 8), Center(child: Scene(scene, height: 170)),
             ]),
           ),
-          Padding(padding: const EdgeInsets.fromLTRB(20, 28, 20, 40), child: form),
-        ]),
+          Padding(padding: EdgeInsets.fromLTRB(20, 28, 20, 40 + MediaQuery.paddingOf(context).bottom), child: form),
+        ])),
       );
     }
     return Scaffold(
@@ -48,7 +48,7 @@ class EntryPage extends StatelessWidget {
         ),
         Expanded(
           child: Center(
-            child: SingleChildScrollView(
+            child: PageScroll(
               padding: const EdgeInsets.all(40),
               child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 420), child: form),
             ),

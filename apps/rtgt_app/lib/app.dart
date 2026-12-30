@@ -164,7 +164,7 @@ class PageBody extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
+  Widget build(BuildContext context) => PageScroll(
         padding: EdgeInsets.symmetric(horizontal: context.isWide ? 32 : 18, vertical: context.isWide ? 40 : 24),
         child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1120), child: SizedBox(width: double.infinity, child: child))),
       );
