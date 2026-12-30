@@ -265,6 +265,7 @@
   "statusCancelled": "Cancelled",
   "statusExpired": "Offer expired",
   "doNotPayAgain": "Please do not pay or book again. We will email you when it is settled.",
+  "notCharged": "You have not been charged.",
   "payNow": "Pay now",
   "total": "Total",
   "refundOwed": "Refund owed",

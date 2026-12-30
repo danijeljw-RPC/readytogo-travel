@@ -167,6 +167,7 @@
   "statusCancelled": "Cancelado",
   "statusExpired": "Oferta expirada",
   "doNotPayAgain": "Não pague nem reserve de novo. Enviaremos um e-mail quando estiver resolvido.",
+  "notCharged": "Nada foi cobrado de você.",
   "payNow": "Pagar agora",
   "total": "Total",
   "refundOwed": "Reembolso devido",

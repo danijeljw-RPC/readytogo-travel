@@ -252,6 +252,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
                 Text(booking.isFlight ? texts.flight : texts.stay, style: context.type.titleSmall), const SizedBox(height: 6),
                 Heading(stateText(texts, state), style: context.isWide ? context.type.displaySmall : null),
                 if (state == BookingState.confirming || state == BookingState.checking) ...[const SizedBox(height: 14), Text(texts.doNotPayAgain)],
+                if (state == BookingState.failed) ...[const SizedBox(height: 14), Text(texts.notCharged)],
                 if (state == BookingState.confirming) ...[const SizedBox(height: 18), const SizedBox(width: 240, child: LinearProgressIndicator())],
               ]),
             ),

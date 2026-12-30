@@ -42,7 +42,7 @@ const loadSql = `
       "booking.traveller_snapshots", "x.id")} where x.checkout_session_id = s.id),
     'components', ${rows("id product offerId providerBinding status providerBookingReference failureCode createdAt updatedAt currentCanonicalHash currentVersionNumber lastReconciledAt nextDepartureAt",
       "booking.component_bookings", "x.product desc")} where x.checkout_session_id = s.id),
-    'payments', ${rows("id provider providerPaymentReference amount currency status providerReturnReference failureCode createdAt updatedAt",
+    'payments', ${rows("id provider providerPaymentReference amount currency status providerReturnReference failureCode isCollected createdAt updatedAt",
       "booking.payment_attempts", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'recoveryCases', ${rows("id componentBookingId dedupeKey reason createdAt",
       "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id),

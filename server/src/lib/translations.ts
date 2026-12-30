@@ -1442,4 +1442,22 @@ export const translations: Record<string, string[]> = {
     "Annulla e torna indietro",
     "Abbrechen und zurück",
   ],
+  "You have not been charged.": [
+    "您未被收取任何费用。",
+    "لم يتم خصم أي مبلغ منك.",
+    "Bạn chưa bị trừ tiền.",
+    "No se te ha cobrado nada.",
+    "Nada foi cobrado de você.",
+    "Non ti è stato addebitato nulla.",
+    "Dir wurde nichts berechnet.",
+  ],
+  "Your booking is not confirmed yet.": [
+    "您的预订尚未确认。",
+    "لم يتم تأكيد حجزك بعد.",
+    "Đặt chỗ của bạn chưa được xác nhận.",
+    "Tu reserva aún no está confirmada.",
+    "Sua reserva ainda não foi confirmada.",
+    "La tua prenotazione non è ancora confermata.",
+    "Deine Buchung ist noch nicht bestätigt.",
+  ],
 };

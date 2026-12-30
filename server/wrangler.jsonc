@@ -27,6 +27,8 @@
     // Where links in emails to staff lead.
     "ADMIN_ORIGIN": "https://admin.readytogo.travel",
     "REGISTRATION_OPEN": "false",
+    // Duffel has no payment form: its flights are booked from our balance without charging the customer.
+    "SELL_DUFFEL_FLIGHTS": "false",
     // Only deploy/local/start.sh turns this on.
     "LOCAL_DEMO": "false"
   },

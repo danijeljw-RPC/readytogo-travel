@@ -16,6 +16,8 @@ export interface Booked {
   amount: number;
   currency: string;
   paymentStatus: string;
+  /** False when the supplier had no payment form, so the customer was not charged. */
+  isCollected: boolean;
   travellers: string[];
   /** As the supplier last described it. */
   trip: Trip | null;
@@ -41,7 +43,7 @@ const tripFacts = (words: Words, { confirmation, hotel, flights }: Trip): Fact[]
   ...(hotel ? hotelFacts(words, hotel) : []),
   ...(flights.length > 0 ? [{ label: flights.length > 1 ? words.t`Flights` : words.t`Flight`, value: flights.map(flightLine(words)) }] : []),
 ];
-const paid = ({ t, money }: Words, { currency, amount }: Booked): Fact => ({ label: t`Total paid`, value: money(currency, amount) });
+const paid = ({ t, money }: Words, { currency, amount, isCollected }: Booked): Fact => ({ label: isCollected ? t`Total paid` : t`Total`, value: money(currency, amount) });
 const referenceOf = ({ t }: Words, { trip }: Booked): Fact[] => (trip?.confirmation ? [{ label: t`Booking reference`, value: trip.confirmation }] : []);
 const people = ({ t }: Words, { product, travellers }: Booked): Fact => ({ label: choose(product, t`Guests`, t`Travellers`), value: travellers });
 /** The conditions follow the date, or the date and time, in what the customer chose. */
@@ -83,7 +85,7 @@ export function bookingPendingEmail(to: string, booked: Booked, words = english)
   return {
     to, words, subject: t`We are still confirming your booking`,
     paragraphs: [
-      isUnknown ? t`We are still checking your payment, so your booking is not confirmed yet.`
+      !booked.isCollected ? t`Your booking is not confirmed yet.` : isUnknown ? t`We are still checking your payment, so your booking is not confirmed yet.`
         : choose(booked.product, t`We have your payment, but the hotel has not confirmed your booking yet.`,
           t`We have your payment, but the airline has not confirmed your booking yet.`),
       t`Please do not pay or book again. We will email you when we have an answer.`,
@@ -100,9 +102,9 @@ export function bookingFailedEmail(to: string, booked: Booked, words = english):
     paragraphs: [
       choose(booked.product, t`We could not complete your booking with the hotel. You do not have a booking for this trip.`,
         t`We could not complete your booking with the airline. You do not have a booking for this trip.`),
-      t`You are owed a refund of the full amount.`,
+      booked.isCollected ? t`You are owed a refund of the full amount.` : t`You have not been charged.`,
     ],
-    facts: [chosen(words, booked), { label: t`Refund owed`, value: money(booked.currency, booked.amount) }],
+    facts: [chosen(words, booked), ...(booked.isCollected ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
     closing: [help(words)],
   };
 }
@@ -220,6 +222,8 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
     `select c.product, r.product_detail as detail, r.minimum_total as amount, v.transaction_currency as currency,
             coalesce((select p.status from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
+            coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
+                       order by p.created_at desc, p.id desc limit 1), true) as "isCollected",
             array(select t.given_name || ' ' || t.family_name from booking.traveller_snapshots t
                    where t.checkout_session_id = c.checkout_session_id and t.offer_id = c.offer_id order by t.id) as travellers,
             (select b.metadata_json from booking.booking_versions b where b.component_booking_id = c.id

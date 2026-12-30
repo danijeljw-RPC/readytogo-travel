@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CustomerMessage } from "../src/booking/customer-messages.ts";
-import { bookingCancelledEmail, bookingConfirmedEmail, bookingChangeEmail, bookingFailedEmail, type Booked, customerMessageSender } from "../src/email/bookings.ts";
+import { bookingCancelledEmail, bookingConfirmedEmail, bookingChangeEmail, bookingFailedEmail, bookingPendingEmail, type Booked, customerMessageSender } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import { passwordCodeEmail, supportEmail, supportSender, twoStepOnEmail } from "../src/email/messages.ts";
 import { emailSender } from "../src/email/send.ts";
@@ -85,7 +85,7 @@ describe("the messages", () => {
 
   const booked: Booked = {
     product: "Flight", detail: "ZZ0605 SYD to MEL, 11 Feb 2027 08:10. Basic fare. Non-refundable.", amount: 119.36, currency: "AUD",
-    paymentStatus: "Captured", travellers: ["Marlowe Pemberton"], trip: null,
+    paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton"], trip: null,
   };
 
   it("say what changed in a booking, even without its times", () => {
@@ -101,6 +101,12 @@ describe("the messages", () => {
       identity: "1", marketingCarrier: "ZZ", flightNumber: "0605", origin: "SYD", destination: "MEL",
       scheduledDeparture: "2027-02-11T09:10:00+11:00", scheduledArrival: "2027-02-11T10:40:00+11:00",
     }];
+    const unpaid = bookingFailedEmail("a@b.co", { ...booked, isCollected: false });
+    expect(unpaid.paragraphs).toContain("You have not been charged.");
+    expect(JSON.stringify(unpaid)).not.toMatch(/refund/i);
+    expect(bookingFailedEmail("a@b.co", booked).paragraphs).toContain("You are owed a refund of the full amount.");
+    expect(bookingPendingEmail("a@b.co", { ...booked, isCollected: false }).paragraphs).toContain("Your booking is not confirmed yet.");
+    expect(JSON.stringify(bookingConfirmedEmail("a@b.co", { ...booked, isCollected: false }))).not.toContain("Total paid");
     expect(bookingFailedEmail("a@b.co", booked).facts).toContainEqual({ label: "You booked", value: ["ZZ0605 SYD to MEL, 11 Feb 2027 08:10"] });
     expect(bookingFailedEmail("a@b.co", { ...booked, trip: { confirmation: null, hotel: null, flights } }).facts)
       .toContainEqual({ label: "You booked", value: ["ZZ0605, SYD to MEL, 11 Feb 2027 09:10 to 10:40"] });
