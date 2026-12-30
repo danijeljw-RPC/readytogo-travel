@@ -65,6 +65,14 @@ describe("paying and booking", () => {
     const first = await app.ok("POST", "/checkouts", app.createBody(input));
     app.advance(1);
     const second = await app.ok("POST", "/checkouts", app.createBody({ ...input, offerId: (await app.search(true)).offers[0].offerId }));
+    const pay = async (checkout: any) => {
+      await app.accept(checkout);
+      return app.openPayment({ id: checkout.id, travellerId: input.travellerId, componentId: "" });
+    };
+    // Looking at a price is not a booking, however often it is done.
+    expect(await app.ok("GET", `/checkouts?tripId=${input.tripId}`)).toEqual([]);
+    await pay(first);
+    const page = await pay(second);
     const listed = await app.ok("GET", `/checkouts?tripId=${input.tripId}`);
     expect(listed.map((item: any) => item.id)).toEqual([second.id, first.id]);
     expect(listed[0]).toEqual(await app.ok("GET", `/checkouts/${second.id}`));
@@ -75,8 +83,6 @@ describe("paying and booking", () => {
     await stranger.send("PUT", "/me", { preferredLocale: "en-AU", adultConfirmed: true });
     expect((await stranger.send("GET", `/checkouts?tripId=${input.tripId}`)).body).toEqual([]);
 
-    await app.accept(second);
-    const page = await app.openPayment({ id: second.id, travellerId: input.travellerId, componentId: "" });
     const again = await app.ok("POST", `/checkouts/${second.id}/payment-session`, {});
     expect(new URL(again.paymentSession.paymentUrl).pathname).toBe(page);
   });

@@ -52,11 +52,12 @@ export async function findOwned(services: BookingServices, subject: string, chec
   return checkout && checkout.customerId === customer.id ? checkout : null;
 }
 
-/** A trip's checkouts, newest first. */
+/** A trip's bookings, newest first. Prices that were only looked at are left out, so they can never crowd out a real booking. */
 export async function listOwned(services: BookingServices, subject: string, tripId: string): Promise<Checkout[]> {
   const customer = await findActiveCustomer(services.db, subject);
   return customer
-    ? loadCheckouts(services.db, "where s.customer_id = $1 and s.trip_id = $2 order by s.created_at desc, s.id desc limit 100", [customer.id, tripId]) : [];
+    ? loadCheckouts(services.db, `where s.customer_id = $1 and s.trip_id = $2 and s.status not in ('AwaitingAcceptance', 'ReadyForPayment', 'Expired')
+        order by s.created_at desc, s.id desc limit 100`, [customer.id, tripId]) : [];
 }
 
 async function resolveCheckoutOffer(
