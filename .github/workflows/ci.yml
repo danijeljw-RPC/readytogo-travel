@@ -76,6 +76,27 @@ jobs:
       - name: Check the Worker bundles
         run: npx wrangler deploy --dry-run
 
+  website:
+    needs: check-skip
+    if: needs.check-skip.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: wwwroot/readytogo.travel
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: wwwroot/readytogo.travel/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Test
+        run: npm test
+      - name: Check the Worker bundles
+        run: npx wrangler deploy --dry-run
+
   app:
     needs: check-skip
     if: needs.check-skip.outputs.skip != 'true'
