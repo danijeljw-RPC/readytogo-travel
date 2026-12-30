@@ -295,5 +295,9 @@
   "guestReviews": "Đánh giá của khách",
   "photoCount": "{count, plural, other{{count} ảnh}}",
   "liked": "Điểm thích",
-  "disliked": "Điểm chưa thích"
+  "disliked": "Điểm chưa thích",
+  "stayAndFlight": "Chỗ ở và chuyến bay",
+  "stepOneOfTwo": "Bước 1/2: Chỗ ở",
+  "stepTwoOfTwo": "Bước 2/2: Chuyến bay",
+  "restOfTrip": "Phần còn lại của chuyến đi"
 }

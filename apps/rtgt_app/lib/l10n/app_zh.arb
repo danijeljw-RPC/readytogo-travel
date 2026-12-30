@@ -295,5 +295,9 @@
   "guestReviews": "住客评价",
   "photoCount": "{count, plural, other{{count} 张照片}}",
   "liked": "喜欢",
-  "disliked": "不喜欢"
+  "disliked": "不喜欢",
+  "stayAndFlight": "住宿和航班",
+  "stepOneOfTwo": "第 1 步，共 2 步：住宿",
+  "stepTwoOfTwo": "第 2 步，共 2 步：航班",
+  "restOfTrip": "行程的其他预订"
 }

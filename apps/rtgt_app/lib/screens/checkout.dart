@@ -140,6 +140,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
     final booking = _booking;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.backToResults, () => context.canPop() ? context.pop() : context.go('/trips/${widget.tripId}')), const SizedBox(height: 12),
+      if (widget.choice.isBoth) JourneyStep(isFlight: widget.choice.isFlight),
       Heading(texts.reviewBooking, style: context.isWide ? context.type.displaySmall : null), const SizedBox(height: 20),
       if (booking == null && widget.choice.flight == null)
         Panel(

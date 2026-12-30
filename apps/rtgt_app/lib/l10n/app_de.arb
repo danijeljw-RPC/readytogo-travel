@@ -295,5 +295,9 @@
   "guestReviews": "Gästebewertungen",
   "photoCount": "{count, plural, one{1 Foto} other{{count} Fotos}}",
   "liked": "Gefallen",
-  "disliked": "Nicht gefallen"
+  "disliked": "Nicht gefallen",
+  "stayAndFlight": "Unterkunft und Flug",
+  "stepOneOfTwo": "Schritt 1 von 2: Unterkunft",
+  "stepTwoOfTwo": "Schritt 2 von 2: Flug",
+  "restOfTrip": "Rest der Reise"
 }

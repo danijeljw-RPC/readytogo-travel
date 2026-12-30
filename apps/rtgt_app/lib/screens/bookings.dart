@@ -91,6 +91,17 @@ class AmountRow extends StatelessWidget {
       );
 }
 
+/// What happens to the money for a booking that did not go ahead. Null when there is nothing to say.
+Widget? _moneyBack(BuildContext context, Booking booking) {
+  final texts = context.texts;
+  final refund = booking.refund;
+  if (refund == null) return booking.state == BookingState.failed ? Text(texts.notCharged) : null;
+  final Refund(:paid, :amount, :currency) = refund;
+  return paid != null
+      ? AmountRow(texts.refundPaid, moneyText(context, Money(currency, paid)))
+      : AmountRow(texts.refundOwed, amount == null ? texts.amountUnknown : moneyText(context, Money(currency, amount)));
+}
+
 /// What a trip costs so far, and what is still to be paid.
 class TripTotal extends StatelessWidget {
   const TripTotal(this.bookings, {super.key});
@@ -166,6 +177,7 @@ class BookingCard extends StatelessWidget {
             _State(booking.state), Text(moneyText(context, booking.total), style: context.type.titleMedium),
           ]),
         ),
+        ?_moneyBack(context, booking),
       ]),
     );
   }
@@ -196,11 +208,14 @@ class _BookingViewState extends State<_BookingView> with Sending {
   int _checks = 0;
   Hotel? _hotel;
   bool _isHotelAsked = false;
+  Trip? _trip;
+  List<Booking> _others = const [];
 
   @override
   void initState() {
     super.initState();
     _watch();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _findRest());
   }
 
   @override
@@ -214,6 +229,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
     super.didUpdateWidget(old);
     _watch();
     unawaited(_findHotel());
+    if (old.booking.state != widget.booking.state) unawaited(_findRest());
   }
 
   @override
@@ -233,6 +249,35 @@ class _BookingViewState extends State<_BookingView> with Sending {
       _isHotelAsked = false;
     }
   }
+
+  /// The trip this belongs to, and what else is booked for it. The booking stands without them, so a failure is not shown.
+  Future<void> _findRest() async {
+    if (!mounted) return;
+    final api = context.session.api;
+    final Booking(:id, :tripId) = widget.booking;
+    try {
+      final trip = await api.trip(tripId);
+      final all = await api.bookings(tripId);
+      if (mounted) setState(() { _trip = trip; _others = [for (final booking in all) if (booking.id != id) booking]; });
+    } on ApiFailure {
+      return;
+    }
+  }
+
+  bool _isStanding({required bool isFlight}) => [widget.booking, ..._others].any((booking) => booking.isFlight == isFlight && booking.state.isStanding);
+
+  /// What to look for next: the other half of the trip, or another try at this one. Null when there is nothing left to book.
+  ({bool isFlight})? get _nextSearch {
+    final trip = _trip;
+    if (trip == null || trip.isArchived || (trip.end?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false)) return null;
+    final Booking(:isFlight, :state) = widget.booking;
+    final wanted = switch (state) { BookingState.booked => !isFlight, BookingState.failed => isFlight, _ => null };
+    return wanted == null || _isStanding(isFlight: wanted) ? null : (isFlight: wanted);
+  }
+
+  /// Leaves out tries that came to nothing, once a later one stands.
+  Iterable<Booking> get _restOfTrip => _others.where((booking) =>
+      booking.state.isStanding || (const {BookingState.failed, BookingState.cancelled}.contains(booking.state) && !_isStanding(isFlight: booking.isFlight)));
 
   /// Most bookings settle within a minute. The rest are reported by email.
   void _watch() {
@@ -276,7 +321,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
     final texts = context.texts;
     final booking = widget.booking;
     final state = booking.state;
-    final refund = booking.refund;
+    final next = _nextSearch;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.backToTrip, () => context.go('/trips/${booking.tripId}')), const SizedBox(height: 12),
       Panel(
@@ -289,7 +334,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
                 Text(booking.isFlight ? texts.flight : texts.stay, style: context.type.titleSmall), const SizedBox(height: 6),
                 Heading(stateText(texts, state), style: context.isWide ? context.type.displaySmall : null),
                 if (state == BookingState.confirming || state == BookingState.checking) ...[const SizedBox(height: 14), Text(texts.doNotPayAgain)],
-                if (state == BookingState.failed) ...[const SizedBox(height: 14), Text(texts.notCharged)],
+                if (state == BookingState.failed && booking.refund == null) ...[const SizedBox(height: 14), Text(texts.notCharged)],
                 if (state == BookingState.confirming) ...[const SizedBox(height: 18), const SizedBox(width: 240, child: LinearProgressIndicator())],
               ]),
             ),
@@ -305,18 +350,23 @@ class _BookingViewState extends State<_BookingView> with Sending {
             BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             AmountRow(texts.total, moneyText(context, booking.total), isMain: true),
-            if (refund != null)
-              refund.paid != null
-                  ? AmountRow(texts.refundPaid, moneyText(context, Money(refund.currency, refund.paid!)))
-                  : AmountRow(texts.refundOwed, refund.amount == null ? texts.amountUnknown : moneyText(context, Money(refund.currency, refund.amount!))),
+            if (booking.refund != null) ?_moneyBack(context, booking),
           ]),
         ),
       ),
       if (_hotel case final hotel? when !hotel.isEmpty) ...[
         const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: HotelView(hotel))),
       ],
+      if (_restOfTrip.isNotEmpty) ...[
+        const SizedBox(height: 28), Heading(texts.restOfTrip, style: context.type.headlineSmall), const SizedBox(height: 14),
+        for (final other in _restOfTrip) Padding(padding: const EdgeInsets.only(bottom: 12), child: BookingCard(other)),
+      ],
       const SizedBox(height: 24), ErrorNote(error),
       Wrap(spacing: 12, runSpacing: 12, children: [
+        if (next != null)
+          SunButton(
+            label: next.isFlight ? texts.findFlight : texts.findStay, icon: next.isFlight ? Icons.flight : Icons.hotel_outlined,
+            onPressed: () => context.go('/trips/${booking.tripId}/${next.isFlight ? 'flights' : 'stays'}${next.isFlight && (!booking.isFlight || _isStanding(isFlight: false)) ? '?$bothParameter' : ''}')),
         if (state == BookingState.unpaid) SunButton(label: texts.payNow, onPressed: _payNow, isBusy: isBusy),
         OutlinedButton(onPressed: () => context.go('/help/new?booking=${booking.id}'), child: Text(texts.getHelp)),
         if (state == BookingState.booked)

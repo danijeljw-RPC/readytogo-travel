@@ -507,6 +507,22 @@ class FormDialog extends StatelessWidget {
       );
 }
 
+/// Marks the pages of a journey that books a stay, then a flight. Each is paid for by itself.
+const bothParameter = 'both';
+
+/// Where the customer is in that journey.
+class JourneyStep extends StatelessWidget {
+  const JourneyStep({super.key, required this.isFlight});
+
+  final bool isFlight;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(isFlight ? context.texts.stepTwoOfTwo : context.texts.stepOneOfTwo, style: context.type.titleSmall),
+      );
+}
+
 String clockText(BuildContext context, DateTime time) => DateFormat.jm(Localizations.localeOf(context).toLanguageTag()).format(time);
 
 String dateText(BuildContext context, DateTime date) => DateFormat('EEE d MMM y', Localizations.localeOf(context).toLanguageTag()).format(date);

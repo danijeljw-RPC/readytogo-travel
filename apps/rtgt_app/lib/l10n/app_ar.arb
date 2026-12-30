@@ -295,5 +295,9 @@
   "guestReviews": "تقييمات الضيوف",
   "photoCount": "{count, plural, two{صورتان} few{{count} صور} one{صورة واحدة} other{{count} صورة}}",
   "liked": "أعجبه",
-  "disliked": "لم يعجبه"
+  "disliked": "لم يعجبه",
+  "stayAndFlight": "الإقامة والرحلة الجوية",
+  "stepOneOfTwo": "الخطوة 1 من 2: الإقامة",
+  "stepTwoOfTwo": "الخطوة 2 من 2: الرحلة الجوية",
+  "restOfTrip": "بقية رحلتك"
 }

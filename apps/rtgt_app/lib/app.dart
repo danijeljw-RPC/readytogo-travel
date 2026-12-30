@@ -122,9 +122,9 @@ GoRouter _createRouter(Session session, String? initialLocation) {
               key: state.pageKey, child: PageBody(TripPage(key: state.pageKey, id: state.pathParameters['id']!)))),
           for (final (path, isFlight) in [('stays', false), ('flights', true)])
             GoRoute(path: '/trips/:id/$path', pageBuilder: (_, state) => NoTransitionPage(
-                key: state.pageKey, child: PageBody(SearchPage(key: state.pageKey, tripId: state.pathParameters['id']!, isFlight: isFlight)))),
+                key: state.pageKey, child: PageBody(SearchPage(key: state.pageKey, tripId: state.pathParameters['id']!, isFlight: isFlight, isBoth: state.uri.queryParameters.containsKey(bothParameter))))),
           GoRoute(path: '/trips/:id/stays/:offer', pageBuilder: (_, state) => NoTransitionPage(
-              key: state.pageKey, child: PageBody(HotelPage(key: state.pageKey, tripId: state.pathParameters['id']!, offerId: state.pathParameters['offer']!)))),
+              key: state.pageKey, child: PageBody(HotelPage(key: state.pageKey, tripId: state.pathParameters['id']!, offerId: state.pathParameters['offer']!, isBoth: state.uri.queryParameters.containsKey(bothParameter))))),
           GoRoute(
             path: '/trips/:id/checkout',
             // Prices are held for minutes, so there is nothing to come back to after a reload.

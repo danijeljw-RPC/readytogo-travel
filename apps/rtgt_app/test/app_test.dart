@@ -730,6 +730,63 @@ void main() {
       expect(find.byType(DateRangePickerDialog), findsOneWidget);
     });
 
+    testWidgets('books a stay, then a flight, in one journey', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a', size: desktop);
+      await press(tester, 'Stay and flight');
+      expect(find.text('Step 1 of 2: Stay'), findsOneWidget);
+      await press(tester, 'Search');
+      await press(tester, 'See rooms');
+      expect(find.text('Step 1 of 2: Stay'), findsOneWidget);
+      await press(tester, 'Choose');
+      expect(find.text('Step 1 of 2: Stay'), findsOneWidget);
+
+      // Back from paying for the stay, in a freshly loaded app.
+      api.bookings..clear()..add(FakeApi.booking(status: 'Completed'));
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: desktop);
+      await press(tester, 'Find a flight');
+      expect(find.text('Step 2 of 2: Flight'), findsOneWidget);
+
+      api.bookings.add(FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight'));
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b2', size: desktop);
+      expect(find.text('Rest of your trip'), findsOneWidget);
+      expect(find.text('Booked'), findsNWidgets(2));
+      expect(find.text('Find a stay'), findsNothing);
+      expect(find.text('Find a flight'), findsNothing);
+      await press(tester, 'Back to trip');
+      expect(find.text('Stay and flight'), findsNothing);
+    });
+
+    testWidgets('shows which of the two was not booked, and what happens to its payment', (tester) async {
+      final api = signedIn()..bookings.addAll([
+        FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b0', status: 'Failed', product: 'Flight'), FakeApi.booking(id: 'b2', status: 'Failed', product: 'Flight')]);
+      await open(tester, api, at: '/bookings/b2', size: desktop);
+      expect(find.text('Not booked'), findsNWidgets(2));
+      expect(find.text('Booked'), findsOneWidget);
+      expect(find.text('You have not been charged.'), findsNWidgets(2));
+      await press(tester, 'Find a flight');
+      expect(find.text('Step 2 of 2: Flight'), findsOneWidget);
+
+      // A later try stands, so the failed ones no longer matter. The other half is owed a refund.
+      api.bookings..removeLast()..add(FakeApi.booking(id: 'b3', status: 'Completed', product: 'Flight'))
+        ..[0] = FakeApi.booking(status: 'Cancelled', refund: {'currency': 'AUD', 'amount': 450.5, 'paidAmount': null});
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b3', size: desktop);
+      expect(find.text('Not booked'), findsNothing);
+      expect(find.text('Refund owed'), findsOneWidget);
+      expect(find.text('Find a stay'), findsOneWidget);
+    });
+
+    testWidgets('offers no next step for a trip that is over', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      api.trips.first = {...api.trips.first, 'endDate': '2020-01-02'};
+      await open(tester, api, at: '/bookings/b1', size: desktop);
+      expect(find.text('Booked'), findsOneWidget);
+      expect(find.text('Find a flight'), findsNothing);
+    });
+
     testWidgets('asks again when the price has changed', (tester) async {
       final api = signedIn();
       await open(tester, api, at: '/trips/a/stays', size: desktop);

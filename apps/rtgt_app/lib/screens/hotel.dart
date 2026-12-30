@@ -9,26 +9,29 @@ import '../widgets.dart';
 
 /// One hotel from the results: its pictures, every room it has for those dates, and what guests say.
 class HotelPage extends StatelessWidget {
-  const HotelPage({super.key, required this.tripId, required this.offerId});
+  const HotelPage({super.key, required this.tripId, required this.offerId, this.isBoth = false});
 
   final String tripId;
   final String offerId;
+  final bool isBoth;
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        BackLink(context.texts.back, () => context.canPop() ? context.pop() : context.go('/trips/$tripId/stays')), const SizedBox(height: 12),
+        BackLink(context.texts.back, () => context.canPop() ? context.pop() : context.go('/trips/$tripId/stays${isBoth ? '?$bothParameter' : ''}')), const SizedBox(height: 12),
+        if (isBoth) const JourneyStep(isFlight: false),
         Loaded(
           load: () => context.session.api.hotelPage(offerId, context.session.language.code),
-          builder: (context, found, _) => _Hotel(found, tripId: tripId),
+          builder: (context, found, _) => _Hotel(found, tripId: tripId, isBoth: isBoth),
         ),
       ]);
 }
 
 class _Hotel extends StatelessWidget {
-  const _Hotel(this.found, {required this.tripId});
+  const _Hotel(this.found, {required this.tripId, required this.isBoth});
 
   final HotelDetails found;
   final String tripId;
+  final bool isBoth;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +42,7 @@ class _Hotel extends StatelessWidget {
       if (reviewCount != null && reviewCount > 0) texts.reviewCount(reviewCount),
     ];
     void choose(StayOffer offer) => context.push('/trips/$tripId/checkout',
-        extra: Choice(offerId: offer.id, isFlight: false, title: name, price: offer.price, adults: found.adults, children: found.children));
+        extra: Choice(offerId: offer.id, isFlight: false, title: name, price: offer.price, adults: found.adults, children: found.children, isBoth: isBoth));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Heading(asWritten(context, name), style: context.isWide ? context.type.displaySmall : null),
       if (facts.isNotEmpty) Text(facts.join(' · '), style: context.font(17, color: Brand.muted)),

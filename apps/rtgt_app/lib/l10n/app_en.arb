@@ -567,5 +567,9 @@
     }
   },
   "liked": "Liked",
-  "disliked": "Disliked"
+  "disliked": "Disliked",
+  "stayAndFlight": "Stay and flight",
+  "stepOneOfTwo": "Step 1 of 2: Stay",
+  "stepTwoOfTwo": "Step 2 of 2: Flight",
+  "restOfTrip": "Rest of your trip"
 }
