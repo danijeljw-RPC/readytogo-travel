@@ -10,6 +10,8 @@ import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
   accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
+import { languages } from "../src/lib/translations.ts";
+import { wordsIn } from "../src/lib/words.ts";
 import type { SupportTemplate } from "../src/support/notifications.ts";
 
 // Usage: npm run emails
@@ -63,6 +65,7 @@ export const samples: Sample[] = [
     "Flight reminder": bookingReminderEmail(to, { ...flight, trip: flight.trip! }),
     "Hotel reminder": bookingReminderEmail(to, { ...stay, trip: stay.trip! }),
   }),
+  ...group("Other languages", Object.fromEntries(languages.map((language) => [language, bookingConfirmedEmail(to, language === "ar" ? stay : flight, wordsIn(language))]))),
   ...group("Cancellations", {
     "Cancellation requested": cancellationRequestedEmail(to, flight, flightRequest),
     "Cancelled, with refund": bookingCancelledEmail(to, stay, request),

@@ -75,3 +75,40 @@ jobs:
         run: npm test
       - name: Check the Worker bundles
         run: npx wrangler deploy --dry-run
+
+  app:
+    needs: check-skip
+    if: needs.check-skip.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/rtgt_app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/rtgt_app/cloudflare/package-lock.json
+      - name: Install Flutter and frk
+        run: |
+          git clone --quiet --depth 1 --branch 3.47.9 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/flutter/bin/dart" pub global activate flutter_release_kit 0.3.0
+      - name: Install locked dependencies
+        run: |
+          flutter pub get --enforce-lockfile
+          npm ci --prefix cloudflare
+      - name: Analyze
+        run: flutter analyze
+      - name: Test
+        run: flutter test
+      - name: Build the web app
+        run: frk build web --prod --no-bump
+      - name: Check the Worker
+        working-directory: apps/rtgt_app/cloudflare
+        run: |
+          npm run typecheck
+          npm test
+          npx wrangler deploy --dry-run

@@ -1,7 +1,7 @@
 import { withOffset } from "../lib/dates.ts";
 import { at, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
-import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext } from "./flights.ts";
+import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext, splitLegs } from "./flights.ts";
 import { type AirportCache, getAirport } from "./places.ts";
 import { supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
@@ -57,7 +57,7 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
   });
   if (!price) return null;
   return issueFlight(search, context, {
-    provider: LITEAPI, supplierOfferId, price, segments,
+    provider: LITEAPI, supplierOfferId, price, ways: splitLegs(segments, search.legs),
     baggage: baggageSummary(supplierOffer),
     carrierName: text(found[0], "carrier", "marketingName"),
     fareName: text(supplierOffer, "fare", "family") ?? "Standard",

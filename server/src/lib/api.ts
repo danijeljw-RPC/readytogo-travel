@@ -31,6 +31,15 @@ export interface PaymentSettings {
    * name, never an address, so the payment page cannot be used to send people elsewhere.
    */
   returnTargets: Record<string, string>;
+  /** Where the same names lead after giving up; "{tripId}" is replaced. */
+  cancelTargets?: Record<string, string>;
+}
+
+/** A private place for files. Cloudflare's R2 buckets fit it. */
+export interface FileStore {
+  put(key: string, body: Uint8Array): Promise<unknown>;
+  get(key: string): Promise<{ body: ReadableStream } | null>;
+  delete(key: string): Promise<void>;
 }
 
 /** Everything a request needs from outside. Built per request, so nothing leaks between callers. */
@@ -39,6 +48,8 @@ export interface Services {
   now: () => Date;
   authenticate: (headers: Headers) => Promise<Principal | null>;
   suppliers: Suppliers;
+  /** What customers send with their requests for help. */
+  files: FileStore;
   payments: PaymentSettings;
   support: {
     /** Derives the links sent to guests. */
@@ -52,6 +63,8 @@ export interface Services {
   sendAlert: SendStaffAlert | null;
   /** Without its secret, a supplier's webhook address does not exist. */
   webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; duffelSecret: string | null };
+  /** Whether new customers can create an account here. */
+  registrationOpen: boolean;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }
@@ -97,6 +110,25 @@ export async function readBody<T extends z.ZodType>(c: Ctx, schema: T): Promise<
   const parsed = schema.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) throw requestFailed(400);
   return parsed.data;
+}
+
+/** Reads a file, and stops as soon as it is too big. Returns null then. */
+export async function readFile(c: Ctx, maximum: number): Promise<Uint8Array | null> {
+  if (Number(c.req.header("content-length") ?? 0) > maximum) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of c.req.raw.body ?? []) {
+    size += chunk.byteLength;
+    if (size > maximum) return null;
+    chunks.push(chunk);
+  }
+  const file = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    file.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return file;
 }
 
 /** A UUID from the path. Anything else is an address that does not exist. */

@@ -20,7 +20,7 @@ Clients hold short-lived authentication material and approved cached trip data. 
 
 ## Administrative Boundary
 
-Support and administrative access requires separate privileged capabilities, stronger authentication, masked sensitive data and detailed audit. A booking reference, ticket UUIDv7 or object key alone never grants access. Guest ticket access requires the separate high-entropy magic-link token, and private attachments require ticket authorisation before short-lived access is issued.
+Support and administrative access requires separate privileged capabilities, stronger authentication, masked sensitive data and detailed audit. A booking reference, ticket UUIDv7 or object key alone never grants access. Guest ticket access requires the separate high-entropy magic-link token, and private attachments are streamed only to signed-in support staff and the customer who owns the ticket.
 
 ## Network Trust Boundaries
 

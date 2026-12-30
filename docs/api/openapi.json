@@ -74,6 +74,72 @@
         }
       }
     },
+    "/api/v1/countries": {
+      "get": {
+        "tags": [
+          "ReadyToGoTravel.Api"
+        ],
+        "operationId": "ListCountries",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "code",
+                      "name"
+                    ],
+                    "properties": {
+                      "code": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lists every country by its name in one of the app's languages.",
+        "parameters": [
+          {
+            "name": "locale",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "default": "en-AU"
+            }
+          }
+        ]
+      }
+    },
     "/api/v1/privacy/sensitive-traveller-storage": {
       "get": {
         "tags": [
@@ -319,6 +385,91 @@
           },
           "401": {
             "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/contact": {
+      "put": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "operationId": "SaveContact",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SavedContact"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedContact"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Create a profile first.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1384,6 +1535,84 @@
         "security": [
           {
             "signedIn": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "ListCheckouts",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CheckoutResponse"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Lists a trip's checkouts, newest first.",
+        "parameters": [
+          {
+            "name": "tripId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ]
       }
@@ -3067,12 +3296,12 @@
         ]
       }
     },
-    "/api/v1/support/tickets/{ticketId}/attachments": {
+    "/api/v1/support/tickets/{ticketId}/close": {
       "post": {
         "tags": [
           "SupportEndpoints"
         ],
-        "operationId": "UploadSupportAttachment",
+        "operationId": "CloseSupportTicket",
         "parameters": [
           {
             "name": "ticketId",
@@ -3084,56 +3313,13 @@
             }
           }
         ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "required": [
-                  "file",
-                  "messageId"
-                ],
-                "type": "object",
-                "allOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "file": {
-                        "$ref": "#/components/schemas/IFormFile"
-                      }
-                    }
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "messageId": {
-                        "type": "string",
-                        "format": "uuid"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AttachmentResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "$ref": "#/components/schemas/TicketResponse"
                 }
               }
             }
@@ -3148,8 +3334,8 @@
               }
             }
           },
-          "422": {
-            "description": "Unprocessable Entity",
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3196,12 +3382,435 @@
         ]
       }
     },
+    "/api/v1/support/tickets/{ticketId}/rating": {
+      "put": {
+        "tags": [
+          "SupportEndpoints"
+        ],
+        "operationId": "RateSupportTicket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateTicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is still open.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/tickets/{ticketId}/archive": {
+      "post": {
+        "tags": [
+          "SupportEndpoints"
+        ],
+        "operationId": "ArchiveSupportTicket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is still open.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/tickets/{ticketId}/restore": {
+      "post": {
+        "tags": [
+          "SupportEndpoints"
+        ],
+        "operationId": "RestoreSupportTicket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request is still open.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/support/tickets/{ticketId}/messages/{messageId}/attachments": {
+      "post": {
+        "tags": [
+          "SupportEndpoints"
+        ],
+        "operationId": "UploadSupportAttachment",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "messageId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-File-Name",
+            "in": "header",
+            "required": true,
+            "description": "The file's name, percent-encoded.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttachmentResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "This kind of file is not accepted, or its contents do not match its name.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The message or the ticket has no room for this file.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than 10 MiB.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/support/tickets/{ticketId}/attachments/{attachmentId}/download": {
       "get": {
         "tags": [
           "SupportEndpoints"
         ],
-        "operationId": "GetSupportAttachmentLink",
+        "operationId": "DownloadSupportAttachment",
         "parameters": [
           {
             "name": "ticketId",
@@ -3224,11 +3833,12 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The file, always as a download.",
             "content": {
-              "application/json": {
+              "application/octet-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadUrlResponse"
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -3375,180 +3985,6 @@
           },
           "409": {
             "description": "Conflict",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests. Wait a minute and try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "guestLink": []
-          }
-        ]
-      }
-    },
-    "/api/v1/support/guest/ticket/attachments": {
-      "post": {
-        "tags": [
-          "SupportGuestEndpoints"
-        ],
-        "operationId": "UploadGuestAttachment",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "required": [
-                  "file",
-                  "messageId"
-                ],
-                "type": "object",
-                "allOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "file": {
-                        "$ref": "#/components/schemas/IFormFile"
-                      }
-                    }
-                  },
-                  {
-                    "type": "object",
-                    "properties": {
-                      "messageId": {
-                        "type": "string",
-                        "format": "uuid"
-                      }
-                    }
-                  }
-                ]
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AttachmentResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unprocessable Entity",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many requests. Wait a minute and try again.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "guestLink": []
-          }
-        ]
-      }
-    },
-    "/api/v1/support/guest/ticket/attachments/{attachmentId}/download": {
-      "get": {
-        "tags": [
-          "SupportGuestEndpoints"
-        ],
-        "operationId": "GetGuestAttachmentLink",
-        "parameters": [
-          {
-            "name": "attachmentId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DownloadUrlResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3899,7 +4335,7 @@
         "tags": [
           "SupportStaffEndpoints"
         ],
-        "operationId": "GetStaffAttachmentLink",
+        "operationId": "DownloadStaffAttachment",
         "parameters": [
           {
             "name": "ticketId",
@@ -3922,11 +4358,12 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "The file, always as a download.",
             "content": {
-              "application/json": {
+              "application/octet-stream": {
                 "schema": {
-                  "$ref": "#/components/schemas/DownloadUrlResponse"
+                  "type": "string",
+                  "format": "binary"
                 }
               }
             }
@@ -4602,7 +5039,6 @@
           "originalFileName",
           "contentType",
           "sizeBytes",
-          "scanStatus",
           "createdAt"
         ],
         "type": "object",
@@ -4624,9 +5060,6 @@
           "sizeBytes": {
             "type": "integer",
             "format": "int64"
-          },
-          "scanStatus": {
-            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -4928,7 +5361,8 @@
           "offerId",
           "status",
           "failureCode",
-          "refund"
+          "refund",
+          "itinerary"
         ],
         "type": "object",
         "properties": {
@@ -4958,6 +5392,63 @@
               },
               {
                 "$ref": "#/components/schemas/BookingRefund"
+              }
+            ]
+          },
+          "itinerary": {
+            "description": "The booking as it stands, once the airline or hotel has changed it. Null while it is as accepted.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "title",
+                  "lines"
+                ],
+                "properties": {
+                  "title": {
+                    "type": [
+                      "null",
+                      "string"
+                    ]
+                  },
+                  "lines": {
+                    "type": "array",
+                    "description": "The details as they are now, with the accepted conditions.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "kind",
+                        "label",
+                        "values"
+                      ],
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "room",
+                            "time",
+                            "terms"
+                          ],
+                          "description": "Which details belong together."
+                        },
+                        "label": {
+                          "type": "string"
+                        },
+                        "values": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
               }
             ]
           }
@@ -5104,7 +5595,9 @@
           "offerId",
           "productDetail",
           "minimumTotal",
-          "currency"
+          "currency",
+          "title",
+          "lines"
         ],
         "type": "object",
         "properties": {
@@ -5123,6 +5616,46 @@
           },
           "currency": {
             "type": "string"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The hotel, or the airline and route. Null for bookings made before details were kept separately."
+          },
+          "lines": {
+            "type": "array",
+            "description": "What was chosen, one detail each, in the customer's language. Empty when title is null.",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "label",
+                "values"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "room",
+                    "time",
+                    "terms"
+                  ],
+                  "description": "Which details belong together."
+                },
+                "label": {
+                  "type": "string"
+                },
+                "values": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -5398,7 +5931,8 @@
           "preferredLocale",
           "displayCurrency",
           "adultConfirmedAt",
-          "email"
+          "email",
+          "contact"
         ],
         "type": "object",
         "properties": {
@@ -5424,6 +5958,9 @@
               "null",
               "string"
             ]
+          },
+          "contact": {
+            "$ref": "#/components/schemas/SavedContact"
           }
         },
         "additionalProperties": false
@@ -5448,23 +5985,6 @@
         },
         "additionalProperties": false
       },
-      "DownloadUrlResponse": {
-        "required": [
-          "url",
-          "expiresAt"
-        ],
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
       "EmptyCheckoutCommandRequest": {
         "type": "object",
         "additionalProperties": false
@@ -5477,6 +5997,7 @@
           "stops",
           "baggageSummary",
           "segments",
+          "segmentsPerLeg",
           "price",
           "expiresAt",
           "requiresRevalidation",
@@ -5507,6 +6028,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FlightSegmentHttpResponse"
+            }
+          },
+          "segmentsPerLeg": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
             }
           },
           "price": {
@@ -5691,7 +6219,8 @@
           "starRating",
           "guestRating",
           "freeCancellationUntil",
-          "payAtProperty"
+          "payAtProperty",
+          "breakfastIncluded"
         ],
         "type": "object",
         "properties": {
@@ -5759,6 +6288,9 @@
           "payAtProperty": {
             "type": "number",
             "format": "double"
+          },
+          "breakfastIncluded": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -5816,10 +6348,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "IFormFile": {
-        "type": "string",
-        "format": "binary"
       },
       "JsonElement": {},
       "LegalHoldResponse": {
@@ -6066,7 +6594,8 @@
         "required": [
           "product",
           "shortcode",
-          "apiVersion"
+          "apiVersion",
+          "registrationOpen"
         ],
         "type": "object",
         "properties": {
@@ -6078,6 +6607,10 @@
           },
           "apiVersion": {
             "type": "string"
+          },
+          "registrationOpen": {
+            "type": "boolean",
+            "description": "Whether new customers can create an account at the address that was asked."
           }
         },
         "additionalProperties": false
@@ -6640,7 +7173,9 @@
           "updatedAt",
           "closedAt",
           "messages",
-          "attachments"
+          "attachments",
+          "rating",
+          "archivedAt"
         ],
         "type": "object",
         "properties": {
@@ -6695,6 +7230,21 @@
             "items": {
               "$ref": "#/components/schemas/AttachmentResponse"
             }
+          },
+          "rating": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "archivedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -6705,7 +7255,10 @@
           "category",
           "isUrgent",
           "status",
-          "updatedAt"
+          "updatedAt",
+          "rating",
+          "archivedAt",
+          "latestMessage"
         ],
         "type": "object",
         "properties": {
@@ -6725,6 +7278,25 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "rating": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "minimum": 1,
+            "maximum": 5
+          },
+          "archivedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "latestMessage": {
+            "type": "string",
+            "description": "The start of the newest message, on one line."
           }
         },
         "additionalProperties": false
@@ -6893,6 +7465,58 @@
               "string"
             ],
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SavedContact": {
+        "required": [
+          "givenName",
+          "familyName",
+          "phoneCountryCode",
+          "phoneNumber"
+        ],
+        "type": "object",
+        "properties": {
+          "givenName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "familyName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phoneCountryCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Digits only, such as 61."
+          },
+          "phoneNumber": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Digits only, without the leading zero."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RateTicketRequest": {
+        "required": [
+          "stars"
+        ],
+        "type": "object",
+        "properties": {
+          "stars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
           }
         },
         "additionalProperties": false

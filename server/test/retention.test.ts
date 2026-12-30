@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { policies } from "../src/retention/policies.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
+import { addAttachment } from "../src/support/attachments.ts";
 import { closeTicket, createTicket, reply } from "../src/support/tickets.ts";
+import { MemoryFiles, samples } from "./files.ts";
 import { testClient, useDatabase } from "./harness.ts";
 
 const now = new Date("2030-03-01T00:00:00Z");
@@ -11,7 +13,8 @@ const ago = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60_000);
 describe("retention", () => {
   const database = useDatabase();
   const count = async (table: string) => Number((await database.db.one<{ n: string }>(`select count(*) as n from ${table}`))!.n);
-  const sweep = () => sweepRetention({ db: database.db, now: () => now });
+  const files = new MemoryFiles();
+  const sweep = () => sweepRetention({ db: database.db, now: () => now, files });
   const receipts = () => database.db.query<object>(
     "select record_class, action, success_count, failure_count from retention.retention_deletion_receipts order by id");
   const officer = () => testClient(database.db, { now: () => now }).as("officer-1", ["legal-hold-officer"]);
@@ -90,6 +93,31 @@ describe("retention", () => {
     await officer().send("POST", `/retention/legal-holds/${holdId}/release`, { releaseReason: "Settled" });
     await sweep();
     expect(await count("support.support_tickets")).toBe(0);
+  });
+
+  it("deletes files 90 days after their ticket closed, from storage too", async () => {
+    files.kept.clear();
+    const withFile = async (closedAt: Date | null) => {
+      const id = await ticket(null, { subject: "sender" });
+      const { id: messageId } = (await database.db.one<{ id: string }>("select id from support.support_ticket_messages where ticket_id = $1 and sequence_number = 1", [id]))!;
+      const outcome = await addAttachment({ db: database.db, now: () => ago(3000), files }, id, messageId, "sender", "a.pdf", samples["pdf"]!);
+      if (closedAt) await closeTicket(database.db, closedAt, id, "agent");
+      return { ticketId: id, fileId: "added" in outcome ? outcome.added.id : "" };
+    };
+    await withFile(ago(91));
+    const held = await withFile(ago(91));
+    await hold({ recordClass: "GeneralSupportTicket", supportTicketId: held.ticketId });
+    const kept = [held.fileId, (await withFile(ago(89))).fileId, (await withFile(null)).fileId].sort();
+    files.isBroken = true;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await sweep();
+    expect(await count("support.support_attachments")).toBe(4);
+    errors.mockRestore();
+    files.isBroken = false;
+    await sweep();
+    expect((await database.db.query<{ id: string }>("select id from support.support_attachments")).map(({ id }) => id).sort()).toEqual(kept);
+    expect([...files.kept.keys()].map((key) => key.split("/").at(-1)).sort()).toEqual(kept);
+    expect(await count("support.support_tickets")).toBe(4);
   });
 
   it("deletes old audit events, reaching past held ones", async () => {

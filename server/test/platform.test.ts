@@ -7,7 +7,7 @@ describe("platform", () => {
   it("returns the product identity", async () => {
     const { status, body } = await testClient(database.db).send("GET", "/platform");
     expect(status).toBe(200);
-    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" });
+    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false });
   });
 
   it("echoes a caller's correlation id and replaces an invalid one", async () => {

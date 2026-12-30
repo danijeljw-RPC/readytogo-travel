@@ -14,9 +14,19 @@ describe("consumer rules", () => {
   it("requires an adult purchaser", () => {
     expect(checkNewCustomer("en-AU", false)).toEqual({ ok: false, code: "adult_confirmation_required" });
   });
-  it("supports only the launch locale, in any case", () => {
+  it("supports only the languages the app is written in, in any case", () => {
     expect(checkNewCustomer("fr-FR", true)).toEqual({ ok: false, code: "unsupported_locale" });
+    expect(checkNewCustomer("ZH-hans", true)).toEqual({ ok: true, value: "zh-Hans" });
     expect(checkNewCustomer("EN-au", true)).toEqual({ ok: true, value: "en-AU" });
+  });
+  it("names every country in the chosen language", async () => {
+    const client = testClient({} as never);
+    const nameOf = async (locale: string, code: string) =>
+      (await client.send("GET", `/countries?locale=${locale}`)).body.find((country: { code: string }) => country.code === code).name;
+    expect(await nameOf("en-AU", "DE")).toBe("Germany");
+    expect(await nameOf("de", "DE")).toBe("Deutschland");
+    expect(await nameOf("zh-Hans", "AU")).toBe("澳大利亚");
+    expect((await client.send("GET", "/countries?locale=fr")).status).toBe(400);
   });
   it("rejects trips that end before they start, or have bad names", () => {
     expect(checkTrip({ title: "Japan", startDate: "2026-10-10", endDate: "2026-10-09" })).toMatchObject({ code: "invalid_trip_dates" });
@@ -42,14 +52,23 @@ describe("consumer API", () => {
   const database = useDatabase();
   const as = (subject: string) => testClient(database.db).as(subject);
 
-  it.each([["GET", "/me"], ["PUT", "/me"], ["POST", "/me/close"], ["GET", "/trips"], ["POST", "/trips"], ["GET", "/travellers"],
+  it.each([["GET", "/me"], ["PUT", "/me"], ["PUT", "/me/contact"], ["POST", "/me/close"], ["GET", "/trips"], ["POST", "/trips"], ["GET", "/travellers"],
     ["DELETE", "/travellers/0198a1b2-0000-7000-8000-000000000000"]])("rejects anonymous %s %s", async (method, path) => {
     expect((await testClient(database.db).send(method, path)).status).toBe(401);
   });
 
   it("shows public catalogues without sign-in", async () => {
     const client = testClient(database.db);
-    expect((await client.send("GET", "/locales")).body).toEqual([{ code: "en-AU", displayName: "English (Australia)", defaultCurrency: "AUD" }]);
+    expect((await client.send("GET", "/locales")).body).toEqual([
+      { code: "en-AU", displayName: "English (Australia)", defaultCurrency: "AUD" },
+      { code: "zh-Hans", displayName: "简体中文", defaultCurrency: "AUD" },
+      { code: "ar", displayName: "العربية", defaultCurrency: "AUD" },
+      { code: "vi", displayName: "Tiếng Việt", defaultCurrency: "AUD" },
+      { code: "es", displayName: "Español", defaultCurrency: "AUD" },
+      { code: "pt-BR", displayName: "Português (Brasil)", defaultCurrency: "AUD" },
+      { code: "it", displayName: "Italiano", defaultCurrency: "AUD" },
+      { code: "de", displayName: "Deutsch", defaultCurrency: "AUD" },
+    ]);
     expect((await client.send("GET", "/privacy/sensitive-traveller-storage")).body)
       .toEqual({ enabled: false, categories: ["dateOfBirth", "identityDocuments"] });
   });
@@ -68,6 +87,13 @@ describe("consumer API", () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe("unsupported_locale");
     expect(response.body.correlationId).toBeTruthy();
+  });
+
+  it("changes an existing customer's language", async () => {
+    const client = as("polyglot");
+    await client.send("PUT", "/me", profile);
+    expect((await client.send("PUT", "/me", { preferredLocale: "ar", adultConfirmed: true })).status).toBe(200);
+    expect((await client.send("GET", "/me")).body.preferredLocale).toBe("ar");
   });
 
   it("hides a trip from other customers", async () => {
@@ -95,6 +121,25 @@ describe("consumer API", () => {
     const sooner = await client.send("POST", "/trips", { title: "Sooner", startDate: "2027-02-01" });
     expect((await client.send("GET", "/trips")).body.map((trip: any) => trip.title)).toEqual(["Sooner", "Later", "Undated"]);
     expect((await client.send("POST", `/trips/${sooner.body.id}/archive`)).body.status).toBe("Archived");
+  });
+
+  it("keeps contact details until they are cleared or the account is closed", async () => {
+    const client = as("saver");
+    const none = { givenName: null, familyName: null, phoneCountryCode: null, phoneNumber: null };
+    expect((await client.send("PUT", "/me/contact", none)).status).toBe(409);
+    expect((await activate(client)).contact).toEqual(none);
+    const saved = { givenName: "Marlowe", familyName: "Pemberton", phoneCountryCode: "61", phoneNumber: "400000000" };
+    expect((await client.send("PUT", "/me/contact", { ...saved, givenName: " Marlowe " })).body).toEqual(saved);
+    await client.send("PUT", "/me", { ...profile, preferredLocale: "de" });
+    expect((await client.send("GET", "/me")).body.contact).toEqual(saved);
+    for (const wrong of [{ phoneNumber: "0400 000 000" }, { phoneCountryCode: "+61" }, { givenName: "x".repeat(101) }]) {
+      expect((await client.send("PUT", "/me/contact", { ...saved, ...wrong })).body.code).toBe("contact_invalid");
+    }
+    expect((await client.send("PUT", "/me/contact", { ...none, familyName: "Pemberton", givenName: "" })).body).toEqual({ ...none, familyName: "Pemberton" });
+    await client.send("PUT", "/me/contact", saved);
+    await client.send("POST", "/me/close");
+    expect((await client.send("GET", "/me")).body.contact).toEqual(none);
+    expect((await client.send("PUT", "/me/contact", saved)).status).toBe(409);
   });
 
   it("closes an account once, for good", async () => {

@@ -59,6 +59,124 @@ describe("paying and booking", () => {
     expect(await app.ok("GET", `${path}/cancellation-quote`)).toMatchObject({ canCancel: false, reasonCode: "booking_not_cancellable" });
   });
 
+  it("lists a trip's own bookings, newest first, and hands out the payment page again while it is open", async () => {
+    const app = start();
+    const input = await app.prepare(true);
+    const first = await app.ok("POST", "/checkouts", app.createBody(input));
+    app.advance(1);
+    const second = await app.ok("POST", "/checkouts", app.createBody({ ...input, offerId: (await app.search(true)).offers[0].offerId }));
+    const pay = async (checkout: any) => {
+      await app.accept(checkout);
+      return app.openPayment({ id: checkout.id, travellerId: input.travellerId, componentId: "" });
+    };
+    // Looking at a price is not a booking, however often it is done.
+    expect(await app.ok("GET", `/checkouts?tripId=${input.tripId}`)).toEqual([]);
+    await pay(first);
+    const page = await pay(second);
+    const listed = await app.ok("GET", `/checkouts?tripId=${input.tripId}`);
+    expect(listed.map((item: any) => item.id)).toEqual([second.id, first.id]);
+    expect(listed[0]).toEqual(await app.ok("GET", `/checkouts/${second.id}`));
+    expect(await app.ok("GET", `/checkouts?tripId=${second.id}`)).toEqual([]);
+    expect((await app.send("GET", "/checkouts")).status).toBe(400);
+
+    const stranger = app.everyone.as("stranger");
+    await stranger.send("PUT", "/me", { preferredLocale: "en-AU", adultConfirmed: true });
+    expect((await stranger.send("GET", `/checkouts?tripId=${input.tripId}`)).body).toEqual([]);
+
+    const again = await app.ok("POST", `/checkouts/${second.id}/payment-session`, {});
+    expect(new URL(again.paymentSession.paymentUrl).pathname).toBe(page);
+  });
+
+  it("speaks the customer's language, and still accepts the same conditions", async () => {
+    const app = start();
+    const input = await app.prepare(true);
+    await app.ok("PUT", "/me", { preferredLocale: "ar", adultConfirmed: true });
+    const checkout = await app.ok("POST", "/checkouts", app.createBody(input));
+    expect(checkout.currentRevision.components[0].productDetail).toContain("11 فبراير 2027");
+    await app.accept(checkout);
+    const page = await app.openPayment({ id: checkout.id, travellerId: input.travellerId, componentId: "" });
+    const html = (await app.page(page)).body;
+    expect(html).toContain('<html lang="ar" dir="rtl">');
+    expect(html).toContain("تفاصيل الدفع");
+    expect(html).not.toMatch(/Payment details|Total to pay|Non-refundable/);
+    expect((await app.page(`${page}/return`)).body).toContain("جارٍ تأكيد حجزك");
+  });
+
+  it("lists what was chosen line by line, on the checkout and the payment page", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const [chosen] = (await app.get(checkout)).currentRevision.components;
+    expect(chosen.title).toBe("Novotel Melbourne South Wharf");
+    expect(chosen.lines).toEqual([
+      { kind: "room", label: "Room", values: ["Superior Room with 1 King Bed"] }, { kind: "time", label: "Check-in", values: ["11 Feb 2027"] }, { kind: "time", label: "Check-out", values: ["13 Feb 2027"] },
+      { kind: "terms", label: "Meals", values: ["Room Only"] }, { kind: "terms", label: "Cancellation", values: ["Non-refundable"] },
+    ]);
+    const html = (await app.page(await app.openPayment(checkout))).body;
+    expect(html).toContain("<dt>Check-in</dt><dd><bdi>11 Feb 2027</bdi></dd>");
+
+    await app.ok("PUT", "/me", { preferredLocale: "de", adultConfirmed: true });
+    const input = await app.prepare(false);
+    await app.ok("PUT", "/me", { preferredLocale: "de", adultConfirmed: true });
+    const [flight] = (await app.ok("POST", "/checkouts", app.createBody(input))).currentRevision.components;
+    expect(flight.title).toMatch(/SYD – AVV$/);
+    expect(flight.lines.map(({ label }: any) => label)).toEqual(["Flug", "Tarif", "Gepäck", "Bedingungen"]);
+    expect(flight.lines[0].values[0]).toBe("SYD – AVV");
+  });
+
+  it("still describes a booking made before its details were kept", async () => {
+    const app = start();
+    const checkout = await app.acceptOffer(true);
+    const { title, lines } = (await app.get(checkout)).currentRevision.components[0];
+    await database.db.run("update booking.checkout_revision_components set facts = null");
+    const [chosen] = (await app.get(checkout)).currentRevision.components;
+    expect(chosen).toMatchObject({ title, lines });
+    expect(lines.length).toBeGreaterThan(4);
+    expect(chosen.productDetail).toContain("Novotel");
+  });
+
+  it("lets a customer back out of paying, unless they have already paid", async () => {
+    const app = start({ payments: { cancelTargets: { app: "rtgt://trips/{tripId}" } } });
+    app.supplier.paymentStatus = "requires_payment_method";
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout, { returnTo: "app" });
+    expect((await app.page(page)).body).toContain("Cancel and go back");
+    const { tripId } = await app.get(checkout);
+    expect(await app.ok("POST", `${page}/cancel`)).toEqual({ status: "unpaid", location: `rtgt://trips/${tripId}` });
+    expect((await app.get(checkout)).status).toBe("Expired");
+    expect((await app.page(page)).status).toBe(410);
+    expect((await app.ok("POST", `${page}/cancel`)).location).toBe(`rtgt://trips/${tripId}`);
+    // Paying in another window that was already open still gets what was paid for.
+    app.supplier.paymentStatus = "succeeded";
+    app.advance(4);
+    await sweepCheckouts(app.services);
+    expect(await app.get(checkout)).toMatchObject({ status: "Completed", payments: [{ status: "Captured" }] });
+
+    forgetBookings(database.db);
+    const paid = await app.acceptOffer(true);
+    const paidPage = await app.openPayment(paid, { returnTo: "app" });
+    expect(await app.ok("POST", `${paidPage}/cancel`)).toEqual({ status: "confirmed", location: `rtgt://trips/${paid.id}?status=confirmed` });
+  });
+
+  it("clears an unpaid booking once its price has expired", async () => {
+    const app = start();
+    app.supplier.paymentStatus = "requires_payment_method";
+    const checkout = await app.acceptOffer(true);
+    await app.openPayment(checkout);
+    app.advance(40);
+    await sweepCheckouts(app.services);
+    expect((await app.get(checkout)).status).toBe("PaymentPending");
+    app.supplier.fail("GET /v1/payment_intents/pi_test1");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    app.advance(10);
+    await sweepCheckouts(app.services);
+    errors.mockRestore();
+    // Not knowing is not the same as unpaid.
+    expect((await app.get(checkout)).status).toBe("PaymentPending");
+    app.supplier.reply("GET /v1/payment_intents/pi_test1", { status: "requires_payment_method", currency: "aud", amount: 73481 });
+    await sweepCheckouts(app.services);
+    expect((await app.get(checkout)).status).toBe("Expired");
+  });
+
   it("words the deadline the same way at search and at the final check, so the offer has not changed", async () => {
     const app = start();
     const policies = { refundableTag: "RFN", cancelPolicyInfos: [{ cancelTime: "2027-02-09 13:00:00", amount: 734.81 }] };

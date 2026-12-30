@@ -7,6 +7,7 @@ import { authenticateCookie, createAuth, staffSignIn } from "../src/auth.ts";
 import type { LimitName, Services } from "../src/lib/api.ts";
 import type { SupportMessage } from "../src/support/notifications.ts";
 import { appCode, authSettings, createAccount, mailbox } from "./accounts.ts";
+import { MemoryFiles, samples } from "./files.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
@@ -265,6 +266,60 @@ describe("the staff site", () => {
     const closed = (await agent().get(path)).html;
     expect(closed).not.toContain("Too late");
     expect(closed).not.toContain('name="body"');
+  });
+
+  it("splits open and closed tickets, with the stars customers gave", async () => {
+    const customer = testClient(database.db).as("rater");
+    const body = { contactName: "Sam", category: "General", message: "Hi" };
+    const [open, first, second] = [(await customer.send("POST", "/support/tickets", body)).body.id,
+      (await customer.send("POST", "/support/tickets", body)).body.id, (await customer.send("POST", "/support/tickets", body)).body.id];
+    for (const [id, stars] of [[first, 5], [second, 4]] as const) {
+      await agent().post(`/staff/support/${id}/close`);
+      await customer.send("PUT", `/support/tickets/${id}/rating`, { stars });
+      await customer.send("POST", `/support/tickets/${id}/archive`);
+    }
+    const openView = (await agent().get("/staff/support")).html;
+    expect(openView).toContain(open);
+    expect(openView).not.toContain(first);
+    const closedView = (await agent().get("/staff/support?view=closed")).html;
+    expect(closedView).not.toContain(open);
+    expect(closedView).toContain(first);
+    expect(closedView).toContain("4.5 out of 5");
+    expect(closedView).toContain("5 stars");
+    expect((await agent().get(`/staff/support/${first}`)).html).toContain("5 stars");
+  });
+
+  it("makes web addresses clickable, and shows where they really lead", async () => {
+    const message = "See https://example.com/a?b=1&c=2. Not https://bank.example@evil.example/ or https://b\u0430nk.example/ or javascript:alert(1)";
+    const { html } = await agent().get(`/staff/support/${await ticket({ message })}`);
+    expect(html).toContain('<a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">https://example.com/a?b=1&amp;c=2</a>. Not');
+    expect(html).not.toMatch(/href="[^"]*(evil|\u0430|javascript)/);
+  });
+
+  it("shows a customer's own booking on their ticket, and nobody else's", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    const mine = (await app.everyone.as(app.subject).send("POST", "/support/tickets", { contactName: "M", category: "General", message: "Hi", bookingReference: checkout.id })).body.id;
+    const theirs = (await app.everyone.as("stranger").send("POST", "/support/tickets", { contactName: "S", category: "General", message: "Hi", bookingReference: checkout.id })).body.id;
+    const { html } = await agent().get(`/staff/support/${mine}`);
+    expect(html).toContain("Novotel Melbourne South Wharf");
+    expect(html).toContain("<dt>Check-in</dt><dd>11 Feb 2027</dd>");
+    expect((await agent().get(`/staff/support/${theirs}`)).html).not.toContain("Novotel");
+  });
+
+  it("offers a customer's files as downloads, from their own ticket only", async () => {
+    const files = new MemoryFiles();
+    const customer = testClient(database.db, { files }).as("sender");
+    const send = async () => (await customer.send("POST", "/support/tickets", { contactName: "S", category: "General", message: "Hi" })).body;
+    const [mine, other] = [await send(), await send()];
+    const { id } = (await customer.send("POST", `/support/tickets/${mine.id}/messages/${mine.messages[0].id}/attachments`, samples["pdf"]!, { "x-file-name": "<b>pass.pdf" })).body;
+    const { html } = await agent().get(`/staff/support/${mine.id}`);
+    expect(html).toContain(`<a href="/staff/support/${mine.id}/files/${id}">&lt;b&gt;pass.pdf</a> 1 KB`);
+    for (const path of [`${other.id}/files/${id}`, `${mine.id}/files/${other.id}`, `${mine.id}/files/x`]) expect((await agent({ files }).get(`/staff/support/${path}`)).status).toBe(404);
+    const file = await agent({ files }).get(`/staff/support/${mine.id}/files/${id}`);
+    expect(file.status).toBe(200);
+    expect(file.headers.get("content-disposition")).toMatch(/^attachment; /);
+    expect(file.html).toContain("%PDF-");
   });
 
   it("replaces a guest's link without showing it", async () => {

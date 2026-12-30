@@ -2,17 +2,41 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; code: string };
 const ok = <T>(value: T): Outcome<T> => ({ ok: true, value });
 const fail = (code: string): Outcome<never> => ({ ok: false, code });
 
-const locales = ["en-AU"];
+/** The languages the app is written in, each named in itself. The first is the default. */
+export const locales = [
+  { code: "en-AU", displayName: "English (Australia)" },
+  { code: "zh-Hans", displayName: "简体中文" },
+  { code: "ar", displayName: "العربية" },
+  { code: "vi", displayName: "Tiếng Việt" },
+  { code: "es", displayName: "Español" },
+  { code: "pt-BR", displayName: "Português (Brasil)" },
+  { code: "it", displayName: "Italiano" },
+  { code: "de", displayName: "Deutsch" },
+];
 
 export const normaliseLocale = (locale: string): Outcome<string> => {
-  const match = locales.find((value) => value.toLowerCase() === locale.toLowerCase());
-  return match ? ok(match) : fail("unsupported_locale");
+  const match = locales.find(({ code }) => code.toLowerCase() === locale.toLowerCase());
+  return match ? ok(match.code) : fail("unsupported_locale");
 };
 
 export const checkNewCustomer = (locale: string, adultConfirmed: boolean): Outcome<string> =>
   adultConfirmed ? normaliseLocale(locale) : fail("adult_confirmation_required");
 
 const optional = (value: string | null | undefined): string | null => value?.trim() || null;
+
+export interface SavedContact { givenName: string | null; familyName: string | null; phoneCountryCode: string | null; phoneNumber: string | null }
+
+/** Any part may be left out, so checkout asks only for what is missing. */
+export const checkContact = (input: SavedContact): Outcome<SavedContact> => {
+  const contact = {
+    givenName: optional(input.givenName), familyName: optional(input.familyName),
+    phoneCountryCode: optional(input.phoneCountryCode), phoneNumber: optional(input.phoneNumber),
+  };
+  const isName = (name: string | null) => name === null || name.length <= 100;
+  const isValid = isName(contact.givenName) && isName(contact.familyName)
+    && /^\d{1,3}$/.test(contact.phoneCountryCode ?? "1") && /^\d{5,14}$/.test(contact.phoneNumber ?? "00000");
+  return isValid ? ok(contact) : fail("contact_invalid");
+};
 
 export interface TripInput {
   title: string;

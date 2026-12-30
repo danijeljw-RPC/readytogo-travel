@@ -1,0 +1,790 @@
+import 'dart:typed_data';
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:rtgt_app/api.dart';
+import 'package:rtgt_app/app.dart';
+import 'package:rtgt_app/files.dart';
+import 'package:rtgt_app/language.dart';
+import 'package:rtgt_app/screens/bookings.dart';
+import 'package:rtgt_app/screens/checkout.dart';
+import 'package:rtgt_app/screens/help.dart';
+import 'package:rtgt_app/screens/search.dart';
+import 'package:rtgt_app/session.dart';
+import 'package:rtgt_app/theme.dart';
+import 'package:rtgt_app/widgets.dart';
+
+import 'fake_api.dart';
+
+void main() {
+  setUpAll(() async {
+    for (final (family, file) in [('Gabarito', 'gabarito/Gabarito'), ('Baloo Bhaijaan 2', 'baloo/BalooBhaijaan2')]) {
+      await (FontLoader(family)..addFont(rootBundle.load('assets/fonts/$file.ttf'))).load();
+    }
+  });
+
+  final opened = <Uri>[];
+  final links = <Uri>[];
+  var picked = <PickedFile>[];
+  PickedFile file(String name, [int size = 2048]) => PickedFile(name, size, () async => Uint8List(size));
+  const phone = Size(360, 740);
+  const desktop = Size(1280, 800);
+
+  Future<Session> open(WidgetTester tester, FakeApi api, {String at = '/', Size size = phone, Language language = Language.english, List<Language>? saved}) async {
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), language: language, saveLanguage: saved?.add, openPage: (page) async => opened.add(page), openLink: (link) async => links.add(link), pickFiles: () async => picked);
+    await tester.pumpWidget(RtgtApp(session: session, initialLocation: at));
+    await tester.pumpAndSettle();
+    return session;
+  }
+
+  Finder field(String label) => find.descendant(of: find.bySemanticsLabel(RegExp('^${RegExp.escape(label)}')), matching: find.byType(TextField)).first;
+  Future<void> type(WidgetTester tester, Map<String, String> values) async {
+    for (final MapEntry(:key, :value) in values.entries) {
+      await tester.enterText(field(key), value);
+    }
+  }
+
+  Future<void> press(WidgetTester tester, String label) async {
+    final button = find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton)).last;
+    await tester.ensureVisible(button);
+    await tester.pumpAndSettle();
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> signIn(WidgetTester tester, {String password = FakeApi.password}) async {
+    await type(tester, {'Email': FakeApi.email, 'Password': password});
+    await press(tester, 'Sign in');
+  }
+
+  testWidgets('signs in and shows the trips', (tester) async {
+    final api = FakeApi()..trips.add({'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': '2027-01-09', 'endDate': null, 'status': 'Planning'});
+    await open(tester, api);
+    expect(find.text('Forgot your password?'), findsOneWidget);
+    await signIn(tester);
+    expect(find.text('Hobart'), findsOneWidget);
+    expect(find.text('Sat 9 Jan 2027'), findsOneWidget);
+  });
+
+  testWidgets('says why signing in failed', (tester) async {
+    final api = FakeApi();
+    await open(tester, api);
+    await press(tester, 'Sign in');
+    expect(find.text('Enter an email address'), findsOneWidget);
+    await signIn(tester, password: 'wrong');
+    expect(find.text("That email and password don't match."), findsOneWidget);
+    api.isOffline = true;
+    await signIn(tester);
+    expect(find.textContaining("We can't reach"), findsOneWidget);
+  });
+
+  testWidgets('asks for the second step', (tester) async {
+    await open(tester, FakeApi()..hasTwoStep = true);
+    await signIn(tester);
+    await type(tester, {'Code from your authenticator app': '1'});
+    await press(tester, 'Sign in');
+    expect(find.text('That code is wrong or has expired.'), findsOneWidget);
+    await type(tester, {'Code from your authenticator app': '1234 5678'});
+    await press(tester, 'Sign in');
+    expect(find.text('Your trips'), findsOneWidget);
+  });
+
+  testWidgets('opens the trips after signing out and in again', (tester) async {
+    await open(tester, FakeApi(), at: '/account');
+    await signIn(tester);
+    expect(find.text('Close account'), findsOneWidget);
+    await press(tester, 'Sign out');
+    await signIn(tester);
+    expect(find.text('Your trips'), findsOneWidget);
+  });
+
+  testWidgets('registers, confirms the address and starts a profile', (tester) async {
+    final api = FakeApi();
+    await open(tester, api, language: Language.english);
+    await press(tester, 'Create an account');
+    await type(tester, {'Your name': 'Marlowe', 'Email': FakeApi.email, 'Password': 'short'});
+    await press(tester, 'Create an account');
+    expect(find.text('Use at least 12 characters'), findsOneWidget);
+    await type(tester, {'Password': FakeApi.password});
+    await press(tester, 'Create an account');
+    expect(find.text('We sent a code to ${FakeApi.email}.'), findsOneWidget);
+    await type(tester, {'Code': FakeApi.code});
+    await press(tester, 'Confirm email');
+    expect(find.text('Welcome aboard'), findsOneWidget);
+    await press(tester, 'Get started');
+    expect(api.hasProfile, isFalse);
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await press(tester, 'Get started');
+    expect(find.text('No trips yet'), findsOneWidget);
+  });
+
+  testWidgets('hides registration while it is closed', (tester) async {
+    await open(tester, FakeApi(registrationOpen: false), at: '/register');
+    expect(find.text('Forgot your password?'), findsOneWidget);
+    expect(find.text('Create an account'), findsNothing);
+  });
+
+  testWidgets('resets a password', (tester) async {
+    await open(tester, FakeApi(), at: '/reset-password');
+    await type(tester, {'Email': FakeApi.email});
+    await press(tester, 'Send code');
+    await type(tester, {'Code': FakeApi.code, 'New password': 'another long password'});
+    await press(tester, 'Change password');
+    expect(find.text('Your password is changed. Sign in with the new one.'), findsOneWidget);
+  });
+
+  testWidgets('returns to the page that was asked for, but never to another site', (tester) async {
+    final api = FakeApi();
+    await open(tester, api, at: '/travellers');
+    await signIn(tester);
+    expect(find.text('No travellers yet'), findsOneWidget);
+
+    api.isSignedIn = false;
+    await tester.pumpWidget(const SizedBox());
+    await open(tester, api, at: '/sign-in?from=https%3A%2F%2Fevil.example%2Ftrips');
+    await signIn(tester);
+    expect(find.text('Your trips'), findsOneWidget);
+  });
+
+  testWidgets('goes back to signing in when the session has ended', (tester) async {
+    final api = FakeApi(isSignedIn: true);
+    await open(tester, api);
+    api.isSignedIn = false;
+    await tester.tap(find.byIcon(Icons.group_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Forgot your password?'), findsOneWidget);
+  });
+
+  testWidgets('adds a trip and a traveller', (tester) async {
+    final api = FakeApi(isSignedIn: true);
+    await open(tester, api, size: desktop);
+    await press(tester, 'New trip');
+    await type(tester, {'Trip name': 'Japan', 'Destination (optional)': 'Kyoto'});
+    await press(tester, 'Save');
+    expect(find.text('Kyoto'), findsOneWidget);
+    expect(find.text('Archive trip'), findsOneWidget);
+
+    await press(tester, 'Travellers');
+    await press(tester, 'Add traveller');
+    await type(tester, {'Given names': 'Sam', 'Family name': 'Taylor'});
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await press(tester, 'Save');
+    expect(find.text('Confirm that you may book for them.'), findsOneWidget);
+    await tester.tap(find.byType(Checkbox).last);
+    await press(tester, 'Save');
+    expect(find.text('Sam Taylor'), findsOneWidget);
+    expect(find.text('Under 18'), findsOneWidget);
+  });
+
+  testWidgets('turns two-step sign-in on', (tester) async {
+    await open(tester, FakeApi(isSignedIn: true), at: '/account');
+    expect(find.text('Off'), findsOneWidget);
+    await press(tester, 'Turn on');
+    await type(tester, {'Enter your password': FakeApi.password});
+    await press(tester, 'Continue');
+    expect(find.text('SETUPKEY'), findsOneWidget);
+    expect(find.textContaining('one-1'), findsOneWidget);
+    await type(tester, {'Code from your authenticator app': FakeApi.code});
+    await press(tester, 'Turn on');
+    expect(find.text('On'), findsOneWidget);
+  });
+
+  testWidgets('saves contact details, and clears them', (tester) async {
+    final api = FakeApi(isSignedIn: true);
+    await open(tester, api, at: '/account');
+    await type(tester, {'Given names': 'Sam', 'Family name': 'Taylor', 'Country code': '+61', 'Mobile number': '0400 000 000'});
+    await press(tester, 'Save');
+    expect(api.contact, {'givenName': 'Sam', 'familyName': 'Taylor', 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
+    await press(tester, 'Clear');
+    expect(api.contact.values, everyElement(isNull));
+    expect(tester.widget<TextField>(field('Given names')).controller!.text, isEmpty);
+    expect(find.text('Clear'), findsNothing);
+  });
+
+  testWidgets('signs a closed account out', (tester) async {
+    await open(tester, FakeApi()..isClosed = true);
+    await signIn(tester);
+    expect(find.text('This account is closed.'), findsOneWidget);
+  });
+
+  testWidgets('offers another try when the API cannot be reached', (tester) async {
+    final api = FakeApi()..isOffline = true;
+    await open(tester, api);
+    api.isOffline = false;
+    await press(tester, 'Try again');
+    expect(find.text('Forgot your password?'), findsOneWidget);
+  });
+
+  test('drops the first zero of a phone number, except where it belongs to the number', () {
+    String typed(String dialCode, String phone) => Contact.typed(givenName: '', familyName: '', dialCode: dialCode, phone: phone).phone;
+    expect(typed('+61', '0400 000 000'), '400000000');
+    expect(typed('39', '06 1234 5678'), '0612345678');
+    expect(typed('225', '07 12 34 56 78'), '0712345678');
+  });
+
+  test('shows small hotel pictures, from our own address only', () {
+    final base = Uri.parse('https://app.example.com/');
+    expect(pictureAddress(base, 'https://static.cupid.travel/hotels/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
+    expect(pictureAddress(base, 'https://elsewhere.example/hotels/12.jpg'), isNull);
+    expect(pictureAddress(base, null), isNull);
+  });
+
+  group('booking', () {
+    final leaves = dayOf(DateTime.now().add(const Duration(days: 20)));
+    final returns = dayOf(DateTime.now().add(const Duration(days: 23)));
+    final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Hobart', 'startDate': leaves, 'endDate': returns, 'status': 'Planning'};
+    final sam = {'id': 't1', 'givenName': 'Sam', 'familyName': 'Taylor', 'relationshipLabel': null, 'isMinor': false};
+    FakeApi signedIn() => FakeApi(isSignedIn: true)..trips.add(trip)..travellers.add(sam);
+
+    Future<void> suggest(WidgetTester tester, String label, String text, String option) async {
+      await tester.ensureVisible(field(label));
+      await tester.enterText(field(label), text);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tick(WidgetTester tester, String label) async {
+      await tester.ensureVisible(find.text(label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('finds a stay, takes the details and goes to the payment page', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a', size: desktop);
+      await press(tester, 'Find a stay');
+      await press(tester, 'Search');
+      expect(api.sent['POST v1/search/hotels'], containsPair('checkIn', leaves));
+      expect(find.text('AUD 450.50'), findsNWidgets(2));
+      await tick(tester, 'Free cancellation only');
+      expect(find.text('Harbour Hotel'), findsNothing);
+      expect(find.textContaining('Free cancellation until'), findsOneWidget);
+      await press(tester, 'Choose');
+
+      await press(tester, 'Continue');
+      expect(api.calls, isNot(contains('POST v1/checkouts')));
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await press(tester, 'Continue');
+      expect(api.sent['POST v1/checkouts'], {'tripId': 'a', 'offerIds': ['o2'], 'travellerAssignments': [{'travellerId': 't1'}]});
+      expect(find.text('Harbour Hotel'), findsOneWidget);
+      expect(find.text('Check-in'), findsOneWidget);
+      expect(find.text('9 Jan 2027'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('Who is travelling?'), findsOneWidget);
+      await press(tester, 'Continue');
+
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/acceptance'],
+          {'revisionNumber': 1, 'acceptedTotal': 450.5, 'currency': 'AUD', 'termsHash': 'hash1', 'policyVersion': 'checkout-v1'});
+      expect(api.sent['POST v1/checkouts/b1/payment-session'], {
+        'contact': {'givenName': 'Sam', 'familyName': 'Taylor', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'}, 'returnTo': 'app',
+      });
+      expect(opened, [Uri.parse('https://api.example.com/pay/secret')]);
+    });
+
+    testWidgets('asks only for the contact details that are missing, and saves them when asked', (tester) async {
+      final api = signedIn()..contact = {'givenName': 'Marlowe', 'familyName': 'Pemberton', 'phoneCountryCode': null, 'phoneNumber': null};
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      expect(find.text('Marlowe Pemberton'), findsOneWidget);
+      expect(find.text('Given names'), findsNothing);
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await tick(tester, 'Save to my account');
+      await press(tester, 'Continue');
+      expect(api.contact, {'givenName': 'Marlowe', 'familyName': 'Pemberton', 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
+
+      // Next time there is nothing left to ask, but it can still be changed.
+      await press(tester, 'Back');
+      expect(find.text('Mobile number'), findsNothing);
+      expect(find.text('+61 400000000'), findsOneWidget);
+      await press(tester, 'Change');
+      await type(tester, {'Given names': 'Alex'});
+      await press(tester, 'Continue');
+      expect(api.contact['givenName'], 'Marlowe');
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/payment-session']!['contact'],
+          {'givenName': 'Alex', 'familyName': 'Pemberton', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
+    });
+
+    testWidgets('books a stay for the people it was priced for, not the ones in the form since', (tester) async {
+      final api = signedIn()..travellers.add({...sam, 'id': 't2', 'givenName': 'Alex'});
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await tester.tap(find.byTooltip('More: Adults'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await tick(tester, 'Alex Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await press(tester, 'Continue');
+      expect(api.calls, isNot(contains('POST v1/checkouts')));
+    });
+
+    testWidgets('sorts and filters stays, and marks what matters', (tester) async {
+      final api = signedIn()..stays = [
+        FakeApi.stay(id: 'a', name: 'Middle', price: 300, stars: 3, score: 9.4),
+        FakeApi.stay(id: 'b', name: 'Dear', price: 500, stars: 5, score: null, hasBreakfast: false, freeUntil: '2027-01-05T00:00:00Z'),
+        FakeApi.stay(id: 'c', name: 'Cheap', price: 100, stars: 2, score: 6.1, hasBreakfast: false),
+      ];
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      List<String> order() => [for (final text in tester.widgetList<Text>(find.byType(Text))) if (const {'Middle', 'Dear', 'Cheap'}.contains(text.data)) text.data!];
+      Future<void> sort(String option) async {
+        await tester.ensureVisible(find.byType(DropdownButtonFormField<StaySort>));
+        await tester.tap(find.byType(DropdownButtonFormField<StaySort>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      expect(order(), ['Cheap', 'Middle', 'Dear']);
+      await sort('Most stars');
+      expect(order(), ['Dear', 'Middle', 'Cheap']);
+      await sort('Best guest score');
+      expect(order(), ['Middle', 'Cheap', 'Dear']);
+      expect(find.widgetWithText(Tag, 'Breakfast included'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Non-refundable'), findsNWidgets(2));
+      expect(find.descendant(of: find.byType(Tag), matching: find.textContaining('Free cancellation until')), findsOneWidget);
+      await tick(tester, 'Breakfast included only');
+      expect(order(), ['Middle']);
+      await tick(tester, 'Free cancellation only');
+      expect(order(), isEmpty);
+      expect(find.text('Nothing found for those details'), findsOneWidget);
+    });
+
+    testWidgets('adds up a trip, leaving out what will not be paid', (tester) async {
+      final api = signedIn()..bookings.addAll([
+        FakeApi.booking(status: 'Completed', total: 100), FakeApi.booking(id: 'b2', status: 'Completed', total: 20.5, product: 'Flight'),
+        FakeApi.booking(id: 'b3', status: 'Cancelled', total: 1000), FakeApi.booking(id: 'b4', status: 'Failed', total: 1000),
+        FakeApi.booking(id: 'b5', status: 'Expired', total: 1000), FakeApi.booking(id: 'b6', status: 'PaymentPending', payment: 'ActionRequired', total: 7),
+      ]);
+      await open(tester, api, at: '/trips/a');
+      Finder total(String amount) => find.descendant(of: find.byType(TripTotal), matching: find.text(amount));
+      expect(total('AUD 120.50'), findsOneWidget);
+      expect(total('AUD 7.00'), findsOneWidget);
+      expect(find.textContaining('SYD – HBA'), findsWidgets);
+    });
+
+    testWidgets('keeps the sentence of a booking made before its details were kept', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Completed', isOld: true)), at: '/bookings/b1');
+      expect(find.text('Harbour Hotel, Queen room'), findsOneWidget);
+    });
+
+    testWidgets('opens the calendar for a trip that is too far off to book yet', (tester) async {
+      final start = DateTime.now().add(const Duration(days: 500));
+      final api = FakeApi(isSignedIn: true)..trips.add({...trip, 'startDate': dayOf(start), 'endDate': dayOf(start.add(const Duration(days: 3)))});
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Choose dates');
+      expect(tester.takeException(), isNull);
+      expect(find.byType(DateRangePickerDialog), findsOneWidget);
+    });
+
+    testWidgets('asks again when the price has changed', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      api.refusals['POST v1/checkouts/b1/payment-session'] =
+          (409, {'code': 'price_acceptance_required', 'checkout': FakeApi.booking(total: 499, revision: 2)});
+      await tick(tester, 'I accept this price and these conditions');
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(find.textContaining('The price or conditions have changed'), findsOneWidget);
+      expect(find.text('AUD 499.00'), findsOneWidget);
+      expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('can try the payment page again without accepting the price twice', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      await tick(tester, 'I accept this price and these conditions');
+      api.refusals['POST v1/checkouts/b1/payment-session'] = (502, {'code': 'supplier_unavailable'});
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(find.textContaining('did not answer'), findsOneWidget);
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('finds a flight and sends what the airline needs', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, 'From', 'syd', 'Sydney (SYD)');
+      await suggest(tester, 'To', 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      expect(api.sent['POST v1/search/flights']!['legs'], [
+        {'origin': 'SYD', 'destination': 'HBA', 'departureDate': leaves}, {'origin': 'HBA', 'destination': 'SYD', 'departureDate': returns},
+      ]);
+      expect(find.text('09:05 SYD – 10:55 HBA'), findsOneWidget);
+      expect(find.text('20:00 SYD – 07:15 (+1) HBA'), findsOneWidget);
+      expect(find.text('18:00 HBA – 19:50 SYD'), findsNWidgets(2));
+      expect(find.textContaining('1 checked bag, 2 cabin bags'), findsNWidgets(2));
+      await tick(tester, 'Direct flights only');
+      expect(find.text('Slow Air'), findsNothing);
+      await press(tester, 'Choose');
+
+      await tick(tester, 'Sam Taylor');
+      await press(tester, 'Choose a date');
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), '02/03/1990');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('X (unspecified)').last);
+      await tester.pumpAndSettle();
+      await suggest(tester, 'Nationality', 'ger', 'Germany');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      await press(tester, 'Back');
+      await press(tester, 'Continue');
+      await tick(tester, 'I accept this price and these conditions');
+      api.refusals['POST v1/checkouts/b1/payment-session'] = (422, {'code': 'passenger_gender_unsupported'});
+      await press(tester, 'Continue to payment');
+      expect(find.textContaining('This airline only accepts F or M'), findsOneWidget);
+      expect(api.sent['POST v1/checkouts/b1/payment-session']!['passengers'], [
+        {'travellerId': 't1', 'dateOfBirth': '1990-03-02', 'gender': 'X', 'nationality': 'DE'},
+      ]);
+    });
+
+    testWidgets('shows a flight as the airline has it now, for the price that was accepted', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight', itinerary: {
+        'title': 'Duffel Airways, SYD – HBA', 'lines': [{'kind': 'time', 'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 11:05 to 12:55', 'ZZ12']}],
+      }));
+      await open(tester, api, at: '/bookings/b1');
+      expect(find.textContaining('11:05 to 12:55'), findsOneWidget);
+      expect(find.textContaining('09:05 to 10:55'), findsNothing);
+      expect(find.text('AUD 450.50'), findsOneWidget);
+    });
+
+    testWidgets('waits for the booking to be confirmed', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'BookingPending'));
+      tester.view..physicalSize = phone..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final session = Session(Api(api.client, Uri.parse('https://app.example.com/')), openPage: (_) async {}, openLink: (_) async {}, pickFiles: () async => const []);
+      await tester.pumpWidget(RtgtApp(session: session, initialLocation: '/bookings/b1'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Being confirmed'), findsOneWidget);
+      expect(find.textContaining('Please do not pay or book again'), findsOneWidget);
+      api.bookings[0] = FakeApi.booking(status: 'Completed');
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(find.text('Booked'), findsOneWidget);
+    });
+
+    testWidgets('opens the payment page again for an unpaid booking', (tester) async {
+      await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired')), at: '/trips/a');
+      await tester.ensureVisible(find.text('Waiting for payment').first);
+      await tester.tap(find.text('Waiting for payment').first);
+      await tester.pumpAndSettle();
+      opened.clear();
+      await press(tester, 'Pay now');
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('cancels only at the refund that was shown', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      await press(tester, 'Cancel booking');
+      expect(find.textContaining('You would get AUD 400.00 back.'), findsOneWidget);
+      expect(find.textContaining('Cancellation fee: AUD 50.50'), findsOneWidget);
+      await press(tester, 'Keep booking');
+      expect(api.calls, isNot(contains('POST v1/checkouts/b1/components/c1/cancellation')));
+      await press(tester, 'Cancel booking');
+      await press(tester, 'Cancel booking');
+      expect(api.sent['POST v1/checkouts/b1/components/c1/cancellation'], {'acceptedRefundAmount': 400});
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.text('Refund owed'), findsOneWidget);
+    });
+
+    testWidgets('asks for help with a booking and keeps the conversation', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      await press(tester, 'Get help');
+      await tester.pumpAndSettle();
+      expect(find.text('Harbour Hotel'), findsOneWidget);
+      await type(tester, {'Message': 'Late arrival'});
+      await press(tester, 'Send');
+      expect(api.sent['POST v1/support/tickets'], {'contactName': 'Sam Taylor', 'category': 'General', 'message': 'Late arrival', 'bookingReference': 'b1'});
+      expect(find.text('Harbour Hotel'), findsOneWidget);
+      await type(tester, {'Message': 'After ten'});
+      await press(tester, 'Send');
+      expect(find.text('After ten'), findsOneWidget);
+      expect(find.text('Late arrival'), findsOneWidget);
+    });
+  });
+
+  group('booking details', () {
+    for (final (name, size) in [('a computer', const Size(1280, 900)), ('a phone', phone)]) {
+      testWidgets('read as what, when, conditions and price on $name', (tester) async {
+        await open(tester, FakeApi(isSignedIn: true)..bookings.add(FakeApi.booking(status: 'Completed')), at: '/bookings/b1', size: size);
+        Offset at(String text) => tester.getTopLeft(find.text(text));
+        expect(find.text('Room'), findsNothing);
+        expect(at('Queen room').dy, greaterThan(at('Harbour Hotel').dy));
+        expect(at('Check-in').dy, greaterThan(at('Queen room').dy));
+        expect(at('Check-out').dy, at('Check-in').dy);
+        expect(at('Check-out').dx, greaterThan(at('Check-in').dx));
+        expect(at('Cancellation').dy, greaterThan(at('Check-in').dy));
+        expect(at('Total').dy, greaterThan(at('Cancellation').dy));
+      });
+    }
+  });
+
+  group('requests', () {
+    testWidgets('lists each request with its latest message, and marks the ones we answered', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.addAll([
+        FakeApi.ticket(id: 'h1', status: 'WaitingOnCustomer', latest: 'We have moved you'), FakeApi.ticket(id: 'h2', category: 'TravellerSafety', latest: 'Please hurry'),
+        FakeApi.ticket(id: 'h3', status: 'Closed', latest: 'Thank you', archivedAt: '2027-01-03T00:00:00Z'),
+      ]);
+      await open(tester, api, at: '/help');
+      expect(find.text('We have moved you'), findsOneWidget);
+      expect(find.text('Please hurry'), findsOneWidget);
+      expect(tester.widget<Tag>(find.widgetWithText(Tag, 'We have replied')).fill, Brand.sun);
+      expect(find.text('Thank you'), findsNothing);
+      await press(tester, 'Archived (1)');
+      expect(find.text('Thank you'), findsOneWidget);
+      expect(find.text('Please hurry'), findsNothing);
+      await press(tester, 'Current requests');
+      expect(find.text('Please hurry'), findsOneWidget);
+    });
+
+    testWidgets('puts each side of a conversation on its own side, with working links', (tester) async {
+      final ticket = FakeApi.ticket(latest: 'Can I check in late?');
+      (ticket['messages']! as List).add({'id': 'm2', 'authorType': 'Support', 'body': 'Yes. See https://example.com/late. Not https://bank.example@evil.example/', 'createdAt': '2027-01-02T01:00:00Z'});
+      await open(tester, FakeApi(isSignedIn: true)..tickets.add(ticket), at: '/help/h1');
+      double left(Pattern text) => tester.getTopLeft(find.textContaining(text)).dx;
+      expect(left('late?'), greaterThan(left('Yes.')));
+      links.clear();
+      await tester.tapOnText(find.textRange.ofSubstring('https://example.com/late'));
+      expect(links, [Uri.parse('https://example.com/late')]);
+      await tester.tapOnText(find.textRange.ofSubstring('evil.example'));
+      expect(links, hasLength(1));
+    });
+
+    testWidgets('open at the newest message, below the booking', (tester) async {
+      final ticket = FakeApi.ticket(booking: 'b1');
+      for (var i = 2; i < 12; i++) {
+        (ticket['messages']! as List).add({'id': 'm$i', 'authorType': 'Support', 'body': 'Message $i', 'createdAt': '2027-01-02T01:00:00Z'});
+      }
+      await open(tester, FakeApi(isSignedIn: true)..bookings.add(FakeApi.booking())..tickets.add(ticket), at: '/help/h1');
+      expect(find.text('Harbour Hotel'), findsOneWidget);
+      expect(find.text('Close request').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('read in their own direction on an Arabic page', (tester) async {
+      final api = FakeApi(isSignedIn: true, locale: 'ar')..tickets.add(FakeApi.ticket(status: 'WaitingOnCustomer', latest: 'Thanks. My receipt.'));
+      (api.tickets.last['messages']! as List).add({'id': 'm2', 'authorType': 'Support', 'body': 'Hello', 'createdAt': '2027-01-02T01:00:00Z'});
+      await open(tester, api, at: '/help', language: Language.arabic);
+      expect(find.text('\u2068Thanks. My receipt.\u2069'), findsOneWidget);
+      await tester.tap(find.text('\u2068Thanks. My receipt.\u2069'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('\u2068Ready To Go Travel\u2069 · \u2068'), findsOneWidget);
+    });
+
+    testWidgets('can be closed, rated, put away and opened again', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket());
+      await open(tester, api, at: '/help/h1');
+      expect(find.text('How did we do?'), findsNothing);
+      await press(tester, 'Close request');
+      expect(find.text('How did we do?'), findsOneWidget);
+      await tester.ensureVisible(find.byTooltip('4 stars'));
+      await tester.tap(find.byTooltip('4 stars'));
+      await tester.pumpAndSettle();
+      expect(api.sent['PUT v1/support/tickets/h1/rating'], {'stars': 4});
+      expect(find.byIcon(Icons.star), findsNWidgets(4));
+      await press(tester, 'Archive');
+      await press(tester, 'Restore');
+      expect(api.tickets.last['archivedAt'], isNull);
+      await type(tester, {'Still need help?': 'It happened again'});
+      await press(tester, 'Send');
+      expect(find.text('With our team'), findsOneWidget);
+      expect(find.text('How did we do?'), findsNothing);
+    });
+
+    testWidgets('take files with a message, and offer them back', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket());
+      await open(tester, api, at: '/help/h1');
+      picked = [file('passport.pdf'), file('setup.exe')];
+      await press(tester, 'Add files');
+      expect(find.textContaining('passport.pdf'), findsOneWidget);
+      expect(find.textContaining('setup.exe'), findsNothing);
+      expect(find.text('We can take PDF, Word, text and photo files.'), findsOneWidget);
+      picked = [file('huge.jpg', 10 * 1024 * 1024 + 1)];
+      await press(tester, 'Add files');
+      expect(find.text('Each file can be up to 10 MB.'), findsOneWidget);
+      picked = [for (var i = 0; i < 5; i++) file('photo$i.jpg')];
+      await press(tester, 'Add files');
+      expect(find.textContaining('photo3.jpg'), findsOneWidget);
+      expect(find.textContaining('photo4.jpg'), findsNothing);
+      expect(find.textContaining('up to 5 files'), findsOneWidget);
+      for (var i = 0; i < 4; i++) {
+        await tester.ensureVisible(find.byTooltip('Remove photo$i.jpg'));
+        await tester.tap(find.byTooltip('Remove photo$i.jpg'));
+        await tester.pumpAndSettle();
+      }
+      await press(tester, 'Send');
+      expect(api.calls, isNot(contains('POST v1/support/tickets/h1/messages')));
+      await type(tester, {'Message': 'My passport'});
+      await press(tester, 'Send');
+      expect(api.calls, contains('POST v1/support/tickets/h1/messages/m2/attachments'));
+      expect(find.byTooltip('Remove passport.pdf'), findsNothing);
+      links.clear();
+      await tester.ensureVisible(find.textContaining('passport.pdf'));
+      await tester.tap(find.textContaining('passport.pdf'));
+      expect(links, [Uri.parse('https://app.example.com/api/v1/support/tickets/h1/attachments/f1/download')]);
+    });
+
+    testWidgets('are sent once, even when a file has to be tried again', (tester) async {
+      final api = FakeApi(isSignedIn: true)..refusedFile = 'b.pdf';
+      await open(tester, api, at: '/help/new');
+      picked = [file('a.pdf'), file('b.pdf'), file('c.pdf')];
+      await press(tester, 'Add files');
+      await type(tester, {'Message': 'Three files'});
+      await press(tester, 'Send');
+      expect(find.text('We can take PDF, Word, text and photo files.'), findsOneWidget);
+      expect(find.byTooltip('Remove a.pdf'), findsNothing);
+      expect(find.byTooltip('Remove b.pdf'), findsOneWidget);
+      expect(find.textContaining('a.pdf'), findsOneWidget);
+      api.refusedFile = null;
+      await press(tester, 'Send');
+      expect(find.byTooltip('Remove b.pdf'), findsNothing);
+      expect([for (final call in api.calls) if (call == 'POST v1/support/tickets' || call.endsWith('/messages')) call], ['POST v1/support/tickets']);
+      expect([for (final file in api.tickets.last['attachments']! as List) (file as Map)['originalFileName']], ['a.pdf', 'c.pdf', 'b.pdf']);
+      expect(find.textContaining('a.pdf'), findsOneWidget);
+    });
+
+    testWidgets('go with the message that reopens a closed request', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket(status: 'Closed'));
+      await open(tester, api, at: '/help/h1');
+      picked = [file('passport.pdf')];
+      await press(tester, 'Add files');
+      await type(tester, {'Still need help?': 'One more thing'});
+      await press(tester, 'Send');
+      expect(api.calls, contains('POST v1/support/tickets/h1/messages/m2/attachments'));
+      expect(find.byTooltip('Remove passport.pdf'), findsNothing);
+      expect(find.textContaining('passport.pdf'), findsOneWidget);
+    });
+
+    test('link only to where they say they lead', () {
+      List<String> found(String text) => [for (final part in linkParts(text)) if (part.link != null) part.text];
+      expect(found('See https://example.com/a?b=1&c=2. And (http://example.com/x).'), ['https://example.com/a?b=1&c=2', 'http://example.com/x']);
+      expect(found('https://bank.example@evil.example/ https://b\u0430nk.example/ javascript:alert(1) https://'), isEmpty);
+      expect(linkParts('a https://example.com b').map((part) => part.text).join(), 'a https://example.com b');
+    });
+  });
+
+  group('languages', () {
+    testWidgets('switches before signing in, and remembers the choice', (tester) async {
+      final saved = <Language>[];
+      final api = FakeApi();
+      await open(tester, api, saved: saved);
+      await press(tester, 'English');
+      await tester.tap(find.text('العربية'));
+      await tester.pumpAndSettle();
+      expect(find.text('هل نسيت كلمة المرور؟'), findsOneWidget);
+      expect(Directionality.of(tester.element(find.text('هل نسيت كلمة المرور؟'))), TextDirection.rtl);
+      expect(saved, [Language.arabic]);
+      await press(tester, 'تسجيل الدخول');
+      await type(tester, {'البريد الإلكتروني': 'a@b.co', 'كلمة المرور': 'x'});
+      await press(tester, 'تسجيل الدخول');
+      expect(api.language, 'ar');
+    });
+
+    testWidgets('follows the account, and saves a change to it', (tester) async {
+      final api = FakeApi(isSignedIn: true, locale: 'vi');
+      final session = await open(tester, api, at: '/account');
+      expect(find.text('Đăng xuất'), findsOneWidget);
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(find.text('Abmelden'), findsOneWidget);
+      expect(api.locale, 'de');
+    });
+
+    testWidgets('fits every page on a small phone in every language', (tester) async {
+      final ticket = FakeApi.ticket(category: 'SupplierCancellationOrRelocation', status: 'Closed', latest: 'See https://example.com/a-rather-long-address-that-has-to-wrap-somewhere', booking: 'b1');
+      for (final language in Language.values) {
+        final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': dayOf(DateTime.now().add(const Duration(days: 20))), 'endDate': dayOf(DateTime.now().add(const Duration(days: 23))), 'status': 'Planning'};
+        for (final (path, isSignedIn) in [('/sign-in', false), ('/register', false), ('/reset-password', false), ('/trips', true), ('/trips/a', true),
+          ('/travellers', true), ('/account', true), ('/trips/a/stays', true), ('/trips/a/flights', true), ('/bookings/b1', true), ('/help', true), ('/help/new', true),
+          ('/help/h1', true)]) {
+          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.add(FakeApi.booking(status: 'Completed'))..tickets.add(ticket), at: path, language: language, size: const Size(320, 640));
+          expect(tester.takeException(), isNull, reason: '$language $path');
+          if (path == '/trips/a/stays') {
+            // On to the results, and from there to the checkout.
+            for (final step in ['results', 'checkout']) {
+              final button = find.byType(SunButton).at(step == 'results' ? 0 : 1);
+              await tester.ensureVisible(button);
+              await tester.pumpAndSettle();
+              await tester.tap(button);
+              await tester.pumpAndSettle();
+              expect(tester.takeException(), isNull, reason: '$language $step');
+            }
+            expect(find.byType(CheckoutPage), findsOneWidget);
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    });
+
+    testWidgets('write stays, dates and amounts in the customer\'s language', (tester) async {
+      final start = DateTime.now().add(const Duration(days: 20));
+      final trip = {'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Hobart', 'startDate': dayOf(start), 'endDate': dayOf(start.add(const Duration(days: 3))), 'status': 'Planning'};
+      await open(tester, FakeApi(isSignedIn: true, locale: 'ar')..trips.add(trip), at: '/trips/a/stays', language: Language.arabic);
+      expect(find.textContaining('${start.year}'), findsOneWidget);
+      await press(tester, 'بحث');
+      expect(find.text('\u2066Queen room\u2069'), findsWidgets);
+      expect(find.widgetWithText(Tag, 'يشمل الإفطار'), findsWidgets);
+      expect(find.text('AUD 450.50'), findsWidgets);
+      expect(find.text('\u20661 Quay Street\u2069'), findsWidgets);
+    });
+
+    test('are all fully translated', () {
+      Set<String> keys(String name) => {
+            for (final key in (jsonDecode(File('lib/l10n/app_$name.arb').readAsStringSync()) as Map<String, dynamic>).keys)
+              if (!key.startsWith('@')) key,
+          };
+      final all = keys('en');
+      for (final language in Language.values.where((language) => language != Language.english)) {
+        expect(keys(language.locale.languageCode), all, reason: language.label);
+      }
+    });
+
+    test('start from what the device asks for', () {
+      expect(Language.forDevice(const [Locale('fr'), Locale('it', 'CH')]), Language.italian);
+      expect(Language.forDevice(const [Locale('zh', 'TW'), Locale('es')]), Language.spanish);
+      expect(Language.forDevice(const [Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hans', countryCode: 'HK')]), Language.chinese);
+      expect(Language.forDevice(const [Locale('fr')]), Language.english);
+    });
+  });
+}

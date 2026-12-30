@@ -55,6 +55,7 @@ export async function preparePayment(
     await replaceOffer(db, {
       ...offer, total, currency: hold.currency, terms: hold.terms,
       productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
+      ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms } } : {}),
     });
     return "offer_changed";
   }

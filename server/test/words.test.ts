@@ -1,0 +1,108 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { locales } from "../src/consumer/rules.ts";
+import { bookingConfirmedEmail, bookingPendingEmail } from "../src/email/bookings.ts";
+import { renderHtml, renderText } from "../src/email/layout.ts";
+import { supportEmail } from "../src/email/messages.ts";
+import { languages, translations } from "../src/lib/translations.ts";
+import { keyOf, localDetail, wordsFor, wordsIn } from "../src/lib/words.ts";
+import { describeFlight, splitLegs } from "../src/search/flights.ts";
+import { flightTerms, hotelTerms } from "../src/search/terms.ts";
+
+const sources = readdirSync(`${import.meta.dirname}/../src`, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".ts"));
+const used = new Set(sources.flatMap((path) =>
+  [...readFileSync(`${import.meta.dirname}/../src/${path}`, "utf8").matchAll(/(?<![\w`])t`([^`]+)`/g)]
+    .map(([, text]) => keyOf(text!.split(/\$\{[^}]+\}/)))));
+
+const booked = {
+  product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", travellers: ["Sam Taylor"], trip: null,
+  detail: `ZZ437 SYD to MEL, 11 Feb 2027 14:00. ${flightTerms("Saver", "Includes 1 x checked bag, 2 x cabin bag", true, false)}`,
+};
+
+describe("customers' languages", () => {
+  it("have every sentence we use, and none we do not", () => {
+    const keys = Object.keys(translations);
+    expect([...used].filter((key) => !keys.includes(key))).toEqual([]);
+    expect(keys.filter((key) => !used.has(key))).toEqual([]);
+    expect(languages).toEqual(locales.slice(1).map(({ code }) => code));
+    for (const [key, texts] of Object.entries(translations)) {
+      expect(texts, key).toHaveLength(languages.length);
+      for (const text of texts) expect(text.match(/\{\d\}/g)?.toSorted() ?? [], text).toEqual(key.match(/\{\d\}/g)?.toSorted() ?? []);
+    }
+  });
+
+  it("are used in emails, with their own dates and amounts", () => {
+    const email = bookingConfirmedEmail("a@b.co", booked, wordsIn("de"));
+    const text = renderText(email);
+    expect(email.subject).toBe("Deine Buchung ist bestätigt");
+    expect(text).toContain("Die Fluglinie hat deine Buchung bestätigt.");
+    expect(text).toContain("AUD 1.284,60");
+    expect(text).toContain("SYD – MEL, 11. Feb. 2027 14:00");
+    expect(renderHtml(email)).toContain('<html lang="de" dir="ltr">');
+    expect(renderHtml(bookingPendingEmail("a@b.co", booked, wordsIn("ar")))).toContain('<html lang="ar" dir="rtl">');
+    const reply = { dedupeKey: "k", recipientEmail: "a@b.co", template: "SupportTicketMessageAdded" as const,
+      payload: { contactName: "Sam", ticketId: "t", category: "General", isFromSupport: true } };
+    expect(supportEmail({ ...reply, locale: "it" }, "https://api.example.com").subject).toBe("Abbiamo risposto alla tua richiesta");
+  });
+
+  it("explain the conditions, and leave English as it was accepted", () => {
+    const stay = `Harbour Hotel, Queen Room, 7 Feb 2027 to 9 Feb 2027. ${
+      hotelTerms(true, new Date("2027-02-05T10:00:00Z"), "Australia/Sydney", "Room Only", 20.09, "AUD")}`;
+    expect(localDetail(wordsIn("en-AU"), stay)).toBe(stay);
+    expect(localDetail(wordsIn("es"), stay)).toBe(
+      "Harbour Hotel, Queen Room, 7 feb 2027 – 9 feb 2027. Solo alojamiento. "
+      + "Cancelación gratuita hasta el 5 feb 2027 21:00, hora local del hotel. AUD 20,09 se pagan en el alojamiento.");
+    expect(localDetail(wordsIn("de"), booked.detail)).toBe(
+      "ZZ437 SYD – MEL, 11. Feb. 2027 14:00. Tarif Saver. Enthält 1 × Aufgabegepäck, 2 × Handgepäck. Erstattbar, ggf. mit Gebühren. Keine Umbuchung.");
+    // Without the marks around it, the day would be drawn as part of the hotel's Latin name.
+    expect(localDetail(wordsIn("ar"), stay)).toContain("Queen Room, \u20687 فبراير 2027\u2069 – \u20689 فبراير 2027\u2069.");
+    // Emails list the conditions on their own.
+    expect(localDetail(wordsIn("it"), "Basic fare. No changes.")).toBe("Tariffa Basic. Nessuna modifica.");
+    expect(localDetail(wordsIn("it"), "Room Only. Non-refundable.")).toBe("Solo pernottamento. Non rimborsabile.");
+    // Every phrase we can write is known, so none is left in English.
+    for (const terms of [
+      hotelTerms(false, null, null, "Breakfast Included", 0, "AUD"), hotelTerms(true, null, null, "Room Only", 0, "AUD"),
+      hotelTerms(true, new Date("2027-02-05T10:00:00Z"), null, "Room Only", 0, "AUD"),
+      flightTerms("X", "No baggage included", null, null), flightTerms("X", "Includes 1 x checked bag (23.5 kg), 1 x cabin bag (7 kg)", false, true),
+    ]) {
+      expect(localDetail(wordsIn("zh-Hans"), `A, 7 Feb 2027 14:00. ${terms}`).replace(/\b(kg|UTC|X|A|Feb)\b/g, "")).not.toMatch(/[a-z]{2}/i);
+    }
+  });
+
+  it("describe both ways of a return flight", () => {
+    const hop = (origin: string, destination: string, departure: string, arrival: string) =>
+      ({ origin, destination, departure, arrival, marketingCarrier: "ZZ", operatingCarrier: "ZZ", flightNumber: "12" });
+    const out = [hop("SYD", "MEL", "2027-02-07T20:00:00+11:00", "2027-02-07T21:30:00+11:00"), hop("MEL", "HBA", "2027-02-08T06:00:00+11:00", "2027-02-08T07:15:00+11:00")];
+    const back = hop("HBA", "SYD", "2027-02-09T18:00:00+11:00", "2027-02-09T19:50:00+11:00");
+    const terms = flightTerms("Basic", "No baggage included", false, false);
+    expect(describeFlight([out], terms)).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00. ${terms}`);
+    const both = describeFlight([out, [back]], terms);
+    expect(both).toBe(`ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00. ${terms}`);
+    expect(localDetail(wordsIn("de"), both)).toBe(
+      "ZZ12 SYD – HBA, 7. Feb. 2027 20:00; ZZ12 HBA – SYD, 9. Feb. 2027 18:00. Tarif Basic. Kein Gepäck enthalten. Nicht erstattbar. Keine Umbuchung.");
+    expect(bookingPendingEmail("a@b.co", { ...booked, detail: both }).facts![0]!.value).toEqual(["ZZ12 SYD to HBA, 7 Feb 2027 20:00; ZZ12 HBA to SYD, 9 Feb 2027 18:00"]);
+  });
+
+  it("find where each leg of a flight ends", () => {
+    const hop = (route: string, departure: string, arrival: string) => ({
+      origin: route.slice(0, 3), destination: route.slice(4), departure: `${departure}:00Z`, arrival: `${arrival}:00Z`, marketingCarrier: "ZZ", operatingCarrier: "ZZ", flightNumber: "1" });
+    const legs = (...asked: string[]) => asked.map((leg) => ({ origin: leg.slice(0, 3), destination: leg.slice(4, 7), departureDate: leg.slice(8) }));
+    const split = (segments: ReturnType<typeof hop>[], asked: ReturnType<typeof legs>) => splitLegs(segments, asked).map((way) => way.map(({ origin, destination }) => `${origin}-${destination}`));
+    const [a, b, c] = [hop("SYD-SIN", "2027-02-11T08:00", "2027-02-11T14:00"), hop("SIN-BKK", "2027-02-12T12:00", "2027-02-12T14:00"), hop("BKK-SYD", "2027-02-13T06:00", "2027-02-13T15:00")];
+    expect(split([a, b, c], legs("SYD-BKK 2027-02-11", "BKK-SYD 2027-02-13"))).toEqual([["SYD-SIN", "SIN-BKK"], ["BKK-SYD"]]);
+    // Another airport in the same city, so only the date tells.
+    expect(split([a, b, hop("DMK-SYD", "2027-02-13T06:00", "2027-02-13T15:00")], legs("SYD-XXX 2027-02-11", "XXX-SYD 2027-02-13"))).toEqual([["SYD-SIN", "SIN-BKK"], ["DMK-SYD"]]);
+    expect(split([a, b], legs("SYD-BKK 2027-02-11"))).toEqual([["SYD-SIN", "SIN-BKK"]]);
+    expect(split([a, b, c], legs("SYD-SIN 2027-02-11", "SIN-BKK 2027-02-12", "BKK-SYD 2027-02-13"))).toEqual([["SYD-SIN"], ["SIN-BKK"], ["BKK-SYD"]]);
+    expect(split([a], legs("SYD-SIN 2027-02-11", "SIN-SYD 2027-02-12"))).toEqual([["SYD-SIN"]]);
+  });
+
+  it("follow what a browser asks for", () => {
+    const localeOf = (value?: string) => wordsFor(new Headers(value ? { "accept-language": value } : {})).locale;
+    expect(localeOf("fr-FR, de-CH;q=0.8, en;q=0.5")).toBe("de");
+    expect(localeOf("zh-TW, vi;q=0.8")).toBe("vi");
+    expect(localeOf("zh-CN")).toBe("zh-Hans");
+    expect(localeOf("fr")).toBe("en-AU");
+    expect(localeOf()).toBe("en-AU");
+  });
+});

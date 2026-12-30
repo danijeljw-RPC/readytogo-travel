@@ -80,7 +80,7 @@ This replaces:
 - the .NET, container, Azure, Keycloak and Blazor choices in ADR-0003, ADR-0006, ADR-0008, ADR-0009, ADR-0010 and ADR-0011;
 - the exclusion of serverless functions in ADR-0006.
 
-The module and data ownership, booking history, supplier, payment and attachment safety rules in those ADRs are unchanged.
+The module and data ownership, booking history, supplier, payment and attachment safety rules in those ADRs are unchanged, except that [ADR-0016](ADR-0016-support-files-without-scanning.md) replaces the attachment scanning rule.
 
 ## Consequences
 
@@ -94,7 +94,7 @@ The module and data ownership, booking history, supplier, payment and attachment
 
 - About 19,000 lines were rewritten, so behaviour had to be proven again with ported tests.
 - The API and background work share one deployment and one database login. ADR-0006 asked for separate identities.
-- Attachment uploads need a different scanner.
+- Attachment uploads need a different scanner. [ADR-0016](ADR-0016-support-files-without-scanning.md) later removed scanning.
 
 ### Risks
 

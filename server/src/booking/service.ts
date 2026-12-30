@@ -10,14 +10,14 @@ import { type CancellationRequest, readCancellation, saveCancellation } from "./
 import {
   type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, type Checkout, type CheckoutOffer, type Component,
   confirmPaymentCaptured, createCheckout, currentRevision, isPaid, isSameAcceptance, lastPayment, openRecoveryCase, recordBooking,
-  recordCancellation, recordPayment, reopenPayment, repriceCheckout,
+  dropPayment, isDropped, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
 import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
 import { eraseDetails, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails } from "./prebooks.ts";
-import { enqueueCheck, loadCheckout, saveCheckout, StaleCheckout } from "./store.ts";
+import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout, StaleCheckout } from "./store.ts";
 import { type CancellationQuote, type Execution, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
 /** What an idempotency record keeps. */
@@ -52,6 +52,14 @@ export async function findOwned(services: BookingServices, subject: string, chec
   return checkout && checkout.customerId === customer.id ? checkout : null;
 }
 
+/** A trip's bookings, newest first. Prices that were only looked at are left out, so they can never crowd out a real booking. */
+export async function listOwned(services: BookingServices, subject: string, tripId: string): Promise<Checkout[]> {
+  const customer = await findActiveCustomer(services.db, subject);
+  return customer
+    ? loadCheckouts(services.db, `where s.customer_id = $1 and s.trip_id = $2 and s.status not in ('AwaitingAcceptance', 'ReadyForPayment', 'Expired')
+        order by s.created_at desc, s.id desc limit 100`, [customer.id, tripId]) : [];
+}
+
 async function resolveCheckoutOffer(
   { db, suppliers, now }: BookingServices, offerId: string,
 ): Promise<{ ok: true; offer: CheckoutOffer } | { ok: false; status: 400 | 503; code: string }> {
@@ -62,6 +70,7 @@ async function resolveCheckoutOffer(
     ok: true,
     offer: {
       product: offer.product, offerId, providerBinding: providerBinding(offer), productDetail: offer.productDetail,
+      facts: offer.facts ?? null,
       minimumTotal: offer.total, currency: offer.currency, termsHash: offerTermsHash(offer), providerRevision: offerRevision(offer),
       expiresAt: new Date(offer.expiresAt).toISOString(),
     },
@@ -334,6 +343,12 @@ export async function completePayment(
   const key = () => `hosted-${compact(uuidv7(services.now()))}`;
   let checkout = await load();
   if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (isDropped(checkout)) {
+    const { status } = await checkPayment(services, paymentReference, completionReference);
+    if (status !== "Authorised" && status !== "Captured" && status !== "Processing") return checkout;
+    restorePayment(checkout, services.now());
+    checkout = await saveOrReload(services, checkout);
+  }
   if (checkout.status === "PaymentPending") {
     const returned = await returnPayment(services, checkout, completionReference, key());
     // Not knowing is different from not paid, and must never be shown as a failed payment.
@@ -345,6 +360,12 @@ export async function completePayment(
     checkout = (await load())!;
   }
   return checkout;
+}
+
+/** Gives up on a payment, unless it was made after all. */
+export async function abandonPayment(services: BookingServices, checkoutId: string, paymentReference: string): Promise<Checkout | null> {
+  const checkout = await completePayment(services, checkoutId, paymentReference, "abandoned");
+  return checkout && dropPayment(checkout, services.now()) === null ? saveOrReload(services, checkout) : checkout;
 }
 
 /**

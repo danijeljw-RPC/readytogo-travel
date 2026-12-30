@@ -4,6 +4,7 @@ import { createApp } from "../src/app.ts";
 import type { LimitName, Principal, Services } from "../src/lib/api.ts";
 import { createPool, type Db, fromPool } from "../src/lib/db.ts";
 import { connectSuppliers } from "../src/suppliers/index.ts";
+import { MemoryFiles } from "./files.ts";
 import { asAdmin, template, urlFor } from "./database.ts";
 
 export const testPayments: Services["payments"] = {
@@ -34,8 +35,10 @@ export const testServices = (db: Db): Services => ({
   suppliers: connectSuppliers({}),
   authenticate: async () => null,
   allow: async (_: LimitName) => true,
+  registrationOpen: false,
   payments: testPayments,
   support: { linkKey: "test-only-link-key", send: null },
+  files: new MemoryFiles(),
   sendCustomerMessage: null,
   sendAlert: null,
   webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null },
@@ -54,7 +57,7 @@ export function testClient(db: Db, overrides: Partial<Services> = {}): TestClien
       const response = await app.request(/^\/(health|pay)/.test(path) ? path : `/api/v1${path}`, {
         method,
         headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
-        ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+        ...(body === undefined ? {} : { body: typeof body === "string" ? body : body instanceof Uint8Array ? new Uint8Array(body) : JSON.stringify(body) }),
       });
       const text = await response.text();
       const json = /json/.test(response.headers.get("content-type") ?? "");

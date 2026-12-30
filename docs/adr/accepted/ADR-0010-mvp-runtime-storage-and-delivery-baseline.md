@@ -35,7 +35,7 @@ related_docs:
 
 Accepted on 2026-07-29.
 
-[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces the runtime, storage, secrets and telemetry choices. The attachment limits and safety rules, and the requirement for an Australian primary region, are unchanged.
+[ADR-0014](ADR-0014-typescript-backend-on-cloudflare-workers.md) replaces the runtime, storage, secrets and telemetry choices. [ADR-0016](ADR-0016-support-files-without-scanning.md) replaces the malware scanning, signed URL and file type rules. The attachment limits, and the requirement for an Australian primary region, are unchanged.
 
 ## Context
 

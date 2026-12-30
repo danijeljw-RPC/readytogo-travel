@@ -1,15 +1,21 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
+import { currentRevision } from "../booking/checkout.ts";
 import { payRefund } from "../booking/refunds.ts";
+import { loadCheckout } from "../booking/store.ts";
 import { findBookings, getBooking, listProblemCases } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
+import { english } from "../lib/words.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
 import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
+import { downloadAttachment } from "../support/attachments.ts";
 import { revokeGuestLink } from "../support/guest-links.ts";
+import { linkParts } from "../support/links.ts";
 import { replaceGuestLink } from "../support/notifications.ts";
+import { describe } from "../search/facts.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
@@ -141,13 +147,58 @@ async function showProblemCases(c: Ctx) {
 ${cases.length === 0 ? empty("No problem cases.") : problemTable(cases, true)}`);
 }
 
+const starCount = (rating: number) => `${rating} star${rating === 1 ? "" : "s"}`;
 async function showQueue(c: Ctx) {
-  const tickets = await listTickets(c.get("services").db);
+  const all = await listTickets(c.get("services").db);
+  const isClosedView = c.req.query("view") === "closed";
+  const [open, closed] = [all.filter(({ status }) => status !== "Closed"), all.filter(({ status }) => status === "Closed")];
+  const ratings = closed.flatMap(({ rating }) => rating ?? []);
+  const average = ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length;
+  const view = (path: string, name: string, count: number, isShown: boolean) =>
+    html`<a href="${path}"${isShown ? html` aria-current="page"` : ""}>${name} (${count})</a>`;
+  const shown = isClosedView ? closed : open;
   return page(c, "Support queue", html`<h1>Support queue</h1>
-${tickets.length === 0 ? empty("No support tickets.") : table(["Ticket", "Status", "Updated"], tickets.map((ticket) => [
-    html`<a href="/staff/support/${ticket.id}">${words(ticket.category)}</a>`,
-    html`${pill(ticket.status)} ${ticket.isUrgent ? pill("Urgent") : ""}`, time(ticket.updatedAt),
-  ]))}`);
+<nav class="views" aria-label="Tickets">${view("/staff/support", "Open", open.length, !isClosedView)}${view("/staff/support?view=closed", "Closed", closed.length, isClosedView)}</nav>
+${isClosedView && ratings.length > 0 ? facts([["Average rating", `${average.toFixed(1)} out of 5`], ["Ratings", String(ratings.length)]]) : ""}
+${shown.length === 0 ? empty(isClosedView ? "No closed tickets." : "No open tickets.")
+    : table(["Ticket", "Latest message", isClosedView ? "Rating" : "Status", "Updated"], shown.map((ticket) => [
+      html`<a href="/staff/support/${ticket.id}">${words(ticket.category)}</a>`, ticket.latestMessage,
+      isClosedView ? (ticket.rating ? starCount(ticket.rating) : "Not rated") : html`${pill(ticket.status)} ${ticket.isUrgent ? pill("Urgent") : ""}`,
+      time(ticket.updatedAt),
+    ]))}`);
+}
+
+const withLinks = (message: string) => linkParts(message).map(({ text, isLink }) =>
+  (isLink ? html`<a href="${text}" target="_blank" rel="noopener noreferrer nofollow">${text}</a>` : text));
+
+const fileSize = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+const filesOf = ({ id, attachments }: Awaited<ReturnType<typeof ticketResponse>>, messageId: string) => {
+  const files = attachments.filter((file) => file.messageId === messageId);
+  return files.length === 0 ? "" : html`<ul class="files">${files.map((file) =>
+    html`<li><a href="/staff/support/${id}/files/${file.id}">${file.originalFileName}</a> ${fileSize(file.sizeBytes)}</li>`)}</ul>`;
+};
+async function downloadFile(c: Ctx) {
+  const { id } = await staffTicket(c);
+  const fileId = c.req.param("fileId") ?? "";
+  const file = isUuid(fileId) ? await downloadAttachment(c.get("services"), id, fileId.toLowerCase(), signedIn(c).subject) : null;
+  if (!file) throw requestFailed(404);
+  return file;
+}
+
+/** The booking a ticket is about, if it belongs to the customer who wrote. Anyone can type someone else's reference. */
+async function bookingOf(c: Ctx, reference: string | null, subject: string | null) {
+  const { db } = c.get("services");
+  if (!subject || !reference || !isUuid(reference)) return "";
+  const owned = await db.one(
+    "select 1 from booking.checkout_sessions s join consumer.customers u on u.id = s.customer_id where s.id = $1 and u.subject = $2", [reference, subject]);
+  const checkout = owned ? await loadCheckout(db, reference.toLowerCase()) : null;
+  if (!checkout) return "";
+  return html`<section class="panel"><div class="title"><h2>Booking</h2>${pill(checkout.status)}</div>
+${currentRevision(checkout).components.map((component) => {
+    const { title, lines } = describe(english, component.facts, component.productDetail);
+    return title ? html`<h3>${title}</h3>${facts(lines.map(({ label, values }) => [label, values.join(", ")]))}` : html`<p>${component.productDetail}</p>`;
+  })}
+<p><a href="/staff/bookings/${checkout.id}">Open booking</a></p></section>`;
 }
 
 type Notice = [text: string, isError?: boolean];
@@ -178,10 +229,12 @@ ${facts([
     ["Name", ticket.contactName], ["Email", ticket.contactEmail],
     ...(ticket.bookingReference ? [["Booking reference",
       html`<a href="/staff/bookings?query=${encodeURIComponent(ticket.bookingReference)}">${ticket.bookingReference}</a>`] as [string, Html]] : []),
+    ...(ticket.rating ? [["Customer's rating", starCount(ticket.rating)] as [string, string]] : []),
     ["Ticket ID", code(id)],
   ])}
+${await bookingOf(c, ticket.bookingReference, customerSubject)}
 <section class="thread"><h2>Messages</h2>
-${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${message.body}</p></article>`)}
+${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}</article>`)}
 </section>
 ${ticket.status === "Closed" ? "" : html`<form class="panel" method="post" action="${path}/reply">
 <label for="body">Reply</label><textarea id="body" name="body" rows="5" maxlength="4000" required>${draft}</textarea>
@@ -318,6 +371,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/problem-cases", showProblemCases)
     .get("/support", showQueue)
     .get("/support/:id", (c) => showTicket(c))
+    .get("/support/:id/files/:fileId", downloadFile)
     .post("/support/:id/reply", replyToTicket)
     .post("/support/:id/close", async (c) => {
       const { id } = await staffTicket(c);

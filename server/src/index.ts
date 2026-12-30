@@ -1,6 +1,8 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { createAdminApp } from "./admin/app.ts";
 import { createApp } from "./app.ts";
-import { answerPublicAuth, authenticateBearer, authenticateCookie, createAuth, staffSignIn } from "./auth.ts";
+import { answerPublicAuth, authenticateBearer, authenticateCookie, createAuth, createCustomerAuth, staffSignIn } from "./auth.ts";
+import { createCustomerApp } from "./customer-app.ts";
 import { customerMessageSender } from "./email/bookings.ts";
 import { alertSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
@@ -14,23 +16,24 @@ import { connectSuppliers } from "./suppliers/index.ts";
 /** In wrangler.jsonc; the other schedule runs every minute. */
 const dailyCron = "17 15 * * *";
 
-/** Where links in emails lead, whichever address or schedule sent them. */
-const siteUrl = "https://api.readytogo.travel";
-const staffUrl = "https://admin.readytogo.travel";
-
 const airports: AirportCache = new Map();
 
-const connect = (env: Env, pool: ReturnType<typeof createPool>, baseUrl: string): JobServices => {
+/** The local demo prints emails and sends none, so any address will do there. */
+const senderFor = (env: Env) => emailSender(env.EMAIL, { isDemo: env.LOCAL_DEMO === "true" });
+
+const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => {
   const db = fromPool(pool);
-  const sendEmail = emailSender(env.EMAIL);
+  const sendEmail = senderFor(env);
   return {
     db,
     now: () => new Date(),
+    files: env.ATTACHMENTS,
     suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN }, airports),
-    payments: { baseUrl, detailsKey: env.DATA_KEY, returnTargets: {} },
-    support: { linkKey: env.DATA_KEY, send: supportSender(sendEmail, siteUrl) },
+    payments: { baseUrl: env.API_ORIGIN, detailsKey: env.DATA_KEY, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` } },
+    support: { linkKey: env.DATA_KEY, send: supportSender(sendEmail, env.API_ORIGIN) },
     sendCustomerMessage: customerMessageSender(sendEmail, db),
-    sendAlert: alertSender(sendEmail, staffUrl),
+    sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
+    registrationOpen: false,
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),
@@ -39,33 +42,53 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>, baseUrl: string)
   };
 };
 
+const allowWith = (env: Env) => async (limit: LimitName, key: string) => (await env[`LIMIT_${limit}`].limit({ key })).success;
+
+/** Closing the browser must not stop a paid booking half way. The sweep finishes anything cut short. */
+const finish = (request: Request, response: Promise<Response>, ctx: ExecutionContext) => {
+  if (request.method !== "GET") ctx.waitUntil(response);
+  return response;
+};
+
+/** Only the customer web app's Worker can call this, through its service binding. */
+export class CustomerApp extends WorkerEntrypoint<Env> {
+  override async fetch(request: Request): Promise<Response> {
+    const { env, ctx } = this;
+    const registrationOpen = env.REGISTRATION_OPEN === "true";
+    const pool = createPool(env.HYPERDRIVE.connectionString);
+    const answer = createCustomerApp({
+      services: { ...connect(env, pool), allow: allowWith(env), registrationOpen },
+      auth: createCustomerAuth(pool, {
+        secret: env.AUTH_SECRET, baseURL: env.APP_ORIGIN, allowSignUp: registrationOpen,
+        sendEmail: senderFor(env), waitUntil: (work) => ctx.waitUntil(work),
+      }),
+      origin: env.APP_ORIGIN,
+    });
+    return finish(request, answer(request), ctx);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pool = createPool(env.HYPERDRIVE.connectionString);
     const auth = createAuth(pool, {
-      secret: env.AUTH_SECRET, baseURL: url.origin, sendEmail: emailSender(env.EMAIL), waitUntil: (work) => ctx.waitUntil(work),
+      secret: env.AUTH_SECRET, baseURL: url.origin, sendEmail: senderFor(env), waitUntil: (work) => ctx.waitUntil(work),
     });
-    const services = {
-      ...connect(env, pool, url.origin),
-      allow: async (limit: LimitName, key: string) => (await env[`LIMIT_${limit}`].limit({ key })).success,
-    };
+    const services = { ...connect(env, pool), allow: allowWith(env) };
     // The staff site has its own address, and answers nothing but its own pages.
     const isAdmin = url.hostname.startsWith("admin.");
     if (!isAdmin && url.pathname.startsWith("/api/auth/")) return answerPublicAuth(auth, request, services.allow);
     const app = isAdmin
       ? createAdminApp({ ...services, authenticate: (headers) => authenticateCookie(auth, headers) }, staffSignIn(auth))
       : createApp({ ...services, authenticate: (headers) => authenticateBearer(auth, headers) });
-    const response = Promise.resolve(app.fetch(request, env, ctx));
-    // Closing the browser must not stop a paid booking half way. The sweep finishes anything cut short.
-    if (request.method !== "GET") ctx.waitUntil(response);
-    return response;
+    return finish(request, Promise.resolve(app.fetch(request, env, ctx)), ctx);
   },
 
   async scheduled(controller, env) {
     const pool = createPool(env.HYPERDRIVE.connectionString);
     try {
-      const services = connect(env, pool, siteUrl);
+      const services = connect(env, pool);
       if (controller.cron !== dailyCron) await runJobs(services);
       else if (env.RETENTION_ENABLED === "true") await sweepRetention(services);
     } finally {

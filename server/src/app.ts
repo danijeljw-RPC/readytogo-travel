@@ -58,7 +58,7 @@ export const createApp = (services: Services) => {
     const limit = areaLimits[c.req.path.split("/")[3] ?? ""];
     return limit === null ? next() : limited(limit ?? "PUBLIC_API")(c, next);
   });
-  api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1" }));
+  api.get("/platform", (c) => c.json({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen }));
   api.route("/", consumerRoutes);
   api.route("/search", searchRoutes);
   api.route("/checkouts", checkoutRoutes);

@@ -3,9 +3,8 @@ import type { Product } from "../booking/checkout.ts";
 import type { SendCustomerMessage, Template } from "../booking/customer-messages.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
-import { formatDate, formatDateTime } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
-import { displayMoney } from "../lib/money.ts";
+import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
 import type { SendAnEmail } from "./send.ts";
 
@@ -23,27 +22,28 @@ export interface Booked {
 }
 export interface SupplierChange { flags: string[]; diff: Difference[]; before?: Trip | null; after?: Trip | null }
 
-const supplierOf = (product: Product) => (product === "Hotel" ? "hotel" : "airline");
-const help = "Reply to this email if you need help.";
-const localTimes = "Flight times are local to each airport.";
-const seeBooking = "Sign in to Ready To Go Travel to see your booking, or reply to this email if you need help.";
+const choose = <T>(product: Product, hotel: T, airline: T): T => (product === "Hotel" ? hotel : airline);
+const help = ({ t }: Words) => t`Reply to this email if you need help.`;
+const localTimes = ({ t }: Words) => t`Flight times are local to each airport.`;
+const seeBooking = ({ t }: Words) => t`Sign in to Ready To Go Travel to see your booking, or reply to this email if you need help.`;
 
-const flightLine = ({ marketingCarrier, flightNumber, origin, destination, scheduledDeparture, scheduledArrival }: BookingSegment): string => {
+const flightLine = ({ t, dateTime }: Words) => ({ marketingCarrier, flightNumber, origin, destination, scheduledDeparture, scheduledArrival }: BookingSegment): string => {
   const isSameDay = scheduledDeparture.slice(0, 10) === scheduledArrival.slice(0, 10);
-  return `${marketingCarrier}${flightNumber}, ${origin} to ${destination}, ${formatDateTime(scheduledDeparture)} to `
-    + (isSameDay ? scheduledArrival.slice(11, 16) : formatDateTime(scheduledArrival));
+  const arrives = isSameDay ? scheduledArrival.slice(11, 16) : dateTime(scheduledArrival);
+  return t`${marketingCarrier + flightNumber}, ${origin} to ${destination}, ${dateTime(scheduledDeparture)} to ${arrives}`;
 };
-const hotelFacts = ({ propertyName, checkIn, checkOut, room, inclusions }: NonNullable<Trip["hotel"]>): Fact[] => [
-  { label: "Hotel", value: propertyName }, { label: "Check-in", value: formatDate(checkIn) }, { label: "Check-out", value: formatDate(checkOut) },
-  { label: "Room", value: room }, ...(inclusions.length > 0 ? [{ label: "Included", value: inclusions.join(", ") }] : []),
+const hotelFacts = ({ t, date }: Words, { propertyName, checkIn, checkOut, room, inclusions }: NonNullable<Trip["hotel"]>): Fact[] => [
+  { label: t`Hotel`, value: propertyName }, { label: t`Check-in`, value: date(checkIn) }, { label: t`Check-out`, value: date(checkOut) },
+  { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []),
 ];
-const tripFacts = ({ confirmation, hotel, flights }: Trip): Fact[] => [
-  ...(confirmation ? [{ label: "Booking reference", value: confirmation }] : []),
-  ...(hotel ? hotelFacts(hotel) : []),
-  ...(flights.length > 0 ? [{ label: flights.length > 1 ? "Flights" : "Flight", value: flights.map(flightLine) }] : []),
+const tripFacts = (words: Words, { confirmation, hotel, flights }: Trip): Fact[] => [
+  ...(confirmation ? [{ label: words.t`Booking reference`, value: confirmation }] : []),
+  ...(hotel ? hotelFacts(words, hotel) : []),
+  ...(flights.length > 0 ? [{ label: flights.length > 1 ? words.t`Flights` : words.t`Flight`, value: flights.map(flightLine(words)) }] : []),
 ];
-const money = ({ currency, amount }: Booked) => displayMoney(currency, amount);
-const referenceOf = ({ trip }: Booked): Fact[] => (trip?.confirmation ? [{ label: "Booking reference", value: trip.confirmation }] : []);
+const paid = ({ t, money }: Words, { currency, amount }: Booked): Fact => ({ label: t`Total paid`, value: money(currency, amount) });
+const referenceOf = ({ t }: Words, { trip }: Booked): Fact[] => (trip?.confirmation ? [{ label: t`Booking reference`, value: trip.confirmation }] : []);
+const people = ({ t }: Words, { product, travellers }: Booked): Fact => ({ label: choose(product, t`Guests`, t`Travellers`), value: travellers });
 /** The conditions follow the date, or the date and time, in what the customer chose. */
 const splitDetail = (detail: string): { trip: string; conditions: string | null } => {
   const [, trip, conditions] = /^(.*? \d{4}(?: \d\d:\d\d)?)\. (.+)$/s.exec(detail) ?? [];
@@ -56,140 +56,164 @@ const conditionsOf = ({ detail, trip }: Booked): string | null => {
   return conditions && repeated ? conditions.slice(repeated.length + 2) : conditions;
 };
 /** The trip in a line or two, as it stands now. */
-const chosen = ({ trip, detail }: Booked, label = "You booked"): Fact => {
-  if (trip?.hotel) return { label, value: [trip.hotel.propertyName, trip.hotel.room, `${formatDate(trip.hotel.checkIn)} to ${formatDate(trip.hotel.checkOut)}`] };
-  return { label, value: trip && trip.flights.length > 0 ? trip.flights.map(flightLine) : [splitDetail(detail).trip] };
+const chosen = (words: Words, { trip, detail }: Booked, label = words.t`You booked`): Fact => {
+  const { t, date } = words;
+  if (trip?.hotel) return { label, value: [trip.hotel.propertyName, trip.hotel.room, t`${date(trip.hotel.checkIn)} to ${date(trip.hotel.checkOut)}`] };
+  return { label, value: trip && trip.flights.length > 0 ? trip.flights.map(flightLine(words)) : [localDetail(words, splitDetail(detail).trip)] };
 };
 
-export function bookingConfirmedEmail(to: string, booked: Booked): Email {
-  const { product, trip, travellers } = booked;
+export function bookingConfirmedEmail(to: string, booked: Booked, words = english): Email {
+  const { t } = words;
+  const { product, trip } = booked;
   const conditions = trip && conditionsOf(booked);
   return {
-    to, subject: "Your booking is confirmed",
-    paragraphs: [`The ${supplierOf(product)} has confirmed your booking.`],
+    to, words, subject: t`Your booking is confirmed`,
+    paragraphs: [choose(product, t`The hotel has confirmed your booking.`, t`The airline has confirmed your booking.`)],
     facts: [
-      ...(trip ? tripFacts(trip) : [chosen(booked)]),
-      { label: product === "Hotel" ? "Guests" : "Travellers", value: travellers },
-      { label: "Total paid", value: money(booked) },
-      ...(conditions ? [{ label: "Conditions", value: conditions }] : []),
+      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), paid(words, booked),
+      ...(conditions ? [{ label: t`Conditions`, value: localDetail(words, conditions) }] : []),
     ],
-    closing: ["Check that these details are right.", ...(product === "Flight" ? [localTimes] : []), seeBooking],
+    closing: [t`Check that these details are right.`, ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
   };
 }
 
-export function bookingPendingEmail(to: string, booked: Booked): Email {
+export function bookingPendingEmail(to: string, booked: Booked, words = english): Email {
+  const { t, money } = words;
   const isUnknown = booked.paymentStatus === "OutcomeUnknown";
   return {
-    to, subject: "We are still confirming your booking",
+    to, words, subject: t`We are still confirming your booking`,
     paragraphs: [
-      isUnknown ? "We are still checking your payment, so your booking is not confirmed yet."
-        : `We have your payment, but the ${supplierOf(booked.product)} has not confirmed your booking yet.`,
-      "Please do not pay or book again. We will email you when we have an answer.",
+      isUnknown ? t`We are still checking your payment, so your booking is not confirmed yet.`
+        : choose(booked.product, t`We have your payment, but the hotel has not confirmed your booking yet.`,
+          t`We have your payment, but the airline has not confirmed your booking yet.`),
+      t`Please do not pay or book again. We will email you when we have an answer.`,
     ],
-    facts: [chosen(booked), { label: isUnknown ? "Total" : "Total paid", value: money(booked) }],
-    closing: [help],
+    facts: [chosen(words, booked), isUnknown ? { label: t`Total`, value: money(booked.currency, booked.amount) } : paid(words, booked)],
+    closing: [help(words)],
   };
 }
 
-export const bookingFailedEmail = (to: string, booked: Booked): Email => ({
-  to, subject: "Your booking was not made",
-  paragraphs: [`We could not complete your booking with the ${supplierOf(booked.product)}. You do not have a booking for this trip.`,
-    "You are owed a refund of the full amount."],
-  facts: [chosen(booked), { label: "Refund owed", value: money(booked) }],
-  closing: [help],
-});
-
-const refundOf = ({ refundAmount, cancellationFee, currency, isEstimate }: CancellationRequest, booked: Booked) => {
-  const show = (amount: number) => displayMoney(currency ?? booked.currency, amount);
-  const fee: Fact[] = cancellationFee ? [{ label: isEstimate ? "Estimated cancellation fee" : "Cancellation fee", value: show(cancellationFee) }] : [];
-  if (refundAmount === null) return { facts: fee, text: `The ${supplierOf(booked.product)} has not told us the refund amount yet.` };
-  if (refundAmount === 0) return { facts: fee, text: "You agreed to cancel without a refund." };
+export function bookingFailedEmail(to: string, booked: Booked, words = english): Email {
+  const { t, money } = words;
   return {
-    facts: [{ label: isEstimate ? "Estimated refund requested" : "Refund requested", value: show(refundAmount) }, ...fee],
-    text: "Your refund has been requested. It has not been paid yet.",
+    to, words, subject: t`Your booking was not made`,
+    paragraphs: [
+      choose(booked.product, t`We could not complete your booking with the hotel. You do not have a booking for this trip.`,
+        t`We could not complete your booking with the airline. You do not have a booking for this trip.`),
+      t`You are owed a refund of the full amount.`,
+    ],
+    facts: [chosen(words, booked), { label: t`Refund owed`, value: money(booked.currency, booked.amount) }],
+    closing: [help(words)],
+  };
+}
+
+const refundOf = ({ t, money }: Words, { refundAmount, cancellationFee, currency, isEstimate }: CancellationRequest, booked: Booked) => {
+  const show = (amount: number) => money(currency ?? booked.currency, amount);
+  const fee: Fact[] = cancellationFee ? [{ label: isEstimate ? t`Estimated cancellation fee` : t`Cancellation fee`, value: show(cancellationFee) }] : [];
+  if (refundAmount === null) {
+    return { facts: fee, text: choose(booked.product, t`The hotel has not told us the refund amount yet.`, t`The airline has not told us the refund amount yet.`) };
+  }
+  if (refundAmount === 0) return { facts: fee, text: t`You agreed to cancel without a refund.` };
+  return {
+    facts: [{ label: isEstimate ? t`Estimated refund requested` : t`Refund requested`, value: show(refundAmount) }, ...fee],
+    text: t`Your refund has been requested. It has not been paid yet.`,
   };
 };
 
-export function bookingCancelledEmail(to: string, booked: Booked, request: CancellationRequest): Email {
-  const { facts, text } = refundOf(request, booked);
+export function bookingCancelledEmail(to: string, booked: Booked, request: CancellationRequest, words = english): Email {
+  const { t } = words;
+  const { facts, text } = refundOf(words, request, booked);
   return {
-    to, subject: "Your booking is cancelled",
-    paragraphs: ["We have cancelled this booking, as you asked.", text],
-    facts: [...referenceOf(booked), chosen(booked, "Cancelled"), { label: "Total paid", value: money(booked) }, ...facts], closing: [help],
+    to, words, subject: t`Your booking is cancelled`,
+    paragraphs: [t`We have cancelled this booking, as you asked.`, text],
+    facts: [...referenceOf(words, booked), chosen(words, booked, t`Cancelled`), paid(words, booked), ...facts], closing: [help(words)],
   };
 }
 
-export function cancellationRequestedEmail(to: string, booked: Booked, request: CancellationRequest): Email {
-  const supplier = supplierOf(booked.product);
-  const { facts } = refundOf(request, booked);
+export function cancellationRequestedEmail(to: string, booked: Booked, request: CancellationRequest, words = english): Email {
+  const { t } = words;
+  const { facts } = refundOf(words, request, booked);
   return {
-    to, subject: "We are cancelling your booking",
-    paragraphs: [`We have asked the ${supplier} to cancel this booking. It is not cancelled yet.`, `We will email you when the ${supplier} confirms it.`],
-    facts: [...referenceOf(booked), chosen(booked), ...facts], closing: [help],
+    to, words, subject: t`We are cancelling your booking`,
+    paragraphs: choose(booked.product,
+      [t`We have asked the hotel to cancel this booking. It is not cancelled yet.`, t`We will email you when the hotel confirms it.`],
+      [t`We have asked the airline to cancel this booking. It is not cancelled yet.`, t`We will email you when the airline confirms it.`]),
+    facts: [...referenceOf(words, booked), chosen(words, booked), ...facts], closing: [help(words)],
   };
 }
 
-const supplierCancelledEmail = (to: string, booked: Booked): Email => ({
-  to, subject: `The ${supplierOf(booked.product)} has cancelled your booking`,
-  paragraphs: ["You did not ask for this, and you do not need to cancel anything yourself.", "We are checking what you are owed."],
-  facts: [...referenceOf(booked), chosen(booked, "Cancelled"), { label: "Total paid", value: money(booked) }],
-  closing: ["Reply to this email if you need help with other travel plans."],
-});
-
-const changes: Record<string, string> = {
-  schedule: "The flight times have changed.", itinerary: "The flights in your booking have changed.", airport: "An airport has changed.",
-  "flight-number": "A flight number has changed.", room: "The room has changed.", inclusion: "What is included in your stay has changed.",
-  policy: "The cancellation terms have changed.", relocation: "The hotel has changed.", status: "The status of your booking has changed.",
+const supplierCancelledEmail = (to: string, booked: Booked, words: Words): Email => {
+  const { t } = words;
+  return {
+    to, words, subject: choose(booked.product, t`The hotel has cancelled your booking`, t`The airline has cancelled your booking`),
+    paragraphs: [t`You did not ask for this, and you do not need to cancel anything yourself.`, t`We are checking what you are owed.`],
+    facts: [...referenceOf(words, booked), chosen(words, booked, t`Cancelled`), paid(words, booked)],
+    closing: [t`Reply to this email if you need help with other travel plans.`],
+  };
 };
-const linesOf = (trip: Trip): string[] => [
-  ...trip.flights.map(flightLine),
-  ...(trip.hotel ? [...hotelFacts(trip.hotel), { label: "Cancellation terms", value: trip.hotel.cancellationPolicy }] : [])
+
+const changesIn = ({ t }: Words): Record<string, string> => ({
+  schedule: t`The flight times have changed.`, itinerary: t`The flights in your booking have changed.`, airport: t`An airport has changed.`,
+  "flight-number": t`A flight number has changed.`, room: t`The room has changed.`, inclusion: t`What is included in your stay has changed.`,
+  policy: t`The cancellation terms have changed.`, relocation: t`The hotel has changed.`, status: t`The status of your booking has changed.`,
+});
+const linesOf = (words: Words, trip: Trip): string[] => [
+  ...trip.flights.map(flightLine(words)),
+  ...(trip.hotel ? [...hotelFacts(words, trip.hotel), { label: words.t`Cancellation terms`, value: trip.hotel.cancellationPolicy }] : [])
     .map(({ label, value }) => `${label}: ${value}`),
 ];
 
-export function bookingChangeEmail(to: string, booked: Booked, { flags, diff, before, after }: SupplierChange): Email {
+export function bookingChangeEmail(to: string, booked: Booked, { flags, diff, before, after }: SupplierChange, words = english): Email {
   if (diff.some(({ path, newValue }) => path === "status" && (newValue === "Cancelled" || newValue === "Failed"))) {
-    return supplierCancelledEmail(to, booked);
+    return supplierCancelledEmail(to, booked, words);
   }
-  const what = flags.flatMap((flag) => changes[flag] ?? []);
-  const [old, current] = [before ? linesOf(before) : [], after ? linesOf(after) : []];
+  const { t } = words;
+  const what = flags.flatMap((flag) => changesIn(words)[flag] ?? []);
+  const [old, current] = [before ? linesOf(words, before) : [], after ? linesOf(words, after) : []];
   const [gone, added] = [old.filter((line) => !current.includes(line)), current.filter((line) => !old.includes(line))];
   return {
-    to, subject: `Your ${booked.product === "Hotel" ? "stay" : "flight"} has changed`,
-    paragraphs: what.length > 0 ? what : ["Some details of your booking have changed."],
+    to, words, subject: choose(booked.product, t`Your stay has changed`, t`Your flight has changed`),
+    paragraphs: what.length > 0 ? what : [t`Some details of your booking have changed.`],
     facts: [
-      ...referenceOf(booked), ...(added.length > 0 ? [] : [chosen(booked)]),
-      ...(gone.length > 0 ? [{ label: "Before", value: gone }] : []), ...(added.length > 0 ? [{ label: "Now", value: added }] : []),
+      ...referenceOf(words, booked), ...(added.length > 0 ? [] : [chosen(words, booked)]),
+      ...(gone.length > 0 ? [{ label: t`Before`, value: gone }] : []), ...(added.length > 0 ? [{ label: t`Now`, value: added }] : []),
     ],
-    closing: [...(booked.product === "Flight" && added.length > 0 ? [localTimes] : []), seeBooking],
+    closing: [...(booked.product === "Flight" && added.length > 0 ? [localTimes(words)] : []), seeBooking(words)],
   };
 }
 
-export function bookingReminderEmail(to: string, booked: Booked & { trip: Trip }): Email {
-  const { trip, travellers, product } = booked;
+export function bookingReminderEmail(to: string, booked: Booked & { trip: Trip }, words = english): Email {
+  const { t, date } = words;
+  const { trip, product } = booked;
   const [first] = trip.flights.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture));
-  const starts = trip.hotel ? `Your stay at ${trip.hotel.propertyName} starts on ${formatDate(trip.hotel.checkIn)}.`
-    : `Your flight leaves on ${formatDate(first!.scheduledDeparture)} at ${first!.scheduledDeparture.slice(11, 16)}.`;
+  const starts = trip.hotel ? t`Your stay at ${trip.hotel.propertyName} starts on ${date(trip.hotel.checkIn)}.`
+    : t`Your flight leaves on ${date(first!.scheduledDeparture)} at ${first!.scheduledDeparture.slice(11, 16)}.`;
   return {
-    to, subject: `Your ${product === "Hotel" ? "stay" : "flight"} is coming up`, paragraphs: [starts],
-    facts: [...tripFacts(trip), { label: product === "Hotel" ? "Guests" : "Travellers", value: travellers }],
-    closing: [...(product === "Flight" ? [localTimes] : []), seeBooking],
+    to, words, subject: choose(product, t`Your stay is coming up`, t`Your flight is coming up`), paragraphs: [starts],
+    facts: [...tripFacts(words, trip), people(words, booked)],
+    closing: [...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
   };
 }
 
 export interface PaidRefund { amount: number; currency: string }
-export const refundPaidEmail = (to: string, booked: Booked, { amount, currency }: PaidRefund): Email => ({
-  to, subject: "Your refund has been paid",
-  paragraphs: ["We have paid your refund. Your bank may take a few days to show it."],
-  facts: [...referenceOf(booked), chosen(booked), { label: "Total paid", value: money(booked) }, { label: "Refund paid", value: displayMoney(currency, amount) }],
-  closing: [help],
-});
+export function refundPaidEmail(to: string, booked: Booked, { amount, currency }: PaidRefund, words = english): Email {
+  const { t, money } = words;
+  return {
+    to, words, subject: t`Your refund has been paid`,
+    paragraphs: [t`We have paid your refund. Your bank may take a few days to show it.`],
+    facts: [...referenceOf(words, booked), chosen(words, booked), paid(words, booked), { label: t`Refund paid`, value: money(currency, amount) }],
+    closing: [help(words)],
+  };
+}
 
-export const accountClosedEmail = (to: string): Email => ({
-  to, subject: "Your account is closed",
-  paragraphs: ["Your Ready To Go Travel account is closed, as you asked.", "Closing it did not cancel any bookings."],
-  closing: ["If this was not you, or you need help with a booking, reply to this email."],
-});
+export const accountClosedEmail = (to: string, words = english): Email => {
+  const { t } = words;
+  return {
+    to, words, subject: t`Your account is closed`,
+    paragraphs: [t`Your Ready To Go Travel account is closed, as you asked.`, t`Closing it did not cancel any bookings.`],
+    closing: [t`If this was not you, or you need help with a booking, reply to this email.`],
+  };
+};
 
 async function findBooked(db: Db, componentId: string): Promise<Booked | undefined> {
   const found = await db.one<Omit<Booked, "trip"> & { metadata: string | null }>(
@@ -209,16 +233,16 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
   return { ...booked, trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
-function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1">, payload: unknown, booked: Booked): Email {
+function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1">, payload: unknown, booked: Booked, words: Words): Email {
   switch (template) {
-    case "booking-confirmed-v1": return bookingConfirmedEmail(to, booked);
-    case "booking-pending-v1": return bookingPendingEmail(to, booked);
-    case "booking-failed-v1": return bookingFailedEmail(to, booked);
-    case "booking-cancelled-v1": return bookingCancelledEmail(to, booked, payload as CancellationRequest);
-    case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest);
-    case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! });
-    case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund);
-    case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange);
+    case "booking-confirmed-v1": return bookingConfirmedEmail(to, booked, words);
+    case "booking-pending-v1": return bookingPendingEmail(to, booked, words);
+    case "booking-failed-v1": return bookingFailedEmail(to, booked, words);
+    case "booking-cancelled-v1": return bookingCancelledEmail(to, booked, payload as CancellationRequest, words);
+    case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest, words);
+    case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
+    case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
+    case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
 }
 
@@ -227,8 +251,9 @@ export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMe
   const account = await db.one<{ email: string }>(
     `select u.email from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
-  if (message.template === "account-closed-v1") return send(accountClosedEmail(account.email));
+  const words = wordsIn(message.locale);
+  if (message.template === "account-closed-v1") return send(accountClosedEmail(account.email, words));
   const booked = message.componentBookingId ? await findBooked(db, message.componentBookingId) : undefined;
   if (!booked) return { sent: false, retryable: false, errorCode: "booking_unavailable" };
-  return send(bookingEmail(account.email, message.template, message.payload, booked));
+  return send(bookingEmail(account.email, message.template, message.payload, booked, words));
 };

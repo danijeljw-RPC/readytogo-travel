@@ -1,0 +1,226 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+/// Stands in for the API, with one account and the answers the real one gives.
+class FakeApi {
+  FakeApi({this.isSignedIn = false, this.hasProfile = true, this.registrationOpen = true, this.locale = 'en-AU'});
+
+  static const email = 'traveller@example.com';
+  static const password = 'a long enough password';
+  static const code = '12345678';
+
+  final asked = <Uri>[];
+  String? language;
+  bool isSignedIn;
+  bool hasProfile;
+  bool registrationOpen;
+  bool isOffline = false;
+  bool isClosed = false;
+  bool isVerified = true;
+  bool hasTwoStep = false;
+  String locale;
+  Map<String, Object?> contact = {'givenName': null, 'familyName': null, 'phoneCountryCode': null, 'phoneNumber': null};
+  final trips = <Map<String, Object?>>[];
+  final travellers = <Map<String, Object?>>[];
+  final calls = <String>[];
+  final sent = <String, Map<String, dynamic>>{};
+  final bookings = <Map<String, Object?>>[];
+  final tickets = <Map<String, Object?>>[];
+  List<Map<String, Object?>> stays = [stay(), stay(id: 'o2', name: 'Garden Inn', freeUntil: '2027-01-05T00:00:00Z')];
+
+  /// The next call of this kind is refused with this answer.
+  final refusals = <String, (int, Map<String, Object?>)>{};
+  Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
+
+  static Map<String, Object?> booking({
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, String? payment, Object? refund, bool isOld = false, Object? itinerary,
+  }) => {
+        'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
+        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary}],
+        'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
+        'currentRevision': {
+          'number': revision, 'currency': 'AUD', 'total': total, 'termsHash': 'hash$revision',
+          'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
+            'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
+            'lines': [
+              if (!isOld && product == 'Flight') ...[
+                {'kind': 'time', 'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 09:05 to 10:55', 'ZZ12']}, {'kind': 'time', 'label': 'Return flight', 'values': ['HBA – SYD', '12 Jan 2027 18:00 to 19:50', 'ZZ12']},
+              ] else if (!isOld) ...[
+                {'kind': 'room', 'label': 'Room', 'values': ['Queen room']}, {'kind': 'time', 'label': 'Check-in', 'values': ['9 Jan 2027']}, {'kind': 'time', 'label': 'Check-out', 'values': ['12 Jan 2027']}, {'kind': 'terms', 'label': 'Cancellation', 'values': ['Non-refundable']},
+              ],
+            ]}],
+        },
+        'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
+      };
+
+  static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt}) => {
+        'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt,
+        'bookingReference': booking, 'attachments': <Map<String, Object?>>[], 'messages': <Map<String, Object?>>[{'id': 'm1', 'authorType': 'Customer', 'body': latest, 'createdAt': '2027-01-02T00:00:00Z'}],
+      };
+
+  static Map<String, Object?> stay({
+    String id = 'o1', String name = 'Harbour Hotel', String? freeUntil, num price = 450.5, num stars = 4, num? score = 8.6, bool hasBreakfast = true,
+  }) => {
+        'offerId': id, 'propertyName': name, 'roomName': 'Queen room', 'rateName': hasBreakfast ? 'Breakfast included' : 'Room only', 'breakfastIncluded': hasBreakfast, 'refundable': freeUntil != null,
+        'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'}, 'address': '1 Quay Street', 'imageUrl': null, 'starRating': stars, 'guestRating': score,
+        'freeCancellationUntil': freeUntil, 'payAtProperty': 0,
+      };
+
+  static Map<String, Object?> flight({String id = 'f1', bool isDirect = true}) {
+    Map<String, Object?> hop(String from, String to, String leaves, String lands) =>
+        {'origin': from, 'destination': to, 'marketingCarrier': 'ZZ', 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
+    return {
+      'offerId': id, 'marketingCarrier': 'ZZ', 'carrierName': isDirect ? 'Duffel Airways' : 'Slow Air', 'stops': isDirect ? 0 : 1,
+      'fareName': 'Basic', 'baggageSummary': 'Includes 1 x checked bag, 2 x cabin bag', 'refundable': false, 'price': {'minimumTotal': 210, 'returnedCurrency': 'AUD'},
+      'segments': [
+        if (isDirect) hop('SYD', 'HBA', '2027-01-09T09:05:00+11:00', '2027-01-09T10:55:00+11:00')
+        else ...[hop('SYD', 'MEL', '2027-01-09T20:00:00+11:00', '2027-01-09T21:30:00+11:00'), hop('MEL', 'HBA', '2027-01-10T06:00:00+11:00', '2027-01-10T07:15:00+11:00')],
+        hop('HBA', 'SYD', '2027-01-12T18:00:00+11:00', '2027-01-12T19:50:00+11:00'),
+      ],
+      'segmentsPerLeg': [isDirect ? 1 : 2, 1],
+    };
+  }
+
+  late final http.Client client = MockClient((request) async {
+    if (isOffline) throw http.ClientException('offline');
+    final call = '${request.method} ${request.url.path.substring('/api/'.length)}';
+    calls.add(call);
+    asked.add(request.url);
+    language = request.headers['accept-language'];
+    if (request.method == 'POST' && call.contains('v1/checkouts') && !request.headers.containsKey('idempotency-key')) throw StateError('No key: $call');
+    final upload = RegExp(r'^POST v1/support/tickets/h1/messages/(\w+)/attachments$').firstMatch(call);
+    if (upload != null) return _upload(request, upload[1]!);
+    final body = request.body.isEmpty ? const <String, dynamic>{} : jsonDecode(request.body) as Map<String, dynamic>;
+    sent[call] = body;
+    final (status, answer) = refusals.remove(call) ?? _answer(call, body);
+    return http.Response.bytes(answer == null && status == 204 ? const [] : utf8.encode(jsonEncode(answer)), status);
+  });
+
+  /// Refuses files with this name, until it is cleared.
+  String? refusedFile;
+  http.Response _upload(http.Request request, String messageId) {
+    final name = Uri.decodeComponent(request.headers['x-file-name']!);
+    if (name == refusedFile) return http.Response('{"code": "attachment_type_unsupported"}', 422);
+    final isTheirs = (tickets.last['messages']! as List).any((message) => (message as Map)['id'] == messageId && message['authorType'] == 'Customer');
+    if (!isTheirs) return http.Response('{"code": "message_not_found"}', 404);
+    final files = tickets.last['attachments']! as List;
+    files.add({'id': 'f${files.length + 1}', 'messageId': messageId, 'originalFileName': name, 'sizeBytes': request.bodyBytes.length});
+    return http.Response(jsonEncode(files.last), 201);
+  }
+
+  (int, Object?) _answer(String call, Map<String, dynamic> body) {
+    (int, Object?) refused(int status, String code) => (status, {'code': code});
+    if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
+    switch (call) {
+      case 'GET v1/platform':
+        return (200, {'registrationOpen': registrationOpen});
+      case 'GET auth/get-session':
+        return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
+      case 'POST auth/sign-in/email':
+        if (body['password'] != password) return refused(401, 'INVALID_EMAIL_OR_PASSWORD');
+        if (!isVerified) return refused(403, 'EMAIL_NOT_VERIFIED');
+        if (hasTwoStep) return (200, {'twoFactorRedirect': true});
+        isSignedIn = true;
+        return (200, {'user': {'email': email}});
+      case 'POST auth/two-factor/verify-totp' || 'POST auth/two-factor/verify-backup-code':
+        if (body['code'] != code) return refused(401, 'INVALID_CODE');
+        isSignedIn = hasTwoStep = true;
+        return (200, const {});
+      case 'POST auth/two-factor/enable':
+        if (body['password'] != password) return refused(400, 'INVALID_PASSWORD');
+        return (200, {'totpURI': 'otpauth://totp/Ready:$email?secret=SETUPKEY&issuer=Ready', 'backupCodes': ['one-1', 'two-2']});
+      case 'POST auth/sign-up/email':
+        isVerified = hasProfile = false;
+        return (200, const {});
+      case 'POST auth/email-otp/verify-email':
+        if (body['otp'] != code) return refused(400, 'INVALID_OTP');
+        isVerified = true;
+        return (200, const {});
+      case 'POST auth/email-otp/send-verification-otp' || 'POST auth/email-otp/request-password-reset':
+        return (200, const {});
+      case 'POST auth/email-otp/reset-password':
+        return body['otp'] == code ? (200, const {}) : refused(400, 'INVALID_OTP');
+      case 'POST auth/sign-out':
+        isSignedIn = false;
+        return (200, const {});
+      case 'GET v1/me':
+        return hasProfile ? (200, {'status': isClosed ? 'Closed' : 'Active', 'preferredLocale': locale, 'contact': contact}) : refused(404, 'profile_not_found');
+      case 'PUT v1/me':
+        hasProfile = true;
+        locale = body['preferredLocale'] as String;
+        return (200, {'status': 'Active', 'preferredLocale': locale});
+      case 'PUT v1/me/contact':
+        contact = body;
+        return (200, contact);
+      case 'GET v1/trips':
+        return (200, trips);
+      case 'POST v1/trips':
+        trips.add({...body, 'id': 'trip-${trips.length + 1}', 'status': 'Planning'});
+        return (201, trips.last);
+      case 'GET v1/travellers':
+        return (200, travellers);
+      case 'POST v1/travellers':
+        travellers.add({...body, 'id': 'traveller-${travellers.length + 1}'});
+        return (201, travellers.last);
+    }
+    switch (call.split('/')) {
+      case ['GET v1', 'search', 'destinations']:
+        return (200, [{'destinationId': 'd1', 'name': 'Hobart', 'region': 'Tasmania, Australia'}]);
+      case ['GET v1', 'search', 'airports']:
+        return (200, [
+          for (final (code, city) in [('SYD', 'Sydney'), ('HBA', 'Hobart')])
+            if (city.toLowerCase().startsWith(asked.last.queryParameters['query']!.toLowerCase())) {'iataCode': code, 'name': '$city Airport', 'city': city},
+        ]);
+      case ['GET v1', 'countries']:
+        return (200, [{'code': 'AU', 'name': 'Australia'}, {'code': 'DE', 'name': 'Germany'}]);
+      case ['POST v1', 'search', 'hotels']:
+        return (200, {'offers': stays});
+      case ['POST v1', 'search', 'flights']:
+        return (200, {'offers': [flight(), flight(id: 'f2', isDirect: false)]});
+      case ['GET v1', 'checkouts']:
+        return (200, bookings);
+      case ['POST v1', 'checkouts']:
+        bookings.add(booking(product: (body['offerIds'] as List).first == 'f1' ? 'Flight' : 'Hotel'));
+        return (201, bookings.last);
+      case ['POST v1', 'checkouts', _, 'acceptance']:
+        if (bookings.last['status'] != 'AwaitingAcceptance') return refused(409, 'checkout_not_awaiting_acceptance');
+        bookings.last['status'] = 'ReadyForPayment';
+        return (200, bookings.last);
+      case ['POST v1', 'checkouts', _, 'payment-session']:
+        return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
+      case ['GET v1', 'checkouts', _, 'components', _, 'cancellation-quote']:
+        return (200, quote);
+      case ['POST v1', 'checkouts', _, 'components', _, 'cancellation']:
+        bookings.last = booking(status: 'Cancelled', refund: {'currency': 'AUD', 'amount': body['acceptedRefundAmount'], 'paidAmount': null});
+        return (200, bookings.last);
+      case ['GET v1', 'checkouts', final id]:
+        final found = bookings.where((booking) => booking['id'] == id).firstOrNull;
+        return found == null ? refused(404, 'checkout_not_found') : (200, found);
+      case ['GET v1', 'support', 'tickets']:
+        return (200, tickets);
+      case ['POST v1', 'support', 'tickets']:
+        tickets.add(ticket(category: body['category'] as String, latest: body['message'] as String, booking: body['bookingReference'] as String?));
+        return (201, tickets.last);
+      case ['POST v1', 'support', 'tickets', _, 'messages']:
+        final isClosed = tickets.last['status'] == 'Closed';
+        tickets.last.addAll({'status': 'WaitingOnSupport', 'rating': null, 'archivedAt': null});
+        (tickets.last['messages']! as List).add({'id': 'm${(tickets.last['messages']! as List).length + 1}', 'authorType': 'Customer', 'body': body['body'], 'createdAt': '2027-01-02T00:00:00Z'});
+        if (isClosed) (tickets.last['messages']! as List).add({'id': 'm${(tickets.last['messages']! as List).length + 1}', 'authorType': 'System', 'body': 'Ticket reopened.', 'createdAt': '2027-01-02T00:00:00Z'});
+        return (200, tickets.last);
+      case [_, 'support', 'tickets', _, final action] when const {'close', 'rating', 'archive', 'restore'}.contains(action):
+        tickets.last.addAll(switch (action) {
+          'close' => {'status': 'Closed'}, 'rating' => {'rating': body['stars']}, 'archive' => {'archivedAt': '2027-01-03T00:00:00Z'}, _ => {'archivedAt': null},
+        });
+        return (200, tickets.last);
+      case ['GET v1', 'support', 'tickets', _]:
+        return tickets.isEmpty ? refused(404, 'ticket_not_found') : (200, tickets.last);
+    }
+    if (call.startsWith('GET v1/trips/')) {
+      final found = trips.where((trip) => call.endsWith('/${trip['id']}')).firstOrNull;
+      return found == null ? refused(404, 'trip_not_found') : (200, found);
+    }
+    return refused(404, 'route_not_found');
+  }
+}

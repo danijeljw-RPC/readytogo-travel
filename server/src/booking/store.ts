@@ -22,6 +22,9 @@ const rows = (columns: string, from: string, order: string) =>
       from ${from} x`;
 const snake = (name: string): string => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
 
+const trip = (order: "" | "desc") => `(select v.metadata_json::json -> 'trip' from booking.booking_versions v
+        where v.component_booking_id = c.id order by v.version_number ${order} limit 1)`;
+
 const loadSql = `
   select json_build_object(
     'id', s.id, 'customerId', s.customer_id, 'tripId', s.trip_id, 'status', s.status, 'customerLocale', s.customer_locale,
@@ -29,7 +32,7 @@ const loadSql = `
     'revisions', (select json_agg(json_build_object(
         'id', r.id, 'number', r.number, 'total', r.total, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
-        'components', ${rows("id product offerId providerBinding productDetail minimumTotal providerRevision termsHash expiresAt resolvedAt",
+        'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
       ) order by r.number) from booking.checkout_revisions r where r.checkout_session_id = s.id),
     'acceptance', (select json_build_object('revisionNumber', a.revision_number, 'acceptedTotal', a.accepted_total, 'currency', a.currency,
@@ -44,7 +47,10 @@ const loadSql = `
     'recoveryCases', ${rows("id componentBookingId dedupeKey reason createdAt",
       "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'refunds', ${rows("id componentBookingId amount fee currency isEstimate createdAt paidAmount paidBy paidAt",
-      "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id)
+      "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),
+    'trips', (select coalesce(json_agg(json_build_object('componentId', c.id, 'first', ${trip("")}, 'latest', ${trip("desc")})), '[]')
+      from booking.component_bookings c where c.checkout_session_id = s.id
+        and exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id))
   )::text as checkout
   from booking.checkout_sessions s`;
 

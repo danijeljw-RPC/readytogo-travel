@@ -20,16 +20,17 @@ Check the documentation with `./scripts/validate-docs.sh`. To deploy, follow [Cl
 
 Only sandbox supplier keys are accepted. Live booking, payment and retention sweeps stay off until their gates in the [review register](docs/decisions/review-register.md) are approved.
 
+To use the customer app on your computer, run `deploy/local/start.sh`.
+
 ## Repository Layout
 
 - [`server/`](server/) — the API, payment page, staff site, background jobs and database migrations.
+- [`apps/rtgt_app/`](apps/rtgt_app/) — the customer app in Flutter (web first, iOS and Android later), and the Worker that serves it ([ADR-0011](docs/adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md)).
 - [`wwwroot/`](wwwroot/) — the static `readytogo.travel` website, served by a Cloudflare Worker. The corporate site, `readytogotravel.co`, is in [its own repository](https://github.com/danijeljw-RPC/readytogotravel-co) ([ADR-0015](docs/adr/accepted/ADR-0015-corporate-site-repository.md)).
 - [`design/`](design/) — shared drawings, icons and colours.
-- [`deploy/local/`](deploy/local/) — settings and the script that tests a booking journey.
+- [`deploy/local/`](deploy/local/) — settings, the script that runs everything on your computer, and the script that tests a booking journey.
 - [`docs/`](docs/README.md) — product, architecture, decision and planning documentation.
 - [`scripts/`](scripts/) — project utilities.
-
-The Flutter customer app (web, iOS and Android) will live in `apps/` ([ADR-0011](docs/adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md)).
 
 The .NET implementation of Slices 1 to 7 was removed after the TypeScript API replaced it. It remains in Git history.
 

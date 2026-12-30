@@ -1,3 +1,5 @@
+import type { CheckedTrip } from "./itinerary.ts";
+import type { OfferFacts } from "../search/facts.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 
@@ -20,6 +22,7 @@ export interface CheckoutOffer {
   offerId: string;
   providerBinding: string;
   productDetail: string;
+  facts?: OfferFacts | null;
   minimumTotal: number;
   currency: string;
   termsHash: string;
@@ -122,6 +125,8 @@ export interface Checkout {
   payments: Payment[];
   recoveryCases: RecoveryCase[];
   refunds: Refund[];
+  /** How the supplier describes each booking, once it has been checked. Only read here. */
+  trips: CheckedTrip[];
 }
 
 /** What a supplier says about a payment. */
@@ -174,7 +179,7 @@ export function createCheckout(
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
         currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
       })),
-      payments: [], recoveryCases: [], refunds: [],
+      payments: [], recoveryCases: [], refunds: [], trips: [],
     },
   };
 }
@@ -227,6 +232,16 @@ export function beginPayment(checkout: Checkout, providerPaymentReference: strin
   move(checkout, "PaymentPending", now);
   return null;
 }
+
+/** The customer gave up, or ran out of time. Only for a payment the supplier has just said was not made. */
+export function dropPayment(checkout: Checkout, now: Date): string | null {
+  if (checkout.status !== "PaymentPending" || lastPayment(checkout)?.status !== "ActionRequired") return "payment_not_pending";
+  move(checkout, "Expired", now);
+  return null;
+}
+export const isDropped = (checkout: Checkout): boolean => checkout.status === "Expired" && lastPayment(checkout)?.status === "ActionRequired";
+/** They paid after all, in a window that was still open, so they get what they paid for. */
+export const restorePayment = (checkout: Checkout, now: Date): void => move(checkout, "PaymentPending", now);
 
 const paymentSteps: Partial<Record<PaymentStatus, PaymentStatus[]>> = {
   ActionRequired: ["Processing", "Authorised", "Captured", "Failed", "OutcomeUnknown"],
@@ -410,7 +425,7 @@ const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
 
 function createRevision(number: number, offers: readonly CheckoutOffer[], now: Date): Revision {
   const resolvedAt = now.toISOString();
-  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, resolvedAt }));
+  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, resolvedAt }));
   return {
     id: uuidv7(now), number, components, resolvedAt,
     total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0)),

@@ -33,7 +33,7 @@ The Flutter app covers:
 
 ### API client and versioning
 
-- The Dart API client is generated from the [OpenAPI document](../api/openapi.json). CI flags breaking contract changes.
+- The Dart API client is written by hand, because the app uses a small part of the API. The [OpenAPI document](../api/openapi.json) describes that API, and a server test fails when the two differ.
 - The API publishes a minimum supported client version, so outdated installs are asked to upgrade.
 
 ### Platform differences
@@ -48,8 +48,9 @@ These sit behind small interfaces:
 
 ### Authentication
 
-- The app signs in through the API, which returns a bearer token. Mobile keeps it in platform secure storage.
-- Web token handling is decided in [OI-0013](../issues/open/OI-0013-flutter-web-authentication-and-token-storage.md).
+- On the web, the app signs in with a cookie that page scripts cannot read ([OI-0013](../issues/closed/OI-0013-flutter-web-authentication-and-token-storage.md)).
+- On mobile, the API returns a bearer token, which the app keeps in platform secure storage.
+- Customers can turn on two-step sign-in with an authenticator app and backup codes.
 
 ### Payments
 
@@ -98,7 +99,7 @@ In-app, email, push and any later critical SMS notifications support preferences
 
 The web client provides first-party asynchronous ticket creation and thread access for authenticated customers and guests. The form collects name, email, optional booking/customer reference, required category, message and permitted attachments. An authenticated customer's account email is prepopulated and read-only.
 
-Guest ticket links use a UUIDv7 route identifier plus a separate high-entropy secret token; the UUIDv7 alone never authorises access. Attachments are not public URLs. The client obtains authorised, short-lived download access after the platform validates the account owner or magic-link token. Every accepted update is persisted before an email is queued, and the UI shows notification or attachment failure without losing the thread message.
+Guest ticket links use a UUIDv7 route identifier plus a separate high-entropy secret token; the UUIDv7 alone never authorises access. Attachments are not public URLs. Signed-in customers can add files and download them after the platform validates the account owner. Guests cannot. Every accepted update is persisted before an email is queued, and the UI shows notification or attachment failure without losing the thread message.
 
 If a customer replies to a closed ticket, the accepted reply reopens the same thread as `Waiting on Support` and displays the prior closure event in history.
 
@@ -106,7 +107,7 @@ If a customer replies to a closed ticket, the accepted reply reopens the same th
 
 Preserve local date/time and timezone identifiers for travel schedules, plus UTC instants where determinable. Retain supplier original, transaction and charged currency separately from display conversion.
 
-The initial locale/currency decision is closed in [OI-0007](../issues/closed/OI-0007-launch-market-locale-and-currency.md). Anonymous visitors store a selected locale in a secure same-site cookie. Authenticated customers store their preferred BCP 47 locale in PostgreSQL, and the account preference becomes authoritative on sign-in. Customer app UI text uses version-controlled Flutter ARB resources, and API, admin and email text lives in the Worker, both with `en-AU` fallback; the database does not act as the static translation catalogue. Language selection never overwrites supplier, transaction, charged, settlement or refund currency.
+The initial locale/currency decision is closed in [OI-0007](../issues/closed/OI-0007-launch-market-locale-and-currency.md). The app is offered in English (Australia), Simplified Chinese, Arabic, Vietnamese, Spanish, Portuguese (Brazil), Italian and German. It opens in the device's language, and a visitor's choice is remembered on that device. Authenticated customers store their preferred BCP 47 locale in PostgreSQL, and the account preference becomes authoritative on sign-in. Customer app UI text uses version-controlled Flutter ARB resources, and API, admin and email text lives in the Worker, both with `en-AU` fallback; the database does not act as the static translation catalogue. Language selection never overwrites supplier, transaction, charged, settlement or refund currency.
 
 ## Customer Trust
 

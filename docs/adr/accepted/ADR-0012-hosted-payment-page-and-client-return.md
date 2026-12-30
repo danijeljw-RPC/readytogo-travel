@@ -45,6 +45,7 @@ Built and proven against the Nuitee sandbox with a test card, for a hotel and a 
 - `v3.0` `book` accepts `payment.method: "TRANSACTION_ID"` for both products.
 - The API reads the payment from Nuitee's payment provider and compares status, amount and currency before it books. This check matters: the sandbox accepted a flight booking whose payment had not been made.
 - A background task in the API finishes payments when the browser never returns.
+- Customers of the web app return to `/bookings/{checkoutId}` on its address (2026-12-30). The page is in the customer's language.
 - Still open: Apple Pay and Google Pay on our domain, the length of the payment hold, and the PCI and merchant-of-record evidence.
 
 ## Context

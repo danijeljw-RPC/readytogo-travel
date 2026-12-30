@@ -19,6 +19,7 @@ export interface HotelOffer {
   destination: string;
   roomName: string;
   rateName: string;
+  breakfastIncluded: boolean;
   refundable: boolean;
   price: OfferPrice;
   expiresAt: string;
@@ -74,6 +75,14 @@ export function readRates(rates: readonly Json[], currency: string) {
   };
 }
 
+/** The supplier's meal codes that cover breakfast. Some rates give only a name. */
+const breakfastBoards = new Set(["BB", "BI", "HB", "FB", "AI"]);
+const hasBreakfast = (rate: Json): boolean => {
+  const name = text(rate, "boardName") ?? "";
+  return breakfastBoards.has(text(rate, "boardType") ?? "")
+    || (/breakfast|half board|full board|all.inclusive/i.test(name) && !/\b(no|not|without|excluded|excluding)\b/i.test(name));
+};
+
 function timeZoneOf(hotel: Json): string | null {
   const [latitude, longitude] = [number(hotel, "latitude"), number(hotel, "longitude")];
   if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
@@ -99,19 +108,22 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   if (!price) return null;
 
   const propertyName = text(hotel, "name")!;
-  const roomName = [...new Set(rates.flatMap((rate) => text(rate, "name") ?? []))].join(" + ") || "Room";
+  // Some hotels leave a comma at the end of a room's name.
+  const roomName = [...new Set(rates.flatMap((rate) => text(rate, "name")?.replace(/[\s,;]+$/, "") || []))].join(" + ") || "Room";
   const timeZone = timeZoneOf(hotel);
   const terms = hotelTerms(refundable, freeUntil, timeZone, board, payAtProperty, currency);
   const offerId = newOfferId();
   return {
     offer: {
       offerId, propertyName, destination: text(hotel, "city_name") ?? search.destination, roomName, rateName: board,
+      breakfastIncluded: rates.every(hasBreakfast),
       refundable, price, expiresAt: expiresAt.toISOString(), requiresRevalidation: true,
       address: text(hotel, "address"), imageUrl: text(hotel, "main_photo"),
       starRating: number(hotel, "stars"), guestRating: number(hotel, "rating"),
       freeCancellationUntil: freeUntil?.toISOString() ?? null, payAtProperty,
     },
     issued: {
+      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms },
       offerId, provider: LITEAPI, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Hotel", supplierOfferId,
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),

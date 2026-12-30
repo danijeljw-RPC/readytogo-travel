@@ -32,15 +32,15 @@ function mapOffer(search: FlightSearch, context: SearchContext, offer: Json): Is
     || flag(offer, "passenger_identity_documents_required")) {
     return null;
   }
-  const found = items(offer, "slices").flatMap((slice) => items(slice, "segments"));
-  const segments = found.flatMap((segment) => duffelSegment(segment) ?? []);
-  if (segments.length === 0 || segments.length !== found.length) return null;
+  const found = items(offer, "slices").map((slice) => items(slice, "segments"));
+  const ways = found.map((slice) => slice.flatMap((segment) => duffelSegment(segment) ?? []));
+  if (ways.length === 0 || ways.some((way, index) => way.length === 0 || way.length !== found[index]!.length)) return null;
   const taxes = Math.min(number(offer, "tax_amount") ?? 0, total);
   const price = supplierPrice({ total, currency, requestedCurrency: search.requestedCurrency, base: total - taxes, taxes, fees: 0 });
   if (!price) return null;
   return issueFlight(search, context, {
-    provider: DUFFEL, supplierOfferId, price, segments, expiresAt, ...duffelFare(offer),
-    carrierName: text(found[0], "marketing_carrier", "name"),
+    provider: DUFFEL, supplierOfferId, price, ways, expiresAt, ...duffelFare(offer),
+    carrierName: text(found[0]![0], "marketing_carrier", "name"),
   });
 }
 

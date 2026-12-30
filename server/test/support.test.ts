@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SendResult } from "../src/lib/queue.ts";
 import { deliverSupportMessages, type SupportMessage } from "../src/support/notifications.ts";
 import { closeTicket, reply } from "../src/support/tickets.ts";
+import { MemoryFiles, samples } from "./files.ts";
 import { testClient, useDatabase } from "./harness.ts";
 
 const guestTicket = { contactName: "Gale Guest", contactEmail: "gale@example.com", category: "General", message: "Where is my booking?" };
@@ -57,6 +57,7 @@ describe("support", () => {
       expect(ticket).toEqual({
         id: expect.any(String), contactName: "Gale Guest", contactEmail: "gale@example.com", category: "General", isUrgent: false,
         bookingReference: null, status: "WaitingOnSupport", createdAt: now.toISOString(), updatedAt: now.toISOString(), closedAt: null, attachments: [],
+        rating: null, archivedAt: null,
         messages: [{ id: expect.any(String), sequenceNumber: 1, authorType: "Guest", body: guestTicket.message, createdAt: now.toISOString() }],
       });
     });
@@ -82,11 +83,11 @@ describe("support", () => {
       const owner = client().as("customer-1");
       const { id } = await create(owner);
       expect((await owner.send("GET", "/support/tickets")).body).toEqual([
-        { id, category: "General", isUrgent: false, status: "WaitingOnSupport", updatedAt: now.toISOString() }]);
+        { id, category: "General", isUrgent: false, status: "WaitingOnSupport", updatedAt: now.toISOString(), latestMessage: guestTicket.message, rating: null, archivedAt: null }]);
       expect((await client().send("GET", "/support/tickets")).status).toBe(401);
       const other = client().as("customer-2");
       expect((await other.send("GET", "/support/tickets")).body).toEqual([]);
-      for (const [method, path, body] of [["GET", ""], ["POST", "/messages", { body: "Hi" }], ["POST", "/attachments"]] as const) {
+      for (const [method, path, body] of [["GET", ""], ["POST", "/messages", { body: "Hi" }]] as const) {
         const reply = await other.send(method, `/support/tickets/${id}${path}`, body);
         expect([reply.status, reply.body.code]).toEqual([404, "ticket_not_found"]);
       }
@@ -122,6 +123,50 @@ describe("support", () => {
         "SupportTicketMessageAdded", "SupportTicketMessageAdded", "SupportTicketMessageAdded"]);
     });
 
+    it("shows the start of the newest message in the list, but not our own notes", async () => {
+      const owner = client().as("customer-1");
+      const { id } = await create(owner);
+      await staff().send("POST", `/support/staff/tickets/${id}/messages`, { body: `Two\n\nlines ${"x".repeat(300)}` });
+      await staff().send("POST", `/support/staff/tickets/${id}/close`);
+      const [listed] = (await owner.send("GET", "/support/tickets")).body;
+      expect(listed.latestMessage).toMatch(/^Two lines x+$/);
+      expect(listed.latestMessage).toHaveLength(160);
+    });
+
+    it("lets the customer close, rate, put away and bring back a request", async () => {
+      const owner = client().as("customer-1");
+      const { id } = await create(owner);
+      const path = `/support/tickets/${id}`;
+      const at = async (action: string, body: object = {}, method = "POST") => {
+        const { status, body: answer } = await owner.send(method, `${path}/${action}`, body);
+        return [status, answer.code];
+      };
+      expect(await at("rating", { stars: 5 }, "PUT")).toEqual([409, "ticket_open"]);
+      expect(await at("archive")).toEqual([409, "ticket_open"]);
+
+      for (const _ of [1, 2]) expect((await owner.send("POST", `${path}/close`)).body).toMatchObject({ status: "Closed", closedAt: now.toISOString() });
+      expect((await owner.send("GET", path)).body.messages.at(-1)).toMatchObject({ authorType: "System", body: "Ticket closed by customer." });
+      // They closed it themselves, so there is no email to say so.
+      expect((await queue()).map((item) => item.template)).toEqual(["SupportTicketAcknowledgementCustomer"]);
+
+      const { updatedAt } = (await owner.send("GET", path)).body;
+      for (const stars of [0, 6, 2.5, "5"]) expect((await at("rating", { stars }, "PUT"))[0]).toBe(400);
+      expect((await owner.send("PUT", `${path}/rating`, { stars: 4 })).body).toMatchObject({ rating: 4, updatedAt });
+      expect((await owner.send("POST", `${path}/archive`)).body.archivedAt).toBe(now.toISOString());
+      expect((await staff().send("GET", "/support/staff/tickets")).body).toMatchObject([{ id, rating: 4, archivedAt: now.toISOString() }]);
+      expect((await owner.send("POST", `${path}/restore`)).body.archivedAt).toBeNull();
+
+      // A new message brings it back, and how it ends this time is a new question.
+      await owner.send("POST", `${path}/archive`);
+      expect((await owner.send("POST", `${path}/messages`, { body: "One more thing" })).body).toMatchObject({ status: "WaitingOnSupport", rating: null, archivedAt: null });
+
+      const other = client().as("customer-2");
+      for (const [method, action] of [["POST", "close"], ["PUT", "rating"], ["POST", "archive"], ["POST", "restore"]] as const) {
+        expect((await other.send(method, `${path}/${action}`, { stars: 1 })).status).toBe(404);
+        expect((await client().send(method, `${path}/${action}`, { stars: 1 })).status).toBe(401);
+      }
+    });
+
     it("keeps every message when many people write at once", async () => {
       const { id } = await create();
       await Promise.all([
@@ -142,15 +187,118 @@ describe("support", () => {
         expect((await client().send(method, `/support/staff/tickets${path}`)).status).toBe(401);
       }
     });
+  });
 
-    it("accepts no files and offers none", async () => {
-      const owner = client().as("customer-1");
-      const { id } = await create(owner);
-      const upload = await owner.send("POST", `/support/tickets/${id}/attachments`, "%PDF-");
-      expect([upload.status, upload.body.code]).toEqual([422, "attachment_storage_unavailable"]);
-      const download = await staff().send("GET", `/support/staff/tickets/${id}/attachments/${randomUUID()}/download`);
-      expect([download.status, download.body.code]).toEqual([404, "attachment_not_available"]);
-      expect(await audits("AttachmentDownloadDenied")).toMatchObject([{ ticket_id: id, actor_subject: "agent-1" }]);
+  describe("files", () => {
+    let files: MemoryFiles;
+    beforeEach(() => { files = new MemoryFiles(); });
+    const owner = () => testClient(database.db, { ...services(), files }).as("customer-1");
+    const agent = () => testClient(database.db, { ...services(), files }).as("agent-1", ["support-agent"]);
+    const upload = (ticket: any, name: string, body: Uint8Array, by = owner(), message = ticket.messages.at(-1)) =>
+      by.send("POST", `/support/tickets/${ticket.id}/messages/${message.id}/attachments`, body, { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(name) });
+
+    it.each(Object.keys(samples))("takes a %s file, and gives it back as a download only", async (kind) => {
+      const ticket = await create(owner());
+      const added = await upload(ticket, `My file ü.${kind.toUpperCase()}`, samples[kind]!);
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+      expect(added.body).toEqual({
+        id: expect.any(String), messageId: ticket.messages[0].id, originalFileName: `My file ü.${kind.toUpperCase()}`, contentType: expect.any(String),
+        sizeBytes: samples[kind]!.length, createdAt: now.toISOString(),
+      });
+      expect((await owner().send("GET", `/support/tickets/${ticket.id}`)).body.attachments).toEqual([added.body]);
+      for (const path of [`/support/tickets/${ticket.id}`, `/support/staff/tickets/${ticket.id}`]) {
+        const file = await (path.includes("staff") ? agent() : owner()).send("GET", `${path}/attachments/${added.body.id}/download`);
+        expect(file.status).toBe(200);
+        expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="My file _\.\w+"; filename\*=UTF-8''My%20file%20%C3%BC\.\w+$/);
+        expect(file.headers.get("content-type")).toBe("application/octet-stream");
+        expect(file.headers.get("x-content-type-options")).toBe("nosniff");
+        expect(file.headers.get("cache-control")).toBe("private, no-store");
+      }
+      expect(await audits("AttachmentUploaded")).toMatchObject([{ actor_subject: "customer-1" }]);
+      expect((await audits("AttachmentDownloaded")).map((event) => event.actor_subject).sort()).toEqual(["agent-1", "customer-1"]);
+    });
+
+    it("returns exactly what was sent", async () => {
+      const ticket = await create(owner());
+      const { id } = (await upload(ticket, "a.txt", samples["txt"]!)).body;
+      expect((await owner().send("GET", `/support/tickets/${ticket.id}/attachments/${id}/download`)).body).toBe(samples["txt"]!.toString());
+    });
+
+    it("refuses other kinds, and contents that are not what the name says", async () => {
+      const ticket = await create(owner());
+      const macros = Buffer.concat([samples["docx"]!, Buffer.from("word/vbaProject.bin")]);
+      const program = Buffer.from("MZ\0\0");
+      for (const [name, body] of [
+        ["a.zip", samples["docx"]!], ["a.xlsx", samples["docx"]!], ["a.exe", program], ["a", samples["pdf"]!], ["a.html", samples["txt"]!],
+        ["a.pdf", program], ["a.jpg", samples["png"]!], ["a.doc", Buffer.from("d0cf11e0a1b11ae1", "hex")], ["a.docx", Buffer.from("PK\x03\x04xl/workbook.xml")],
+        ["a.docx", macros], ["a.txt", program], ["a.txt", Buffer.alloc(0)], ["a.pdf.exe", samples["pdf"]!],
+      ] as const) {
+        const refused = await upload(ticket, name, body);
+        expect([name, refused.status, refused.body.code]).toEqual([name, 422, "attachment_type_unsupported"]);
+      }
+      expect(files.kept.size).toBe(0);
+    });
+
+    it("keeps names harmless", async () => {
+      const ticket = await create(owner());
+      const name = async (given: string) => (await upload(ticket, given, samples["pdf"]!)).body.originalFileName;
+      expect(await name("../../etc/a.pdf")).toBe("a.pdf");
+      expect(await name("C:\\files\\b.pdf")).toBe("b.pdf");
+      expect(await name("fdp.exe\u202e\r\nX: y.pdf")).toBe("fdp.exeX: y.pdf");
+      expect(await name(`${"x".repeat(300)}.pdf`)).toMatch(/^x{196}\.pdf$/);
+      expect(await name(`${"x".repeat(195)}${"\u{1F600}".repeat(9)}.pdf`)).toBe(`${"x".repeat(195)}\u{1F600}.pdf`);
+    });
+
+    it("limits the size of a file, the files on a message, and the total on a request", async () => {
+      const ticket = await create(owner());
+      const pdf = (size: number) => Buffer.concat([samples["pdf"]!, Buffer.alloc(size - samples["pdf"]!.length)]);
+      const mebibyte = 1024 * 1024;
+      const big = await upload(ticket, "a.pdf", pdf(10 * mebibyte + 1));
+      expect([big.status, big.body.code]).toEqual([413, "attachment_too_large"]);
+      const all = await Promise.all(Array.from({ length: 7 }, () => upload(ticket, "a.pdf", pdf(9 * mebibyte))));
+      expect(all.map(({ status }) => status).sort()).toEqual([201, 201, 201, 201, 201, 409, 409]);
+      expect(all.find(({ status }) => status === 409)!.body.code).toBe("attachment_limit_reached");
+      const next = (await owner().send("POST", `/support/tickets/${ticket.id}/messages`, { body: "More" })).body;
+      expect((await upload(next, "a.pdf", pdf(6 * mebibyte))).status).toBe(409);
+      expect((await upload(next, "a.pdf", pdf(5 * mebibyte))).status).toBe(201);
+      expect(files.kept.size).toBe(6);
+    });
+
+    it("keeps files to their owner and staff, on the owner's own new messages", async () => {
+      const ticket = await create(owner());
+      const { id } = (await upload(ticket, "a.pdf", samples["pdf"]!)).body;
+      const path = `/support/tickets/${ticket.id}/attachments/${id}/download`;
+      const stranger = testClient(database.db, { ...services(), files }).as("customer-2");
+      expect((await stranger.send("GET", path)).status).toBe(404);
+      expect((await stranger.as(null).send("GET", path)).status).toBe(401);
+      expect((await stranger.send("GET", `/support/staff/tickets/${ticket.id}/attachments/${id}/download`)).status).toBe(403);
+      expect((await upload(ticket, "a.pdf", samples["pdf"]!, stranger)).status).toBe(404);
+      const own = await create(stranger);
+      expect((await stranger.send("GET", `/support/tickets/${own.id}/attachments/${id}/download`)).status).toBe(404);
+      expect(await audits("AttachmentDownloadDenied")).toMatchObject([{ ticket_id: own.id, actor_subject: "customer-2" }]);
+      const answered = (await agent().send("POST", `/support/staff/tickets/${ticket.id}/messages`, { body: "Thanks" })).body;
+      expect((await upload(answered, "a.pdf", samples["pdf"]!)).status).toBe(404);
+      now = new Date(now.getTime() + 61 * 60_000);
+      expect((await upload(ticket, "a.pdf", samples["pdf"]!)).status).toBe(404);
+    });
+
+    it("lists no file that was not stored", async () => {
+      const ticket = await create(owner());
+      files.isBroken = true;
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await upload(ticket, "a.pdf", samples["pdf"]!)).status).toBe(500);
+      errors.mockRestore();
+      expect((await owner().send("GET", `/support/tickets/${ticket.id}`)).body.attachments).toEqual([]);
+    });
+
+    it("keeps no file that could not be listed", async () => {
+      const ticket = await create(owner());
+      const put = files.put;
+      files.put = async (key, body) => { await put(key, body); throw new Error("no answer"); };
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect((await upload(ticket, "a.pdf", samples["pdf"]!)).status).toBe(500);
+      errors.mockRestore();
+      expect(files.kept.size).toBe(0);
     });
   });
 

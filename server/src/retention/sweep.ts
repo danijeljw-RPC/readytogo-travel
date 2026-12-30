@@ -1,6 +1,7 @@
-import type { Services } from "../lib/api.ts";
+import type { FileStore, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
+import { deleteAttachment } from "../support/attachments.ts";
 import { policies, policyVersion, type RecordClass, subjectColumns, type SweptClass } from "./policies.ts";
 
 interface Sweep {
@@ -13,7 +14,7 @@ interface Sweep {
   /** Classes whose holds also protect these records, because the action removes them too. */
   alsoHeldBy?: RecordClass[];
   /** Returns how many records changed. */
-  act: (db: Db, id: string, now: Date) => Promise<number>;
+  act: (db: Db, id: string, now: Date, files: FileStore) => Promise<number>;
 }
 
 const deleteTicket = async (db: Db, id: string): Promise<number> => {
@@ -33,6 +34,13 @@ const closedTickets = (condition: string) =>
   `select id, id as subject, closed_at as trigger_at from support.support_tickets where closed_at is not null and ${condition}`;
 
 const sweeps: Sweep[] = [
+  {
+    // Before the tickets, which cannot go while they have files. Holding a ticket holds what came with it.
+    recordClass: "SupportAttachment", scope: "support-attachment", failure: "delete_failed",
+    candidates: `select a.id, t.id as subject, t.closed_at as trigger_at from support.support_attachments a
+                   join support.support_tickets t on t.id = a.ticket_id where t.closed_at is not null`,
+    alsoHeldBy: ["GeneralSupportTicket", "BookingRelatedSupportTicket"], act: (db, id, _, files) => deleteAttachment(db, files, id),
+  },
   {
     recordClass: "GeneralSupportTicket", scope: "support-ticket", failure: "delete_failed", act: deleteTicket,
     candidates: closedTickets("coalesce(trim(booking_reference), '') = ''"), alsoHeldBy: ["SupportAttachment", "SecurityAuditRecord"],
@@ -82,11 +90,11 @@ const batchSize = 100;
 const maximumBatches = 10;
 
 /** Deletes or minimises what has passed its retention period and is not under a legal hold. */
-export async function sweepRetention({ db, now }: Pick<Services, "db" | "now">): Promise<void> {
-  for (const sweep of sweeps) await run(db, now(), sweep);
+export async function sweepRetention({ db, now, files }: Pick<Services, "db" | "now" | "files">): Promise<void> {
+  for (const sweep of sweeps) await run(db, files, now(), sweep);
 }
 
-async function run(db: Db, now: Date, sweep: Sweep): Promise<void> {
+async function run(db: Db, files: FileStore, now: Date, sweep: Sweep): Promise<void> {
   const { period, action, subject } = policies[sweep.recordClass];
   const classes = [sweep.recordClass, ...(sweep.alsoHeldBy ?? [])];
   const expired = `(select * from (${sweep.candidates}) x where trigger_at + interval '${period}' <= $1) c`;
@@ -112,7 +120,7 @@ async function run(db: Db, now: Date, sweep: Sweep): Promise<void> {
         done += await db.transaction(async (tx) => {
           // Checked again right before acting: the record may be in use again, or a hold just placed.
           const stillFree = await tx.one(`select c.id ${free} and c.id = $3`, [now, classes, id]);
-          return stillFree ? sweep.act(tx, id, now) : 0;
+          return stillFree ? sweep.act(tx, id, now, files) : 0;
         });
       } catch (error) {
         failed++;
