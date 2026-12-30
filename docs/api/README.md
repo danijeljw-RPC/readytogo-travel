@@ -4,7 +4,7 @@
 
 The platform API is the public application boundary for web and future mobile clients. It exposes platform concepts and hides supplier credentials, contracts, errors and selection logic.
 
-[`openapi.json`](openapi.json) describes every route, and is the source for generated clients. Change it with the API: a test compares its routes with the running code.
+[`openapi.json`](openapi.json) describes every route, and is the source for generated clients. Change it with the API: a test compares its routes with the running code. A pull request that breaks the API for existing clients fails its `api-compatibility` check, unless it has the `breaking-api-approved` label.
 
 See [API Principles](api-principles.md) and [ADR-0002](../adr/accepted/ADR-0002-platform-api-and-supplier-boundary.md).
 
