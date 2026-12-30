@@ -186,14 +186,16 @@ describe("search API", () => {
       };
       const { reply: { body } } = await open((supplier) => {
         const rates = JSON.parse(recording("hotel-rates"));
-        rates.data[0].roomTypes = [pair(100, "a", ["7", "KING"], ["7", "KING"]), pair(110, "b", ["7", "KING"], ["9", "SUITE"]), pair(120, "c", ["9", "SUITE"], ["7", "KING"]), pair(130, "d", ["7", "KING"], [null, "Attic"])];
+        rates.data[0].roomTypes = [pair(100, "a", ["7", "KING"], ["7", "KING"]), pair(110, "b", ["7", "KING"], ["9", "SUITE"]), pair(120, "c", ["9", "SUITE"], ["7", "KING"]), pair(130, "d", ["7", "KING"], [null, "Attic"]),
+          pair(140, "e", ["7", "KING"], ["9", "SUITE"], ["7", "KING"]), pair(150, "f", ["7", "KING"], ["9", "SUITE"], ["9", "SUITE"])];
         supplier.reply("POST /v3.0/hotels/rates", rates);
         supplier.reply("GET /v3.0/data/hotel", { data: { rooms: [
           { id: 7, roomName: "King Room", maxOccupancy: 2, bedTypes: [{ quantity: 1, bedType: "King bed" }] }, { id: 9, roomName: "Suite", maxOccupancy: 4, bedTypes: [{ quantity: 2, bedType: "Twin bed" }] }] } });
       }, { ...hotels, adults: 3, rooms: 2 });
       expect(body.roomCount).toBe(2);
       expect(body.rooms.map((item: any) => [item.name, item.sleeps, item.beds, item.offers.map((offer: any) => offer.price.minimumTotal)])).toEqual([
-        ["King Room", 2, ["1 × King bed"], [100]], ["King Room + Suite", null, ["1 × King bed", "2 × Twin bed"], [110]], ["KING + Attic", null, [], [130]]]);
+        ["2 × King Room", 4, ["2 × King bed"], [100]], ["King Room + Suite", 6, ["1 × King bed", "2 × Twin bed"], [110]], ["KING + Attic", null, [], [130]],
+        ["2 × King Room + Suite", 8, ["2 × King bed", "2 × Twin bed"], [140]], ["King Room + 2 × Suite", 10, ["1 × King bed", "4 × Twin bed"], [150]]]);
     });
 
     it("keeps a dearer rate that can be cancelled for longer", async () => {

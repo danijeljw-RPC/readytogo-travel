@@ -100,20 +100,25 @@ function roomsOf(rates: readonly RoomRate[], described: readonly Json[]): HotelR
   }
   return [...groups.values()].map((group) => {
     const { roomIds, offer } = group[0]!;
-    const rooms = roomIds.flatMap((id) => described.find((item) => text(item, "id") === id) ?? []);
-    // Sizes and facilities say nothing clear about two different rooms.
-    const only = rooms.length === 1 && roomIds.length === 1 ? rooms[0] : undefined;
-    const names = rooms.flatMap((room) => text(room, "roomName") ?? []);
-    const size = number(only, "roomSizeSquare");
+    const kinds = [...new Set(roomIds)].map((id) => ({
+      count: roomIds.filter((other) => other === id).length, room: described.find((item) => text(item, "id") === id),
+    }));
+    const isDescribed = kinds.length > 0 && kinds.every(({ room }) => text(room, "roomName"));
+    const known = isDescribed ? kinds : [];
+    // Facilities say nothing clear about two different rooms, nor does a size about more than one.
+    const only = known.length === 1 ? known[0]!.room : undefined;
+    const size = roomIds.length === 1 ? number(only, "roomSizeSquare") : null;
     const inFeet = /f(ee)?t/i.test(text(only, "roomSizeUnit") ?? "");
+    const guests = known.map(({ count, room }) => count * (number(room, "maxOccupancy") ?? 0));
     return {
-      name: names.length > 0 && names.length === roomIds.length ? names.join(" + ") : offer.roomName,
-      description: paragraphs(text(only, "description")), photos: rooms.flatMap((room) => photosOf(room, "photos", Math.floor(mostRoomPhotos / rooms.length))),
-      beds: rooms.flatMap((room) => items(room, "bedTypes")).flatMap((bed) => {
+      name: known.map(({ count, room }) => `${count > 1 ? `${count} × ` : ""}${text(room, "roomName")}`).join(" + ") || offer.roomName,
+      description: paragraphs(text(only, "description")), photos: known.flatMap(({ room }) => photosOf(room, "photos", Math.floor(mostRoomPhotos / known.length))),
+      beds: known.flatMap(({ count, room }) => items(room, "bedTypes").flatMap((bed) => {
         const name = text(bed, "bedType");
-        return name ? `${number(bed, "quantity") ?? 1} × ${name}` : [];
-      }),
-      squareMetres: size ? Math.round(inFeet ? size * 0.092903 : size) : null, sleeps: number(only, "maxOccupancy") || null,
+        return name ? `${count * (number(bed, "quantity") ?? 1)} × ${name}` : [];
+      })),
+      squareMetres: size ? Math.round(inFeet ? size * 0.092903 : size) : null,
+      sleeps: guests.length > 0 && guests.every((most) => most > 0) ? guests.reduce((sum, most) => sum + most) : null,
       facilities: [...new Set(items(only, "roomAmenities").flatMap((amenity) => text(amenity, "name") ?? []))], offers: group.map((rate) => rate.offer),
     };
   });

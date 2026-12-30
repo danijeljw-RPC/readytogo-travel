@@ -40,7 +40,7 @@ export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSe
   return (await askRates(client, search, context, { placeId, limit: maximumHotels, maxRatesPerHotel: 3 })).map(({ offer, issued }) => ({ offer, issued }));
 }
 
-/** An offer, and the different rooms it is for. No rooms when the supplier does not link them all. */
+/** An offer, and every room it is for, in order. Two of the same are listed twice. No rooms when the supplier does not link them all. */
 export interface RoomRate extends IssuedHotel { roomIds: string[] }
 
 /** Every rate of one hotel. The search shows only its cheapest few. */
@@ -63,7 +63,7 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
     return items(availability, "roomTypes").flatMap((room) => {
       const found = mapRoom(search, context, hotel, room, expiresAt);
       const roomIds = items(room, "rates").map((rate) => text(rate, "mappedRoomId"));
-      return found ? { ...found, roomIds: roomIds.includes(null) ? [] : [...new Set(roomIds as string[])].sort() } : [];
+      return found ? { ...found, roomIds: roomIds.includes(null) ? [] : (roomIds as string[]).sort() } : [];
     });
   });
 }
