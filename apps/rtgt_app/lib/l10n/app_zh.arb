@@ -198,6 +198,8 @@
   "requestOpen": "处理中",
   "requestAnswered": "已回复",
   "requestClosed": "已关闭",
+  "requestLocked": "已锁定",
+  "errorRequestLocked": "该请求已锁定。请提交新的请求。",
   "you": "您",
   "ourTeam": "Ready To Go Travel",
   "errorChoose": "请从列表中选择",

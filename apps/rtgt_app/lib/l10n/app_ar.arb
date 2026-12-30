@@ -198,6 +198,8 @@
   "requestOpen": "لدى فريقنا",
   "requestAnswered": "تم الرد",
   "requestClosed": "مغلق",
+  "requestLocked": "مقفل",
+  "errorRequestLocked": "هذا الطلب مقفل. أرسل طلبًا جديدًا.",
   "you": "أنت",
   "ourTeam": "Ready To Go Travel",
   "errorChoose": "اختر من القائمة",

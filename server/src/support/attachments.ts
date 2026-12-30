@@ -23,7 +23,7 @@ export const attachmentsOf = (db: Db, ticketId: string) => db.query<Attachment>(
   `select ${columns} from support.support_attachments where ticket_id = $1 order by support_attachments.created_at, support_attachments.id`, [ticketId]);
 
 type Stores = Pick<Services, "db" | "now" | "files">;
-export type UploadRefusal = "attachment_type_unsupported" | "attachment_limit_reached" | "message_not_found";
+export type UploadRefusal = "attachment_type_unsupported" | "attachment_limit_reached" | "message_not_found" | "ticket_locked";
 
 /** Adds a file to a message the customer has just written. */
 export async function addAttachment(
@@ -37,7 +37,9 @@ export async function addAttachment(
   const key = `support/${ticketId}/${id}`;
   // The ticket stays locked while the file is stored, so uploads at the same moment cannot pass the limits together.
   const store = db.transaction(async (tx): Promise<{ added: Attachment } | { refused: UploadRefusal }> => {
-    await tx.one("select id from support.support_tickets where id = $1 for update", [ticketId]);
+    const ticket = await tx.one<{ isLocked: boolean }>(
+      'select locked_at is not null as "isLocked" from support.support_tickets where id = $1 for update', [ticketId]);
+    if (ticket!.isLocked) return { refused: "ticket_locked" };
     const isOwnNewMessage = await tx.one(
       "select 1 from support.support_ticket_messages where id = $1 and ticket_id = $2 and author_subject = $3 and author_type = 'Customer' and created_at > $4",
       [messageId, ticketId, subject, new Date(at.getTime() - uploadWindowMs)]);

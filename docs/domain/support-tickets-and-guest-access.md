@@ -8,6 +8,8 @@ This page documents the Slice 6 support model implemented against closed [OI-001
 
 A support ticket starts `New`. An accepted customer or guest reply moves it to `WaitingOnSupport`; an accepted support reply moves it to `WaitingOnCustomer`; an authorised support user closes it to `Closed`. An accepted customer or guest reply against a closed ticket reopens it to `WaitingOnSupport` while the closure remains a permanent entry in the thread rather than being rewritten. A support reply is rejected while the ticket is closed; only the customer or guest can reopen it.
 
+A closed ticket is locked once it has been closed for more than 48 hours. A job that runs every six hours does this, so it happens 48 to 54 hours after closing. Support can lock a closed ticket sooner. A locked ticket refuses messages and files from everyone and cannot be reopened, but the customer can still read, rate and archive it.
+
 The correspondence thread is append-only, mirroring the Slice 5 immutable booking-version pattern: the `SupportDbContext` change tracker and a PostgreSQL trigger both reject any `UPDATE` or `DELETE` against `support.support_ticket_messages`. Status transitions that have no accompanying customer/guest/support text (closure, reopening) are recorded as `System`-authored thread entries, so the full history stays visible to the ticket's owner without a second customer-facing table.
 
 ## Ownership and Categories

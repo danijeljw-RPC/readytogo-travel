@@ -240,7 +240,7 @@ class Attachment {
 class HelpRequest {
   HelpRequest.fromJson(Json json)
       : id = json['id'] as String, category = json['category'] as String, status = json['status'] as String, updated = _moment(json['updatedAt'])!,
-        latest = json['latestMessage'] as String? ?? '', rating = json['rating'] as int?, isArchived = json['archivedAt'] != null,
+        latest = json['latestMessage'] as String? ?? '', rating = json['rating'] as int?, isArchived = json['archivedAt'] != null, isLocked = json['lockedAt'] != null,
         bookingId = json['bookingReference'] as String?,
         messages = [for (final message in json['messages'] as List? ?? const []) Message.fromJson(message as Json)],
         files = [for (final file in json['attachments'] as List? ?? const []) Attachment.fromJson(file as Json)];
@@ -259,6 +259,9 @@ class HelpRequest {
   final String latest;
   final int? rating;
   final bool isArchived;
+
+  /// Closed, and past taking more messages or files.
+  final bool isLocked;
   final String? bookingId;
 }
 

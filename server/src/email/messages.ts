@@ -52,7 +52,7 @@ export function supportEmail({ recipientEmail, template, payload, locale }: Supp
         return isFromSupport ? email(t`We have replied to your request`, t`Sign in to Ready To Go Travel to read our reply.`)
           : email(t`We have your message`, t`We will email you when we reply.`);
       case "SupportTicketClosed":
-        return email(t`Your request is closed`, t`Sign in to Ready To Go Travel if you still need help. Sending a message opens your request again.`);
+        return email(t`Your request is closed`, t`Sign in to Ready To Go Travel if you still need help. You can reply until your request is locked, usually 48 hours after it was closed. After that, send us a new one.`);
       default:
         return email(t`We have your request`, t`Thanks for getting in touch. We will email you when we reply.`);
     }
@@ -69,7 +69,7 @@ function guestSupportEmail(to: string, template: SupportTemplate, isFromSupport:
       return isFromSupport ? email("We have replied to your request", `${theLink} to read our reply.`)
         : email("We have your message", "We will email you when we reply.");
     case "SupportTicketClosed":
-      return email("Your request is closed", `${theLink} if you still need help. Sending a message opens your request again.`);
+      return email("Your request is closed", `${theLink} if you still need help. You can reply until your request is locked, usually 48 hours after it was closed. After that, send us a new one.`);
     case "SupportGuestLinkRotated":
       return { ...email("Your new link", "Use this link to open your request. Earlier links no longer work."),
         closing: ["Anyone with the link can read and answer your request, and it works for 30 days."] };

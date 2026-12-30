@@ -110,5 +110,7 @@ wait_for "http://127.0.0.1:$app_port/api/v1/platform"
 wait_for "http://127.0.0.1:$staff_port/"
 # Cloudflare runs the background jobs every minute: finishing bookings, and sending the emails about them.
 while sleep 15; do curl -s -o /dev/null "http://127.0.0.1:$api_port/cdn-cgi/handler/scheduled?cron=*+*+*+*+*" || true; done &
+# Cloudflare does this one every six hours: locking requests that were closed long enough ago.
+while true; do curl -s -o /dev/null "http://127.0.0.1:$api_port/cdn-cgi/handler/scheduled?cron=0+*/6+*+*+*" || true; sleep 21600; done &
 printf '\n  Ready: %s\n  Staff: %s (%s, password in deploy/local/.env.demo-staff)\n\n' "$app_origin" "$staff_origin" "$staff_email"
 wait

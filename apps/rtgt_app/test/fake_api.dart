@@ -55,8 +55,8 @@ class FakeApi {
         'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
       };
 
-  static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt}) => {
-        'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt,
+  static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt, String? lockedAt}) => {
+        'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt, 'lockedAt': lockedAt,
         'bookingReference': booking, 'attachments': <Map<String, Object?>>[], 'messages': <Map<String, Object?>>[{'id': 'm1', 'authorType': 'Customer', 'body': latest, 'createdAt': '2027-01-02T00:00:00Z'}],
       };
 
@@ -207,6 +207,7 @@ class FakeApi {
         tickets.add(ticket(category: body['category'] as String, latest: body['message'] as String, booking: body['bookingReference'] as String?));
         return (201, tickets.last);
       case ['POST v1', 'support', 'tickets', _, 'messages']:
+        if (tickets.last['lockedAt'] != null) return refused(409, 'ticket_locked');
         final isClosed = tickets.last['status'] == 'Closed';
         tickets.last.addAll({'status': 'WaitingOnSupport', 'rating': null, 'archivedAt': null});
         (tickets.last['messages']! as List).add({'id': 'm${(tickets.last['messages']! as List).length + 1}', 'authorType': 'Customer', 'body': body['body'], 'createdAt': '2027-01-02T00:00:00Z'});
