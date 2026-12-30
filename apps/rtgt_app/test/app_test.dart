@@ -617,6 +617,28 @@ void main() {
       expect(find.textContaining('SYD – HBA'), findsWidgets);
     });
 
+    testWidgets('lists a trip\'s bookings by logo, route, times, status and price', (tester) async {
+      final api = signedIn()..bookings.addAll([
+        FakeApi.booking(status: 'Completed', product: 'Flight', total: 2358.44), FakeApi.booking(id: 'b2', status: 'Completed'), FakeApi.booking(id: 'b3', status: 'Completed', isOld: true)]);
+      for (final size in [phone, desktop]) {
+        await open(tester, api, at: '/trips/a', size: size);
+        final flight = find.ancestor(of: find.text('Duffel Airways'), matching: find.byType(BookingCard));
+        for (final text in ['SYD – HBA', '09:05 – 07:15 +1 · 1 stop', 'HBA – SYD', '18:00 – 19:50 · Direct', 'Booked', 'AUD 2,358.44']) {
+          expect(find.descendant(of: flight, matching: find.text(text)), findsOneWidget, reason: text);
+        }
+        expect(find.textContaining('ZZ12'), findsNothing);
+        expect(find.text('Harbour Hotel'), findsOneWidget);
+        expect(find.text('Harbour Hotel, Queen room'), findsOneWidget);
+        // Bags and conditions are on the booking's own page.
+        expect(find.textContaining('Non-refundable'), findsNothing);
+        expect(find.textContaining('checked bag'), findsNothing);
+        final [logo, bed, _] = [for (final box in tester.widgetList(find.byType(PictureBox))) tester.getRect(find.byWidget(box))];
+        expect(logo.size, bed.size);
+        expect(logo.left, bed.left);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('keeps the sentence of a booking made before its details were kept', (tester) async {
       await open(tester, signedIn()..bookings.add(FakeApi.booking(status: 'Completed', isOld: true)), at: '/bookings/b1');
       expect(find.text('Harbour Hotel, Queen room'), findsOneWidget);

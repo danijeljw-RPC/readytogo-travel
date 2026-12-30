@@ -522,11 +522,9 @@ class _Leg extends StatelessWidget {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final (first, last) = (flights.first, flights.last);
-    final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
     final small = context.font(16, color: Brand.muted);
     final length = FlightDetails.lengthOf(flights);
-    final days = (DateUtils.dateOnly(last.arrival).difference(DateUtils.dateOnly(first.departure)).inHours / 24).round();
-    final later = switch (days) { 0 => '', > 0 => ' +$days', _ => ' $days' };
+    final (leaves, lands) = timesOf(context, flights);
     Widget end(String time, String airport, CrossAxisAlignment side) =>
         Column(textDirection: TextDirection.ltr, crossAxisAlignment: side, children: [Text(time, style: context.type.titleLarge), Text(airport, style: small)]);
     const line = Expanded(child: Divider(color: Brand.muted, thickness: 2));
@@ -536,7 +534,7 @@ class _Leg extends StatelessWidget {
         const SizedBox(height: 4),
         // Times and airport codes read from left to right in every language.
         Row(textDirection: TextDirection.ltr, crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
-          end(clock.format(first.departure), first.origin, CrossAxisAlignment.start),
+          end(leaves, first.origin, CrossAxisAlignment.start),
           Expanded(
             child: Column(children: [
               Text(durationText(context, length), textAlign: TextAlign.center, style: small),
@@ -547,7 +545,7 @@ class _Leg extends StatelessWidget {
               ].join(' · '), textAlign: TextAlign.center, style: small),
             ]),
           ),
-          end('${clock.format(last.arrival)}$later', last.destination, CrossAxisAlignment.end),
+          end(lands, last.destination, CrossAxisAlignment.end),
         ]),
         Text(flights.map((flight) => flight.flight).join(', '), textDirection: TextDirection.ltr, style: small),
       ]),
