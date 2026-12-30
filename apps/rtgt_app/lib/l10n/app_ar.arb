@@ -275,5 +275,16 @@
   "childCount": "{count, plural, one{طفل واحد} two{طفلان} few{{count} أطفال} many{{count} طفلًا} other{{count} طفل}}",
   "infantCount": "{count, plural, one{رضيع واحد} two{رضيعان} few{{count} رضّع} many{{count} رضيعًا} other{{count} رضيع}}",
   "roomCount": "{count, plural, one{غرفة واحدة} two{غرفتان} few{{count} غرف} many{{count} غرفة} other{{count} غرفة}}",
-  "licences": "تراخيص المصادر المفتوحة"
+  "licences": "تراخيص المصادر المفتوحة",
+  "address": "العنوان",
+  "phone": "الهاتف",
+  "checkIn": "تسجيل الوصول",
+  "checkOut": "تسجيل المغادرة",
+  "timeFrom": "من {time}",
+  "timeBetween": "من {from} إلى {until}",
+  "timeBy": "حتى {time}",
+  "goodToKnow": "معلومات مفيدة",
+  "aboutHotel": "عن الفندق",
+  "facilities": "المرافق",
+  "showAll": "عرض الكل ({count})"
 }

@@ -275,5 +275,16 @@
   "childCount": "{count, plural, one{1 niño} other{{count} niños}}",
   "infantCount": "{count, plural, one{1 bebé} other{{count} bebés}}",
   "roomCount": "{count, plural, one{1 habitación} other{{count} habitaciones}}",
-  "licences": "Licencias de código abierto"
+  "licences": "Licencias de código abierto",
+  "address": "Dirección",
+  "phone": "Teléfono",
+  "checkIn": "Entrada",
+  "checkOut": "Salida",
+  "timeFrom": "Desde las {time}",
+  "timeBetween": "De {from} a {until}",
+  "timeBy": "Hasta las {time}",
+  "goodToKnow": "Información útil",
+  "aboutHotel": "Sobre el hotel",
+  "facilities": "Servicios",
+  "showAll": "Mostrar los {count}"
 }

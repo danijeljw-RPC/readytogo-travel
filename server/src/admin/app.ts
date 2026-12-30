@@ -128,14 +128,14 @@ async function hotelFor(c: Ctx, { product, supplier, supplierReference: referenc
 }
 const hotelSection = (hotel: HotelContent | "unavailable" | null) => {
   if (!hotel) return "";
-  if (hotel === "unavailable") return html`<h3>Hotel</h3><p>The supplier did not answer. Reload the page to try again.</p>`;
+  if (hotel === "unavailable") return html`<h3>At the hotel</h3><p>The supplier did not answer. Reload the page to try again.</p>`;
   const { address, phone, email, checkInFrom, checkInUntil, checkOutBy, notes, overview, facilities } = hotel;
   const known = ([
     ["Address", address], ["Phone", phone && html`<a href="tel:${phone.replace(/[^+\d]/g, "")}">${phone}</a>`], ["Email", email && html`<a href="mailto:${email}">${email}</a>`],
     ["Check-in", checkInFrom && (checkInUntil ? `${checkInFrom} to ${checkInUntil}` : `From ${checkInFrom}`)], ["Check-out", checkOutBy && `By ${checkOutBy}`],
   ] as [string, Html | string | null][]).flatMap(([name, value]) => (value ? [[name, value] as [string, Html | string]] : []));
   const lines = (title: string, texts: string[]) => (texts.length === 0 ? "" : html`<details><summary>${title}</summary>${texts.map((text) => html`<p>${text}</p>`)}</details>`);
-  return html`<h3>Hotel</h3>${known.length === 0 ? "" : facts(known)}
+  return html`<h3>At the hotel</h3>${known.length === 0 ? "" : facts(known)}
 ${notes.map((note) => html`<p>${note}</p>`)}
 ${lines("Overview", overview)}
 ${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>${facilities.map((name) => html`<li>${name}</li>`)}</ul></details>`}`;

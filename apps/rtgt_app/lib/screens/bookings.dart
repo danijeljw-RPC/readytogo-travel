@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../booking.dart';
 import '../flight_view.dart';
+import '../hotel_view.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -192,6 +194,8 @@ class _BookingView extends StatefulWidget {
 class _BookingViewState extends State<_BookingView> with Sending {
   Timer? _timer;
   int _checks = 0;
+  Hotel? _hotel;
+  bool _isHotelAsked = false;
 
   @override
   void initState() {
@@ -200,15 +204,34 @@ class _BookingViewState extends State<_BookingView> with Sending {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    unawaited(_findHotel());
+  }
+
+  @override
   void didUpdateWidget(_BookingView old) {
     super.didUpdateWidget(old);
     _watch();
+    unawaited(_findHotel());
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  /// The booking stands without these details, so a failure is not shown.
+  Future<void> _findHotel() async {
+    if (_isHotelAsked || widget.booking.isFlight || widget.booking.state != BookingState.booked) return;
+    _isHotelAsked = true;
+    try {
+      final hotel = await context.session.api.bookedHotel(widget.booking);
+      if (mounted) setState(() => _hotel = hotel);
+    } on ApiFailure {
+      _isHotelAsked = false;
+    }
   }
 
   /// Most bookings settle within a minute. The rest are reported by email.
@@ -289,6 +312,9 @@ class _BookingViewState extends State<_BookingView> with Sending {
           ]),
         ),
       ),
+      if (_hotel case final hotel? when !hotel.isEmpty) ...[
+        const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: HotelView(hotel))),
+      ],
       const SizedBox(height: 24), ErrorNote(error),
       Wrap(spacing: 12, runSpacing: 12, children: [
         if (state == BookingState.unpaid) SunButton(label: texts.payNow, onPressed: _payNow, isBusy: isBusy),
