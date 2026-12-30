@@ -286,5 +286,14 @@
   "goodToKnow": "Thông tin cần biết",
   "aboutHotel": "Về khách sạn",
   "facilities": "Tiện nghi",
-  "showAll": "Hiện tất cả {count}"
+  "showAll": "Hiện tất cả {count}",
+  "seeRooms": "Xem phòng",
+  "priceFrom": "Từ {price}",
+  "noRooms": "Không còn phòng cho những ngày này",
+  "sleeps": "{count, plural, other{Tối đa {count} khách}}",
+  "reviewCount": "{count, plural, other{{count} đánh giá}}",
+  "guestReviews": "Đánh giá của khách",
+  "photoCount": "{count, plural, other{{count} ảnh}}",
+  "liked": "Điểm thích",
+  "disliked": "Điểm chưa thích"
 }

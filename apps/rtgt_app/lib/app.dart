@@ -11,6 +11,7 @@ import 'screens/checkout.dart';
 import 'screens/help.dart';
 import 'screens/register.dart';
 import 'screens/reset_password.dart';
+import 'screens/hotel.dart';
 import 'screens/search.dart';
 import 'screens/sign_in.dart';
 import 'screens/travellers.dart';
@@ -122,6 +123,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
           for (final (path, isFlight) in [('stays', false), ('flights', true)])
             GoRoute(path: '/trips/:id/$path', pageBuilder: (_, state) => NoTransitionPage(
                 key: state.pageKey, child: PageBody(SearchPage(key: state.pageKey, tripId: state.pathParameters['id']!, isFlight: isFlight)))),
+          GoRoute(path: '/trips/:id/stays/:offer', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(HotelPage(key: state.pageKey, tripId: state.pathParameters['id']!, offerId: state.pathParameters['offer']!)))),
           GoRoute(
             path: '/trips/:id/checkout',
             // Prices are held for minutes, so there is nothing to come back to after a reload.

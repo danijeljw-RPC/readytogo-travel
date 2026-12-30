@@ -286,5 +286,14 @@
   "goodToKnow": "须知",
   "aboutHotel": "酒店介绍",
   "facilities": "设施",
-  "showAll": "显示全部 {count} 项"
+  "showAll": "显示全部 {count} 项",
+  "seeRooms": "查看房型",
+  "priceFrom": "{price} 起",
+  "noRooms": "这些日期已无空房",
+  "sleeps": "{count, plural, other{可住 {count} 人}}",
+  "reviewCount": "{count, plural, other{{count} 条评价}}",
+  "guestReviews": "住客评价",
+  "photoCount": "{count, plural, other{{count} 张照片}}",
+  "liked": "喜欢",
+  "disliked": "不喜欢"
 }

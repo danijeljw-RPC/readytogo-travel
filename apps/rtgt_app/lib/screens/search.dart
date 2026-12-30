@@ -6,6 +6,8 @@ import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
 import '../flight_view.dart';
+import '../hotel_view.dart';
+import '../photos.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -127,6 +129,15 @@ List<T> _ranked<T>(Iterable<T> offers, double Function(T) rank) {
   return [for (final (_, offer) in all) offer];
 }
 
+/// Each hotel once, by its lowest price. Its own page has the rest.
+Iterable<StayOffer> cheapestOfEach(Iterable<StayOffer> offers) {
+  final hotels = <(String, String?), StayOffer>{};
+  for (final offer in sortStays(offers, StaySort.price)) {
+    hotels.putIfAbsent((offer.name, offer.address), () => offer);
+  }
+  return hotels.values;
+}
+
 /// In the chosen order. An unknown rating goes last.
 List<StayOffer> sortStays(Iterable<StayOffer> offers, StaySort sort) => _ranked(offers, (offer) => switch (sort) {
       StaySort.price => offer.price.amount, StaySort.stars => -(offer.stars ?? 0), StaySort.score => -(offer.score ?? 0),
@@ -182,14 +193,14 @@ class _StaySearchState extends State<_StaySearch> with Sending {
         if (mounted) setState(() { _found = found; _asked = asked; });
       });
 
-  void _choose(StayOffer offer) => context.push('/trips/${widget.trip.id}/checkout',
-      extra: Choice(offerId: offer.id, isFlight: false, title: offer.name, price: offer.price, adults: _asked.adults, children: _asked.children));
+  void _open(StayOffer offer) => context.push('/trips/${widget.trip.id}/stays/${offer.id}');
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final api = context.session.api;
-    final shown = sortStays((_found ?? const []).where((offer) => (!_isFreeOnly || offer.freeUntil != null) && (!_hasBreakfastOnly || offer.hasBreakfast)), _sort);
+    final matches = (_found ?? const <StayOffer>[]).where((offer) => (!_isFreeOnly || offer.freeUntil != null) && (!_hasBreakfastOnly || offer.hasBreakfast));
+    final shown = sortStays(cheapestOfEach(matches), _sort);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
@@ -241,17 +252,10 @@ class _StaySearchState extends State<_StaySearch> with Sending {
         ]),
         const SizedBox(height: 16),
         if (shown.isEmpty) Heading(texts.noResults, style: context.type.titleLarge),
-        for (final offer in shown) Padding(padding: const EdgeInsets.only(bottom: 16), child: _StayCard(offer, onChoose: () => _choose(offer))),
+        for (final offer in shown) Padding(padding: const EdgeInsets.only(bottom: 16), child: _StayCard(offer, onChoose: () => _open(offer))),
       ]),
     ]);
   }
-}
-
-/// Our own address for a hotel's small picture, so no other site sees the customer. Null when it is not one we pass on.
-Uri? pictureAddress(Uri base, String? image) {
-  final found = Uri.tryParse(image ?? '');
-  return found != null && found.host == 'static.cupid.travel' 
-      ? base.resolve('/hotel-pictures${found.path.replaceFirst(RegExp(r'^/hotels/(?=[^/]+$)'), '/hotels/thumbnail/')}') : null;
 }
 
 class _StayCard extends StatelessWidget {
@@ -263,10 +267,8 @@ class _StayCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final board = offer.board.toLowerCase();
-    final address = pictureAddress(context.session.api.base, offer.image);
-    Widget placeholder() => const ColoredBox(color: Brand.skyLight, child: Center(child: Scene('hotel')));
-    final picture = address == null ? placeholder() : Image.network('$address', fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => placeholder());
+    final board = boardText(context, offer);
+    final picture = HotelPicture(offer.image);
     final facts = [if (offer.stars case final stars? when stars > 0) texts.stars(stars.floor()), if (offer.score case final score? when score > 0) texts.guestScore('$score')];
     final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Heading(asWritten(context, offer.name), style: context.type.titleLarge),
@@ -274,19 +276,11 @@ class _StayCard extends StatelessWidget {
       if (offer.address case final address?) Text(asWritten(context, address), style: context.font(16, color: Brand.muted)),
       const SizedBox(height: 10),
       Text(asWritten(context, offer.room), style: context.font(17, weight: 650)),
-      if (board != 'breakfast included') Text(board == 'room only' ? texts.roomOnly : ownDirection(context, offer.board)),
+      if (board != null) Text(board),
       const SizedBox(height: 10),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        if (offer.hasBreakfast) Tag.good(texts.breakfastIncluded, icon: Icons.free_breakfast_outlined),
-        if (!offer.isRefundable) Tag.caution(texts.nonRefundable, icon: Icons.money_off)
-        else if (offer.freeUntil case final until?)
-          Tag.good(texts.freeCancellationUntil(dateText(context, until.toLocal())), icon: Icons.event_available)
-        else Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
-      ]),
-      if (offer.payAtProperty > 0) const SizedBox(height: 8),
-      if (offer.payAtProperty > 0) Text(texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))), style: context.font(16, color: Brand.muted)),
+      StayTags(offer),
       const SizedBox(height: 14),
-      _PriceRow(offer.price, name: offer.name, onChoose: onChoose),
+      PriceRow(offer.price, name: offer.name, action: texts.seeRooms, onChoose: onChoose, isLowest: true),
     ]);
     return Panel(
       padding: EdgeInsets.zero,
@@ -302,23 +296,6 @@ class _StayCard extends StatelessWidget {
             ]),
     );
   }
-}
-
-class _PriceRow extends StatelessWidget {
-  const _PriceRow(this.price, {required this.name, required this.onChoose});
-
-  final Money price;
-  final String name;
-  final VoidCallback onChoose;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: double.infinity,
-        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 10, children: [
-          Text(moneyText(context, price), style: context.type.headlineSmall),
-          MergeSemantics(child: Semantics(label: name, child: SunButton(label: context.texts.choose, onPressed: onChoose))),
-        ]),
-      );
 }
 
 class _FlightSearch extends StatefulWidget {
@@ -505,7 +482,7 @@ class _FlightCard extends StatelessWidget {
               : Tag(changeText(context, fare.change), icon: Icons.edit_calendar_outlined, color: Brand.muted, fill: Brand.white),
         ]),
         const SizedBox(height: 14),
-        _PriceRow(offer.price, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
+        PriceRow(offer.price, action: texts.choose, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
       ]),
     );
   }

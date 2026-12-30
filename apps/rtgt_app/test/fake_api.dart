@@ -116,6 +116,21 @@ class FakeApi {
         'overview': ['By the water.'], 'notes': notes, 'facilities': [for (var i = 1; i <= facilities; i++) 'Facility $i'],
       };
 
+  /// What every hotel page shows. Without it, a page has the one room that was found.
+  Map<String, Object?>? hotelPage;
+  int _adults = 1;
+  int _children = 0;
+  static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
+    String name = 'Harbour Hotel', int adults = 1, int children = 0, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],
+  }) => {
+        'hotel': {...hotelDetails(), 'name': name, 'starRating': 4, 'guestRating': 8.6, 'reviewCount': 6812, 'photos': photos},
+        'checkIn': '2027-01-09', 'checkOut': '2027-01-12', 'adults': adults, 'children': children, 'rooms': rooms, 'reviews': reviews,
+      };
+  static Map<String, Object?> room(List<Map<String, Object?>> offers, {String name = 'Queen room', List<String> photos = const []}) => {
+        'name': name, 'description': ['Quiet, with a view of the harbour.'], 'photos': photos, 'beds': ['1 × Queen bed'], 'squareMetres': 28, 'sleeps': 2,
+        'facilities': [for (var i = 1; i <= 8; i++) 'Amenity $i'], 'offers': offers,
+      };
+
   late final http.Client client = MockClient((request) async {
     if (isOffline) throw http.ClientException('offline');
     final call = '${request.method} ${request.url.path.substring('/api/'.length)}';
@@ -209,7 +224,12 @@ class FakeApi {
       case ['GET v1', 'countries']:
         return (200, [{'code': 'AU', 'name': 'Australia'}, {'code': 'DE', 'name': 'Germany'}]);
       case ['POST v1', 'search', 'hotels']:
+        _adults = body['adults'] as int;
+        _children = (body['childAges'] as List).length;
         return (200, {'offers': stays});
+      case ['GET v1', 'search', 'hotels', final id]:
+        final offer = stays.where((stay) => stay['offerId'] == id).firstOrNull;
+        return offer == null ? refused(404, 'checkout_offer_not_found') : (200, hotelPage ?? hotelWith([room([offer])], name: offer['propertyName']! as String, adults: _adults, children: _children));
       case ['POST v1', 'search', 'flights']:
         return (200, {'offers': flights});
       case ['GET v1', 'checkouts']:

@@ -15,9 +15,11 @@ import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/fields.dart';
 import 'package:rtgt_app/flight_view.dart';
+import 'package:rtgt_app/hotel_view.dart';
 import 'package:rtgt_app/files.dart';
 import 'package:rtgt_app/language.dart';
 import 'package:rtgt_app/licences.dart';
+import 'package:rtgt_app/photos.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
@@ -300,6 +302,8 @@ void main() {
   test('shows small hotel pictures, from our own address only', () {
     final base = Uri.parse('https://app.example.com/');
     expect(pictureAddress(base, 'https://static.cupid.travel/hotels/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
+    expect(pictureAddress(base, 'https://static.cupid.travel/rooms-large-pictures/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
+    expect(pictureAddress(base, 'https://static.cupid.travel/rooms-large-pictures/12.jpg', isSmall: false), Uri.parse('https://app.example.com/hotel-pictures/rooms-large-pictures/12.jpg'));
     expect(pictureAddress(base, 'https://elsewhere.example/hotels/12.jpg'), isNull);
     expect(pictureAddress(base, null), isNull);
   });
@@ -324,10 +328,11 @@ void main() {
       await press(tester, 'Find a stay');
       await press(tester, 'Search');
       expect(api.sent['POST v1/search/hotels'], containsPair('checkIn', leaves));
-      expect(find.text('AUD 450.50'), findsNWidgets(2));
+      expect(find.text('From AUD 450.50'), findsNWidgets(2));
       await tick(tester, 'Free cancellation only');
       expect(find.text('Harbour Hotel'), findsNothing);
       expect(find.textContaining('Free cancellation until'), findsOneWidget);
+      await press(tester, 'See rooms');
       await press(tester, 'Choose');
 
       await press(tester, 'Continue');
@@ -360,6 +365,7 @@ void main() {
       final api = signedIn()..contact = {'givenName': 'Marlowe', 'familyName': 'Pemberton', 'phoneCountryCode': null, 'phoneNumber': null};
       await open(tester, api, at: '/trips/a/stays', size: desktop);
       await press(tester, 'Search');
+      await press(tester, 'See rooms');
       await press(tester, 'Choose');
       expect(find.text('Marlowe Pemberton'), findsOneWidget);
       expect(find.text('Given names'), findsNothing);
@@ -389,6 +395,7 @@ void main() {
       await press(tester, 'Search');
       await tester.tap(find.byTooltip('More: Adults'));
       await tester.pumpAndSettle();
+      await press(tester, 'See rooms');
       await press(tester, 'Choose');
       await tick(tester, 'Sam Taylor');
       await tick(tester, 'Alex Taylor');
@@ -427,6 +434,62 @@ void main() {
       await tick(tester, 'Free cancellation only');
       expect(order(), isEmpty);
       expect(find.text('Nothing found for those details'), findsOneWidget);
+    });
+
+    testWidgets('lists each hotel once, by its lowest price that fits the filters', (tester) async {
+      final api = signedIn()..stays = [
+        FakeApi.stay(id: 'a', price: 300, hasBreakfast: true), FakeApi.stay(id: 'b', price: 200, hasBreakfast: false), {...FakeApi.stay(id: 'c', price: 250), 'address': 'Another city'}];
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      expect(find.text('Harbour Hotel'), findsNWidgets(2));
+      expect(find.text('From AUD 200.00'), findsOneWidget);
+      expect(find.text('From AUD 300.00'), findsNothing);
+      await tick(tester, 'Breakfast included only');
+      expect(find.text('From AUD 300.00'), findsOneWidget);
+    });
+
+    testWidgets('shows a hotel\'s rooms, pictures and reviews, and books the rate that was picked', (tester) async {
+      const photo = 'https://static.cupid.travel/rooms-large-pictures';
+      final api = signedIn()..hotelPage = FakeApi.hotelWith(
+        [FakeApi.room([FakeApi.stay(id: 'cheap', hasBreakfast: false), FakeApi.stay(id: 'dear', price: 520, freeUntil: '2027-01-05T00:00:00Z')], photos: ['$photo/1.jpg', '$photo/2.jpg', '$photo/3.jpg']),
+          FakeApi.room([FakeApi.stay(id: 'suite', price: 900)], name: 'Suite')],
+        photos: [for (var i = 0; i < 6; i++) '$photo/$i.jpg'],
+        reviews: [{'name': 'Ana', 'date': '2026-12-26', 'score': 9, 'headline': null, 'liked': 'The view', 'disliked': 'The lift'}]);
+      await open(tester, api, at: '/trips/a/stays/o1', size: desktop);
+      expect(api.asked.last.queryParameters, {'locale': 'en-AU'});
+      for (final text in ['4 stars · Guest score 8.6 · 6812 reviews', '1 × Queen bed · 28 m² · Sleeps 2', 'Room only', 'AUD 520.00', 'Suite', '1 Quay Street, Hobart 7000, Australia', 'The view', 'The lift']) {
+        expect(find.text(text), findsWidgets, reason: text);
+      }
+      expect(find.text('Sat 26 Dec 2026'), findsNothing);
+      expect(find.text('Ana · Sat 26 Dec 2026 · Guest score 9'), findsOneWidget);
+
+      await tester.ensureVisible(find.bySemanticsLabel('3 photos'));
+      await tester.tap(find.bySemanticsLabel('3 photos'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next page'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Next page'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 / 3'), findsOneWidget);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      final dear = find.widgetWithText(PriceRow, 'AUD 520.00');
+      await tester.ensureVisible(dear);
+      await tester.tap(find.descendant(of: dear, matching: find.text('Choose')));
+      await tester.pumpAndSettle();
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await press(tester, 'Continue');
+      expect(api.sent['POST v1/checkouts']!['offerIds'], ['dear']);
+    });
+
+    testWidgets('says when a hotel has no rooms left', (tester) async {
+      await open(tester, signedIn()..hotelPage = FakeApi.hotelWith([]), at: '/trips/a/stays/o1');
+      expect(find.text('No rooms are left for these dates'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('Search'), findsOneWidget);
     });
 
     testWidgets('leaves the boxes and their suggestions alone while searching', (tester) async {
@@ -672,6 +735,7 @@ void main() {
       final api = signedIn();
       await open(tester, api, at: '/trips/a/stays', size: desktop);
       await press(tester, 'Search');
+      await press(tester, 'See rooms');
       await press(tester, 'Choose');
       await tick(tester, 'Sam Taylor');
       await type(tester, {'Mobile number': '400000000'});
@@ -691,6 +755,7 @@ void main() {
       final api = signedIn();
       await open(tester, api, at: '/trips/a/stays', size: desktop);
       await press(tester, 'Search');
+      await press(tester, 'See rooms');
       await press(tester, 'Choose');
       await tick(tester, 'Sam Taylor');
       await type(tester, {'Mobile number': '400000000'});
@@ -1132,9 +1197,9 @@ void main() {
             expect(tester.takeException(), isNull, reason: '$language flight checkout');
           }
           if (path == '/trips/a/stays') {
-            // On to the results, and from there to the checkout.
-            for (final step in ['results', 'checkout']) {
-              final button = find.byType(SunButton).at(step == 'results' ? 0 : 1);
+            // On to the results, a hotel and the checkout.
+            for (final (step, index) in [('results', 0), ('hotel', 1), ('checkout', 0)]) {
+              final button = find.byType(SunButton).at(index);
               await tester.ensureVisible(button);
               await tester.pumpAndSettle();
               await tester.tap(button);
@@ -1156,7 +1221,7 @@ void main() {
       await press(tester, 'بحث');
       expect(find.text('\u2066Queen room\u2069'), findsWidgets);
       expect(find.widgetWithText(Tag, 'يشمل الإفطار'), findsWidgets);
-      expect(find.text('AUD 450.50'), findsWidgets);
+      expect(find.text('من AUD 450.50'), findsWidgets);
       expect(find.text('\u20661 Quay Street\u2069'), findsWidgets);
     });
 
