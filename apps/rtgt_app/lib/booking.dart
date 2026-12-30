@@ -176,7 +176,7 @@ class FlightOffer {
 
 /// What the customer picked from the results, and who it was priced for.
 class Choice {
-  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight});
+  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false});
 
   final String offerId;
   final bool isFlight;
@@ -189,10 +189,18 @@ class Choice {
   /// Null for a stay.
   final FlightDetails? flight;
 
+  /// Part of a journey that books a stay, then a flight.
+  final bool isBoth;
+
   int get people => adults + children + infants;
 }
 
-enum BookingState { unfinished, unpaid, confirming, booked, checking, failed, cancelled, expired }
+enum BookingState {
+  unfinished, unpaid, confirming, booked, checking, failed, cancelled, expired;
+
+  /// The customer has it, or may still get it, so it must not be booked again.
+  bool get isStanding => const {unpaid, confirming, booked, checking}.contains(this);
+}
 
 class Refund {
   Refund.fromJson(Json json)

@@ -13,18 +13,19 @@ import '../widgets.dart';
 
 /// Finds a stay or a flight for one trip.
 class SearchPage extends StatelessWidget {
-  const SearchPage({super.key, required this.tripId, required this.isFlight});
+  const SearchPage({super.key, required this.tripId, required this.isFlight, this.isBoth = false});
 
   final String tripId;
   final bool isFlight;
+  final bool isBoth;
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      BackLink(texts.backToTrip, () => context.go('/trips/$tripId')), const SizedBox(height: 12),
+      BackLink(texts.backToTrip, () => context.go('/trips/$tripId')), const SizedBox(height: 12), if (isBoth) JourneyStep(isFlight: isFlight),
       Heading(isFlight ? texts.findFlight : texts.findStay, style: context.isWide ? context.type.displaySmall : null), const SizedBox(height: 24),
-      Loaded(load: () => context.session.api.trip(tripId), builder: (context, trip, _) => isFlight ? _FlightSearch(trip) : _StaySearch(trip)),
+      Loaded(load: () => context.session.api.trip(tripId), builder: (context, trip, _) => isFlight ? _FlightSearch(trip, isBoth: isBoth) : _StaySearch(trip, isBoth: isBoth)),
     ]);
   }
 }
@@ -163,9 +164,10 @@ enum DayPart {
 }
 
 class _StaySearch extends StatefulWidget {
-  const _StaySearch(this.trip);
+  const _StaySearch(this.trip, {required this.isBoth});
 
   final Trip trip;
+  final bool isBoth;
 
   @override
   State<_StaySearch> createState() => _StaySearchState();
@@ -193,7 +195,7 @@ class _StaySearchState extends State<_StaySearch> with Sending {
         if (mounted) setState(() { _found = found; _asked = asked; });
       });
 
-  void _open(StayOffer offer) => context.push('/trips/${widget.trip.id}/stays/${offer.id}');
+  void _open(StayOffer offer) => context.push('/trips/${widget.trip.id}/stays/${offer.id}${widget.isBoth ? '?$bothParameter' : ''}');
 
   @override
   Widget build(BuildContext context) {
@@ -299,9 +301,10 @@ class _StayCard extends StatelessWidget {
 }
 
 class _FlightSearch extends StatefulWidget {
-  const _FlightSearch(this.trip);
+  const _FlightSearch(this.trip, {required this.isBoth});
 
   final Trip trip;
+  final bool isBoth;
 
   @override
   State<_FlightSearch> createState() => _FlightSearchState();
@@ -349,7 +352,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
 
   void _choose(FlightOffer offer) => context.push('/trips/${widget.trip.id}/checkout', extra: Choice(
       offerId: offer.id, isFlight: true, title: '${offer.carrier}, ${offer.legs.first.first.origin} – ${offer.legs.first.last.destination}',
-      price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants, flight: offer.flight));
+      price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants, isBoth: widget.isBoth, flight: offer.flight));
 
   PickField<DateTime> _day(String label, DateTime? value, DateTime first, ValueChanged<DateTime> onPicked) => PickField<DateTime>(
         label: label, empty: context.texts.chooseDate, value: value, error: context.texts.errorDates, show: (day) => context.isWide ? dateText(context, day) : shortDate(context, day, withWeekday: true), onPicked: onPicked,

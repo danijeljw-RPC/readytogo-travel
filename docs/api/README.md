@@ -55,7 +55,7 @@ All checkout routes require an authenticated active customer. Ownership comes fr
 
 The checkout limit is 20 requests per minute per source.
 
-`payment-session` also needs the contact and passenger details and returns a `paymentUrl` for the hosted payment page. The API then verifies the payment and books by itself, so clients do not call `payment-return` or `book`. A checkout holds one stay or one flight.
+`payment-session` also needs the contact and passenger details and returns a `paymentUrl` for the hosted payment page. The API then verifies the payment and books by itself, so clients do not call `payment-return` or `book`. A checkout holds one stay or one flight, because each supplier takes its own payment. The app leads a customer who wants both through two checkouts, the stay first.
 
 Each component returns what was chosen as a `title` and labelled `lines` in the customer's language. Bookings made before migration `0010` have only `productDetail`, the sentence the customer accepted.
 
