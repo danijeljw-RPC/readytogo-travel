@@ -194,7 +194,15 @@ class AppFrame extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 1120, minHeight: 48),
               child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                const Flexible(child: BrandName()),
+                Flexible(
+                  child: Semantics(
+                    link: true,
+                    child: InkWell(
+                      onTap: () => context.go('/trips'), borderRadius: BorderRadius.circular(13),
+                      child: const Padding(padding: EdgeInsets.all(3), child: BrandName()),
+                    ),
+                  ),
+                ),
                 if (context.isWide)
                   Row(children: [
                     for (final (index, (path, label, _)) in places.indexed)

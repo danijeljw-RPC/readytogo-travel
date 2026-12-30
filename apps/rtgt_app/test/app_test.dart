@@ -22,6 +22,7 @@ import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
 import 'package:rtgt_app/screens/search.dart';
+import 'package:rtgt_app/screens/trips.dart';
 import 'package:rtgt_app/session.dart';
 import 'package:rtgt_app/theme.dart';
 import 'package:rtgt_app/widgets.dart';
@@ -89,6 +90,20 @@ void main() {
     await signIn(tester);
     expect(find.text('Hobart'), findsOneWidget);
     expect(find.text('Sat 9 Jan 2027'), findsOneWidget);
+  });
+
+  testWidgets('goes back to the trips from the name at the top', (tester) async {
+    for (final size in [phone, desktop]) {
+      for (final path in ['/help/new', '/account', '/trips/a']) {
+        final api = FakeApi(isSignedIn: true);
+        api.trips.add({'id': 'a', 'title': 'Hobart', 'primaryDestination': 'Tasmania', 'startDate': null, 'endDate': null, 'status': 'Planning'});
+        await open(tester, api, at: path, size: size);
+        await tester.tap(find.text('Ready To Go Travel'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TripsPage), findsOneWidget, reason: path);
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
   });
 
   testWidgets('says why signing in failed', (tester) async {

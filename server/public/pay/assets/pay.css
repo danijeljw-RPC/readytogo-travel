@@ -1,9 +1,12 @@
 @font-face { font-family: "Gabarito"; src: url("/pay/assets/gabarito-latin.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; background: var(--sky-light); color: var(--ink); font-family: var(--font); font-weight: var(--weight-text); font-size: 1.0625rem; line-height: 1.5; }
-header { display: flex; align-items: center; gap: .75rem; padding: 1rem clamp(1rem, 4vw, 2.5rem); background: var(--white); border-bottom: var(--line) solid var(--outline); font-weight: var(--weight-display); font-size: 1.25rem; }
-header img { width: 2.75rem; height: 2.75rem; padding: .35rem; background: var(--blue-deep); border: 2px solid var(--outline); border-radius: var(--radius-s); }
-main { width: min(100% - 2rem, 60rem); margin: clamp(1.25rem, 5vw, 3rem) auto; display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
+:root { --gutter: 1.125rem; }
+@media (min-width: 46rem) { :root { --gutter: 2rem; } }
+header { padding: .75rem max(var(--gutter), calc((100% - 70rem) / 2)); background: var(--white); border-bottom: var(--line) solid var(--outline); font-weight: var(--weight-display); font-size: 1.25rem; }
+header a, header span { display: inline-flex; align-items: center; gap: .75rem; min-height: 3rem; color: inherit; text-decoration: none; }
+header img { width: 2.625rem; height: 2.625rem; padding: .375rem; transform: rotate(-.1rad); background: var(--blue-deep); border: 2px solid var(--outline); border-radius: var(--radius-s); }
+main { width: min(100% - 2 * var(--gutter), 70rem); margin: clamp(1.25rem, 5vw, 3rem) auto; display: grid; gap: 1.5rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: start; }
 main.single { grid-template-columns: minmax(0, 36rem); justify-content: center; }
 section { background: var(--white); border: var(--line) solid var(--outline); border-radius: var(--radius-m); padding: clamp(1.25rem, 4vw, 2rem); }
 h1, h2 { margin: 0 0 .75rem; font-weight: var(--weight-display); line-height: 1.15; text-wrap: balance; }
