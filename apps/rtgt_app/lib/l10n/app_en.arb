@@ -317,6 +317,8 @@
   "requestOpen": "With our team",
   "requestAnswered": "We have replied",
   "requestClosed": "Closed",
+  "requestLocked": "Locked",
+  "errorRequestLocked": "This request is locked. Send a new one.",
   "you": "You",
   "ourTeam": "Ready To Go Travel",
   "errorChoose": "Choose one from the list",

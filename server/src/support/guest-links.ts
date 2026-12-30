@@ -10,7 +10,7 @@ const hash = (token: string) => sha256Hex(token).toUpperCase();
 
 export type AuditType =
   | "GuestLinkIssued" | "GuestLinkRotated" | "GuestLinkRevoked" | "GuestLinkAuthenticated" | "GuestLinkAuthenticationFailed"
-  | "AttachmentUploaded" | "AttachmentDownloaded" | "AttachmentDownloadDenied";
+  | "TicketLocked" | "AttachmentUploaded" | "AttachmentDownloaded" | "AttachmentDownloadDenied";
 
 export const audit = (db: Db, now: Date, ticketId: string | null, type: AuditType, detail: string, actor: string | null = null) => db.run(
   `insert into support.support_audit_events (id, ticket_id, event_type, detail, created_at, actor_subject) values ($1, $2, $3, $4, $5, $6)`,

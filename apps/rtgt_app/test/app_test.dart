@@ -870,6 +870,32 @@ void main() {
       expect(find.text('How did we do?'), findsNothing);
     });
 
+    testWidgets('can only be rated and put away once locked', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket(status: 'Closed', lockedAt: '2027-01-05T00:00:00Z'));
+      await open(tester, api, at: '/help');
+      await tester.tap(find.text('Locked'));
+      await tester.pumpAndSettle();
+      expect(find.text('Locked'), findsOneWidget);
+      expect(find.text('How did we do?'), findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      expect(find.text('Send'), findsNothing);
+      expect(find.text('Add files'), findsNothing);
+      await press(tester, 'Archive');
+      await press(tester, 'Restore');
+      await press(tester, 'New request');
+      expect(find.text('Send'), findsOneWidget);
+    });
+
+    testWidgets('keep what was typed when the request was locked meanwhile', (tester) async {
+      final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket(status: 'Closed'));
+      await open(tester, api, at: '/help/h1');
+      api.tickets.last['lockedAt'] = '2027-01-05T00:00:00Z';
+      await type(tester, {'Still need help?': 'One more thing'});
+      await press(tester, 'Send');
+      expect(find.text('This request is locked. Send a new one.'), findsOneWidget);
+      expect(find.text('One more thing'), findsOneWidget);
+    });
+
     testWidgets('take files with a message, and offer them back', (tester) async {
       final api = FakeApi(isSignedIn: true)..tickets.add(FakeApi.ticket());
       await open(tester, api, at: '/help/h1');

@@ -10,11 +10,13 @@ import { type JobServices, runJobs } from "./jobs.ts";
 import type { LimitName } from "./lib/api.ts";
 import { createPool, fromPool } from "./lib/db.ts";
 import { sweepRetention } from "./retention/sweep.ts";
+import { lockOldTickets } from "./support/tickets.ts";
 import type { AirportCache } from "./search/places.ts";
 import { connectSuppliers } from "./suppliers/index.ts";
 
 /** In wrangler.jsonc; the other schedule runs every minute. */
 const dailyCron = "17 15 * * *";
+const ticketLockCron = "0 */6 * * *";
 
 const airports: AirportCache = new Map();
 
@@ -89,7 +91,8 @@ export default {
     const pool = createPool(env.HYPERDRIVE.connectionString);
     try {
       const services = connect(env, pool);
-      if (controller.cron !== dailyCron) await runJobs(services);
+      if (controller.cron === ticketLockCron) await lockOldTickets(services);
+      else if (controller.cron !== dailyCron) await runJobs(services);
       else if (env.RETENTION_ENABLED === "true") await sweepRetention(services);
     } finally {
       await pool.end();

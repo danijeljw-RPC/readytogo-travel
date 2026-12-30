@@ -15,7 +15,7 @@
   "observability": { "enabled": true, "traces": { "enabled": true } },
   "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "775ffe0ef966419cb5b35a04233f01d4" }],
   "assets": { "directory": "./public" },
-  "triggers": { "crons": ["* * * * *", "17 15 * * *"] },
+  "triggers": { "crons": ["* * * * *", "0 */6 * * *", "17 15 * * *"] },
   "vars": {
     // Deleting old records starts once the retention schedule has its legal approval.
     "RETENTION_ENABLED": "false",

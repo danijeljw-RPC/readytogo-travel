@@ -198,6 +198,8 @@
   "requestOpen": "Al nostro team",
   "requestAnswered": "Abbiamo risposto",
   "requestClosed": "Chiusa",
+  "requestLocked": "Bloccata",
+  "errorRequestLocked": "Questa richiesta è bloccata. Inviane una nuova.",
   "you": "Tu",
   "ourTeam": "Ready To Go Travel",
   "errorChoose": "Scegli una voce dall'elenco",

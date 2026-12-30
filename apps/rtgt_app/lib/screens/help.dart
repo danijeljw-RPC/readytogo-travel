@@ -32,6 +32,7 @@ class _StatusTag extends StatelessWidget {
   Widget build(BuildContext context) {
     final texts = context.texts;
     return switch (request.status) {
+      'Closed' when request.isLocked => Tag(texts.requestLocked, icon: Icons.lock_outline, color: Brand.muted, fill: Brand.white),
       'Closed' => Tag(texts.requestClosed, icon: Icons.check, color: Brand.muted, fill: Brand.white),
       'WaitingOnCustomer' => Tag(texts.requestAnswered, icon: Icons.mark_chat_unread_outlined, color: Brand.ink, fill: Brand.sun),
       _ => Tag(texts.requestOpen, icon: Icons.schedule, color: Brand.blue, fill: Brand.skyPale),
@@ -382,6 +383,7 @@ class _ConversationState extends State<_Conversation> with Sending, _Attaching {
     final texts = context.texts;
     final id = _request.id;
     final isClosed = _request.status == 'Closed';
+    final isLocked = _request.isLocked;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 820),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -409,10 +411,12 @@ class _ConversationState extends State<_Conversation> with Sending, _Attaching {
         Form(
           key: form,
           child: Column(key: _end, crossAxisAlignment: CrossAxisAlignment.start, spacing: 14, children: [
-            _MessageField(controller: _message, validator: (text) => _messageId != null && files.isNotEmpty ? null : notBlank(text), label: isClosed ? texts.stillNeedHelp : null, lines: 3),
-            if (files.isNotEmpty) fileList, if (error != null) ErrorNote(error),
+            if (!isLocked) _MessageField(controller: _message, validator: (text) => _messageId != null && files.isNotEmpty ? null : notBlank(text), label: isClosed ? texts.stillNeedHelp : null, lines: 3),
+            if (files.isNotEmpty && !isLocked) fileList, if (error != null) ErrorNote(error),
             Wrap(spacing: 12, runSpacing: 12, children: [
-              SunButton(label: texts.send, onPressed: _send, isBusy: isBusy), addFilesButton,
+              if (isLocked)
+                SunButton(label: texts.newRequest, icon: Icons.add, onPressed: () => context.go('/help/new'))
+              else ...[SunButton(label: texts.send, onPressed: _send, isBusy: isBusy), addFilesButton],
               for (final (label, action) in [
                 if (!isClosed) (texts.closeRequest, 'close') else if (_request.isArchived) (texts.restore, 'restore') else (texts.archive, 'archive'),
               ])

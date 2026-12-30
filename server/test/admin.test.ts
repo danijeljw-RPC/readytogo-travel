@@ -266,6 +266,12 @@ describe("the staff site", () => {
     const closed = (await agent().get(path)).html;
     expect(closed).not.toContain("Too late");
     expect(closed).not.toContain('name="body"');
+
+    expect((await agent().get((await agent().post(`${path}/lock`)).location!)).html).toMatch(/Locked<\/span>[\s\S]*The ticket is locked\./);
+    expect((await agent().get(path)).html).not.toContain("Lock ticket");
+    const open = `/staff/support/${await ticket()}`;
+    expect((await agent().get(open)).html).not.toContain("Lock ticket");
+    expect((await agent().get((await agent().post(`${open}/lock`)).location!)).html).toContain("The ticket was opened again, so it was not locked.");
   });
 
   it("splits open and closed tickets, with the stars customers gave", async () => {

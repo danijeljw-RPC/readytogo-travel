@@ -17,7 +17,7 @@ import { linkParts } from "../support/links.ts";
 import { replaceGuestLink } from "../support/notifications.ts";
 import { describe } from "../search/facts.ts";
 import { checkMessage } from "../support/routes.ts";
-import { closeTicket, findTicket, listTickets, reply, ticketResponse } from "../support/tickets.ts";
+import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
 import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, pills, table, time, words } from "./layout.ts";
 
@@ -206,6 +206,8 @@ const ticketNotices: Record<string, Notice> = {
   replied: ["Your reply was added."],
   closed: ["The ticket is closed."],
   "already-closed": ["The ticket was closed before your reply was sent. Your reply was not added.", true],
+  locked: ["The ticket is locked."],
+  "not-locked": ["The ticket was opened again, so it was not locked.", true],
   "link-sent": ["A new link was sent to the customer. The old one no longer works."],
   "link-not-sent": ["The old link no longer works, but the new one could not be sent.", true],
   "link-revoked": ["The customer's link no longer works."],
@@ -223,7 +225,7 @@ async function showTicket(c: Ctx, draft = "", shown = ticketNotices[c.req.query(
   const ticket = await ticketResponse(c.get("services").db, id);
   const path = `/staff/support/${id}`;
   return page(c, "Support ticket", html`<p><a href="/staff/support">Support queue</a></p>
-<div class="title"><h1>${words(ticket.category)}</h1>${pills(ticket.status, ...(ticket.isUrgent ? ["Urgent"] : []))}</div>
+<div class="title"><h1>${words(ticket.category)}</h1>${pills(ticket.status, ...(ticket.lockedAt ? ["Locked"] : []), ...(ticket.isUrgent ? ["Urgent"] : []))}</div>
 ${shown ? notice(shown) : ""}
 ${facts([
     ["Name", ticket.contactName], ["Email", ticket.contactEmail],
@@ -236,7 +238,7 @@ ${await bookingOf(c, ticket.bookingReference, customerSubject)}
 <section class="thread"><h2>Messages</h2>
 ${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}</article>`)}
 </section>
-${ticket.status === "Closed" ? "" : html`<form class="panel" method="post" action="${path}/reply">
+${ticket.status === "Closed" ? ticket.lockedAt ? "" : html`<form method="post" action="${path}/lock"><button type="submit">Lock ticket</button></form>` : html`<form class="panel" method="post" action="${path}/reply">
 <label for="body">Reply</label><textarea id="body" name="body" rows="5" maxlength="4000" required>${draft}</textarea>
 <button class="primary" type="submit">Send reply</button>
 </form>
@@ -257,8 +259,8 @@ async function replyToTicket(c: Ctx) {
     if (!(error instanceof Problem)) throw error;
     return showTicket(c, body, [body ? "Shorten the reply to 4,000 characters." : "Write a reply first.", true], 400);
   }
-  const isAdded = await reply(db, now(), id, "Support", signedIn(c).subject, body);
-  return c.redirect(`/staff/support/${id}?done=${isAdded ? "replied" : "already-closed"}`, 303);
+  const refused = await reply(db, now(), id, "Support", signedIn(c).subject, body);
+  return c.redirect(`/staff/support/${id}?done=${refused ? "already-closed" : "replied"}`, 303);
 }
 
 const subjectNames: Record<Subject, string> = { supportTicket: "Support ticket ID", componentBooking: "Booking ID", customer: "Customer ID" };
@@ -377,6 +379,11 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
       const { id } = await staffTicket(c);
       await closeTicket(services.db, services.now(), id, signedIn(c).subject);
       return c.redirect(`/staff/support/${id}?done=closed`, 303);
+    })
+    .post("/support/:id/lock", async (c) => {
+      const { id } = await staffTicket(c);
+      const isLocked = await lockTicket(services.db, services.now(), id, signedIn(c).subject);
+      return c.redirect(`/staff/support/${id}?done=${isLocked ? "locked" : "not-locked"}`, 303);
     })
     .post("/support/:id/new-link", async (c) => {
       const ticket = await staffTicket(c);

@@ -4330,6 +4330,85 @@
         ]
       }
     },
+    "/api/v1/support/staff/tickets/{ticketId}/lock": {
+      "post": {
+        "tags": [
+          "SupportStaffEndpoints"
+        ],
+        "operationId": "LockStaffTicket",
+        "parameters": [
+          {
+            "name": "ticketId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/support/staff/tickets/{ticketId}/attachments/{attachmentId}/download": {
       "get": {
         "tags": [
@@ -7175,7 +7254,8 @@
           "messages",
           "attachments",
           "rating",
-          "archivedAt"
+          "archivedAt",
+          "lockedAt"
         ],
         "type": "object",
         "properties": {
@@ -7245,6 +7325,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "lockedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false
@@ -7258,6 +7345,7 @@
           "updatedAt",
           "rating",
           "archivedAt",
+          "lockedAt",
           "latestMessage"
         ],
         "type": "object",
@@ -7297,6 +7385,13 @@
           "latestMessage": {
             "type": "string",
             "description": "The start of the newest message, on one line."
+          },
+          "lockedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false

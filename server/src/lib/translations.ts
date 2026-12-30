@@ -236,14 +236,14 @@ export const translations: Record<string, string[]> = {
     "La tua richiesta è chiusa",
     "Deine Anfrage ist geschlossen",
   ],
-  "Sign in to Ready To Go Travel if you still need help. Sending a message opens your request again.": [
-    "如仍需帮助，请登录 Ready To Go Travel。发送留言即可重新打开您的请求。",
-    "سجّل الدخول إلى Ready To Go Travel إذا كنت لا تزال بحاجة إلى مساعدة. إرسال رسالة يعيد فتح طلبك.",
-    "Đăng nhập Ready To Go Travel nếu bạn vẫn cần trợ giúp. Gửi tin nhắn sẽ mở lại yêu cầu.",
-    "Inicia sesión en Ready To Go Travel si aún necesitas ayuda. Al enviar un mensaje, tu solicitud se vuelve a abrir.",
-    "Entre na Ready To Go Travel se ainda precisar de ajuda. Enviar uma mensagem reabre sua solicitação.",
-    "Accedi a Ready To Go Travel se hai ancora bisogno di aiuto. Inviando un messaggio la richiesta si riapre.",
-    "Melde dich bei Ready To Go Travel an, wenn du noch Hilfe brauchst. Mit einer Nachricht wird deine Anfrage wieder geöffnet.",
+  "Sign in to Ready To Go Travel if you still need help. You can reply until your request is locked, usually 48 hours after it was closed. After that, send us a new one.": [
+    "如仍需帮助，请登录 Ready To Go Travel。请求锁定前您都可以回复，通常为关闭后 48 小时。之后请提交新的请求。",
+    "سجّل الدخول إلى Ready To Go Travel إذا كنت لا تزال بحاجة إلى مساعدة. يمكنك الرد إلى أن يُقفل طلبك، وعادةً يكون ذلك بعد 48 ساعة من إغلاقه. بعد ذلك، أرسل إلينا طلبًا جديدًا.",
+    "Đăng nhập Ready To Go Travel nếu bạn vẫn cần trợ giúp. Bạn có thể trả lời cho đến khi yêu cầu bị khóa, thường là 48 giờ sau khi đóng. Sau đó, hãy gửi yêu cầu mới.",
+    "Inicia sesión en Ready To Go Travel si aún necesitas ayuda. Puedes responder hasta que tu solicitud se bloquee, normalmente 48 horas después de cerrarse. Después, envíanos una nueva.",
+    "Entre na Ready To Go Travel se ainda precisar de ajuda. Você pode responder até que sua solicitação seja bloqueada, normalmente 48 horas após o encerramento. Depois disso, envie uma nova.",
+    "Accedi a Ready To Go Travel se hai ancora bisogno di aiuto. Puoi rispondere finché la richiesta non viene bloccata, di solito 48 ore dopo la chiusura. Dopo, inviane una nuova.",
+    "Melde dich bei Ready To Go Travel an, wenn du noch Hilfe brauchst. Du kannst antworten, bis deine Anfrage gesperrt wird, meist 48 Stunden nach dem Schließen. Danach sende uns bitte eine neue.",
   ],
   "Reply to this email if you need help.": [
     "如需帮助，请回复此邮件。",

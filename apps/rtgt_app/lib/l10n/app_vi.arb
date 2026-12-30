@@ -198,6 +198,8 @@
   "requestOpen": "Đang xử lý",
   "requestAnswered": "Đã trả lời",
   "requestClosed": "Đã đóng",
+  "requestLocked": "Đã khóa",
+  "errorRequestLocked": "Yêu cầu này đã bị khóa. Hãy gửi yêu cầu mới.",
   "you": "Bạn",
   "ourTeam": "Ready To Go Travel",
   "errorChoose": "Hãy chọn một mục trong danh sách",

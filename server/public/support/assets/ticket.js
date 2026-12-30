@@ -7,7 +7,7 @@
   const names = { Guest: "You", Customer: "You", Support: "Ready To Go Travel", System: "Update" };
   const statuses = {
     New: "We will email you when we reply.", WaitingOnSupport: "We will email you when we reply.",
-    WaitingOnCustomer: "We are waiting for your answer.", Closed: "This request is closed. Send a message to open it again.",
+    WaitingOnCustomer: "We are waiting for your answer.", Closed: "This request is closed.",
   };
   const time = new Intl.DateTimeFormat("en-AU", { dateStyle: "medium", timeStyle: "short" });
 
@@ -42,7 +42,8 @@
     return element;
   };
   const show = (ticket) => {
-    $("status").textContent = statuses[ticket.status];
+    $("status").textContent = ticket.lockedAt ? "This request is locked." : statuses[ticket.status];
+    $("reply").hidden = !!ticket.lockedAt;
     $("messages").replaceChildren(...ticket.messages.map((message) => {
       const article = document.createElement("article");
       article.className = message.authorType.toLowerCase();
@@ -75,6 +76,7 @@
     try {
       const response = await call("/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ body }) });
       if (response.status === 401) return linkFailed();
+      if (response.status === 409) return tell("This request is locked. Your message was not sent.", "error");
       if (!response.ok) throw new Error(String(response.status));
       show(await response.json());
       $("body").value = "";

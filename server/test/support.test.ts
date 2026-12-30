@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SendResult } from "../src/lib/queue.ts";
 import { deliverSupportMessages, type SupportMessage } from "../src/support/notifications.ts";
-import { closeTicket, reply } from "../src/support/tickets.ts";
+import { closeTicket, lockOldTickets, reply } from "../src/support/tickets.ts";
 import { MemoryFiles, samples } from "./files.ts";
 import { testClient, useDatabase } from "./harness.ts";
 
@@ -57,7 +57,7 @@ describe("support", () => {
       expect(ticket).toEqual({
         id: expect.any(String), contactName: "Gale Guest", contactEmail: "gale@example.com", category: "General", isUrgent: false,
         bookingReference: null, status: "WaitingOnSupport", createdAt: now.toISOString(), updatedAt: now.toISOString(), closedAt: null, attachments: [],
-        rating: null, archivedAt: null,
+        rating: null, archivedAt: null, lockedAt: null,
         messages: [{ id: expect.any(String), sequenceNumber: 1, authorType: "Guest", body: guestTicket.message, createdAt: now.toISOString() }],
       });
     });
@@ -83,7 +83,7 @@ describe("support", () => {
       const owner = client().as("customer-1");
       const { id } = await create(owner);
       expect((await owner.send("GET", "/support/tickets")).body).toEqual([
-        { id, category: "General", isUrgent: false, status: "WaitingOnSupport", updatedAt: now.toISOString(), latestMessage: guestTicket.message, rating: null, archivedAt: null }]);
+        { id, category: "General", isUrgent: false, status: "WaitingOnSupport", updatedAt: now.toISOString(), latestMessage: guestTicket.message, rating: null, archivedAt: null, lockedAt: null }]);
       expect((await client().send("GET", "/support/tickets")).status).toBe(401);
       const other = client().as("customer-2");
       expect((await other.send("GET", "/support/tickets")).body).toEqual([]);
@@ -167,6 +167,64 @@ describe("support", () => {
       }
     });
 
+    it("locks a request once it has been closed for more than 48 hours", async () => {
+      const owner = client().as("customer-1");
+      const [{ id }, { id: open }] = [await create(owner), await create(owner)];
+      const path = `/support/tickets/${id}`;
+      const closed = now;
+      await owner.send("POST", `${path}/close`);
+      now = new Date(closed.getTime() + 48 * 60 * 60_000);
+      await lockOldTickets(services());
+      expect((await owner.send("GET", path)).body.lockedAt).toBeNull();
+      now = new Date(now.getTime() + 1);
+      const { updatedAt } = (await owner.send("GET", path)).body;
+      await lockOldTickets(services());
+      expect((await owner.send("GET", path)).body).toMatchObject({ status: "Closed", lockedAt: now.toISOString(), updatedAt });
+      expect((await owner.send("GET", `/support/tickets/${open}`)).body.lockedAt).toBeNull();
+      expect((await owner.send("GET", "/support/tickets")).body.find((ticket: any) => ticket.id === id).lockedAt).toBe(now.toISOString());
+      expect(await audits("TicketLocked")).toEqual([{ ticket_id: id, actor_subject: null, detail: "Ticket locked 48 hours after it was closed." }]);
+
+      const refused = await owner.send("POST", `${path}/messages`, { body: "Still broken" });
+      expect([refused.status, refused.body.code]).toEqual([409, "ticket_locked"]);
+      expect((await owner.send("GET", path)).body).toMatchObject({ status: "Closed", messages: [{ sequenceNumber: 1 }, { sequenceNumber: 2 }] });
+      // How it went can still be said, and it can still be put away.
+      expect((await owner.send("PUT", `${path}/rating`, { stars: 4 })).body.rating).toBe(4);
+      expect((await owner.send("POST", `${path}/archive`)).body.archivedAt).toBe(now.toISOString());
+      expect((await owner.send("POST", `${path}/restore`)).body).toMatchObject({ archivedAt: null, lockedAt: now.toISOString() });
+
+      const lockedAt = now.toISOString();
+      now = new Date(now.getTime() + 6 * 60 * 60_000);
+      await lockOldTickets(services());
+      expect((await owner.send("GET", path)).body.lockedAt).toBe(lockedAt);
+      expect(await audits("TicketLocked")).toHaveLength(1);
+    });
+
+    it("counts the 48 hours from the last time it was closed", async () => {
+      const owner = client().as("customer-1");
+      const { id } = await create(owner);
+      await owner.send("POST", `/support/tickets/${id}/close`);
+      now = new Date(now.getTime() + 47 * 60 * 60_000);
+      await owner.send("POST", `/support/tickets/${id}/messages`, { body: "Still broken" });
+      await owner.send("POST", `/support/tickets/${id}/close`);
+      now = new Date(now.getTime() + 47 * 60 * 60_000);
+      await lockOldTickets(services());
+      expect((await owner.send("GET", `/support/tickets/${id}`)).body.lockedAt).toBeNull();
+    });
+
+    it("lets staff lock a closed request at once, but not an open one", async () => {
+      const owner = client().as("customer-1");
+      const { id } = await create(owner);
+      const path = `/support/staff/tickets/${id}`;
+      const early = await staff().send("POST", `${path}/lock`);
+      expect([early.status, early.body.code]).toEqual([409, "ticket_open"]);
+      await staff().send("POST", `${path}/close`);
+      for (const _ of [1, 2]) expect((await staff().send("POST", `${path}/lock`)).status).toBe(204);
+      expect((await staff().send("GET", path)).body.lockedAt).toBe(now.toISOString());
+      expect(await audits("TicketLocked")).toEqual([{ ticket_id: id, actor_subject: "agent-1", detail: "Ticket locked by support." }]);
+      expect((await owner.send("POST", `/support/tickets/${id}/messages`, { body: "Hello?" })).body.code).toBe("ticket_locked");
+      expect((await owner.send("POST", `${path}/lock`)).status).toBe(403);
+    });
+
     it("keeps every message when many people write at once", async () => {
       const { id } = await create();
       await Promise.all([
@@ -182,7 +240,7 @@ describe("support", () => {
 
     it("only lets support agents use staff routes", async () => {
       const { id } = await create();
-      for (const [method, path] of [["GET", ""], ["GET", `/${id}`], ["POST", `/${id}/close`], ["POST", `/${id}/guest-link/rotate`], ["POST", `/${id}/guest-link/revoke`]] as const) {
+      for (const [method, path] of [["GET", ""], ["GET", `/${id}`], ["POST", `/${id}/close`], ["POST", `/${id}/lock`], ["POST", `/${id}/guest-link/rotate`], ["POST", `/${id}/guest-link/revoke`]] as const) {
         expect((await client().as("customer-1").send(method, `/support/staff/tickets${path}`)).status).toBe(403);
         expect((await client().send(method, `/support/staff/tickets${path}`)).status).toBe(401);
       }
@@ -282,6 +340,16 @@ describe("support", () => {
       expect((await upload(ticket, "a.pdf", samples["pdf"]!)).status).toBe(404);
     });
 
+    it("takes no file on a locked request, but still gives back what was sent", async () => {
+      const ticket = await create(owner());
+      const { body: sent } = await upload(ticket, "a.pdf", samples.pdf!);
+      await agent().send("POST", `/support/staff/tickets/${ticket.id}/close`);
+      await agent().send("POST", `/support/staff/tickets/${ticket.id}/lock`);
+      const late = await upload(ticket, "b.pdf", samples.pdf!);
+      expect([late.status, late.body.code]).toEqual([409, "ticket_locked"]);
+      expect((await owner().send("GET", `/support/tickets/${ticket.id}/attachments/${sent.id}/download`)).status).toBe(200);
+    });
+
     it("lists no file that was not stored", async () => {
       const ticket = await create(owner());
       files.isBroken = true;
@@ -319,6 +387,11 @@ describe("support", () => {
       await staff().send("POST", `/support/staff/tickets/${ticket.id}/close`);
       const reply = await client().send("POST", "/support/guest/ticket/messages", { body: "Hello?" }, withLink(token));
       expect(reply.body).toMatchObject({ status: "WaitingOnSupport", closedAt: null });
+
+      for (const action of ["close", "lock"]) await staff().send("POST", `/support/staff/tickets/${ticket.id}/${action}`);
+      const late = await client().send("POST", "/support/guest/ticket/messages", { body: "Hello again?" }, withLink(token));
+      expect([late.status, late.body.code]).toEqual([409, "ticket_locked"]);
+      expect((await openLink(token)).body.lockedAt).toBe(now.toISOString());
     });
 
     it.each([[{}], [{ authorization: "" }], [{ authorization: "Basic c2VjcmV0" }], [{ authorization: "Bearer " }], [{ authorization: "Bearer %%%" }]])(

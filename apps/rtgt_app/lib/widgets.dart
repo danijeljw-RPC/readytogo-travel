@@ -44,6 +44,7 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'trip_not_found' => texts.tripNotFound,
       'checkout_not_found' => texts.bookingNotFound,
       'ticket_not_found' => texts.requestNotFound,
+      'ticket_locked' => texts.errorRequestLocked,
       'search_supplier_unavailable' || 'search_capability_unavailable' || 'search_rejected_by_supplier' => texts.errorSearch,
       'checkout_offer_not_found' || 'checkout_offer_expired' || 'checkout_offer_unavailable' || 'booking_capability_unavailable' ||
       'checkout_cannot_be_repriced' || 'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' => texts.errorOfferGone,

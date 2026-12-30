@@ -7,7 +7,7 @@ import { Problem, requestFailed } from "../lib/problem.ts";
 import { addAttachment, downloadAttachment, maximumFile } from "./attachments.ts";
 import { openGuestLink, revokeGuestLink } from "./guest-links.ts";
 import { replaceGuestLink } from "./notifications.ts";
-import { archiveTicket, categories, closeTicket, createTicket, findTicket, listTickets, rateTicket, reply, ticketResponse } from "./tickets.ts";
+import { archiveTicket, categories, closeTicket, createTicket, findTicket, listTickets, lockTicket, rateTicket, reply, ticketResponse } from "./tickets.ts";
 
 const ticketBody = z.strictObject({
   contactName: z.string().nullish(), contactEmail: z.string().nullish(), category: z.string(), bookingReference: z.string().nullish(), message: z.string(),
@@ -50,7 +50,7 @@ const download = async (c: Ctx, { id }: { id: string }) => {
   if (!file) throw problem(404, "attachment_not_available");
   return file;
 };
-const refusals = { attachment_type_unsupported: 422, attachment_limit_reached: 409, message_not_found: 404 } as const;
+const refusals = { attachment_type_unsupported: 422, attachment_limit_reached: 409, message_not_found: 404, ticket_locked: 409 } as const;
 const upload = async (c: Ctx) => {
   const { id } = await customerTicket(c);
   const messageId = pathId(c, "messageId");
@@ -72,16 +72,20 @@ const whenClosed = async (c: Ctx, id: string, isDone: boolean) => {
   return c.json(await ticketResponse(c.get("services").db, id));
 };
 
+const addReply = async (c: Ctx, id: string, author: "Customer" | "Guest" | "Support", subject: string | null, body: string) => {
+  const { db, now } = c.get("services");
+  const refused = await reply(db, now(), id, author, subject, body);
+  if (refused) throw problem(409, refused);
+  return c.json(await ticketResponse(db, id));
+};
+
 const customer = new Hono<AppEnv>()
   .use(requireUser, limited("SUPPORT"))
   .get("/", async (c) => c.json(await listTickets(c.get("services").db, signedIn(c).subject)))
   .get("/:ticketId", async (c) => c.json(await ticketResponse(c.get("services").db, (await customerTicket(c)).id)))
   .post("/:ticketId/messages", async (c) => {
     const body = await readMessage(c);
-    const { id } = await customerTicket(c);
-    const { db, now } = c.get("services");
-    await reply(db, now(), id, "Customer", signedIn(c).subject, body);
-    return c.json(await ticketResponse(db, id));
+    return addReply(c, (await customerTicket(c)).id, "Customer", signedIn(c).subject, body);
   })
   .post("/:ticketId/close", async (c) => {
     const { id } = await customerTicket(c);
@@ -112,10 +116,7 @@ const guest = new Hono<AppEnv>()
   .get("/ticket", async (c) => c.json(await ticketResponse(c.get("services").db, await guestTicketId(c))))
   .post("/ticket/messages", async (c) => {
     const body = await readMessage(c);
-    const id = await guestTicketId(c);
-    const { db, now } = c.get("services");
-    await reply(db, now(), id, "Guest", null, body);
-    return c.json(await ticketResponse(db, id));
+    return addReply(c, await guestTicketId(c), "Guest", null, body);
   });
 
 const staff = new Hono<AppEnv>()
@@ -124,15 +125,18 @@ const staff = new Hono<AppEnv>()
   .get("/:ticketId", async (c) => c.json(await ticketResponse(c.get("services").db, (await staffTicket(c)).id)))
   .post("/:ticketId/messages", async (c) => {
     const body = await readMessage(c);
-    const { id } = await staffTicket(c);
-    const { db, now } = c.get("services");
-    if (!(await reply(db, now(), id, "Support", signedIn(c).subject, body))) throw problem(409, "ticket_closed");
-    return c.json(await ticketResponse(db, id));
+    return addReply(c, (await staffTicket(c)).id, "Support", signedIn(c).subject, body);
   })
   .post("/:ticketId/close", async (c) => {
     const { id } = await staffTicket(c);
     const { db, now } = c.get("services");
     await closeTicket(db, now(), id, signedIn(c).subject);
+    return c.body(null, 204);
+  })
+  .post("/:ticketId/lock", async (c) => {
+    const { id } = await staffTicket(c);
+    const { db, now } = c.get("services");
+    if (!(await lockTicket(db, now(), id, signedIn(c).subject))) throw problem(409, "ticket_open");
     return c.body(null, 204);
   })
   .get("/:ticketId/attachments/:attachmentId/download", async (c) => download(c, await staffTicket(c)))
