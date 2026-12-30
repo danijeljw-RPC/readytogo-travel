@@ -50,11 +50,56 @@ class AirlineLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final logo = airlineLogos[code];
-    return Container(
-      width: 52, height: 52, padding: const EdgeInsets.all(6),
-      decoration: BoxDecoration(
-        color: logo == null ? Brand.skyLight : Brand.white, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
-      child: logo == null ? const Icon(Icons.flight_takeoff, size: 26, color: Brand.ink) : SvgPicture.asset('assets/airlines/$logo.svg', excludeFromSemantics: true),
+    return logo == null
+        ? const PictureBox.icon(Icons.flight_takeoff)
+        : PictureBox(color: Brand.white, child: SvgPicture.asset('assets/airlines/$logo.svg', excludeFromSemantics: true));
+  }
+}
+
+/// The square at the start of a card, the same size whatever is in it.
+class PictureBox extends StatelessWidget {
+  const PictureBox({super.key, required this.color, required Widget this.child}) : icon = null;
+  const PictureBox.icon(IconData this.icon, {super.key}) : color = Brand.skyLight, child = null;
+
+  final Color color;
+  final Widget? child;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 52, height: 52, padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(color: color, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
+        child: child ?? Icon(icon, size: 26, color: Brand.ink),
+      );
+}
+
+/// When a leg leaves and lands, such as "20:00" and "07:15 +1" for the next day.
+(String, String) timesOf(BuildContext context, List<Segment> leg) {
+  final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
+  final (leaves, lands) = (leg.first.departure, leg.last.arrival);
+  final days = (DateUtils.dateOnly(lands).difference(DateUtils.dateOnly(leaves)).inHours / 24).round();
+  return (clock.format(leaves), '${clock.format(lands)}${switch (days) { 0 => '', > 0 => ' +$days', _ => ' $days' }}');
+}
+
+/// One way in two lines: where and which day, then the times and stops.
+class ShortWay extends StatelessWidget {
+  const ShortWay(this.flights, {super.key});
+
+  final List<Segment> flights;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final (leaves, lands) = timesOf(context, flights);
+    // Codes and times read from left to right in every language.
+    return MergeSemantics(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 10, children: [
+          Text(asWritten(context, '${flights.first.origin} – ${flights.last.destination}'), style: context.font(17, weight: 700)),
+          Text(shortDate(context, flights.first.departure, withWeekday: true), style: context.font(17)),
+        ]),
+        Text('${asWritten(context, '$leaves – $lands')} · ${flights.length == 1 ? texts.direct : texts.stops(flights.length - 1)}', style: context.font(16, color: Brand.muted)),
+      ]),
     );
   }
 }
