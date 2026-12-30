@@ -4,12 +4,31 @@
 
 ## Status
 
-On 2026-12-28 the flight adapter ran against Duffel's test API through the local stack: search, order, and cancellation with a refund, for one adult on a one-way flight with Duffel's test airline (ZZ). Return trips, children, infants and real airlines have not been tried.
+On 2026-12-28 the flight adapter ran against Duffel's test API through the local stack: search, order, and cancellation with a refund, for one adult on a one-way flight with Duffel's test airline (ZZ).
 
 That run showed two rules that the adapter now follows:
 
 - Duffel accepts only `m` or `f` for gender. A traveller with X is told so before payment (`passenger_gender_unsupported`), not after.
 - Duffel requires a title. If none was given, the adapter sends `mr` or `ms` to match the gender.
+
+On 2026-12-31 more journeys ran against the test API, through the adapter's own code:
+
+| Journey | Result |
+| --- | --- |
+| Return trip; connecting flight | Booked, read back and cancelled. |
+| Two adults; a 14-year-old sold as an adult | Booked and read back. |
+| Child born in 2019, although the search sends no age | Booked and read back. |
+| Two adults, a child and two infants, return | Booked. Each infant was linked to an adult. |
+| American Airlines, British Airways and Iberia sandboxes | Booked and read back; American and Iberia were also cancelled. Iberia included a child and an infant. |
+| Price change between search and payment | The final price check returned the new price, and the order was made at that price. In checkout, the customer has to accept it first. |
+| Offer no longer available | Stopped at the final price check (`offer_no_longer_available`). |
+| Balance too low | Ends as not booked (`supplier_declined_booking`). |
+| Airline error while ordering (HTTP 502) | Ends as outcome unknown, because the airline may have booked it. |
+| Search times out; no flights | Reported as unavailable; an empty list. |
+| Refund as airline credit | Was offered as a refund of money. Such a cancellation now goes to staff. |
+| Second order from one search | Refused, and left as outcome unknown. See [issue #107](https://github.com/danijeljw-RPC/readytogo-travel/issues/107). |
+
+These runs did not go through the app or our database. The late-answer routes (HTTP 200 and 202) are for card payments only, so they were not triggered.
 
 It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied. `SELL_DUFFEL_FLIGHTS` in `server/wrangler.jsonc` turns its flights on in search. While it is `false`, bookings already made with Duffel can still be checked and cancelled.
 
