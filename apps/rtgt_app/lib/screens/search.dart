@@ -88,14 +88,18 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   StaySort _sort = StaySort.price;
   List<StayOffer>? _found;
 
+  /// Who the results are for, whatever has been changed in the form since.
+  ({int adults, int children}) _asked = (adults: 1, children: 0);
+
   Future<void> _search() => send(() async {
+        final asked = (adults: _adults, children: _ages.length);
         final found = await context.session.api.searchStays(
-          destination: _destination.trim(), placeId: _place?.id, from: _dates!.start, to: _dates!.end, adults: _adults, childAges: _ages, rooms: _rooms);
-        if (mounted) setState(() => _found = found);
+          destination: _destination.trim(), placeId: _place?.id, from: _dates!.start, to: _dates!.end, adults: _adults, childAges: [..._ages], rooms: _rooms);
+        if (mounted) setState(() { _found = found; _asked = asked; });
       });
 
   void _choose(StayOffer offer) => context.push('/trips/${widget.trip.id}/checkout',
-      extra: Choice(offerId: offer.id, isFlight: false, title: offer.name, price: offer.price, adults: _adults, children: _ages.length));
+      extra: Choice(offerId: offer.id, isFlight: false, title: offer.name, price: offer.price, adults: _asked.adults, children: _asked.children));
 
   @override
   Widget build(BuildContext context) {

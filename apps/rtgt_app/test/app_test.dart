@@ -320,6 +320,20 @@ void main() {
           {'givenName': 'Alex', 'familyName': 'Pemberton', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'});
     });
 
+    testWidgets('books a stay for the people it was priced for, not the ones in the form since', (tester) async {
+      final api = signedIn()..travellers.add({...sam, 'id': 't2', 'givenName': 'Alex'});
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await tester.tap(find.byTooltip('More: Adults'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await tick(tester, 'Alex Taylor');
+      await type(tester, {'Mobile number': '0400 000 000'});
+      await press(tester, 'Continue');
+      expect(api.calls, isNot(contains('POST v1/checkouts')));
+    });
+
     testWidgets('sorts and filters stays, and marks what matters', (tester) async {
       final api = signedIn()..stays = [
         FakeApi.stay(id: 'a', name: 'Middle', price: 300, stars: 3, score: 9.4),
