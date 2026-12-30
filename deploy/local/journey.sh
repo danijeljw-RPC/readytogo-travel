@@ -65,7 +65,7 @@ fi
 # Prices can change between search and checkout, so try a few offers before giving up.
 details="$(jq -n --argjson p "$passengers" '{contact:{givenName:"Marlowe",familyName:"Pemberton",email:"traveller@example.com",phoneCountryCode:"61",phoneNumber:"491570156"},passengers:$p}')"
 url=""
-for offer in $(jq -r --arg refundable "${REFUNDABLE:-}" --arg carrier "${CARRIER:-}" '[.offers[] | select($refundable == "" or .refundable == true)
+for offer in $(jq -r --arg refundable "${REFUNDABLE:-}" --arg carrier "${CARRIER:-}" '[.offers[] | select($refundable == "" or .refundable == true or .fare.refund.allowed == true)
   | select($carrier == "" or .segments[0].marketingCarrier == $carrier)][:4][].offerId' <<< "$results"); do
   checkout="$(call POST /checkouts "$(jq -n --arg trip "$trip" --arg o "$offer" --arg t "$traveller" \
     '{tripId:$trip,offerIds:[$o],travellerAssignments:[{travellerId:$t}]}')")" || continue
