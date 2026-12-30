@@ -530,5 +530,42 @@
         "type": "int"
       }
     }
-  }
+  },
+  "seeRooms": "See rooms",
+  "priceFrom": "From {price}",
+  "@priceFrom": {
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "noRooms": "No rooms are left for these dates",
+  "sleeps": "{count, plural, one{Sleeps 1} other{Sleeps {count}}}",
+  "@sleeps": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "reviewCount": "{count, plural, one{1 review} other{{count} reviews}}",
+  "@reviewCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guestReviews": "Guest reviews",
+  "photoCount": "{count, plural, one{1 photo} other{{count} photos}}",
+  "@photoCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "liked": "Liked",
+  "disliked": "Disliked"
 }

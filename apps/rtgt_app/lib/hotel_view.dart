@@ -48,7 +48,7 @@ class TickedLine extends StatelessWidget {
 
 /// A heading and the start of a list, with the rest behind a button.
 class Folded extends StatefulWidget {
-  const Folded(this.title, this.children, {super.key, this.shown = 4, this.columnWidth});
+  const Folded(this.title, this.children, {super.key, this.shown = 4, this.columnWidth, this.style});
 
   final String title;
   final List<Widget> children;
@@ -56,6 +56,7 @@ class Folded extends StatefulWidget {
 
   /// The least a column takes, for short lines that fit side by side.
   final double? columnWidth;
+  final TextStyle? style;
 
   @override
   State<Folded> createState() => _FoldedState();
@@ -66,10 +67,10 @@ class _FoldedState extends State<Folded> {
 
   @override
   Widget build(BuildContext context) {
-    final Folded(:title, :children, :shown, :columnWidth) = widget;
+    final Folded(:title, :children, :shown, :columnWidth, :style) = widget;
     final visible = [...children.take(_isOpen ? children.length : shown)];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-      Heading(title, style: context.type.titleMedium),
+      Heading(title, style: style ?? context.type.titleMedium),
       if (columnWidth == null) ...visible else FactGrid(visible, minimumWidth: columnWidth, gap: 8),
       if (visible.length < children.length)
         TextButton(
@@ -77,5 +78,65 @@ class _FoldedState extends State<Folded> {
           child: Text(context.texts.showAll(children.length)),
         ),
     ]);
+  }
+}
+
+/// Without a needless ".0".
+String scoreText(double score) => score == score.roundToDouble() ? '${score.round()}' : '$score';
+
+/// The meals that come with a stay. Null when a tag says so already.
+String? boardText(BuildContext context, StayOffer offer) => switch (offer.board.toLowerCase()) {
+      'breakfast included' => null, 'room only' => context.texts.roomOnly, _ => ownDirection(context, offer.board),
+    };
+
+/// What matters about a stay's conditions, and what is paid on arrival.
+class StayTags extends StatelessWidget {
+  const StayTags(this.offer, {super.key, this.withTime = false});
+
+  final StayOffer offer;
+
+  /// Rates of one room can differ by only the hour.
+  final bool withTime;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        if (offer.hasBreakfast) Tag.good(texts.breakfastIncluded, icon: Icons.free_breakfast_outlined),
+        if (!offer.isRefundable) Tag.caution(texts.nonRefundable, icon: Icons.money_off)
+        else if (offer.freeUntil case final until?)
+          Tag.good(texts.freeCancellationUntil([dateText(context, until.toLocal()), if (withTime) clockText(context, until.toLocal())].join(', ')), icon: Icons.event_available)
+        else Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
+      ]),
+      if (offer.payAtProperty > 0) Text(texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))), style: context.font(16, color: Brand.muted)),
+    ]);
+  }
+}
+
+/// A price, and the button that takes it.
+class PriceRow extends StatelessWidget {
+  const PriceRow(this.price, {super.key, required this.name, required this.action, required this.onChoose, this.isLowest = false});
+
+  final Money price;
+
+  /// What is chosen, for screen readers.
+  final String name;
+  final String action;
+  final VoidCallback onChoose;
+
+  /// There are dearer ones too.
+  final bool isLowest;
+
+  @override
+  Widget build(BuildContext context) {
+    final amount = moneyText(context, price);
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 10, children: [
+        Text(isLowest ? context.texts.priceFrom(amount) : amount, style: context.type.headlineSmall),
+        MergeSemantics(child: Semantics(label: name, child: SunButton(label: action, onPressed: onChoose))),
+      ]),
+    );
   }
 }

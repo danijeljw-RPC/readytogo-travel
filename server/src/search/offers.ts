@@ -21,6 +21,8 @@ export interface IssuedOffer {
   pointOfSale: string;
   product: "Hotel" | "Flight";
   supplierOfferId: string;
+  /** The supplier's name for the hotel. Missing for flights, and on offers saved before it was kept. */
+  hotelId?: string | null;
   productDetail: string;
   /** Missing on offers saved before these were kept. */
   facts?: OfferFacts;

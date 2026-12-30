@@ -286,5 +286,14 @@
   "goodToKnow": "معلومات مفيدة",
   "aboutHotel": "عن الفندق",
   "facilities": "المرافق",
-  "showAll": "عرض الكل ({count})"
+  "showAll": "عرض الكل ({count})",
+  "seeRooms": "عرض الغرف",
+  "priceFrom": "من {price}",
+  "noRooms": "لا توجد غرف متبقية لهذه التواريخ",
+  "sleeps": "{count, plural, two{تتسع لشخصين} few{تتسع لـ {count} أشخاص} one{تتسع لشخص واحد} other{تتسع لـ {count} شخص}}",
+  "reviewCount": "{count, plural, two{تقييمان} few{{count} تقييمات} one{تقييم واحد} other{{count} تقييم}}",
+  "guestReviews": "تقييمات الضيوف",
+  "photoCount": "{count, plural, two{صورتان} few{{count} صور} one{صورة واحدة} other{{count} صورة}}",
+  "liked": "أعجبه",
+  "disliked": "لم يعجبه"
 }

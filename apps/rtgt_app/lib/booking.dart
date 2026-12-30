@@ -285,6 +285,65 @@ class Hotel {
   bool get isEmpty => [address, phone, email, checkInFrom, checkOutBy].every((part) => part == null) && overview.isEmpty && notes.isEmpty && facilities.isEmpty;
 }
 
+class HotelRoom {
+  HotelRoom.fromJson(Json json)
+      : name = json['name'] as String, description = Hotel._texts(json['description']), photos = Hotel._texts(json['photos']), beds = Hotel._texts(json['beds']),
+        squareMetres = json['squareMetres'] as int?, sleeps = json['sleeps'] as int?, facilities = Hotel._texts(json['facilities']),
+        offers = [for (final offer in json['offers'] as List) StayOffer.fromJson(offer as Json)];
+
+  final String name;
+  final List<String> description;
+  final List<String> photos;
+  final List<String> beds;
+  final int? squareMetres;
+  final int? sleeps;
+  final List<String> facilities;
+
+  /// Cheapest first.
+  final List<StayOffer> offers;
+}
+
+class HotelReview {
+  HotelReview.fromJson(Json json)
+      : name = json['name'] as String?, date = _moment(json['date']), score = _number(json['score']), headline = json['headline'] as String?,
+        liked = json['liked'] as String?, disliked = json['disliked'] as String?;
+
+  final String? name;
+  final DateTime? date;
+  final double? score;
+  final String? headline;
+  final String? liked;
+  final String? disliked;
+}
+
+/// A hotel with every room it has for some dates and people.
+class HotelDetails {
+  HotelDetails.fromJson(Json json) : this._(json, json['hotel'] as Json);
+  HotelDetails._(Json json, Json profile)
+      : hotel = Hotel.fromJson(profile), name = profile['name'] as String, stars = _number(profile['starRating']), score = _number(profile['guestRating']),
+        reviewCount = profile['reviewCount'] as int?, photos = Hotel._texts(profile['photos']),
+        checkIn = DateTime.parse(json['checkIn'] as String), checkOut = DateTime.parse(json['checkOut'] as String),
+        adults = json['adults'] as int, children = json['children'] as int, roomCount = json['roomCount'] as int,
+        rooms = [for (final room in json['rooms'] as List) HotelRoom.fromJson(room as Json)],
+        reviews = [for (final review in json['reviews'] as List) HotelReview.fromJson(review as Json)];
+
+  final Hotel hotel;
+  final String name;
+  final double? stars;
+  final double? score;
+  final int? reviewCount;
+  final List<String> photos;
+  final DateTime checkIn;
+  final DateTime checkOut;
+  final int adults;
+  final int children;
+
+  /// Every price is for this many rooms together.
+  final int roomCount;
+  final List<HotelRoom> rooms;
+  final List<HotelReview> reviews;
+}
+
 class CancellationQuote {
   CancellationQuote.fromJson(Json json)
       : canCancel = json['canCancel'] as bool, isEstimate = json['isEstimate'] as bool, refund = _number(json['refundAmount']),
@@ -362,6 +421,9 @@ extension BookingApi on Api {
         'destination': destination, 'destinationId': placeId, 'checkIn': dayOf(from), 'checkOut': dayOf(to), 'adults': adults, 'childAges': childAges,
         'rooms': rooms, ..._market,
       }), StayOffer.fromJson);
+
+  /// The hotel behind one of the offers above, with its other rooms.
+  Future<HotelDetails> hotelPage(String offerId, String locale) async => HotelDetails.fromJson(await get('v1/search/hotels/$offerId?locale=$locale') as Json);
 
   Future<List<FlightOffer>> searchFlights({
     required String from, required String to, required DateTime leaves, DateTime? returns, required int adults, required int children, required int infants,

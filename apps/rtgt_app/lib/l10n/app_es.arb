@@ -286,5 +286,14 @@
   "goodToKnow": "Información útil",
   "aboutHotel": "Sobre el hotel",
   "facilities": "Servicios",
-  "showAll": "Mostrar los {count}"
+  "showAll": "Mostrar los {count}",
+  "seeRooms": "Ver habitaciones",
+  "priceFrom": "Desde {price}",
+  "noRooms": "No quedan habitaciones para estas fechas",
+  "sleeps": "{count, plural, one{Para 1 persona} other{Para {count} personas}}",
+  "reviewCount": "{count, plural, one{1 opinión} other{{count} opiniones}}",
+  "guestReviews": "Opiniones de huéspedes",
+  "photoCount": "{count, plural, one{1 foto} other{{count} fotos}}",
+  "liked": "Le gustó",
+  "disliked": "No le gustó"
 }
