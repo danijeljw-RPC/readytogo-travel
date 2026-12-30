@@ -440,6 +440,14 @@ describe("paying and booking", () => {
     }
   });
 
+  it("leads from the name at the top back to the trips, on every payment page", async () => {
+    const app = start({ payments: { homeUrl: "https://app.example.com/trips" } });
+    const page = await app.openPayment(await app.acceptOffer(true));
+    for (const path of [page, `${page}/return`, "/pay/0000"]) {
+      expect((await app.page(path)).body, path).toContain('<header><a href="https://app.example.com/trips">');
+    }
+  });
+
   it("shows nothing for unknown payment links", async () => {
     const app = start();
     expect((await app.page("/pay/0000")).status).toBe(404);

@@ -33,6 +33,8 @@ export interface PaymentSettings {
   returnTargets: Record<string, string>;
   /** Where the same names lead after giving up; "{tripId}" is replaced. */
   cancelTargets?: Record<string, string>;
+  /** Where the name at the top of the payment pages leads: the customer's trips. */
+  homeUrl?: string;
 }
 
 /** A private place for files. Cloudflare's R2 buckets fit it. */

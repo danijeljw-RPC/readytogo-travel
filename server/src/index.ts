@@ -31,7 +31,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     now: () => new Date(),
     files: env.ATTACHMENTS,
     suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN, sellsDuffel: env.SELL_DUFFEL_FLIGHTS === "true" }, airports),
-    payments: { baseUrl: env.API_ORIGIN, detailsKey: env.DATA_KEY, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` } },
+    payments: { baseUrl: env.API_ORIGIN, detailsKey: env.DATA_KEY, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` }, homeUrl: `${env.APP_ORIGIN}/trips` },
     support: { linkKey: env.DATA_KEY, send: supportSender(sendEmail, env.API_ORIGIN) },
     sendCustomerMessage: customerMessageSender(sendEmail, db),
     sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
