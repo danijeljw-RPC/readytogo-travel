@@ -4,16 +4,16 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Our own address for a hotel's picture, so no other site sees the customer. Null when it is not one we pass on.
-/// Rooms' small pictures are kept with the hotels'.
-Uri? pictureAddress(Uri base, String? image, {bool isSmall = true}) {
+/// Only a hotel's main picture has a small version.
+Uri? pictureAddress(Uri base, String? image, {bool isSmall = false}) {
   final found = Uri.tryParse(image ?? '');
   if (found == null || found.host != 'static.cupid.travel') return null;
-  return base.resolve('/hotel-pictures${isSmall ? found.path.replaceFirst(RegExp(r'^/(hotels|rooms-large-pictures)/(?=[^/]+$)'), '/hotels/thumbnail/') : found.path}');
+  return base.resolve('/hotel-pictures${isSmall ? found.path.replaceFirst(RegExp(r'^/hotels/(?=[^/]+$)'), '/hotels/thumbnail/') : found.path}');
 }
 
 /// A hotel's picture, or our drawing when there is none.
 class HotelPicture extends StatelessWidget {
-  const HotelPicture(this.image, {super.key, this.isSmall = true, this.fit = BoxFit.cover});
+  const HotelPicture(this.image, {super.key, this.isSmall = false, this.fit = BoxFit.cover});
 
   final String? image;
   final bool isSmall;
@@ -21,9 +21,14 @@ class HotelPicture extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final address = pictureAddress(context.session.api.base, image, isSmall: isSmall);
     Widget drawing() => const ColoredBox(color: Brand.skyLight, child: Center(child: Scene('hotel')));
-    return address == null ? drawing() : Image.network('$address', fit: fit, excludeFromSemantics: true, errorBuilder: (_, _, _) => drawing());
+    Widget picture({required bool isSmall}) {
+      final address = pictureAddress(context.session.api.base, image, isSmall: isSmall);
+      if (address == null) return drawing();
+      return Image.network('$address', fit: fit, excludeFromSemantics: true, errorBuilder: (_, _, _) => isSmall ? picture(isSmall: false) : drawing());
+    }
+
+    return picture(isSmall: isSmall);
   }
 }
 
@@ -41,9 +46,9 @@ class PhotoWall extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(18)),
       foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.fromBorderSide(Brand.border)),
       child: !isFull
-          ? PhotoStack(photos, isSmall: false)
+          ? PhotoStack(photos)
           : Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 4, children: [
-              Expanded(child: PhotoStack(photos, isSmall: false)),
+              Expanded(child: PhotoStack(photos)),
               for (final start in [1, 3])
                 SizedBox(
                   width: 220,
@@ -63,10 +68,9 @@ class PhotoWall extends StatelessWidget {
 
 /// One picture that says how many more there are, and opens them.
 class PhotoStack extends StatelessWidget {
-  const PhotoStack(this.photos, {super.key, this.isSmall = true});
+  const PhotoStack(this.photos, {super.key});
 
   final List<String> photos;
-  final bool isSmall;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -74,7 +78,7 @@ class PhotoStack extends StatelessWidget {
         child: InkWell(
           onTap: () => showPhotos(context, photos, 0),
           child: Stack(fit: StackFit.expand, children: [
-            HotelPicture(photos.first, isSmall: isSmall),
+            HotelPicture(photos.first),
             PositionedDirectional(
               end: 12, bottom: 12,
               child: Container(
@@ -138,7 +142,7 @@ class _PhotoViewerState extends State<_PhotoViewer> {
               color: Brand.skyPale,
               child: PageView.builder(
                 controller: _pages, itemCount: count, onPageChanged: (page) => setState(() => _shown = page),
-                itemBuilder: (_, index) => HotelPicture(widget.photos[index], isSmall: false, fit: BoxFit.contain)),
+                itemBuilder: (_, index) => HotelPicture(widget.photos[index], fit: BoxFit.contain)),
             ),
           ),
         ]),

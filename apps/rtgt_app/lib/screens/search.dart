@@ -268,7 +268,7 @@ class _StayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final board = boardText(context, offer);
-    final picture = HotelPicture(offer.image);
+    final picture = HotelPicture(offer.image, isSmall: true);
     final facts = [if (offer.stars case final stars? when stars > 0) texts.stars(stars.floor()), if (offer.score case final score? when score > 0) texts.guestScore('$score')];
     final words = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Heading(asWritten(context, offer.name), style: context.type.titleLarge),

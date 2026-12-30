@@ -299,11 +299,10 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
-  test('shows small hotel pictures, from our own address only', () {
+  test('shows hotel pictures from our own address only', () {
     final base = Uri.parse('https://app.example.com/');
-    expect(pictureAddress(base, 'https://static.cupid.travel/hotels/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
-    expect(pictureAddress(base, 'https://static.cupid.travel/rooms-large-pictures/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
-    expect(pictureAddress(base, 'https://static.cupid.travel/rooms-large-pictures/12.jpg', isSmall: false), Uri.parse('https://app.example.com/hotel-pictures/rooms-large-pictures/12.jpg'));
+    expect(pictureAddress(base, 'https://static.cupid.travel/hotels/12.jpg', isSmall: true), Uri.parse('https://app.example.com/hotel-pictures/hotels/thumbnail/12.jpg'));
+    expect(pictureAddress(base, 'https://static.cupid.travel/rooms-large-pictures/12.jpg'), Uri.parse('https://app.example.com/hotel-pictures/rooms-large-pictures/12.jpg'));
     expect(pictureAddress(base, 'https://elsewhere.example/hotels/12.jpg'), isNull);
     expect(pictureAddress(base, null), isNull);
   });
