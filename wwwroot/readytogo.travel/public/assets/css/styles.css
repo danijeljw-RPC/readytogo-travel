@@ -243,6 +243,7 @@ main:focus { outline: none; }
 /* 404 */
 .lost { min-height: 70vh; display: grid; align-items: center; }
 .lost .lead { margin-top: 1.25rem; }
+.lost form { margin-top: 1.5rem; }
 .lost ul { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin-top: 1.5rem; }
 
 /* Footer */
