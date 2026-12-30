@@ -487,7 +487,7 @@ class FormDialog extends StatelessWidget {
         insetPadding: const EdgeInsets.all(16),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
-          child: SingleChildScrollView(
+          child: PageScroll(
             padding: const EdgeInsets.all(24),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Heading(title, style: context.type.headlineSmall), const SizedBox(height: 20),
@@ -517,6 +517,50 @@ String moneyText(BuildContext context, Money money) {
   final locale = Localizations.localeOf(context).toLanguageTag();
   final digits = NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
   return '${money.currency} ${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: digits).format(money.amount)}';
+}
+
+/// Scrolls what does not fit. Use this for every page and dialog, not a plain scroll view.
+///
+/// Flutter's web engine keeps the last scroll offset when a page becomes short enough to fit, and then puts the clickable
+/// area of every button that far below its drawing. It clears the offset if it first hears that the page is at the top, so
+/// the page stays scrollable, by empty space at the end, for one more frame.
+class PageScroll extends StatefulWidget {
+  const PageScroll({super.key, required this.child, this.padding = EdgeInsets.zero});
+
+  final Widget child;
+  final EdgeInsets padding;
+
+  @override
+  State<PageScroll> createState() => _PageScrollState();
+}
+
+class _PageScrollState extends State<PageScroll> {
+  bool _hasScrolled = false;
+
+  /// The height of the page while the last offset is being cleared, and null at any other time.
+  double? _clearing;
+
+  bool _measured(ScrollMetricsNotification change) {
+    if (change.depth != 0) return false;
+    final scrolls = change.metrics.maxScrollExtent > 0;
+    if (_clearing != null) {
+      if (scrolls) setState(() => _clearing = null);
+      return false;
+    }
+    if (_hasScrolled && !scrolls) setState(() => _clearing = change.metrics.viewportDimension);
+    _hasScrolled = scrolls;
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollMetricsNotification>(
+        onNotification: _measured,
+        // A dialog is as tall as what it holds, so its height is held still meanwhile.
+        child: SizedBox(
+          height: _clearing,
+          child: SingleChildScrollView(padding: widget.padding + EdgeInsets.only(bottom: _clearing == null ? 0 : _clearing! + 1), child: widget.child),
+        ),
+      );
 }
 
 class BackLink extends StatelessWidget {

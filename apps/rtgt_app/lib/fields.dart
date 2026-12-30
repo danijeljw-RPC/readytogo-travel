@@ -79,14 +79,14 @@ class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: Brand.border),
               child: ConstrainedBox(
                 constraints: BoxConstraints(maxWidth: size.maxWidth, maxHeight: 300),
-                child: ListView(padding: EdgeInsets.zero, shrinkWrap: true, children: [
+                child: PageScroll(child: Column(mainAxisSize: MainAxisSize.min, children: [
                   for (final (index, option) in options.indexed)
                     ListTile(
                       selected: AutocompleteHighlightedOption.of(context) == index, selectedTileColor: Brand.skyLight, selectedColor: Brand.ink,
                       title: Text(widget.show(option)), subtitle: widget.detail == null ? null : Text(widget.detail!(option), style: context.type.bodySmall),
                       onTap: () => choose(option),
                     ),
-                ]),
+                ])),
               ),
             ),
           ),
