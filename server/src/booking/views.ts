@@ -2,6 +2,7 @@ import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
 import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
+import { listProblemCases } from "./cases.ts";
 import { refundResponse } from "./contracts.ts";
 import { loadCheckout, loadCheckouts } from "./store.ts";
 
@@ -50,7 +51,7 @@ export async function findBookings(db: Db, query: string) {
       summary: revision.components.map((item) => item.productDetail).join(" + "),
       total: revision.total, currency: revision.transactionCurrency,
       supplierReferences: checkout.components.flatMap((item) => item.providerBookingReference ?? []),
-      problemCaseCount: checkout.recoveryCases.length, createdAt: checkout.createdAt,
+      problemCaseCount: checkout.recoveryCases.filter((item) => !item.resolvedAt).length, createdAt: checkout.createdAt,
     };
   });
 }
@@ -58,7 +59,7 @@ export async function findBookings(db: Db, query: string) {
 export async function getBooking(db: Db, checkoutId: string) {
   const checkout = await loadCheckout(db, checkoutId);
   if (!checkout) return null;
-  const [versions, problemCases] = await Promise.all([versionsOf(db, checkout), listProblemCases(db, checkoutId)]);
+  const [versions, problemCases] = await Promise.all([versionsOf(db, checkout), listProblemCases(db, { checkoutId })]);
   const revision = currentRevision(checkout);
   const travellers = new Map(checkout.travellers.map((traveller) => [traveller.travellerId, traveller]));
   return {
@@ -81,18 +82,3 @@ export async function getBooking(db: Db, checkoutId: string) {
     problemCases,
   };
 }
-
-interface ProblemCase {
-  id: string; category: string; reason: string; checkoutId: string | null; componentBookingId: string | null; createdAt: Date;
-}
-/** Checkout problems and later supplier-check problems, newest first. */
-export const listProblemCases = (db: Db, checkoutId: string | null = null) => db.query<ProblemCase>(
-  `select id, category, reason, checkout_id as "checkoutId", component_booking_id as "componentBookingId", created_at as "createdAt"
-     from (select id, 'Checkout' as category, reason, checkout_session_id as checkout_id, component_booking_id, created_at
-             from booking.booking_recovery_cases
-           union all
-           select o.id, o.category, o.reason, c.checkout_session_id, o.component_booking_id, o.created_at
-             from booking.operational_cases o left join booking.component_bookings c on c.id = o.component_booking_id) cases
-    where $1::uuid is null or checkout_id = $1
-    order by created_at desc, id limit ${maximumResults}`,
-  [checkoutId]);

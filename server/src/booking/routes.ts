@@ -6,7 +6,8 @@ import type { Checkout, Component } from "./checkout.ts";
 import { acceptanceBody, cancellationBody, type CheckoutResult, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
-import { findBookings, getBooking, getHistory, listProblemCases } from "./views.ts";
+import { listProblemCases } from "./cases.ts";
+import { findBookings, getBooking, getHistory } from "./views.ts";
 
 const titles: Record<string, string> = {
   checkout_not_found: "Checkout not found",
@@ -106,4 +107,4 @@ export const staffBookingRoutes = new Hono<AppEnv>()
     console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
     return c.json(booking);
   })
-  .get("/problem-cases", async (c) => c.json(await listProblemCases(c.get("services").db)));
+  .get("/problem-cases", async (c) => c.json(await listProblemCases(c.get("services").db, { isResolved: c.req.query("view") === "resolved" })));

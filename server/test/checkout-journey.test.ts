@@ -556,6 +556,7 @@ describe("paying and booking", () => {
       payments: [{ status: "OutcomeUnknown" }], problemCases: [{ category: "Checkout", reason: "payment_outcome_unknown" }],
     });
     expect((await staff("problem-cases")).map((item: any) => item.checkoutId)).toContain(checkout.id);
+    expect((await staff("problem-cases?view=resolved")).map((item: any) => item.checkoutId)).not.toContain(checkout.id);
     expect((await staff(`bookings?query=${"x".repeat(201)}`)).code).toBe("booking_query_invalid");
     expect((await staff("bookings/00000000-0000-0000-0000-000000000000")).code).toBe("booking_not_found");
   });

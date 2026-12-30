@@ -4,6 +4,9 @@ import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { time, words } from "../src/admin/layout.ts";
 import { authenticateCookie, createAuth, staffSignIn } from "../src/auth.ts";
+import { listProblemCases, openCase } from "../src/booking/cases.ts";
+import { openRecoveryCase } from "../src/booking/checkout.ts";
+import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import type { LimitName, Services } from "../src/lib/api.ts";
 import type { SupportMessage } from "../src/support/notifications.ts";
 import { appCode, authSettings, createAccount, mailbox } from "./accounts.ts";
@@ -306,6 +309,80 @@ describe("the staff site", () => {
       [randomUUID(), checkoutId]);
     expect((await agent().get("/staff/bookings")).html)
       .toMatch(/<div class="pills"><span class="pill plain">Ready for payment<\/span><span class="pill bad">Has a problem<\/span><\/div>/);
+  });
+
+  describe("problem cases", () => {
+    const raise = (key = "one") => openCase(database.db, new Date(), { scope: "test", key: [key], componentId: null, category: "Reconciliation", reason: "supplier_state_unavailable" });
+    const ids = async () => (await database.db.query<{ id: string }>("select id from booking.operational_cases order by created_at, id")).map(({ id }) => id);
+    beforeEach(() => database.db.run(`truncate booking.operational_cases, booking.problem_case_events, auth."user" cascade`));
+
+    it("can be assigned, discussed and resolved, with who did it and when", async () => {
+      await database.db.run(`insert into auth."user" (id, name, email, "emailVerified", roles) values
+        ('staff-1', 'Ada Agent', 'ada@example.com', true, 'support-agent'), ('staff-2', 'Bo Agent', 'bo@example.com', true, 'support-agent,legal-hold-officer'),
+        ('customer', 'Cy Customer', 'cy@example.com', true, '')`);
+      await raise();
+      const path = `/staff/problem-cases/${(await ids())[0]}`;
+      const first = (await agent().get(path)).html;
+      expect(first).toContain("Bo Agent");
+      expect(first).not.toContain("Cy Customer");
+      expect((await agent().post(`${path}/assign`, { to: "staff-2" })).location).toBe(`${path}?done=assigned`);
+      expect((await agent().get("/staff/problem-cases")).html).toContain("Bo Agent");
+      expect((await agent().post(`${path}/assign`, { to: "customer" })).status).toBe(400);
+      expect((await agent().post(`${path}/comment`, { note: "Called <b>them</b>" })).location).toBe(`${path}?done=commented`);
+      expect((await agent().post(`${path}/resolve`, { note: "" })).status).toBe(400);
+      expect((await agent().post(`${path}/resolve`, { note: "x".repeat(2001) })).html).toContain("x".repeat(2001));
+      expect((await agent().post(`${path}/resolve`, { note: "Booked by phone" })).location).toBe(`${path}?done=resolved`);
+      const { html } = await agent().get(path);
+      for (const text of ["Assigned to Bo Agent, Ada Agent, ", "Commented, Ada Agent, ", "Called &lt;b&gt;them&lt;/b&gt;", "Resolved, Ada Agent, ", "Booked by phone"]) expect(html).toContain(text);
+      expect(html).not.toContain("Resolve case");
+      expect((await agent().get("/staff/problem-cases")).html).not.toContain(path);
+      expect((await agent().get("/staff/problem-cases?view=resolved")).html).toContain(path);
+      expect((await agent().post(`${path}/resolve`, { note: "Again" })).location).toBe(`${path}?done=already-resolved`);
+      expect((await agent().post(`${path}/assign`, { to: "" })).location).toBe(`${path}?done=already-resolved`);
+    });
+
+    it("come back when the same problem happens again after it was resolved", async () => {
+      await raise();
+      await raise();
+      expect(await ids()).toHaveLength(1);
+      await agent().post(`/staff/problem-cases/${(await ids())[0]}/resolve`, { note: "Done" });
+      await raise();
+      await raise();
+      const [resolved, open] = await ids();
+      expect(await ids()).toHaveLength(2);
+      const { html } = await agent().get("/staff/problem-cases");
+      expect(html).toContain(open);
+      expect(html).not.toContain(resolved);
+    });
+
+    it("on a checkout leave the booking once resolved, and come back too", async () => {
+      const app = startJourney(database.db);
+      const { id: checkoutId } = await app.acceptOffer(true);
+      const reopen = async () => {
+        const checkout = (await loadCheckout(database.db, checkoutId))!;
+        openRecoveryCase(checkout, null, "payment_outcome_unknown", new Date());
+        await saveCheckout(database.db, checkout);
+        return checkout.recoveryCases.length;
+      };
+      expect(await reopen()).toBe(1);
+      expect(await reopen()).toBe(1);
+      const [item] = await listProblemCases(database.db, { checkoutId });
+      expect((await agent().get(`/staff/bookings/${checkoutId}`)).html).toContain("Needs attention");
+      await agent().post(`/staff/problem-cases/${item!.id}/resolve`, { note: "Refunded" });
+      expect((await agent().get(`/staff/bookings/${checkoutId}`)).html).not.toContain("Needs attention");
+      expect((await agent().get("/staff/bookings")).html).not.toContain("Has a problem");
+      expect(await reopen()).toBe(2);
+      expect((await agent().get("/staff/bookings")).html).toContain("Has a problem");
+    });
+
+    it("are only for support agents, and unknown ones are not found", async () => {
+      await raise();
+      const path = `/staff/problem-cases/${(await ids())[0]}`;
+      expect((await officer().post(`${path}/resolve`, { note: "x" })).status).toBe(403);
+      expect((await agent().post(`${path}/delete`)).status).toBe(404);
+      expect((await agent().get(`/staff/problem-cases/${randomUUID()}`)).status).toBe(404);
+      expect((await agent().post(`/staff/problem-cases/${randomUUID()}/comment`, { note: "x" })).status).toBe(404);
+    });
   });
 
   it("makes web addresses clickable, and shows where they really lead", async () => {

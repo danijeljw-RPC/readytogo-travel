@@ -2954,8 +2954,22 @@
         "tags": [
           "BookingStaffEndpoints"
         ],
-        "summary": "List the most recent payments and bookings that need a person to look at them.",
+        "summary": "List the open payments and bookings that need a person to look at them, or the ones already resolved.",
         "operationId": "ListProblemCases",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved"
+              ],
+              "default": "open"
+            }
+          }
+        ],
         "responses": {
           "401": {
             "description": "Unauthorized",
@@ -7221,7 +7235,9 @@
           "reason",
           "checkoutId",
           "componentBookingId",
-          "createdAt"
+          "createdAt",
+          "assignedTo",
+          "resolvedAt"
         ],
         "type": "object",
         "properties": {
@@ -7251,6 +7267,19 @@
           },
           "createdAt": {
             "type": "string",
+            "format": "date-time"
+          },
+          "assignedTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date-time"
           }
         },
