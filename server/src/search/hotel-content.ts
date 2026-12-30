@@ -21,12 +21,14 @@ export interface HotelContent {
 /** The languages Nuitee writes hotel details in. It refuses requests for any other. */
 const supplierLanguages = new Set(["en", "ar", "de", "es", "it", "pt", "zh"]);
 
-/** Everything the supplier holds about a hotel, in the customer's language where it can. */
-export async function fetchHotel(client: LiteApiClient, hotelId: string, locale: string): Promise<Json> {
+export const supplierLanguage = (locale: string): string => {
   const language = locale.split("-")[0]!;
-  return at(await client.getData(
-    `data/hotel?hotelId=${encodeURIComponent(hotelId)}&language=${supplierLanguages.has(language) ? language : "en"}`, "hotel details", 10_000), "data");
-}
+  return supplierLanguages.has(language) ? language : "en";
+};
+
+/** Everything the supplier holds about a hotel, in the customer's language where it can. */
+export const fetchHotel = async (client: LiteApiClient, hotelId: string, locale: string): Promise<Json> =>
+  at(await client.getData(`data/hotel?hotelId=${encodeURIComponent(hotelId)}&language=${supplierLanguage(locale)}`, "hotel details", 10_000), "data");
 
 const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", bull: "•" };
 const character = (whole: string, code: string): string => {
@@ -57,6 +59,13 @@ function addressOf(hotel: Json, locale: string): string | null {
   const country = /^[A-Z]{2}$/.test(code) ? new Intl.DisplayNames([locale], { type: "region" }).of(code)! : code;
   return street && [street, city, country].filter(Boolean).join(", ");
 }
+
+/** Hotels and rooms list their pictures alike. The best one comes first. */
+export const photosOf = (source: Json, name: string, most: number): string[] => {
+  const all = items(source, name);
+  const isMain = (photo: Json) => at(photo, "defaultImage") === true || at(photo, "mainPhoto") === true;
+  return [...new Set([...all.filter(isMain), ...all.filter((photo) => !isMain(photo))].flatMap((photo) => text(photo, "url") ?? []))].slice(0, most);
+};
 
 /** Reads each detail from the first source that has it. */
 export function hotelContent(words: Words, sources: readonly Json[], remarks: readonly (string | null)[] = []): HotelContent {

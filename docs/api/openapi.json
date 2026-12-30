@@ -1333,6 +1333,85 @@
         }
       }
     },
+    "/api/v1/search/hotels/{offerId}": {
+      "get": {
+        "tags": [
+          "SearchEndpoints"
+        ],
+        "operationId": "GetHotelPage",
+        "parameters": [
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "One of the languages from /locales. Hotels have no Vietnamese text, so that shows English.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HotelPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "description": "The hotel behind an offer from the hotel search, with every room it has for the same dates and people, at current prices. Each room's offers can be booked."
+      }
+    },
     "/api/v1/search/flights": {
       "post": {
         "tags": [
@@ -7973,6 +8052,274 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "HotelProfile": {
+        "type": "object",
+        "required": [
+          "name",
+          "address",
+          "phone",
+          "email",
+          "checkInFrom",
+          "checkInUntil",
+          "checkOutBy",
+          "overview",
+          "notes",
+          "facilities",
+          "starRating",
+          "guestRating",
+          "reviewCount",
+          "photos"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkInFrom": {
+            "description": "On a 24-hour clock at the hotel, such as \"14:00\".",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkInUntil": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkOutBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overview": {
+            "description": "One paragraph to an entry.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notes": {
+            "description": "Deposits, fees and rules, one paragraph to an entry.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "starRating": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "guestRating": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "reviewCount": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "HotelRoom": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "photos",
+          "beds",
+          "squareMetres",
+          "sleeps",
+          "facilities",
+          "offers"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "beds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "squareMetres": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "sleeps": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "facilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HotelOfferHttpResponse"
+            },
+            "description": "Cheapest first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HotelReview": {
+        "type": "object",
+        "required": [
+          "name",
+          "date",
+          "score",
+          "headline",
+          "liked",
+          "disliked"
+        ],
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "score": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Out of 10."
+          },
+          "headline": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "liked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disliked": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "HotelPage": {
+        "type": "object",
+        "required": [
+          "hotel",
+          "checkIn",
+          "checkOut",
+          "adults",
+          "children",
+          "rooms",
+          "reviews"
+        ],
+        "properties": {
+          "hotel": {
+            "$ref": "#/components/schemas/HotelProfile"
+          },
+          "checkIn": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date"
+          },
+          "adults": {
+            "type": "integer"
+          },
+          "children": {
+            "type": "integer"
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HotelRoom"
+            },
+            "description": "Rooms that are free, cheapest first."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HotelReview"
             }
           }
         },

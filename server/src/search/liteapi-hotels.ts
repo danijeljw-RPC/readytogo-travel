@@ -37,10 +37,20 @@ export interface IssuedHotel { offer: HotelOffer; issued: IssuedOffer }
 export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSearch, context: SearchContext): Promise<IssuedHotel[]> {
   const placeId = search.destinationId ?? await resolvePlace(client, search);
   if (!placeId) return [];
+  return (await askRates(client, search, context, { placeId, limit: maximumHotels, maxRatesPerHotel: 3 })).map(({ offer, issued }) => ({ offer, issued }));
+}
+
+/** An offer, and the room it is for when the supplier links the two. */
+export interface RoomRate extends IssuedHotel { roomId: string | null }
+
+/** Every rate of one hotel. The search shows only its cheapest few. */
+export const findRoomRates = (client: LiteApiClient, hotelId: string, search: HotelSearch, context: SearchContext): Promise<RoomRate[]> =>
+  askRates(client, search, context, { hotelIds: [hotelId], roomMapping: true });
+
+async function askRates(client: LiteApiClient, search: HotelSearch, context: SearchContext, which: Record<string, unknown>): Promise<RoomRate[]> {
   const reply = await client.postData("hotels/rates", {
-    placeId, checkin: search.checkIn, checkout: search.checkOut, currency: search.requestedCurrency,
-    guestNationality: search.pointOfSale, occupancies: occupancies(search), limit: maximumHotels,
-    maxRatesPerHotel: 3, includeHotelData: true, timeout: 10,
+    ...which, checkin: search.checkIn, checkout: search.checkOut, currency: search.requestedCurrency,
+    guestNationality: search.pointOfSale, occupancies: occupancies(search), includeHotelData: true, timeout: 10,
   }, "hotel search");
   const hotels = new Map(items(reply, "hotels").map((hotel) => [text(hotel, "id"), hotel]));
   return items(reply, "data").flatMap((availability) => {
@@ -50,7 +60,10 @@ export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSe
     const seconds = number(availability, "et") ?? 0;
     const life = seconds > 0 ? Math.min(seconds, maximumOfferLifeSeconds) : maximumOfferLifeSeconds;
     const expiresAt = wholeSecond(new Date(context.searchedAt.getTime() + life * 1000));
-    return items(availability, "roomTypes").flatMap((room) => mapRoom(search, context, hotel, room, expiresAt) ?? []);
+    return items(availability, "roomTypes").flatMap((room) => {
+      const found = mapRoom(search, context, hotel, room, expiresAt);
+      return found ? { ...found, roomId: text(items(room, "rates")[0], "mappedRoomId") } : [];
+    });
   });
 }
 
@@ -125,7 +138,7 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
     issued: {
       facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms },
       offerId, provider: LITEAPI, environment: context.environment, pointOfSale: search.pointOfSale,
-      product: "Hotel", supplierOfferId,
+      product: "Hotel", supplierOfferId, hotelId: text(hotel, "id"),
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),
       // Only the amount charged at checkout; the rest is paid at the property.
       total: fromCents(toCents(charged)), currency, terms, carrierCode: null,

@@ -1,6 +1,8 @@
 import { Hono } from "hono";
 import { type AppEnv, type Ctx, readBody } from "../lib/api.ts";
+import { locales } from "../consumer/rules.ts";
 import { uuidv7 } from "../lib/ids.ts";
+import { wordsIn } from "../lib/words.ts";
 import { Problem } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -9,8 +11,9 @@ import { type Capability, canSearch } from "./capabilities.ts";
 import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
+import { readHotelPage } from "./hotel-page.ts";
 import { searchLiteApiHotels } from "./liteapi-hotels.ts";
-import { type IssuedOffer, saveOffers } from "./offers.ts";
+import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
 import { findAirports, findDestinations } from "./places.ts";
 import type { OfferPrice } from "./price.ts";
 import { checkFlightSearch, checkHotelSearch, flightSearchBody, hotelSearchBody, isCountry } from "./requests.ts";
@@ -81,6 +84,23 @@ export const searchRoutes = new Hono<AppEnv>()
     if (!liteApi || !canSearch(capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
     const context = { environment, searchedAt: now() };
     return publish(c, "hs", context, await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context)));
+  })
+
+  // The hotel behind an offer from the search above, with every room it has for the same dates and people.
+  .get("/hotels/:offerId", async (c) => {
+    const { db, suppliers, now } = c.get("services");
+    const { liteApi, environment, capabilities } = suppliers;
+    const offer = await findOffer(db, c.req.param("offerId"));
+    if (!offer?.hotelId || offer.facts?.product !== "Hotel" || offer.environment !== environment) {
+      throw new Problem(404, "checkout_offer_not_found", "Search again to see this hotel.");
+    }
+    if (!liteApi || !canSearch(capabilities, environment, offer.pointOfSale, "HotelSearch")) throw unavailable();
+    const locale = locales.find(({ code }) => code === c.req.query("locale"))?.code ?? "en-AU";
+    const { hotelId, facts } = offer;
+    const { page, issued } = await askSupplier(c, () =>
+      readHotelPage(liteApi, { ...offer, hotelId, facts }, wordsIn(locale), { environment, searchedAt: now() }, (error) => logFailure(c, error)));
+    await saveOffers(db, issued);
+    return c.json(page);
   })
 
   .post("/flights", async (c) => {
