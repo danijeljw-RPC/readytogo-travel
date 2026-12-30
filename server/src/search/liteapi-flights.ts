@@ -86,8 +86,8 @@ export function liteApiSegment(segment: Json, zones: Map<string, string | null>)
 }
 
 const ruleOf = (offer: Json, allowed: string, fee: string) => {
-  // A fee for after departure says nothing about what most people ask: what it costs before.
-  const isBefore = text(offer, "terms", fee, "applicability") !== "afterDeparture";
+  // A fee for not turning up, or for after departure, says nothing about what most people ask: what it costs before.
+  const isBefore = ["anytime", "beforeDeparture"].includes(text(offer, "terms", fee, "applicability") ?? "anytime");
   const display = at(offer, "terms", fee, "pricing", "display");
   return fareRule(flag(offer, "terms", allowed), isBefore ? number(display, "amount") : null, text(display, "currency"));
 };

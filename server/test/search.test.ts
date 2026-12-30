@@ -210,6 +210,13 @@ describe("search API", () => {
       refund: { allowed: true, isFree: false, fee: { amount: 856.04, currency: "AUD" } }, change: { allowed: true, isFree: false, fee: null },
     });
     expect(fareFrom("ZZ")).toMatchObject({ refund: { allowed: true, isFree: false, fee: { amount: 250, currency: "USD" } }, change: { allowed: true, isFree: true, fee: null } });
+
+    // Not turning up has a fee of its own, which says nothing about cancelling or changing in time.
+    offer.terms = { refundable: true, changeable: true, refundFee: fee(0, "noShow"), changeFee: fee(75, "beforeDeparture") };
+    supplier.reply("POST /v3.0/flights/rates", reply);
+    const again = await client.send("POST", "/search/flights", flights);
+    expect(again.body.offers.find((found: any) => found.marketingCarrier === "JQ").fare).toMatchObject({
+      refund: { allowed: true, isFree: false, fee: null }, change: { allowed: true, isFree: false, fee: { amount: 75, currency: "AUD" } } });
   });
 
   it("leaves Duffel out of search until it is turned on, because its flights take no payment", async () => {
