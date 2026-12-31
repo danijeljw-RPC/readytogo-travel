@@ -27,6 +27,8 @@ export interface Prebook {
   status: "AwaitingPayment" | "Booked";
   bookingReference: string | null;
   createdAt: Date;
+  /** When an order was first sent, or null once the supplier has certainly not made one. */
+  orderedAt: Date | null;
   expiresAt: Date;
 }
 export interface PrebookDetails { browserToken: string; paymentSecret: string | null; party: Party }
@@ -35,7 +37,7 @@ const columns = {
   id: "id", operationKey: "operation_key", paymentReference: "payment_reference", checkoutId: "checkout_id", offerId: "offer_id",
   supplierSearchId: "supplier_search_id", provider: "provider", product: "product", supplierPrebookId: "supplier_prebook_id", supplierTransactionId: "supplier_transaction_id",
   protectedDetails: "protected_details", browserTokenHash: "browser_token_hash", returnTo: "return_to", amount: "amount",
-  currency: "currency", status: "status", bookingReference: "booking_reference", createdAt: "created_at", expiresAt: "expires_at",
+  currency: "currency", status: "status", bookingReference: "booking_reference", createdAt: "created_at", orderedAt: "ordered_at", expiresAt: "expires_at",
 } satisfies Record<keyof Prebook, string>;
 const names = Object.keys(columns) as (keyof Prebook)[];
 const selected = names.map((name) => `${columns[name]} as "${name}"`).join(", ");
@@ -70,10 +72,12 @@ export async function claimSearch(db: Db, prebook: Prebook, now: Date): Promise<
   }
 }
 
+/** The supplier has certainly not made the order. Its search may be used again, and the traveller details are no longer needed. */
+export const releaseOrder = (db: Db, id: string) =>
+  db.run("update booking.supplier_prebooks set ordered_at = null, protected_details = null where id = $1", [id]);
+
 export const markBooked = (db: Db, id: string, bookingReference: string) => db.run(
   "update booking.supplier_prebooks set status = 'Booked', booking_reference = $2, protected_details = null where id = $1", [id, bookingReference]);
-export const eraseDetails = (db: Db, id: string) =>
-  db.run("update booking.supplier_prebooks set protected_details = null where id = $1", [id]);
 
 const keyFrom = (secret: string) => createHash("sha256").update(`prebook-details:${secret}`).digest();
 

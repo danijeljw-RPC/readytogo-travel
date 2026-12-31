@@ -334,6 +334,17 @@ export function recordBooking(checkout: Checkout, componentId: string, report: B
   return null;
 }
 
+/** A booking whose outcome was unknown turned out to be made. */
+export function recordFoundBooking(checkout: Checkout, componentId: string, report: BookingReport, now: Date): string | null {
+  const component = checkout.components.find((item) => item.id === componentId);
+  if (checkout.status !== "RequiresSupport" || component?.status !== "RequiresSupport" || component.providerBookingReference) return "booking_not_in_doubt";
+  move(component, "BookingPending", now);
+  move(checkout, "BookingPending", now);
+  const code = recordBooking(checkout, componentId, report, now);
+  if (code === null && report.status === "Confirmed") confirmPaymentCaptured(checkout, now);
+  return code;
+}
+
 /** Applies what a later check with the supplier found. */
 export function applyRetrievedStatus(checkout: Checkout, component: Component, status: RetrievedStatus, now: Date): void {
   // A supplier still working on a change does not undo a booking it already confirmed.

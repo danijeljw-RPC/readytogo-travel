@@ -16,7 +16,7 @@ import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creatio
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
-import { claimSearch, eraseDetails, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails } from "./prebooks.ts";
+import { claimSearch, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails, releaseOrder } from "./prebooks.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout, StaleCheckout } from "./store.ts";
 import { type CancellationQuote, type Execution, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
@@ -27,7 +27,8 @@ type Reply = OnceReply<Stored>;
 const pendingRetrySeconds = 15;
 /** Longer than any supplier may take to answer, so a second attempt never overlaps the first. */
 const holdLeaseMs = 2 * 60_000;
-const bookLeaseMs = 5 * 60_000;
+/** Duffel may take 130 seconds for each of the offer check, the order and the lookup. */
+const bookLeaseMs = 7 * 60_000;
 
 const completed = (status: number, checkout: Checkout | null, errorCode: string | null = null, session: PaymentSession | null = null): Reply =>
   ({ outcome: "Completed", status, value: { value: checkout && toResponse(checkout, session), errorCode, retryAfterSeconds: null } });
@@ -310,6 +311,9 @@ const saveAndCheckSoon = ({ db, now }: BookingServices, checkout: Checkout, comp
     if (component.providerBookingReference) await enqueueCheck(tx, component, source, `checkout:${compact(checkout.id)}`, now());
   });
 
+/** Our own reference for a booking, the same on every attempt. */
+export const bookingReference = (componentId: string): string => `rtgt-${compact(componentId)}`;
+
 async function bookWithSupplier(services: BookingServices, checkout: Checkout, component: Component): Promise<Execution> {
   const { db, suppliers, payments } = services;
   const prebook = await findPrebookByPayment(db, lastPayment(checkout)!.providerPaymentReference);
@@ -317,15 +321,18 @@ async function bookWithSupplier(services: BookingServices, checkout: Checkout, c
   if (prebook?.bookingReference) return retrieveBooking(services, prebook.bookingReference);
   const offer = prebook && await findOffer(db, prebook.offerId);
   const details = prebook && readDetails(payments.dataKeys, prebook);
-  if (!prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
+  if (!prebook || !offer || !details || prebook.offerId !== component.offerId) {
+    // An earlier attempt may have sent the order.
+    return prebook?.orderedAt ? notBooked("Unknown", "booking_outcome_unknown") : notBooked("Failed", "booking_details_unavailable");
+  }
   if (!(await claimSearch(db, prebook, services.now()))) {
-    await eraseDetails(db, prebook.id);
+    await releaseOrder(db, prebook.id);
     return notBooked("Failed", "flight_search_already_used");
   }
   const execution = await supplierCheckout(suppliers, prebook.provider)
-    .book({ prebook, offer, party: details.party, reference: `rtgt-${compact(component.id)}` });
+    .book({ prebook, offer, party: details.party, reference: bookingReference(component.id) });
   if (execution.reference) await markBooked(db, prebook.id, execution.reference);
-  else if (execution.status === "Failed" && execution.errorCode !== "payment_not_completed") await eraseDetails(db, prebook.id);
+  else if (execution.status === "Failed" && execution.errorCode !== "payment_not_completed") await releaseOrder(db, prebook.id);
   return execution;
 }
 

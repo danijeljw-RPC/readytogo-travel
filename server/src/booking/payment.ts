@@ -76,7 +76,7 @@ export async function preparePayment(
     supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
     protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
     browserTokenHash: hashToken(browserToken), returnTo, amount: total, currency: hold.currency, status: "AwaitingPayment",
-    bookingReference: null, createdAt: now, expiresAt: new Date(now.getTime() + paymentWindowMs),
+    bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
   };
   // If another request got there first, both customers' tabs must show its page.
   const kept = (await addPrebook(db, prebook)) ? prebook : await findPrebookByOperation(db, operationKey);

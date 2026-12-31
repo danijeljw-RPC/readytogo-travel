@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { findLostOrders } from "../src/booking/lost-orders.ts";
+import { completePayment } from "../src/booking/service.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { Db } from "../src/lib/db.ts";
 import { useDatabase } from "./harness.ts";
@@ -558,6 +560,7 @@ describe("paying and booking", () => {
       }
       return accepted;
     };
+    const ourOrder = (checkout: { componentId: string }) => ({ ...duffelOrder, metadata: { reference: `rtgt-${checkout.componentId.replaceAll("-", "")}` } });
     const confirm = async (app: ReturnType<typeof start>, page: string) => (await app.ok("POST", `${page}/complete?confirmed=true`)).status;
 
     it("finds an order that was made although its answer was lost", async () => {
@@ -623,6 +626,101 @@ describe("paying and booking", () => {
       const states = await Promise.all(checkouts.map((checkout) => app.get(checkout)));
       expect(states.map((state) => state.status).sort()).toEqual(["Completed", "Failed"]);
       expect(states.flatMap((state) => state.components).map((item: any) => item.failureCode)).toContain("flight_search_already_used");
+    });
+
+    describe("on an attempt that resumes after a crash", () => {
+      /** The first attempt claimed the search, sent the order and stopped before it heard back. */
+      const crashed = async (app: ReturnType<typeof start>) => {
+        const checkout = await app.acceptOffer(false);
+        const page = await app.openPayment(checkout, { gender: "M" });
+        await database.db.run("update booking.supplier_prebooks set ordered_at = $2 where checkout_id = $1", [checkout.id, app.services.now()]);
+        return { checkout, page };
+      };
+
+      it("finds the order instead of sending another", async () => {
+        const app = start({ duffel: true });
+        const { checkout, page } = await crashed(app);
+        app.supplier.reply("GET /air/orders", { data: [ourOrder(checkout)] });
+        expect(await confirm(app, page)).toBe("confirmed");
+        expect(app.supplier.count("POST /air/orders")).toBe(0);
+      });
+
+      it.each([[{ data: [] }, 200], [refusal("rate_limit_exceeded"), 429]])("never calls it failed when the order is not found (%j)", async (reply, status) => {
+        const app = start({ duffel: true });
+        const { checkout, page } = await crashed(app);
+        app.supplier.reply("GET /air/orders", reply, status);
+        app.supplier.reply("GET /air/offers/off_example", { data: { ...duffelOffer, total_amount: "130.00" } });
+        await confirm(app, page);
+        expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", components: [{ failureCode: "booking_outcome_unknown" }] });
+        expect(app.supplier.count("POST /air/orders")).toBe(0);
+      });
+    });
+
+    it("never calls a sent order failed when its details have been erased", async () => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      await app.openPayment(checkout, { gender: "M" });
+      const { payment_reference: reference } = (await database.db.one<{ payment_reference: string }>(
+        "update booking.supplier_prebooks set ordered_at = $2, protected_details = null where checkout_id = $1 returning payment_reference",
+        [checkout.id, app.services.now()]))!;
+      // The first attempt had recorded the payment and begun booking.
+      await database.db.run("update booking.checkout_sessions set status = 'BookingPending' where id = $1", [checkout.id]);
+      await database.db.run("update booking.component_bookings set status = 'BookingPending' where checkout_session_id = $1", [checkout.id]);
+      await database.db.run("update booking.payment_attempts set status = 'Captured' where checkout_session_id = $1", [checkout.id]);
+      await completePayment(app.services, checkout.id, reference, "recovery-sweep");
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", components: [{ failureCode: "booking_outcome_unknown" }] });
+    });
+
+    it("finds an order that shows up later, closes its case and tells the customer", async () => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout, { gender: "M" });
+      app.supplier.fail("POST /air/orders");
+      app.supplier.reply("GET /air/orders", { data: [] });
+      await confirm(app, page);
+      app.advance(5);
+      await findLostOrders(app.services);
+      expect((await app.get(checkout)).status).toBe("RequiresSupport");
+      app.supplier.reply("GET /air/orders", { data: [ourOrder(checkout)] });
+      const before = app.supplier.count("GET /air/orders");
+      await findLostOrders(app.services);
+      expect(app.supplier.count("GET /air/orders")).toBe(before);
+      app.advance(30);
+      await findLostOrders(app.services);
+      expect(await app.get(checkout)).toMatchObject({
+        status: "Completed", components: [{ status: "Confirmed", failureCode: null }], payments: [{ status: "Captured" }] });
+      expect(await database.db.query("select id from booking.booking_recovery_cases where checkout_session_id = $1 and resolved_at is null", [checkout.id])).toEqual([]);
+      expect(await database.db.query("select template from booking.notification_outbox where checkout_id = $1", [checkout.id])).toContainEqual({ template: "booking-confirmed-v1" });
+      await findLostOrders(app.services);
+      expect(app.supplier.count("GET /air/orders")).toBe(before + 1);
+    });
+
+    it("stops looking for a lost order after twelve hours", async () => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout, { gender: "M" });
+      app.supplier.fail("POST /air/orders");
+      await confirm(app, page);
+      const before = app.supplier.count("GET /air/orders");
+      app.advance(13 * 60);
+      await findLostOrders(app.services);
+      expect(app.supplier.count("GET /air/orders")).toBe(before);
+    });
+
+    it.each([
+      ["the offer check fails", "GET /air/offers/off_example", refusal("rate_limit_exceeded"), 429, "supplier_busy"],
+      ["the price changed", "GET /air/offers/off_example", { data: { ...duffelOffer, total_amount: "130.00" } }, 200, "supplier_price_changed"],
+      ["the order is turned away", "POST /air/orders", refusal("rate_limit_exceeded"), 429, "supplier_busy"],
+    ])("lets the same results be used again when %s", async (_, route, reply, status, code) => {
+      const app = start({ duffel: true });
+      twoOffers(app);
+      const [first, second] = await acceptFromOneSearch(app, [0, 1]);
+      const page = await app.openPayment(first!, { gender: "M" });
+      app.supplier.reply(route, reply, status);
+      expect(await confirm(app, page)).toBe("failed");
+      expect(await app.get(first!)).toMatchObject({ status: "Failed", components: [{ failureCode: code }] });
+      app.supplier.reply("POST /air/orders", { data: duffelOrder });
+      expect(await confirm(app, await app.openPayment(second!, { gender: "M" }))).toBe("confirmed");
     });
 
     it("books flights from two searches", async () => {

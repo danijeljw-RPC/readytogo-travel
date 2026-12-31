@@ -1,5 +1,6 @@
 import { checkBookings } from "./booking/checks.ts";
 import { deliverCustomerMessages } from "./booking/customer-messages.ts";
+import { findLostOrders } from "./booking/lost-orders.ts";
 import { sweepCheckouts } from "./booking/sweep.ts";
 import type { Services } from "./lib/api.ts";
 import { alertStaff } from "./support/alerts.ts";
@@ -12,6 +13,7 @@ export type JobServices = Omit<Services, "authenticate" | "allow">;
 const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["webhook events", processEvents],
   ["checkout sweep", sweepCheckouts],
+  ["lost orders", findLostOrders],
   ["booking checks", checkBookings],
   ["customer messages", deliverCustomerMessages],
   ["support messages", deliverSupportMessages],

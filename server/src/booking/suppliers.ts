@@ -66,6 +66,8 @@ export interface BookingRequest {
 export interface SupplierCheckout {
   hold(offer: IssuedOffer, party: Party): Promise<Hold>;
   book(request: BookingRequest): Promise<Execution>;
+  /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one. */
+  findOrder?(request: Pick<BookingRequest, "offer" | "reference">): Promise<Execution | null>;
   retrieve(product: Product, reference: string): Promise<Execution>;
   quote(product: Product, reference: string, now: Date): Promise<CancellationQuote>;
   /** Returns whether the supplier has finished cancelling. */

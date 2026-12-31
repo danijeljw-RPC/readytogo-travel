@@ -29,7 +29,11 @@ On 2026-12-31 more journeys ran against the test API, through the adapter's own 
 | Second order from one search | Duffel refuses it (`offer_request_already_booked`). We now refuse it before payment (`flight_search_already_used`). |
 | Order made, but its answer lost | Found by its offer ID and our reference, and confirmed. |
 
-These runs did not go through the app or our database. Duffel takes one order from each search, so the first order we send claims its search, even if that order then fails. When an order's answer is lost, the adapter looks the order up once, straight away. If it is not there yet, the outcome stays unknown and staff settle it. An order refused with HTTP 429 or 503 was not made and ends as not booked (`supplier_busy`).
+These runs did not go through the app or our database. Duffel takes one order from each search, so the first order we send claims its search. The claim is lifted when the order was certainly not made.
+
+When an order's answer is lost, the adapter looks the order up straight away. If it is not there yet, the outcome is unknown and a problem case opens. A background job then looks again every 15 minutes for 12 hours; an order that turns up is confirmed, its case is closed and the customer is told. After that, staff settle it. An attempt that resumes after a crash only looks for the order and never sends a second one.
+
+An order refused with HTTP 429 or 503 was not made and ends as not booked (`supplier_busy`).
 
 The late-answer routes (HTTP 200 and 202) are for card payments only, so they were not triggered.
 
