@@ -3,17 +3,18 @@ import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer } from "../search/offers.ts";
+import type { Breakdown } from "../search/price.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
-import type { PaymentReport, RevisionComponent } from "./checkout.ts";
+import type { BookingReport, Payment, PaymentFate, PaymentReport, RevisionComponent } from "./checkout.ts";
 import type { Party } from "./party.ts";
-import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, type Prebook, protect, readDetails } from "./prebooks.ts";
+import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, paymentWindowMs, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 /** What booking code needs from outside. */
-export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled">;
+export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled" | "rewardsEnabled" | "pointsAtCheckoutEnabled">;
 
 export interface PaymentSession {
   paymentReference: string;
@@ -21,8 +22,8 @@ export interface PaymentSession {
   browserTokenExpiresAt: string;
   paymentUrl: string;
 }
-
-const paymentWindowMs = 30 * 60_000;
+/** The breakdown is that of this very hold, and never for the customer. Missing when the hold was made by an earlier attempt. */
+export interface PreparedPayment { session: PaymentSession; breakdown?: Breakdown | null }
 
 /**
  * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",
@@ -33,7 +34,7 @@ const paymentWindowMs = 30 * 60_000;
 export async function preparePayment(
   services: BookingServices, checkoutId: string, component: RevisionComponent, party: Party, returnTo: string, operationKey: string,
   { voucherCode, total: accepted }: { voucherCode: string | null; total: number },
-): Promise<PaymentSession | "offer_changed" | "search_used" | "voucher_refused"> {
+): Promise<PreparedPayment | "offer_changed" | "search_used" | "voucher_refused"> {
   const { db, suppliers, payments } = services;
   const sessionFor = (prebook: Prebook): PaymentSession | null => {
     const token = readDetails(payments.dataKeys, prebook)?.browserToken;
@@ -44,7 +45,7 @@ export async function preparePayment(
   };
   const existing = await findPrebookByOperation(db, operationKey);
   const waiting = existing && sessionFor(existing);
-  if (waiting) return waiting;
+  if (waiting) return { session: waiting };
 
   const { provider, offerId } = parseBinding(component.providerBinding)!;
   const offer = await findOffer(db, offerId);
@@ -91,10 +92,11 @@ export async function preparePayment(
     bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
   };
   // If another request got there first, both customers' tabs must show its page.
-  const kept = (await addPrebook(db, prebook)) ? prebook : await findPrebookByOperation(db, operationKey);
+  const isAdded = await addPrebook(db, prebook);
+  const kept = isAdded ? prebook : await findPrebookByOperation(db, operationKey);
   const session = kept && sessionFor(kept);
   if (!session) throw new SupplierError(provider, "payment preparation", "Unavailable", null, "payment_details_erased");
-  return session;
+  return isAdded ? { session, breakdown } : { session };
 }
 
 /**
@@ -111,6 +113,23 @@ export async function checkPayment(services: BookingServices, paymentReference: 
   return status === "Failed"
     ? { status, returnReference: null, errorCode: "payment_cancelled" }
     : { status, returnReference: prebook.supplierTransactionId ?? paymentReference, errorCode: null };
+}
+
+/** Finds out what became of the payment of a booking that was not made. */
+export async function fateOf(services: BookingServices, payment: Payment, { isPaymentCancelled }: Pick<BookingReport, "isPaymentCancelled"> = {}): Promise<PaymentFate> {
+  if (!payment.isCollected) return "NotTaken";
+  if (isPaymentCancelled && payment.status === "Authorised") return "NotTaken";
+  const prebook = await findPrebookByPayment(services.db, payment.providerPaymentReference);
+  // Without a payment form, the customer has already confirmed with this token.
+  const token = prebook && readDetails(services.payments.dataKeys, prebook)?.browserToken;
+  const status = await checkPayment(services, payment.providerPaymentReference, token ?? null).then((report) => report.status, (error: unknown) => {
+    if (!(error instanceof SupplierError)) throw error;
+    logSupplierFailure(error);
+    return "OutcomeUnknown" as const;
+  });
+  if (status === "Failed" || status === "ActionRequired") return "NotTaken";
+  // Money once taken stays taken until it is refunded.
+  return status === "Captured" || payment.status === "Captured" ? "Taken" : "Unknown";
 }
 
 const zeroDecimalCurrencies = new Set(

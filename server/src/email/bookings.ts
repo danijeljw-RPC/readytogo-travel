@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import type { AccountClosedPayload, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
+import type { AccountClosedPayload, CheckedPayment, NoRefund, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
@@ -21,6 +21,8 @@ export interface Booked {
   /** False when the supplier had no payment form, so the customer was not charged. */
   isCollected: boolean;
   travellers: string[];
+  /** What staff have recorded as refunded, or null when nothing yet. */
+  refundPaid: number | null;
   /** As the supplier last described it. */
   trip: Trip | null;
 }
@@ -99,14 +101,27 @@ export function bookingPendingEmail(to: string, booked: Booked, words = english)
 
 export function bookingFailedEmail(to: string, booked: Booked, words = english): Email {
   const { t, money } = words;
+  const { refundPaid } = booked;
+  const isOwed = booked.isCollected && booked.paymentStatus !== "Failed" && refundPaid !== 0;
+  const isUnknown = isOwed && booked.paymentStatus === "OutcomeUnknown";
   return {
     to, words, subject: t`Your booking was not made`,
     paragraphs: [
       choose(booked.product, t`We could not complete your booking with the hotel. You do not have a booking for this trip.`,
         t`We could not complete your booking with the airline. You do not have a booking for this trip.`),
-      booked.isCollected ? t`You are owed a refund of the full amount.` : t`You have not been charged.`,
+      !isOwed ? t`You have not been charged.` : refundPaid !== null ? t`We have paid your refund. Your bank may take a few days to show it.` : isUnknown ? t`We are checking your payment. If it was taken, you will get a refund of the full amount.` : t`You are owed a refund of the full amount.`,
     ],
-    facts: [chosen(words, booked), ...(booked.isCollected ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
+    facts: [chosen(words, booked), ...(refundPaid ? [{ label: t`Refund paid`, value: money(booked.currency, refundPaid) }] : isOwed && !isUnknown ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
+    closing: [help(words)],
+  };
+}
+
+export function paymentCheckedEmail(to: string, booked: Booked, { isTaken }: CheckedPayment, words = english): Email {
+  const { t, money } = words;
+  return {
+    to, words, subject: t`We have checked your payment`,
+    paragraphs: [isTaken ? t`You are owed a refund of the full amount.` : t`You have not been charged.`],
+    facts: [chosen(words, booked), ...(isTaken ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
     closing: [help(words)],
   };
 }
@@ -221,6 +236,15 @@ export function refundPaidEmail(to: string, booked: Booked, { amount, currency }
   };
 }
 
+export function refundNoneEmail(to: string, booked: Booked, { arePointsKept }: NoRefund, words = english): Email {
+  const { t } = words;
+  return {
+    to, words, subject: t`You will not get a refund`,
+    paragraphs: [t`We have checked what you are owed for this booking. Nothing is refunded.`, ...(arePointsKept ? [t`The points you used are not returned either.`] : [])],
+    facts: [...referenceOf(words, booked), chosen(words, booked), paid(words, booked)], closing: [help(words)],
+  };
+}
+
 export const accountClosedEmail = (to: string, { pointsLost }: AccountClosedPayload, words = english): Email => {
   const { t } = words;
   return {
@@ -238,6 +262,7 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), true) as "isCollected",
+            (select f.paid_amount from booking.refunds f where f.component_booking_id = c.id) as "refundPaid",
             array(select t.given_name || ' ' || t.family_name from booking.traveller_snapshots t
                    where t.checkout_session_id = c.checkout_session_id and t.offer_id = c.offer_id order by t.id) as travellers,
             (select b.metadata_json from booking.booking_versions b where b.component_booking_id = c.id
@@ -260,7 +285,9 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest, words);
     case "cancellation-declined-v1": return cancellationDeclinedEmail(to, booked, words);
     case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
+    case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
+    case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
 }

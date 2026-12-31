@@ -105,7 +105,7 @@ const hashCode = (key: string, customerId: string, { channel, points, termsVersi
   keyedHash(key, "payout-code", JSON.stringify([customerId, channel, points, termsVersion, name, account, code]));
 
 /** Makes closing the account wait. Undefined when it is closed. Lock the customer before the member, as closing does. */
-const lockActive = (tx: Db, customerId: string) => tx.one<{ subject: string; locale: string }>(
+export const lockActive = (tx: Db, customerId: string) => tx.one<{ subject: string; locale: string }>(
   "select subject, preferred_locale as locale from consumer.customers where id = $1 and status = 'Active' for no key update", [customerId]);
 
 type CodeServices = Switches & Pick<Services, "db" | "now" | "payments" | "sendPayoutCode" | "allow">;

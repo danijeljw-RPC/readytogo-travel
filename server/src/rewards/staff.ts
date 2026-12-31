@@ -1,6 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import { type ComponentStatus, currentRevision } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
+import { english } from "../lib/words.ts";
 import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import type { Db } from "../lib/db.ts";
@@ -16,10 +17,11 @@ import type { Product } from "./settings.ts";
 // What staff see of the points programme and customers do not.
 
 /** A row that counts from later than now, because the clock that added it was ahead. */
-const upcoming = <T>(db: Db, table: "programme_changes" | "point_values", column: string, now: Date) => db.one<{ value: T; from: Date }>(
+const upcoming = <T>(db: Db, table: "programme_changes" | "point_values" | "redemption_settings", column: string, now: Date) => db.one<{ value: T; from: Date }>(
   `select ${column} as value, created_at as "from" from rewards.${table} where created_at > $1 order by created_at desc, id desc limit 1`, [now]);
 export const upcomingRunning = (db: Db, now: Date) => upcoming<boolean>(db, "programme_changes", "is_running", now);
 export const upcomingValue = (db: Db, now: Date) => upcoming<number>(db, "point_values", "points_per_aud", now);
+export const upcomingSmallestUse = (db: Db, now: Date) => upcoming<number | null>(db, "redemption_settings", "minimum_points", now);
 
 export interface ListedRule { product: Product; provider: string | null; percentage: number | null; maximumPoints: number | null; startsAt: Date }
 /** The rules that apply now, and every one still to start. */
@@ -36,10 +38,11 @@ export type SettingsChange = { reason: string; actor: string; createdAt: Date } 
   | { kind: "Point value"; values: { points_per_aud: number } }
   | { kind: "Terms"; values: { version: number; body: string } }
   | { kind: "Rule"; values: { product: Product; provider: string | null; percentage: number | null; maximum_points: number | null; starts_at: string } }
-  | { kind: "Earning"; values: { product: Product | null; provider: string | null; basis: Basis | null; rounding: Rounding; without_breakdown: EarningChoices["withoutBreakdown"]; starts_at: string } }
+  | { kind: "Earning"; values: { product: Product | null; provider: string | null; basis: Basis | null; rounding: Rounding; without_breakdown: EarningChoices["withoutBreakdown"]; paid_with_points: EarningChoices["paidWithPoints"]; starts_at: string } }
+  | { kind: "Points at checkout"; values: { minimum_points: number | null } }
   | { kind: "Payout channel"; values: { channel: Channel; minimum_points: number | null; fee: number | null } });
 /** Who signed a change, as staff know them. */
-const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
+export const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
 export const settingsHistory = (db: Db, offset: number, limit: number): Promise<SettingsChange[]> => db.query<SettingsChange>(
   `select h.kind, h.values, h.reason, ${actorSql("h.created_by")} as actor, h.created_at as "createdAt" from (
      select 'Programme' as kind, id, to_jsonb(p) as values, reason, created_by, created_at from rewards.programme_changes p
@@ -47,6 +50,7 @@ export const settingsHistory = (db: Db, offset: number, limit: number): Promise<
      union all select 'Terms', id, to_jsonb(t), reason, created_by, created_at from rewards.terms t
      union all select 'Rule', id, to_jsonb(r), reason, created_by, created_at from rewards.earning_rules r
      union all select 'Earning', id, to_jsonb(s), reason, created_by, created_at from rewards.earning_settings s
+     union all select 'Points at checkout', id, to_jsonb(m), reason, created_by, created_at from rewards.redemption_settings m
      union all select 'Payout channel', id, to_jsonb(c), reason, created_by, created_at from rewards.payout_channels c
    ) h left join auth."user" u on u.id = h.created_by order by h.created_at desc, h.kind, h.id desc offset $1 limit $2`, [offset, limit]);
 
@@ -88,13 +92,15 @@ export interface StaffEntry {
   percentage: number | null;
   /** What the percentage was taken of. Null when it did not come to that. */
   counted: number | null;
+  /** What its points are worth by the price of the checkout, where the entry is about those. */
+  usedAud: number | null;
 }
 /** Awards from before it was kept were taken of all that was paid. */
 const countedSql = (award: string) => `case when ${award}.price is null and ${award}.outcome = 'Earned' then ${award}.paid else ${award}.counted end`;
 export const memberEntries = (db: Db, customerId: string, offset: number, limit: number): Promise<StaffEntry[]> => db.query<StaffEntry>(
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
-          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted
-     from rewards.entries e left join auth."user" u on u.id = e.actor_subject
+          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, case e.kind when 'Returned' then round(d.amount * e.available / d.points, 2) else d.amount end as "usedAud"
+     from rewards.entries e left join rewards.redemptions d on d.id = e.redemption_id left join auth."user" u on u.id = e.actor_subject
      left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
 
@@ -106,6 +112,8 @@ export interface JudgedBooking {
   taxes: number | null;
   fees: number | null;
   coupon: number | null;
+  /** The value of the points that paid for a part. */
+  pointsValue: number | null;
   paid: number | null;
   /** What the percentage was taken of. Null too when it did not come to that. */
   counted: number | null;
@@ -113,7 +121,7 @@ export interface JudgedBooking {
 /** The paid bookings of a customer and what each earned. What was paid while they were no member stays unread. Found through their checkouts, which have an index by customer. */
 export const judgedBookings = (db: Db, customerId: string, offset: number, limit: number): Promise<JudgedBooking[]> => db.query<JudgedBooking>(
   `select a.component_booking_id as "componentId", a.outcome, a.created_at as "createdAt", r.percentage,
-          m.price, m.taxes, m.fees, m.coupon, m.paid, ${countedSql("m")} as counted, m.points
+          m.price, m.taxes, m.fees, m.coupon, case when m.price is not null then coalesce(m.points_value, 0) end as "pointsValue", m.paid, ${countedSql("m")} as counted, m.points
      from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id join rewards.awards a on a.component_booking_id = c.id
      left join rewards.awards m on m.id = a.id and m.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = m.rule_id
     where s.customer_id = $1 order by a.id desc offset $2 limit $3`, [customerId, offset, limit]);
@@ -139,11 +147,12 @@ export const bookingNames = async (db: Db, customerId: string, componentIds: rea
   const found = componentIds.length === 0 ? [] : await db.query<{ id: string; checkoutId: string }>(
     `select c.id, s.id as "checkoutId" from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id
       where c.id = any($2::uuid[]) and s.customer_id = $1
-        and exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome <> 'NotMember')`, [customerId, componentIds]);
+        and (exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome <> 'NotMember')
+          or exists (select 1 from rewards.redemptions d where d.checkout_session_id = s.id))`, [customerId, componentIds]);
   const checkouts = found.length === 0 ? [] : await loadCheckouts(db, "where s.id = any($1::uuid[])", [found.map(({ checkoutId }) => checkoutId)]);
   return new Map(found.flatMap(({ id, checkoutId }) => {
     const checkout = checkouts.find((each) => each.id === checkoutId);
-    return checkout ? [[id, { checkoutId, title: titleOf({ ...checkout, customerLocale: "en-AU" }, id), currency: currentRevision(checkout).transactionCurrency }] as const] : [];
+    return checkout ? [[id, { checkoutId, title: titleOf(checkout, id, english), currency: currentRevision(checkout).transactionCurrency }] as const] : [];
   }));
 };
 

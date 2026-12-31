@@ -72,9 +72,10 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
 
 /**
  * The names of charges that are not taxes, from the supplier's examples and its list of categories. A name that says neither, or
- * nothing, is a tax, and so are the fees of cities and tourism boards.
+ * nothing, is a tax, and so are the fees of cities and tourism boards, and a name that speaks of taxes too.
  */
 const feeName = /\bservice (charge|fee)|\bextra (person|child) charge|^(total )?surcharges?$|\b(resort|property|facility|facilities|destination|amenity|maintenance|crib|rollaway|cleaning|booking|processing) fee/i;
+const isFeeName = (name: string): boolean => feeName.test(name) && !/\btax(es)?\b/i.test(name);
 
 /** What the rates list as part of their price. Null when any of them has no list, or one that cannot be added up. */
 function listedCharges(rates: readonly Json[], currency: string): StatedCharges | null {
@@ -82,7 +83,7 @@ function listedCharges(rates: readonly Json[], currency: string): StatedCharges 
   if (lists.length === 0 || !lists.every(Array.isArray)) return null;
   const charges = lists.flat().filter((charge) => flag(charge, "included") !== false);
   if (charges.some((charge) => number(charge, "amount") === null || text(charge, "currency") !== currency)) return null;
-  const sum = (isFee: boolean) => fromCents(charges.filter((charge) => feeName.test(text(charge, "description") ?? "") === isFee)
+  const sum = (isFee: boolean) => fromCents(charges.filter((charge) => isFeeName(text(charge, "description") ?? "") === isFee)
     .reduce<number>((cents, charge) => cents + toCents(number(charge, "amount")!), 0));
   return { taxes: sum(false), fees: sum(true) };
 }

@@ -18,7 +18,7 @@ export interface Prebook {
   product: Product;
   supplierPrebookId: string | null;
   supplierTransactionId: string | null;
-  /** Encrypted. Holds only what the supplier still needs, and is erased on booking or a day after expiry. */
+  /** Encrypted. Holds only what the supplier still needs, and is erased once it is booked and confirmed, or a day after expiry. */
   protectedDetails: string | null;
   browserTokenHash: string;
   returnTo: string;
@@ -32,9 +32,11 @@ export interface Prebook {
   orderedAt: Date | null;
   expiresAt: Date;
 }
+/** How long a customer has to pay once the price is held. */
+export const paymentWindowMs = 30 * 60_000;
 /** How long after its price was held a booking keeps its details, and may still be made. */
 export const detailRetentionMs = 24 * 60 * 60_000;
-export interface PrebookDetails { browserToken: string; paymentSecret: string | null; party: Party }
+export interface PrebookDetails { browserToken: string; paymentSecret: string | null; /** Null once it is sent. */ party: Party | null }
 
 const columns = {
   id: "id", operationKey: "operation_key", paymentReference: "payment_reference", checkoutId: "checkout_id", offerId: "offer_id",
@@ -47,6 +49,7 @@ const selected = names.map((name) => `${columns[name]} as "${name}"`).join(", ")
 
 const find = (column: string) => (db: Db, value: string) =>
   db.one<Prebook>(`select ${selected} from booking.supplier_prebooks where ${column} = $1`, [value]);
+const findPrebook = find("id");
 export const findPrebookByOperation = find("operation_key");
 export const findPrebookByPayment = find("payment_reference");
 export const findPrebookByBooking = find("booking_reference");
@@ -75,15 +78,25 @@ export async function claimOrder(db: Db, prebook: Prebook, now: Date): Promise<"
   }
 }
 
-/** The supplier has certainly not made the order. Its search may be used again, and the traveller details are no longer needed. */
-export const releaseOrder = (db: Db, id: string) =>
-  db.run("update booking.supplier_prebooks set ordered_at = null, protected_details = null where id = $1", [id]);
+/** The supplier has certainly not made the order, so its search may be used again. The details stay while they are needed to ask about the payment. */
+export const releaseOrder = (db: Db, paymentReference: string, isPaymentKnown: boolean) => db.run(
+  `update booking.supplier_prebooks set ordered_at = case when booking_reference is null then null else ordered_at end,
+          protected_details = case when $2 then null else protected_details end
+    where payment_reference = $1`, [paymentReference, isPaymentKnown]);
 
 /** The supplier has said that the payment was not completed, so it has made nothing. The customer may still pay and be booked. */
 export const forgetOrder = (db: Db, id: string) => db.run("update booking.supplier_prebooks set ordered_at = null where id = $1", [id]);
 
-export const markBooked = (db: Db, id: string, bookingReference: string) => db.run(
-  "update booking.supplier_prebooks set status = 'Booked', booking_reference = $2, protected_details = null where id = $1", [id, bookingReference]);
+/** The supplier has it. Until it is confirmed, what asks about the payment is kept, without the travellers. */
+export async function markBooked(db: Db, keys: DataKeys, id: string, bookingReference: string, isConfirmed: boolean): Promise<void> {
+  const prebook = isConfirmed ? undefined : await findPrebook(db, id);
+  const details = prebook && readDetails(keys, prebook);
+  await db.run("update booking.supplier_prebooks set status = 'Booked', booking_reference = $2, protected_details = $3 where id = $1",
+    [id, bookingReference, details ? protect(keys[0], prebook.paymentReference, { ...details, party: null }) : null]);
+}
+/** Nobody has to ask about the payment any more. */
+export const forgetDetails = (db: Db, paymentReference: string) => db.run(
+  "update booking.supplier_prebooks set protected_details = null where payment_reference = $1 and protected_details is not null", [paymentReference]);
 
 const purpose = "prebook-details";
 

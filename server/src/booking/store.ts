@@ -1,16 +1,19 @@
 import { followBooking } from "../coupons/apply.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
+import { lockMember } from "../rewards/members.ts";
+import { followWithPoints, knownRefund, type SavedState } from "../rewards/redemptions.ts";
 import { changeCase, openCancellationCases } from "./cases.ts";
-import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
+import { type Checkout, type Component, type ComponentStatus, type Product, usesPoints } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
 import { oweRefunds } from "./refunds.ts";
 import { StaleCheckout } from "./stale.ts";
 
-/** When each loaded checkout was last saved, and how its bookings stood, so a save can tell what is new. */
-const saved = new WeakMap<Checkout, { at: string; statuses: ReadonlyMap<string, ComponentStatus> }>();
+/** When each loaded checkout was last saved, and how its bookings and refunds stood, so a save can tell what is new. */
+const saved = new WeakMap<Checkout, { at: string } & SavedState>();
 const remember = (checkout: Checkout) => saved.set(checkout, {
   at: checkout.updatedAt, statuses: new Map(checkout.components.map(({ id, status }) => [id, status])),
+  refunds: new Map(checkout.refunds.map((refund) => [refund.componentBookingId, knownRefund(refund)])),
 });
 
 /** Database times arrive in the server's own format; everything here compares ISO strings in UTC. */
@@ -31,7 +34,7 @@ const loadSql = `
     'notificationTimeZoneId', s.notification_time_zone_id, 'createdAt', s.created_at, 'updatedAt', s.updated_at, 'expiresAt', s.expires_at,
     'revisions', (select json_agg(json_build_object(
         'id', r.id, 'number', r.number, 'total', r.total, 'couponId', r.coupon_id,
-        'couponCode', (select k.code from booking.coupons k where k.id = r.coupon_id), 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
+        'couponCode', (select k.code from booking.coupons k where k.id = r.coupon_id), 'points', r.points, 'pointsPerAud', r.points_per_aud, 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
         'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal breakdown providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
@@ -51,7 +54,10 @@ const loadSql = `
       "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'trips', (select coalesce(json_agg(json_build_object('componentId', c.id, 'first', ${trip("")}, 'latest', ${trip("desc")})), '[]')
       from booking.component_bookings c where c.checkout_session_id = s.id
-        and exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id))
+        and exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id)),
+    'redemption', (select json_build_object('used', d.points, 'value', d.amount, 'returned', case d.status when 'Returned' then d.points_back else 0 end,
+        'isReturning', d.status = 'Returning' and d.points_back > 0)
+      from rewards.redemptions d where d.checkout_session_id = s.id order by d.status <> 'Returned' desc, d.taken_at desc nulls last, d.created_at desc limit 1)
   )::text as checkout
   from booking.checkout_sessions s`;
 
@@ -74,6 +80,8 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
   // Every save moves the time on, so two saves in one millisecond can never look the same.
   if (version && checkout.updatedAt <= version) checkout.updatedAt = new Date(Date.parse(version) + 1).toISOString();
   await db.transaction(async (tx) => {
+    // The member always before the checkout, as when points are held and given back.
+    if (usesPoints(checkout)) await lockMember(tx, checkout.customerId);
     const isSaved = version
       ? await tx.run("update booking.checkout_sessions set status = $3, updated_at = $4, expires_at = $5 where id = $1 and updated_at = $2",
         [checkout.id, version, checkout.status, checkout.updatedAt, checkout.expiresAt])
@@ -108,6 +116,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
     await followBooking(tx, checkout);
+    if (usesPoints(checkout)) await followWithPoints(tx, checkout, last);
     if (last) {
       await enqueueProgress(tx, checkout, last.statuses);
       await closeCancellations(tx, checkout, last.statuses);

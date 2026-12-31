@@ -146,7 +146,7 @@ async function show(c: Ctx) {
   const revision = currentRevision(checkout);
   const part = (label: string, amount: string) => html`<div class="part"><span>${label}</span><bdi>${amount}</bdi></div>`;
   const parts = revision.discount === 0 ? "" : html`${part(t`Price`, words.money(prebook.currency, priceOf(revision)))}
-  ${part(t`Discount`, `−${words.money(prebook.currency, revision.discount)}`)}
+  ${part(revision.points === null ? t`Discount` : t`Points used`, `−${words.money(prebook.currency, revision.discount)}`)}
   `;
   const summary = html`<section aria-labelledby="summary">
   <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>

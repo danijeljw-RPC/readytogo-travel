@@ -2,7 +2,7 @@
 
 # Points At Checkout: Supplier Research
 
-Can customers spend RTGT travel points on a booking, and who would pay for it? Research for [#116](https://github.com/danijeljw-RPC/readytogo-travel/issues/116), last checked on 2027-01-01. Nothing here is built or switched on.
+Can customers spend RTGT travel points on a booking, and who would pay for it? Research for [#116](https://github.com/danijeljw-RPC/readytogo-travel/issues/116), last checked on 2027-01-01. Points for part of a Nuitée hotel, through a voucher, are built and switched off: see [Travel Points](../operations/points.md#points-at-checkout). Nothing else here is built.
 
 ## Decision
 

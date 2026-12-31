@@ -17,7 +17,7 @@ export interface EarningChoices {
   rounding: Rounding;
   /** What counts when the supplier gave no breakdown. */
   withoutBreakdown: (typeof withoutBreakdowns)[number];
-  /** The part of a price that points pay for. Saved for when they can. */
+  /** Whether the part of a price that points pay for earns points too. */
   paidWithPoints: (typeof paidWithPointsChoices)[number];
 }
 /** What applies until staff publish something else. */
@@ -74,9 +74,11 @@ export const publishEarningSettings = (services: Pick<Services, "db" | "now">, s
     without_breakdown: input.choices?.withoutBreakdown ?? null, paid_with_points: input.choices?.paidWithPoints ?? null, starts_at: input.startsAt ?? at,
   }));
 
-/** The part of a price that earns points, less the whole coupon. Null when it earns none because the supplier gave no breakdown. */
-export const countedOf = ({ basis, withoutBreakdown }: EarningChoices, price: number, breakdown: Breakdown | null, coupon: number): number | null => {
+/** The part of a price that earns points, less the whole coupon, and less what points paid for unless that counts. Null when it earns none because the supplier gave no breakdown. */
+export const countedOf = (
+  { basis, withoutBreakdown, paidWithPoints }: EarningChoices, price: number, breakdown: Breakdown | null, coupon: number, pointsValue = 0,
+): number | null => {
   if (basis !== "Gross" && !breakdown && withoutBreakdown === "Nothing") return null;
   const leftOut = basis === "Gross" || !breakdown ? 0 : toCents(breakdown.taxes) + (basis === "WithoutTaxes" ? 0 : toCents(breakdown.fees));
-  return fromCents(Math.max(toCents(price) - leftOut - toCents(coupon), 0));
+  return fromCents(Math.max(toCents(price) - leftOut - toCents(coupon) - (paidWithPoints === "Count" ? 0 : toCents(pointsValue)), 0));
 };

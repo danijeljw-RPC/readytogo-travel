@@ -36,6 +36,8 @@ const deleteTicket = async (db: Db, id: string): Promise<number> => {
 const closedTickets = (condition: string) =>
   `select id, id as subject, closed_at as trigger_at from support.support_tickets where closed_at is not null and ${condition}`;
 
+const holdsNoPoints = "not exists (select 1 from rewards.redemptions d where d.checkout_session_id = s.id and d.status <> 'Returned')";
+
 const sweeps: Sweep[] = [
   {
     // Before the tickets, which cannot go while they have files. Holding a ticket holds what came with it.
@@ -72,9 +74,10 @@ const sweeps: Sweep[] = [
   {
     // Once payment has begun there is something to explain later, so those checkouts are kept.
     recordClass: "AbandonedCheckoutState", scope: "abandoned-checkout-state", failure: "delete_failed",
-    candidates: `select id, customer_id as subject, updated_at as trigger_at from booking.checkout_sessions
-                  where status in ('AwaitingAcceptance', 'ReadyForPayment')`,
-    act: (db, id) => db.run("delete from booking.checkout_sessions where id = $1 and status in ('AwaitingAcceptance', 'ReadyForPayment')", [id]),
+    // Points still held for one go back first.
+    candidates: `select id, customer_id as subject, updated_at as trigger_at from booking.checkout_sessions s
+                  where status in ('AwaitingAcceptance', 'ReadyForPayment') and ${holdsNoPoints}`,
+    act: (db, id) => db.run(`delete from booking.checkout_sessions s where id = $1 and status in ('AwaitingAcceptance', 'ReadyForPayment') and ${holdsNoPoints}`, [id]),
   },
   {
     recordClass: "PayoutRecipient", scope: "payout-recipient", failure: "minimise_failed",

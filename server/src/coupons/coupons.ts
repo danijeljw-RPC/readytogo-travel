@@ -152,8 +152,8 @@ export const problemWith = async (db: Db, now: Date, input: CouponInput): Promis
 };
 
 // 32 characters that are not mistaken for each other, so a random byte picks one evenly.
-const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-const newCode = (): string => `RTGT-${Array.from(randomBytes(10), (byte) => alphabet[byte % alphabet.length]).join("")}`;
+export const codeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const newCode = (): string => `RTGT-${Array.from(randomBytes(10), (byte) => codeAlphabet[byte % codeAlphabet.length]).join("")}`;
 
 type Settled = Pick<Coupon, "supplierVoucherId"> & { status: Exclude<CouponStatus, "Creating"> };
 type Outcome = Settled & { reason: string };

@@ -35,6 +35,8 @@
     "REWARDS_ENABLED": "false",
     // Customers can ask for their points as cash. Only counts while the programme is on.
     "PAYOUTS_ENABLED": "false",
+    // Members can pay part of a hotel with their points. Only counts while the programme is on.
+    "POINTS_AT_CHECKOUT_ENABLED": "false",
     // Only deploy/local/start.sh turns this on.
     "LOCAL_DEMO": "false"
   },

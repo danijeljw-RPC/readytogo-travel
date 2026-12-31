@@ -39,15 +39,15 @@ export function wordsIn(locale: string): Words {
 }
 export const english = wordsIn("en-AU");
 
-/** The first language a browser asks for that we write in, or English. */
-export function wordsFor(headers: Headers | null | undefined): Words {
+/** The first language a request asks for that we write in, or the other one. */
+export function wordsFor(headers: Headers | null | undefined, otherwise = english.locale): Words {
   for (const wanted of (headers?.get("accept-language") ?? "").split(",").map((part) => part.split(";")[0]!.trim().toLowerCase())) {
     // Our Chinese is Simplified, so readers of Traditional get their next choice.
     if (/^zh-(hant|tw|hk|mo)/.test(wanted)) continue;
     const found = locales.find(({ code }) => code.toLowerCase().split("-")[0] === wanted.split("-")[0]);
     if (found) return wordsIn(found.code);
   }
-  return english;
+  return wordsIn(otherwise);
 }
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

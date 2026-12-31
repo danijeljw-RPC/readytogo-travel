@@ -24,6 +24,8 @@ const isDeclined = ({ kind, supplierCode, supplierDescription }: SupplierError):
   const words = unclearRefusals[supplierCode ?? ""];
   return (kind === "Rejected" || kind === "NotFound") && (words === undefined || (words !== null && words === supplierDescription));
 };
+/** The voucher was off or used up. Nuitée has then cancelled the card payment, which was only authorised. */
+const cancelsPayment = new Set(["40033", "40036"]);
 const refusedOffer = "4002";
 /** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
 const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
@@ -45,11 +47,14 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const found = items(booking, "journey", "segments");
     const zones = await timeZones(client, airports, found);
     const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
-    return executionOf(reference, status, segments.length === 0 || segments.length !== found.length ? null : {
+    const travellers = items(booking, "passengers").map((passenger) => ({
+      givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
+    }));
+    return { travellers, ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
-    });
+    }) };
   };
 
   const bookHotel = async ({ prebook, offer, party, reference }: BookingRequest): Promise<Execution> => {
@@ -74,8 +79,11 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
 
   const findHotel = async (clientReference: string): Promise<Execution | null> => {
     const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
-    const reference = text(firstItem(reply, "data"), "bookingId");
-    return reference ? mapHotel(await getHotel(reference)) : null;
+    const listed = items(reply, "data").map((item) => ({ reference: text(item, "bookingId"), ours: text(item, "clientReference") }));
+    const { reference } = listed.find(({ ours }) => ours === clientReference) ?? listed.find(({ ours }) => ours === null) ?? { reference: null };
+    const found = reference === null ? null : mapHotel(await getHotel(reference));
+    // The booking itself always shows our reference.
+    return found?.clientReference === clientReference ? found : null;
   };
 
   const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {
@@ -153,7 +161,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         if (!(error instanceof SupplierError)) throw error;
         if (isDeclined(error) && error.supplierCode === "2014") return notBooked("Failed", "payment_not_completed");
         logSupplierFailure(error);
-        if (isDeclined(error)) return notBooked("Failed", "supplier_declined_booking");
+        if (isDeclined(error)) return { ...notBooked("Failed", "supplier_declined_booking"), ...(hotel && cancelsPayment.has(error.supplierCode ?? "") ? { isPaymentCancelled: true } : {}) };
         // Ask whether our reference was booked instead of booking again.
         return (hotel ? await foundNow(findHotel(request.reference)) : null) ?? notBooked("Unknown", "booking_outcome_unknown");
       }
@@ -229,7 +237,8 @@ function mapHotel(data: Json): Execution {
   const names = (...path: string[]) => [...new Set(rooms.flatMap((room) => text(room, ...path) ?? []))];
   const day = (name: string) => /^\d{4}-\d\d-\d\d/.exec(text(data, name) ?? "")?.[0];
   const [checkIn, checkOut] = [day("checkin"), day("checkout")];
-  return executionOf(reference, status, !checkIn || !checkOut ? null : {
+  const clientReference = text(data, "clientReference");
+  return { ...(clientReference === null ? {} : { clientReference }), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
     product: "Hotel", status, customerConfirmation: text(data, "hotelConfirmationCode") ?? reference,
     hotel: {
       propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
@@ -237,10 +246,13 @@ function mapHotel(data: Json): Execution {
       cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable",
     },
     flightSegments: [], total: number(data, "price") ?? number(data, "sellingPrice"), currency: text(data, "currency"), supplierObservedAt: null,
-  });
+  }) };
 }
 
-const isCancelled = (status: string | null): boolean => status?.toUpperCase().startsWith("CANCELLED") ?? false;
+/** Nuitée's documentation has both spellings. */
+const isCancelled = (status: string | null): boolean => /^CANCELL?ED/i.test(status ?? "");
+/** Any cancellation that is not a plain one. The booking was made before, and not all of its price comes back. */
+const isCharged = (status: string | null): boolean => isCancelled(status) && !/^CANCELL?ED$/i.test(status!);
 const statusOf = (value: string | null): RetrievedStatus => {
   const status = value?.toUpperCase() ?? "";
   if (status === "CONFIRMED") return "Confirmed";

@@ -3,6 +3,8 @@ import { checkBookings } from "../src/booking/checks.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { recordBounces } from "../src/email/bounces.ts";
 import { payRefund } from "../src/booking/refunds.ts";
+import { sweepCheckouts } from "../src/booking/sweep.ts";
+import { getBooking } from "../src/booking/views.ts";
 import { renderText } from "../src/email/layout.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { addEntry } from "../src/rewards/ledger.ts";
@@ -51,7 +53,7 @@ describe("emails about a booking", () => {
         await checkBookings(app.services);
       },
       subjects: () => mail.emails.map((item) => item.subject),
-      text: () => renderText(mail.emails.at(-1)!),
+      text: (index = -1) => renderText(mail.emails.at(index)!),
       cases: () => database.db.query<{ reason: string }>("select reason from booking.operational_cases"),
     };
   };
@@ -222,7 +224,64 @@ describe("emails about a booking", () => {
       booking.app.advance(20);
       await booking.deliver();
       expect(booking.subjects()).toEqual(["Your booking was not made"]);
-      expect(await booking.cases()).toEqual([{ reason: "customer_action_required" }]);
+      expect(booking.text()).toContain("Refund owed: AUD 119.36");
+      expect(await booking.cases()).toEqual([]);
+      expect(await database.db.query("select reason from booking.booking_recovery_cases")).toEqual([{ reason: "refund_required" }]);
+    });
+  });
+
+  describe("a payment that is being checked", () => {
+    const refused = async () => {
+      const booking = await start(true);
+      booking.app.supplier.paymentStatus = "requires_capture";
+      booking.app.supplier.reply("POST /v3.0/rates/book", { error: { code: 2001, description: "sold out" } }, 400);
+      await booking.pay();
+      return booking;
+    };
+    const settled = async (booking: Awaited<ReturnType<typeof refused>>, payment: string) => {
+      booking.app.supplier.paymentStatus = payment;
+      for (const _ of [1, 2]) {
+        booking.app.advance(16);
+        await sweepCheckouts(booking.app.services);
+        await booking.deliver();
+      }
+    };
+    const both = ["Your booking was not made", "We have checked your payment"];
+
+    it.each([["canceled", "You have not been charged.", "Refund owed"], ["succeeded", "Refund owed: AUD 734.81", "not been charged"]])("is told of once more when it turns out to be %s", async (payment, says, never) => {
+      const booking = await refused();
+      await booking.deliver();
+      expect(booking.text()).toContain("We are checking your payment.");
+      await settled(booking, payment);
+      expect(booking.subjects()).toEqual(both);
+      expect(booking.text()).toContain(says);
+      expect(booking.text()).not.toContain(never);
+    });
+
+    it("is told of in the first email when that was not sent yet", async () => {
+      const booking = await refused();
+      await settled(booking, "canceled");
+      expect(booking.subjects()).toEqual(["Your booking was not made"]);
+      expect(booking.text()).toContain("You have not been charged.");
+    });
+
+    it.each([[0, "You have not been charged."], [734.81, "We have paid your refund."]])("is told of in the first email when staff have recorded %s before it was sent", async (amount, says) => {
+      const booking = await refused();
+      booking.app.advance(0.1);
+      expect(await payRefund(booking.app.services, booking.checkout.id, booking.checkout.componentId, amount, "staff-1")).toBeNull();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking was not made", ...(amount ? ["Your refund has been paid"] : [])]);
+      expect(booking.text(0)).toContain(says);
+      expect(booking.text(0)).not.toContain("We are checking your payment");
+    });
+
+    it("is told of when staff record that nothing was taken", async () => {
+      const booking = await refused();
+      await booking.deliver();
+      expect(await payRefund(booking.app.services, booking.checkout.id, booking.checkout.componentId, 0, "staff-1")).toBeNull();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(both);
+      expect(booking.text()).toContain("You have not been charged.");
     });
   });
 
@@ -422,6 +481,20 @@ describe("emails about a booking", () => {
       expect(JSON.stringify(await booking.app.get(booking.checkout))).not.toContain("staff-1");
     });
 
+    it("tells the customer once when nothing comes back after all", async () => {
+      const booking = await booked(true);
+      booking.app.supplier.reply(getHotel, recording("hotel-booking").replace("CONFIRMED", "CANCELLED_WITH_CHARGES"));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["The hotel has cancelled your booking"]);
+      expect(await pay(booking, 0)).toBeNull();
+      expect(await pay(booking, 0)).toBe("refund_already_paid");
+      for (const _ of [1, 2]) await booking.deliver();
+      expect(booking.subjects()).toEqual(["The hotel has cancelled your booking", "You will not get a refund"]);
+      expect(booking.text()).toContain("We have checked what you are owed for this booking. Nothing is refunded.");
+      expect(booking.text()).not.toContain("points");
+    });
+
     it("keeps one found later by a check, with its fee", async () => {
       const booking = await confirmed();
       quote(booking, false);
@@ -435,7 +508,8 @@ describe("emails about a booking", () => {
       const hotel = await booked(true);
       hotel.app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", { data: { bookingId: "hotel-booking-1", status: "CANCELLED_WITH_CHARGES" } });
       await hotel.app.ok("POST", hotel.path, { acceptedRefundAmount: 0 });
-      expect(await refundOf(hotel)).toMatchObject({ amount: 0, fee: 734.81 });
+      expect(await refundOf(hotel)).toBeNull();
+      expect((await getBooking(database.db, hotel.checkout.id))!.components[0]!.refund).toMatchObject({ amount: 0, fee: 734.81 });
       expect(await pay(hotel, 1)).toBe("refund_not_owed");
     });
 

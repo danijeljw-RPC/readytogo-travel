@@ -1,6 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { ComponentStatus } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
+import { wordsFor } from "../lib/words.ts";
 import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import { isUnfinished } from "../booking/unfinished-cancellations.ts";
@@ -15,8 +16,11 @@ import { textProblem } from "./settings.ts";
 
 /** Exact, to three decimals. Customers see and spend `wholePoints` of it. */
 export interface Balance { available: number; pending: number; reserved: number }
-/** Points a payout holds are `Reserved`, and then `Released` or `Redeemed`. Those left when the account is closed are `Forfeited`. */
-export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed" | "Forfeited";
+/**
+ * Points that a payout or a redemption holds are `Reserved`, and then `Released` or `Redeemed`. What a cancelled booking gives back of those is
+ * `Returned`. Those left when the account is closed are `Forfeited`.
+ */
+export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed" | "Forfeited" | "Returned";
 export interface Entry {
   customerId: string;
   kind: EntryKind;
@@ -25,8 +29,9 @@ export interface Entry {
   available?: number;
   reserved?: number;
   awardId?: number;
-  /** For the kinds of a payout, and only those. */
+  /** Every entry about held points names the payout or the redemption they were held for, and no other entry does. */
   payoutId?: string;
+  redemptionId?: string;
   componentBookingId?: string | null;
   reason?: string;
   actorSubject?: string;
@@ -41,6 +46,8 @@ export interface Activity {
   /** The whole ones, toward zero. Older apps cannot read a fraction. */
   points: number;
   exactPoints: number;
+  /** The points of a booking that was cancelled. Their entry is `Returned`, which older clients do not know, so they are told `Released`. */
+  isFromCancelledBooking: boolean;
   createdAt: Date;
   booking: { checkoutId: string; title: string } | null;
 }
@@ -71,17 +78,18 @@ export const goingBack = async (db: Db, customerId: string): Promise<number> => 
   return addPoints(...held.filter(({ status, request }) => isGoing(status, request)).map(({ available }) => available));
 };
 
-const payoutKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed"];
+const heldKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed", "Returned"];
 
 /**
  * Adds an entry in the caller's transaction and returns its ID, or null when it was there already. Whether the available balance allows it
  * is for the caller to say. Held points never go below zero.
  */
 export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => {
-  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
+  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, redemptionId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
   const parts = [pending, available, reserved];
   if (parts.map(exactPoints).every((part) => part === 0)) throw new RangeError("not a change in points");
-  if (payoutKinds.includes(kind) !== (payoutId !== null)) throw new Error(`a ${kind} entry ${payoutId ? "is not for" : "needs"} a payout`);
+  const isHeld = payoutId !== null || redemptionId !== null;
+  if (heldKinds.includes(kind) !== isHeld) throw new Error(`a ${kind} entry ${isHeld ? "is not for" : "needs"} a payout or redemption`);
   if (!(await lockMember(tx, customerId))) throw new Error(`customer ${customerId} never joined the points programme`);
   if (reserved < 0 && addPoints((await balanceOf(tx, customerId)).reserved, reserved) < 0) {
     if (await tx.one("select 1 from rewards.entries where dedupe_key = $1", [dedupeKey])) return null;
@@ -89,19 +97,20 @@ export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => 
   }
   // The lock makes entries of one customer take turns, so no two get the same number.
   return (await tx.one<{ id: number }>(
-    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, component_booking_id, reason, actor_subject, dedupe_key, created_at)
-     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (dedupe_key) do nothing returning id`,
-    [customerId, kind, pending, available, reserved, awardId, payoutId, componentBookingId, reason, actorSubject, dedupeKey, createdAt]))?.id ?? null;
+    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, redemption_id, component_booking_id, reason, actor_subject, dedupe_key, created_at)
+     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (dedupe_key) do nothing returning id`,
+    [customerId, kind, pending, available, reserved, awardId, payoutId, redemptionId, componentBookingId, reason, actorSubject, dedupeKey, createdAt]))?.id ?? null;
 };
 
 /**
  * Takes all points for closing the account, once the customer has confirmed how many whole ones. Below one there are none to lose, and pending ones
- * make up for what is missing. The caller has locked the customer and the member, ended any payout, and closes the account next.
+ * make up for what is missing. `comingBack` are those of a cancelled booking that are still on their way. The caller has locked the customer and
+ * the member, ended any payout, and closes the account next.
  */
-export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: number | undefined): Promise<{ isConfirmed: boolean; lost: number }> => {
+export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: number | undefined, comingBack = 0): Promise<{ isConfirmed: boolean; lost: number }> => {
   const { available, pending } = await balanceOf(tx, customerId);
   const total = addPoints(available, pending);
-  const lost = Math.max(wholePoints(total), 0);
+  const lost = Math.max(wholePoints(addPoints(total, comingBack)), 0);
   if (lost > 0 && lost !== confirmed) return { isConfirmed: false, lost };
   if (total > 0 || pending !== 0) {
     await addEntry(tx, {
@@ -112,9 +121,9 @@ export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: n
 };
 
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
-export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number): Promise<{ items: Activity[]; next: number | null }> => {
+export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number, headers?: Headers): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
-    `select e.number as id, e.kind, trunc(change) as points, change as "exactPoints",
+    `select e.number as id, case e.kind when 'Returned' then 'Released' else e.kind end as kind, trunc(change) as points, change as "exactPoints", e.kind = 'Returned' as "isFromCancelledBooking",
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
        from rewards.entries e
        cross join lateral (select case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as change) changed
@@ -125,7 +134,7 @@ export const activityOf = async (db: Db, customerId: string, before: number | nu
   const checkouts = await loadCheckouts(db, "where s.id = any($1::uuid[])", [page.flatMap(({ checkoutId }) => checkoutId ?? [])]);
   const items = page.map(({ componentId, checkoutId, ...entry }) => {
     const checkout = checkouts.find(({ id }) => id === checkoutId);
-    return { ...entry, booking: checkout ? { checkoutId: checkout.id, title: titleOf(checkout, componentId!) } : null };
+    return { ...entry, booking: checkout ? { checkoutId: checkout.id, title: titleOf(checkout, componentId!, wordsFor(headers, checkout.customerLocale)) } : null };
   });
   return { items, next: rows.length > limit ? items.at(-1)!.id : null };
 };
@@ -228,24 +237,25 @@ export interface Exposure {
   available: number;
   pending: number;
   reserved: number;
-  /** What the reserved points are worth in AUD, at the value saved with each payout. */
+  /** What the reserved points are worth in AUD, at the value saved with each payout and redemption. */
   reservedAud: number;
   /** How far members are below zero, as a positive number. */
   belowZero: number;
   pointsPerAud: number | null;
 }
 
-/** What the reserved points of entries `e` and their payouts `p` are worth: an entry holds or lets go of all points of its payout. */
-const heldAudSql = "coalesce(sum(sign(e.reserved::numeric) * (p.amount + p.fee)), 0)";
+/** What the reserved points of entries `e` are worth: an entry holds or lets go of all points of its payout `p` or redemption `d`. */
+const heldAudSql = "coalesce(sum(sign(e.reserved) * coalesce(p.amount + p.fee, d.amount)), 0)";
+const heldForSql = "left join rewards.payouts p on p.id = e.payout_id left join rewards.redemptions d on d.id = e.redemption_id";
 /** What a customer's reserved points are worth in AUD. */
 export const reservedAudOf = async (db: Db, customerId: string): Promise<number> => (await db.one<{ aud: number }>(
-  `select ${heldAudSql} as aud from rewards.entries e join rewards.payouts p on p.id = e.payout_id where e.customer_id = $1`, [customerId]))!.aud;
+  `select ${heldAudSql} as aud from rewards.entries e ${heldForSql} where e.customer_id = $1`, [customerId]))!.aud;
 
 /** `totals` has the figures of an exposure, `balances` and `current` what they are made of. $1 is the time. */
 const exposureSql = `with balances as (
     select e.customer_id, greatest(sum(e.available), 0) as available, sum(e.pending) as pending, sum(e.reserved) as reserved, greatest(-sum(e.available), 0) as "belowZero",
            ${heldAudSql} as "reservedAud"
-      from rewards.entries e left join rewards.payouts p on p.id = e.payout_id group by e.customer_id
+      from rewards.entries e ${heldForSql} group by e.customer_id
   ), current as (
     select customer_id from (select distinct on (customer_id) customer_id, action from rewards.membership_events order by customer_id, created_at desc) newest where action = 'Joined'
   ), totals as (
@@ -268,7 +278,7 @@ const exact = (found: Exposure): Exposure => {
 export type Figure = "members" | "available" | "pending" | "reserved" | "owed" | "belowZero";
 type Worth = Record<Exclude<Figure, "members">, number | null>;
 /**
- * What points are worth in AUD: those held for payouts at the value saved with each, all others at today's. Each part is rounded down once,
+ * What points are worth in AUD: those held for payouts and redemptions at the value saved with each, all others at today's. Each part is rounded down once,
  * and the total is the sum of the parts.
  */
 export const worthOf = ({ available, pending, reservedAud, belowZero }: Pick<Exposure, "available" | "pending" | "reservedAud" | "belowZero">, pointsPerAud: number | null): Worth => {

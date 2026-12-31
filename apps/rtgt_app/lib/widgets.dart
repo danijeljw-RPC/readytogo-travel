@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
@@ -57,7 +58,18 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'coupon_not_for_this_booking' => texts.errorCouponBooking,
       'coupon_exceeds_price' => texts.errorCouponPrice,
       'coupon_change_not_allowed' => texts.errorCouponChange,
-      'rewards_off' => texts.errorPointsOff,
+      'coupon_with_points' || 'points_with_coupon' => texts.errorCouponWithPoints,
+      'rewards_off' || 'points_off' => texts.errorPointsOff,
+      'points_not_a_member' => texts.errorPointsMember,
+      'points_not_for_this_booking' => texts.errorPointsBooking,
+      'points_invalid' => texts.errorWholeNumber,
+      'points_too_few' => texts.errorPointsTooFew,
+      'points_too_many' => texts.errorPayoutMost,
+      'points_exceed_price' => texts.errorPointsPrice,
+      'points_not_whole_cents' => texts.errorPointsCents,
+      'points_change_not_allowed' => texts.errorPointsChange,
+      'points_on_their_way_back' => texts.errorPointsOnTheirWay,
+      'points_in_use' => texts.errorPointsInUse,
       'rewards_not_running' => texts.errorPointsNotRunning,
       'rewards_terms_changed' => texts.termsChanged,
       'payouts_off' => texts.errorPayoutsOff,
@@ -428,6 +440,47 @@ class EmptyScene extends StatelessWidget {
       );
 }
 
+/// Somewhere to put the focus when what had it is gone. It is not a stop for the tab key.
+class Landing extends StatelessWidget {
+  const Landing(this.focus, {super.key, required this.child});
+
+  final FocusNode focus;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(child: Focus(focusNode: focus, skipTraversal: true, child: child));
+}
+
+/// Ignores Enter and the space bar while they are held. The button that takes the focus next would be pressed too.
+class OncePerPress extends StatelessWidget {
+  const OncePerPress({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false, skipTraversal: true, includeSemantics: false,
+        onKeyEvent: (_, event) => event is KeyRepeatEvent && {LogicalKeyboardKey.enter, LogicalKeyboardKey.numpadEnter, LogicalKeyboardKey.space}.contains(event.logicalKey)
+            ? KeyEventResult.handled : KeyEventResult.ignored,
+        child: child,
+      );
+}
+
+/// For what the server writes in the customer's language, and has to be asked for again when they choose another.
+mixin FollowsLanguage<T extends StatefulWidget> on State<T> {
+  Language? _language;
+
+  void readAgain();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final chosen = context.session.language;
+    if (_language != null && _language != chosen) readAgain();
+    _language = chosen;
+  }
+}
+
 /// Loads something, shows it, and offers another try when that fails.
 class Loaded<T> extends StatefulWidget {
   const Loaded({super.key, required this.load, required this.builder});
@@ -439,9 +492,12 @@ class Loaded<T> extends StatefulWidget {
   State<Loaded<T>> createState() => _LoadedState<T>();
 }
 
-class _LoadedState<T> extends State<Loaded<T>> {
+class _LoadedState<T> extends State<Loaded<T>> with FollowsLanguage {
   T? _value;
   ApiFailure? _failure;
+
+  /// Counts the questions, because an earlier answer may be in another language.
+  int _asked = 0;
 
   @override
   void initState() {
@@ -449,12 +505,17 @@ class _LoadedState<T> extends State<Loaded<T>> {
     unawaited(_reload());
   }
 
-  Future<void> _reload() async {
+  /// What is shown already stays when this fails.
+  @override
+  void readAgain() => unawaited(_reload(keepsValue: true));
+
+  Future<void> _reload({bool keepsValue = false}) async {
+    final asked = ++_asked;
     try {
       final value = await widget.load();
-      if (mounted) setState(() { _value = value; _failure = null; });
+      if (mounted && asked == _asked) setState(() { _value = value; _failure = null; });
     } on ApiFailure catch (failure) {
-      if (mounted) setState(() => _failure = failure);
+      if (mounted && asked == _asked && !(keepsValue && _value != null)) setState(() => _failure = failure);
     }
   }
 
@@ -502,43 +563,56 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   String? validEmail(String value) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(value.trim()) ? null : context.texts.errorEmail;
 }
 
-/// Asks a question about the page at [context]. It goes when that page does, and then the answer is no.
-/// A [warning] says what cannot be undone.
-Future<bool> confirm(BuildContext context, {required String title, String? detail, String? warning, Widget? content, required String action, String? keep}) async {
+/// Opens a dialog about the page at [context]. It goes when that page does, and then the answer is null.
+Future<T?> showAbout<T>(BuildContext context, WidgetBuilder builder) async {
   final page = ModalRoute.of(context);
   final addresses = GoRouter.of(context).routerDelegate;
-  ModalRoute<Object?>? question;
+  ModalRoute<Object?>? dialog;
   bool isPageGone() => !context.mounted || !(page?.isActive ?? true);
   // The back button of a browser changes the page below and leaves a dialog where it is.
   void follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        final open = question;
+        final open = dialog;
         if (isPageGone() && open != null && open.isActive) open.navigator?.removeRoute(open);
       });
   addresses.addListener(follow);
   try {
-    final answer = await showDialog<bool>(
+    final answer = await showDialog<T>(
       context: context,
       builder: (context) {
-        question = ModalRoute.of(context);
-        return AlertDialog(
-          // With large text a question is longer than a phone, and neither it nor its buttons may be cut off.
-          scrollable: true,
-          title: Text(title),
-          content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
-          ],
-        );
+        dialog = ModalRoute.of(context);
+        return builder(context);
       },
     );
-    return answer == true && !isPageGone();
+    return isPageGone() ? null : answer;
   } finally {
     addresses.removeListener(follow);
   }
 }
+
+/// Asks a question about the page at [context]. When that page goes, the answer is no.
+/// A [warning] says what cannot be undone.
+Future<bool> confirm(BuildContext context, {required String title, String? detail, String? warning, Widget? content, required String action, String? keep}) async =>
+    await showAbout<bool>(
+      context,
+      (context) => AlertDialog(
+        // With large text a question is longer than a phone. The buttons scroll with it, or they would leave it no room.
+        scrollable: true,
+        title: Text(title),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ?content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
+          const SizedBox(height: 24),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: OverflowBar(alignment: MainAxisAlignment.end, overflowAlignment: OverflowBarAlignment.end, spacing: 8, overflowSpacing: 8, children: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
+            ]),
+          ),
+        ]),
+      ),
+    ) ?? false;
 
 /// The frame around a form in a dialog.
 class FormDialog extends StatelessWidget {
@@ -557,7 +631,8 @@ class FormDialog extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: PageScroll(
-            padding: const EdgeInsets.all(24),
+            // On the narrowest phone a word of a title in large text needs the room.
+            padding: EdgeInsets.all(context.isWide ? 24 : 20),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Heading(title, style: context.type.headlineSmall), const SizedBox(height: 20),
               ErrorNote(error),
@@ -622,6 +697,9 @@ String pointsText(BuildContext context, num points, {bool isChange = false}) {
   final sign = points < 0 ? '−' : isChange && points > 0 ? '+' : '';
   return context.texts.pointsCount(points.abs(), sign, sign.isEmpty ? digits : asWritten(context, '$sign$digits'));
 }
+
+/// What stands between thousands in the customer's language.
+String thousandsMark(BuildContext context) => NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).symbols.GROUP_SEP;
 
 /// "12.5%", as the customer's language writes it.
 String percentText(BuildContext context, double percentage) =>

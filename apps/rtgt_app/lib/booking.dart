@@ -215,12 +215,19 @@ class Refund {
   final double? paid;
 }
 
+/// What became of the points that a payment took.
+typedef BookedPoints = ({num returned, bool isReturning});
+
 /// One stay or flight, from the price the customer is shown to the finished booking.
 class Booking {
   Booking.fromJson(Json json)
       : id = json['id'] as String, tripId = json['tripId'] as String, revision = json['currentRevision'] as Json,
         _itinerary = _part(json)['itinerary'] as Json?, componentId = _part(json)['id'] as String, isFlight = _part(json)['product'] == 'Flight',
         refund = _part(json)['refund'] == null ? null : Refund.fromJson(_part(json)['refund'] as Json),
+        paidPoints = switch (_part(json)['points']) {
+          {'returned': final num returned, 'isReturning': final bool isReturning} => (returned: returned, isReturning: isReturning),
+          _ => null,
+        },
         travellers = [for (final person in json['travellers'] as List) '${(person as Json)['givenName']} ${person['familyName']}'],
         state = _stateOf(json);
 
@@ -247,6 +254,9 @@ class Booking {
   final String componentId;
   final bool isFlight;
   final Refund? refund;
+
+  /// Null without any, and until payment opens.
+  final BookedPoints? paidPoints;
   final List<String> travellers;
   final BookingState state;
 
@@ -262,15 +272,21 @@ class Booking {
   late final FlightDetails? flight = _shown['flight'] == null ? null : FlightDetails.fromJson(_shown['flight'] as Json);
   String get detail => _chosen['productDetail'] as String;
   int get number => revision['number'] as int;
+
+  /// Another one means other conditions.
+  String get termsHash => revision['termsHash'] as String;
   Money _money(dynamic amount) => Money(revision['currency'] as String, _number(amount)!);
   Money get total => _money(revision['total']);
 
   /// Before the discount.
   Money get price => _money(revision['price']);
 
-  /// What a coupon takes off. Null without one.
+  /// What a coupon or [points] take off. Null without either.
   Money? get discount => (_number(revision['discount']) ?? 0) > 0 ? _money(revision['discount']) : null;
   String? get couponCode => revision['couponCode'] as String?;
+
+  /// How many are used for this price. Null without any.
+  int? get points => switch (revision['points']) { final int points => points, _ => null };
 }
 
 extension RefusedBooking on ApiFailure {
@@ -393,13 +409,16 @@ class Coupon {
 class CancellationQuote {
   CancellationQuote.fromJson(Json json)
       : canCancel = json['canCancel'] as bool, isEstimate = json['isEstimate'] as bool, refund = _number(json['refundAmount']),
-        fee = _number(json['cancellationFee']), currency = json['currency'] as String?;
+        fee = _number(json['cancellationFee']), currency = json['currency'] as String?, points = json['pointsReturned'] as num?;
 
   final bool canCancel;
   final bool isEstimate;
   final double? refund;
   final double? fee;
   final String? currency;
+
+  /// Those that would come back. Null while that is not known.
+  final num? points;
 }
 
 class Message {
@@ -497,7 +516,7 @@ extension BookingApi on Api {
 
   Future<void> acceptPrice(Booking booking) => postOnce('v1/checkouts/${booking.id}/acceptance', {
         'revisionNumber': booking.revision['number'], 'acceptedTotal': booking.revision['total'], 'currency': booking.revision['currency'],
-        'termsHash': booking.revision['termsHash'], 'policyVersion': 'checkout-v1',
+        'termsHash': booking.termsHash, 'policyVersion': 'checkout-v1',
       });
 
   /// Returns the address of the payment page, and the booking it is for. Without [details], the page that is already open.

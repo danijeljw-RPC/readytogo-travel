@@ -116,10 +116,13 @@ class _RateRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final board = boardText(context, offer);
+    final name = [
+      ownDirection(context, room), board ?? context.texts.breakfastIncluded, cancellationText(context, offer, withTime: true), ?payAtPropertyText(context, offer), moneyText(context, offer.price),
+    ].join(', ');
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
       if (board != null) Text(board, style: context.font(17, weight: 650)),
       StayTags(offer, withTime: true),
-      PriceRow(offer.price, name: '$room, ${board ?? context.texts.breakfastIncluded}', action: context.texts.choose, onChoose: onChoose),
+      PriceRow(offer.price, name: name, action: context.texts.choose, onChoose: onChoose),
     ]);
   }
 }

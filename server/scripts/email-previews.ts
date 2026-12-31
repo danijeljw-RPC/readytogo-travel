@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
+  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, paymentCheckedEmail, refundNoneEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -28,7 +28,7 @@ const back = {
 };
 const flight: Booked = {
   product: "Flight", detail: "ZZ437 SYD to MEL, 11 Feb 2027 14:00. Economy Saver fare. 1 checked bag. Refundable, fees may apply. Changes allowed, fees may apply.",
-  amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton", "Robin Pemberton"],
+  amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton", "Robin Pemberton"], refundPaid: null,
   trip: { confirmation: "RZPNX8", hotel: null, flights: [out, back] },
 };
 const hotel = {
@@ -63,6 +63,8 @@ export const samples: Sample[] = [
     "Still being confirmed": bookingPendingEmail(to, flight),
     "Payment being checked": bookingPendingEmail(to, { ...stay, paymentStatus: "OutcomeUnknown" }),
     "Booking failed": bookingFailedEmail(to, { ...flight, trip: null }),
+    "Payment checked, not taken": paymentCheckedEmail(to, stay, { isTaken: false }),
+    "Payment checked, refund owed": paymentCheckedEmail(to, stay, { isTaken: true }),
     "Flight reminder": bookingReminderEmail(to, { ...flight, trip: flight.trip! }),
     "Hotel reminder": bookingReminderEmail(to, { ...stay, trip: stay.trip! }),
   }),
@@ -76,6 +78,8 @@ export const samples: Sample[] = [
     "Cancelled, refund not known": bookingCancelledEmail(to, flight, { ...flightRequest, refundAmount: null, cancellationFee: null }),
     "Cancelled, no refund": bookingCancelledEmail(to, stay, { ...request, refundAmount: 0, cancellationFee: 734.81 }),
     "Refund paid": refundPaidEmail(to, stay, { amount: 634.81, currency: "AUD" }),
+    "Nothing refunded": refundNoneEmail(to, flight, { arePointsKept: false }),
+    "Nothing refunded, points kept": refundNoneEmail(to, stay, { arePointsKept: true }),
     "Cancelled by the airline": bookingChangeEmail(to, flight, cancelled),
     "Cancelled by the hotel": bookingChangeEmail(to, stay, cancelled),
   }),

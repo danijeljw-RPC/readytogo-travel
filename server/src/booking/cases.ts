@@ -10,6 +10,9 @@ export const openCase = async (
   [uuidv7(now), problem.componentId, `${problem.scope}:${sha256Hex([...problem.key, problem.reason].join("\u001f")).toUpperCase()}`,
     problem.category, problem.reason, now]))?.id;
 
+/** Cases that end the checks of a booking with its supplier. */
+export const gaveUpCategory = "Reconciliation";
+
 /** Cases about a cancellation that the supplier accepted but did not finish. */
 export const cancellationCategory = "Cancellation";
 export const openCancellationCases = (db: Db, componentId: string) => db.query<{ id: string }>(

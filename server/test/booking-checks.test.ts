@@ -154,10 +154,34 @@ describe("checking bookings", () => {
     expect(await booking.hoursUntilNext()).toBe(24);
   });
 
+  it("gives up a stay still pending a week after check-out, and tells staff once", async () => {
+    const app = startJourney(database.db);
+    const checkout = await app.acceptOffer(true);
+    const page = await app.openPayment(checkout);
+    const { data } = JSON.parse(recording("hotel-booking"));
+    const pending = { data: { ...data, status: "PENDING" } };
+    app.supplier.reply("POST /v3.0/rates/book", pending);
+    app.supplier.reply(`GET /v3.0/bookings/${data.bookingId}`, pending);
+    await app.ok("POST", `${page}/complete`);
+    const until = async (moment: string) => {
+      app.advance((Date.parse(moment) - app.services.now().getTime()) / 60_000);
+      await checkBookings(app.services);
+      return [(await database.db.one("select status from booking.reconciliation_work")), await database.db.query("select category, reason, resolved_at is null as open from booking.operational_cases")];
+    };
+    const told = (open: boolean) => [{ category: "Reconciliation", reason: "booking_never_confirmed", open }];
+    expect(await until("2027-02-19T23:59:00Z")).toEqual([{ status: "Pending" }, []]);
+    expect(await until("2027-02-20T06:00:00Z")).toEqual([{ status: "Completed" }, told(true)]);
+    await database.db.run("update booking.operational_cases set resolved_at = now()");
+    // A customer who looks again, or a webhook, has it checked once more.
+    await app.send("POST", `/checkouts/${checkout.id}/recover`, {});
+    expect(await until("2027-02-20T07:00:00Z")).toEqual([{ status: "Completed" }, told(false)]);
+  });
+
   it("stops asking about a pending flight that has left", async () => {
     const booking = await bookPending("2026-12-28T10:00:00");
     await booking.check();
     expect(await booking.work()).toMatchObject({ status: "Completed", due_at: null });
+    expect(await booking.cases()).toEqual([{ category: "Reconciliation", reason: "booking_never_confirmed" }]);
   });
 
   it("stops once the flight has left, but not before the flight home", async () => {

@@ -445,10 +445,10 @@ describe("paying and booking", () => {
     });
 
     it.each([
-      ["price", { total: 750, breakdown: null }, { total: 750, breakdown: null }, fromSearch],
-      ["currency", { currency: "NZD" }, { currency: "NZD", breakdown: fromSearch }, fromSearch],
-      ["wording", { productDetail: "Changed" }, { total: 734.81, productDetail: "Changed", breakdown: { base: 674.81, taxes: 60, fees: 0 } }, { base: 674.81, taxes: 60, fees: 0 }],
-    ])("leaves another %s that a checkout gave the offer meanwhile", async (_, change, expected, accepted) => {
+      ["price", { total: 750, breakdown: null }, { total: 750, breakdown: null }],
+      ["currency", { currency: "NZD" }, { currency: "NZD", breakdown: fromSearch }],
+      ["wording", { productDetail: "Changed" }, { total: 734.81, productDetail: "Changed", breakdown: { base: 674.81, taxes: 60, fees: 0 } }],
+    ])("leaves another %s that a checkout gave the offer meanwhile, and keeps its own breakdown", async (_, change, expected) => {
       const app = start();
       const checkout = await app.acceptOffer(true);
       const offer = async () => JSON.parse((await database.db.one<{ payload: string }>("select payload from booking.supplier_offers where payload like '%\"Hotel\"%'"))!.payload);
@@ -459,7 +459,8 @@ describe("paying and booking", () => {
       });
       await app.openPayment(checkout);
       expect(await offer()).toMatchObject(expected);
-      expect(await saved(checkout)).toEqual([accepted]);
+      expect(await saved(checkout)).toEqual([{ base: 674.81, taxes: 60, fees: 0 }]);
+      expect(JSON.stringify(await app.get(checkout))).not.toContain("breakdown");
     });
 
     /** The final price check of a flight, with the breakdown where the supplier documents it. */

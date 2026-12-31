@@ -71,7 +71,7 @@ export const termsProblem = ({ body, reason }: TermsInput): string | null => rea
 export const runningProblem = async (db: Db, { isRunning, reason }: RunningInput, now: Date): Promise<string | null> =>
   reasonProblem(reason) ?? (isRunning && (await missingAt(db, now)).length > 0 ? "rewards_not_ready" : null);
 
-export type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules" | "earning_settings" | "payout_channels";
+export type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules" | "earning_settings" | "payout_channels" | "redemption_settings";
 /** When a change made now takes effect: always after the newest row, because this Worker's clock may be behind the one that added it. */
 export const nextTime = async (db: Db, table: SettingsTable, now: Date): Promise<Date> => {
   const { newest } = (await db.one<{ newest: Date | null }>(`select max(created_at) as newest from rewards.${table}`))!;

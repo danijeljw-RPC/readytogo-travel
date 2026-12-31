@@ -6,6 +6,7 @@ interface Schema { $ref?: string; oneOf?: Schema[]; type?: string | string[]; re
 type Described = Record<string, Record<string, { responses: Record<string, { description?: string; content?: Record<string, { schema: Schema }> }>; requestBody?: { content: Record<string, { schema: Schema }> } }>>;
 // What docs/api/openapi.json says, to hold answers against.
 const { paths, components } = JSON.parse(readFileSync(join(import.meta.dirname, "../../docs/api/openapi.json"), "utf8")) as { paths: Described; components: { schemas: Record<string, Schema> } };
+export const { schemas } = components;
 export const described = (method: string, path: string) => paths[`/api/v1${path}`]![method.toLowerCase()]!;
 const typeOf = (value: unknown) => value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
 export const sorted = (values: Iterable<string>) => [...new Set(values)].sort();

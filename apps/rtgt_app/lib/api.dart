@@ -43,7 +43,7 @@ class Api {
   /// With a [key] of its own, a request can be sent again after its answer was lost.
   Future<dynamic> postOnce(String path, [Object? body, String? key]) => _send('POST', path, body ?? const <String, Object?>{}, key ?? newKey());
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
-  Future<dynamic> putOnce(String path, Object body) => _send('PUT', path, body, newKey());
+  Future<dynamic> putOnce(String path, Object body, [String? key]) => _send('PUT', path, body, key ?? newKey());
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
   /// Sends a file as it is. Big ones take a while on a phone.

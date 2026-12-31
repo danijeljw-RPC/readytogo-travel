@@ -1,4 +1,5 @@
 import { sweepUses } from "../coupons/apply.ts";
+import { settlePayments } from "./outcomes.ts";
 import { abandonPayment, completePayment } from "./service.ts";
 import type { BookingServices } from "./payment.ts";
 import { detailRetentionMs } from "./prebooks.ts";
@@ -38,10 +39,10 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
       console.error(JSON.stringify({ message: "checkout could not be completed by the sweep", checkoutId, error: String(error) }));
     }
   }
-  // The price is no longer held, so an unpaid booking stops waiting.
+  // The price is no longer held, so an unpaid booking stops waiting. Without its details nobody can tell any more whether it was paid, and staff get it.
   const overdue = await db.query<{ checkout_id: string; payment_reference: string }>(
     `select p.checkout_id, p.payment_reference from booking.supplier_prebooks p join booking.checkout_sessions s on s.id = p.checkout_id
-      where p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at < $1 and s.status = 'PaymentPending'
+      where p.status = 'AwaitingPayment' and p.expires_at < $1 and s.status = 'PaymentPending'
       order by p.expires_at desc limit 50`, [new Date(now - latePaymentMs)]);
   for (const { checkout_id: checkoutId, payment_reference: reference } of overdue) {
     try {
@@ -50,6 +51,7 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
       console.error(JSON.stringify({ message: "unpaid checkout could not be cleared", checkoutId, error: String(error) }));
     }
   }
+  await settlePayments(services);
   await sweepUses(services);
   const cutoff = new Date(now - detailRetentionMs);
   await db.run("update booking.supplier_prebooks set protected_details = null where expires_at < $1 and protected_details is not null", [cutoff]);

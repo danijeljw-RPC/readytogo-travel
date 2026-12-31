@@ -50,7 +50,15 @@ export interface RetrievedState {
   currency: string | null;
   supplierObservedAt: Date | null;
 }
-export type Execution = BookingReport & { state: RetrievedState | null };
+export type Execution = BookingReport & {
+  state: RetrievedState | null;
+  /** It was cancelled with charges, so it was made before. */
+  isCharged?: boolean;
+  /** Our own reference, when the supplier repeats it. */
+  clientReference?: string;
+  /** Only from a supplier that does not repeat our reference. Never stored or logged. */
+  travellers?: { givenName: string; familyName: string }[];
+};
 
 export interface CancellationQuote {
   canCancel: boolean;
@@ -59,6 +67,8 @@ export interface CancellationQuote {
   cancellationFee: number | null;
   currency: string | null;
   reasonCode: string | null;
+  /** How many of the points used for the booking come back. Only for a booking with some. */
+  pointsReturned?: number | null;
 }
 
 export interface BookingRequest {
@@ -97,9 +107,10 @@ export const notBooked = (status: "Failed" | "Unknown", errorCode: string): Exec
 export const notCancellable = (reasonCode: string): CancellationQuote =>
   ({ canCancel: false, isEstimate: false, refundAmount: null, cancellationFee: null, currency: null, reasonCode });
 
-export const executionOf = (reference: string, status: RetrievedStatus, state: RetrievedState | null): Execution => ({
-  status: status === "Confirmed" || status === "Completed" ? "Confirmed" : status === "Pending" ? "Pending" : "Failed",
-  reference, state,
+/** A booking that was cancelled with charges is kept as pending at first. The check that follows ends it as one that was made. */
+export const executionOf = (reference: string, status: RetrievedStatus | "charged", state: RetrievedState | null): Execution => ({
+  status: status === "Confirmed" || status === "Completed" ? "Confirmed" : status === "Pending" || status === "charged" ? "Pending" : "Failed",
+  reference, state, ...(status === "charged" ? { isCharged: true } : {}),
   errorCode: status === "Cancelled" || status === "Failed" ? "supplier_booking_not_active" : null,
 });
 
@@ -120,5 +131,7 @@ export const foundNow = (lookup: Promise<Execution | null>): Promise<Execution |
 });
 
 /** Supplier errors never hold credentials or customer details, so the message is safe to log. */
-export const logSupplierFailure = (error: SupplierError): void =>
-  console.warn(JSON.stringify({ message: "supplier request failed", error: error.message, description: error.supplierDescription }));
+export const logSupplierFailure = (error: SupplierError): void => console.warn(JSON.stringify({
+  // A supplier may repeat the voucher code it was sent.
+  message: "supplier request failed", error: error.message, description: error.supplierDescription?.replace(/\bRTG[TP]-\w+/gi, "[voucher]") ?? null,
+}));

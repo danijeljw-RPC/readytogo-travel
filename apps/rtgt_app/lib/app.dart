@@ -86,7 +86,6 @@ GoRouter _createRouter(Session session, String? initialLocation) {
         case SessionStatus.loading || SessionStatus.unavailable:
           return path == '/loading' ? null : session.hasSignedOut ? '/loading' : withFrom('/loading', state);
         case SessionStatus.signedOut:
-          if (path == '/confirm-email' && state.extra is! NewAccount) return '/sign-in';
           if (path == '/register' && !session.registrationOpen) return '/sign-in';
           if (_entryPaths.contains(path)) return null;
           // A page asked for before the session was known, such as a link to register.
@@ -116,7 +115,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       GoRoute(path: '/loading', pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const LoadingPage())),
       GoRoute(path: '/sign-in', builder: (_, state) => SignInPage(passwordChanged: state.uri.queryParameters.containsKey('changed'))),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
-      GoRoute(path: '/confirm-email', builder: (_, state) => ConfirmEmailPage(account: state.extra! as NewAccount)),
+      GoRoute(path: '/confirm-email', builder: (_, state) => _OpenedWith<NewAccount>(
+          state.extra, builder: (account) => account == null ? const SignInPage() : ConfirmEmailPage(account: account))),
       GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordPage()),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
       ShellRoute(
@@ -143,7 +143,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
             // Prices are held for minutes, so there is nothing to come back to after a reload.
             redirect: (_, state) => state.extra is Choice ? null : '/trips/${state.pathParameters['id']}',
             pageBuilder: (_, state) => NoTransitionPage(
-                key: state.pageKey, child: PageBody(CheckoutPage(tripId: state.pathParameters['id']!, choice: state.extra! as Choice)))),
+                key: state.pageKey, child: PageBody(_OpenedWith<Choice>(state.extra, builder: (choice) => choice == null
+                    ? TripPage(id: state.pathParameters['id']!) : CheckoutPage(tripId: state.pathParameters['id']!, choice: choice))))),
           GoRoute(path: '/bookings/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), BookingPage(id: state.pathParameters['id']!)))),
           GoRoute(path: '/help/new', pageBuilder: (_, state) => NoTransitionPage(
@@ -154,6 +155,43 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       ),
     ],
   );
+}
+
+/// Holds what a page was opened with, for as long as the page is open. The router forgets it whenever the session changes, and leaves
+/// nothing of it in the browser's history, where the next person would find it.
+class _OpenedWith<T extends Object> extends StatefulWidget {
+  const _OpenedWith(this.given, {required this.builder});
+
+  final Object? given;
+
+  /// Without it after a reload, or the browser's back and forward buttons.
+  final Widget Function(T? given) builder;
+
+  @override
+  State<_OpenedWith<T>> createState() => _OpenedWithState<T>();
+}
+
+class _OpenedWithState<T extends Object> extends State<_OpenedWith<T>> {
+  T? _given;
+
+  @override
+  void initState() {
+    super.initState();
+    _take();
+  }
+
+  @override
+  void didUpdateWidget(_OpenedWith<T> old) {
+    super.didUpdateWidget(old);
+    _take();
+  }
+
+  void _take() {
+    if (widget.given case final T given) _given = given;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_given);
 }
 
 /// A route keeps its page key whatever the ID, so without this a page opened from another of its kind would still show the first.

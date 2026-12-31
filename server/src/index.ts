@@ -42,6 +42,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     couponsEnabled: env.COUPONS_ENABLED === "true",
     rewardsEnabled: env.REWARDS_ENABLED === "true",
     payoutsEnabled: env.PAYOUTS_ENABLED === "true",
+    pointsAtCheckoutEnabled: env.POINTS_AT_CHECKOUT_ENABLED === "true",
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),

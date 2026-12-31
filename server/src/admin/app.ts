@@ -1,8 +1,10 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
-import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases } from "../booking/cases.ts";
-import { currentRevision, priceOf } from "../booking/checkout.ts";
+import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases, type ProblemCase } from "../booking/cases.ts";
+import { currentRevision, isNeverSent, priceOf } from "../booking/checkout.ts";
+import { resolveCase } from "../booking/checks.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
+import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -16,6 +18,7 @@ import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
 import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
+import { listRedemptions } from "../rewards/settlements.ts";
 import { type BookedPrice, bookedPrices } from "../rewards/staff.ts";
 import { downloadAttachment } from "../support/attachments.ts";
 import { revokeGuestLink } from "../support/guest-links.ts";
@@ -32,7 +35,8 @@ import { cancellationNotices, cancellationPages, declinePath } from "./cancellat
 import { couponPages } from "./coupons.ts";
 import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
 import { payoutPages } from "./payouts.ts";
-import { none, pointsText, rewardsPages } from "./rewards.ts";
+import { reportPages } from "./points-report.ts";
+import { none, pageSize, pointsText, redemptionTable, rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -101,7 +105,7 @@ const refundForm = (checkoutId: string, componentId: string, { amount, currency,
 <button class="primary" type="submit">Record as paid</button></form></details>`);
 const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
-  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged.",
+  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
 };
 
@@ -150,9 +154,10 @@ ${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>
 };
 
 /** What the customer pays, when a coupon took something off the price. */
-async function couponFacts(c: Ctx, checkoutId: string) {
+async function discountFacts(c: Ctx, checkoutId: string) {
   const revision = currentRevision((await loadCheckout(c.get("services").db, checkoutId))!);
-  const { couponId, couponCode, discount, total, transactionCurrency: currency } = revision;
+  const { couponId, couponCode, points, discount, total, transactionCurrency: currency } = revision;
+  if (points !== null) return facts([["Price", displayMoney(currency, priceOf(revision))], ["Points used", `${pointsText(points)} (−${displayMoney(currency, discount)})`], ["Total", displayMoney(currency, total)]]);
   if (couponId === null) return "";
   return facts([
     ["Price", displayMoney(currency, priceOf(revision))], ["Discount", `−${displayMoney(currency, discount)}`], ["Total", displayMoney(currency, total)],
@@ -173,7 +178,8 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const [reduced, prices, hotels] = await Promise.all([couponFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
+  const [reduced, prices, redemptions, hotels] = await Promise.all([discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
+    listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
@@ -205,6 +211,9 @@ ${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
       code(payment.paymentReference), time(payment.createdAt),
     ]))}
 </section>
+${redemptions.length === 0 ? "" : html`<section class="panel"><h2 id="redemptions">Points used</h2>
+${redemptionTable(c, redemptions)}
+</section>`}
 <section class="panel"><h2>Travellers</h2>
 <ul>${booking.travellers.map((traveller) => html`<li>${traveller.name}${traveller.isMinor ? " (child)" : ""}</li>`)}</ul>
 ${facts([["Checkout ID", code(booking.checkoutId)], ["Customer ID", code(booking.customerId)]])}
@@ -222,11 +231,56 @@ ${cases.length === 0 ? empty(isResolved ? "No resolved cases." : "No open cases.
 
 const caseNotices: Record<string, Notice> = {
   assigned: ["The case is assigned."], unassigned: ["No one is assigned to the case now."], commented: ["Your comment was added."], resolved: ["The case is resolved."],
-  "already-resolved": ["The case was already resolved.", true],
+  "already-resolved": ["The case was already resolved.", true], booked: ["The booking is recorded as made."], "not-booked": ["The booking is recorded as not made."],
 };
+const outcomeRefusals: Record<string, string> = {
+  booking_note_required: "Say how you know, in up to 2,000 characters.", booking_not_in_doubt: "This booking is no longer in doubt.",
+  booking_is_your_own: "Someone else has to settle your own booking.", booking_never_sent: "This booking was never sent to the supplier.",
+  booking_reference_not_found: "The supplier has no booking with this reference.", booking_reference_used: "This reference belongs to another booking.",
+  booking_reference_of_another: "This reference belongs to another booking.", booking_reference_unclear: "What the supplier shows does not tell whether this is the booking.", booking_not_active: "The supplier's booking is cancelled or failed.",
+  booking_found: "The supplier has this booking. Record it as booked.", booking_still_pending: "The supplier may still confirm this booking until the trip is over.", supplier_unavailable: "The supplier did not answer. Try again later.",
+};
+interface OutcomeDraft { componentId?: string; outcome?: string; reference?: string; note?: string }
+/** For the bookings that this case is about, also once it is closed. */
+async function outcomeForms(c: Ctx, path: string, { checkoutId, componentBookingId }: ProblemCase, draft: OutcomeDraft) {
+  const checkout = checkoutId === null ? null : await loadCheckout(c.get("services").db, checkoutId);
+  if (!checkout) return "";
+  return (await undecided(c.get("services").db, checkout)).filter(({ id }) => componentBookingId === null || componentBookingId === id).map((component) => {
+    const { id, product } = component;
+    const typed = draft.componentId === id ? draft : {};
+    const isSent = !isNeverSent(checkout, component);
+    const isReferenceKnown = component.providerBookingReference !== null;
+    return html`<form class="panel" method="post" action="${path}/outcome"><h2>${product} booking</h2><input type="hidden" name="component" value="${id}">
+<label for="outcome-${id}">Outcome</label><select id="outcome-${id}" name="outcome" required><option value="">Choose</option>${
+      isSent ? html`<option value="booked"${typed.outcome === "booked" ? html` selected` : ""}>Booked</option>` : ""}<option value="not-booked"${typed.outcome === "not-booked" ? html` selected` : ""}>Not booked${isSent && cannotBeLookedUp(component) ? " (cannot be checked)" : ""}</option></select>
+${isSent && !isReferenceKnown ? html`<label for="reference-${id}">Supplier reference, if booked</label><input id="reference-${id}" name="reference" value="${typed.reference ?? ""}" maxlength="200" autocomplete="off" spellcheck="false">` : ""}
+<label for="known-${id}">How you know</label><textarea id="known-${id}" name="note" rows="3" maxlength="2000" required>${typed.note ?? ""}</textarea>
+<button class="primary" type="submit">Record outcome</button>
+</form>`;
+  });
+}
+async function settleFromForm(c: Ctx) {
+  const { db } = c.get("services");
+  const id = uuidParam(c);
+  const item = await findProblemCase(db, id);
+  if (!item?.checkoutId) throw requestFailed(404);
+  const [componentId, outcome, typed, note] = [await field(c, "component"), await field(c, "outcome"), await field(c, "reference"), await field(c, "note")];
+  const known = (await loadCheckout(db, item.checkoutId))?.components.find((component) => component.id === componentId)?.providerBookingReference;
+  const reference = outcome === "booked" ? known ?? typed : typed;
+  const again = (text: string, status: 400 | 409) => showProblemCase(c, { outcome: { componentId, outcome, reference, note } }, [text, true], status);
+  if (item.componentBookingId !== null && item.componentBookingId !== componentId) throw requestFailed(404);
+  if (outcome !== "booked" && outcome !== "not-booked") return again("Choose an outcome.", 400);
+  if (outcome === "booked" && !reference) return again("Enter the supplier's reference.", 400);
+  if (outcome === "not-booked" && reference) return again("Remove the reference, or choose Booked.", 400);
+  const { subject } = signedIn(c);
+  const refused = await settleOutcome(c.get("services"), subject, item.checkoutId, componentId, { reference: outcome === "booked" ? reference : null, note });
+  if (refused) return again(outcomeRefusals[refused] ?? words(refused), refused === "booking_note_required" ? 400 : 409);
+  console.info(JSON.stringify({ message: "booking in doubt settled", subject, checkoutId: item.checkoutId, componentId, outcome }));
+  return c.redirect(`/staff/problem-cases/${id}?done=${outcome}`, 303);
+}
 const eventText = ({ action, assignedTo }: CaseEvent): string => (action === "Assigned" ? `Assigned to ${assignedTo}` : words(action));
 
-async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = noticeIn(c, caseNotices), status: 200 | 400 = 200) {
+async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string; outcome?: OutcomeDraft } = {}, shown = noticeIn(c, caseNotices), status: 200 | 400 | 409 = 200) {
   const { db } = c.get("services");
   const item = await findProblemCase(db, uuidParam(c));
   if (!item) throw requestFailed(404);
@@ -243,6 +297,7 @@ ${facts([
 ${events.length === 0 ? "" : html`<section class="thread"><h2>History</h2>
 ${events.map((event) => html`<article><p class="meta">${eventText(event)}, ${event.actor}, ${time(event.createdAt)}</p>${event.note ? html`<p class="body">${withLinks(event.note)}</p>` : ""}</article>`)}
 </section>`}
+${await outcomeForms(c, path, item, draft.outcome ?? {})}
 ${item.resolvedAt ? "" : html`<form class="panel" method="post" action="${path}/assign">
 <label for="to">Assign to</label><select id="to" name="to"><option value="${me}">Me</option>${agents.filter(({ id }) => id !== me).map(({ id, name }) => html`<option value="${id}">${name}</option>`)}<option value="">No one</option></select>
 <button type="submit">Assign</button>
@@ -275,7 +330,7 @@ async function changeProblemCase(c: Ctx) {
     }
     change = { action, note };
   } else throw requestFailed(404);
-  const isChanged = await changeCase(db, now(), id, me, change);
+  const isChanged = await (change.action === "resolve" ? resolveCase(db, now(), id, me, change.note) : changeCase(db, now(), id, me, change));
   const done = !isChanged ? "already-resolved" : change.action === "assign" ? (change.to ? "assigned" : "unassigned") : change.action === "comment" ? "commented" : "resolved";
   return c.redirect(`/staff/problem-cases/${id}?done=${done}`, 303);
 }
@@ -509,6 +564,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))
+    .post("/problem-cases/:id/outcome", settleFromForm)
     .post("/problem-cases/:id/:action", changeProblemCase)
     .get("/support", showQueue)
     .get("/support/:id", (c) => showTicket(c))
@@ -543,6 +599,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   // Before the agents' pages, whose check would otherwise apply to them too.
   app.route("/staff/legal-holds", officers);
   app.route("/staff/coupons", only(isRewardsManager, couponPages));
+  app.route("/staff/rewards/report", only(isRewardsManager, reportPages));
   app.route("/staff/rewards", only(isRewardsManager, rewardsPages));
   app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff", agents);

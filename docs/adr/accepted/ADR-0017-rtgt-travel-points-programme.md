@@ -69,7 +69,7 @@ Option C.
 3. Suppliers only provide discounts. We do not enrol customers in a supplier's programme, show a supplier's balance or spend a supplier's points.
 4. Points are kept in an append-only ledger. A correction is a new entry. The ledger counts thousandths of a point since the decision of 2027-01-01, and customers see and spend whole points.
 5. A booking we took no money for earns nothing.
-6. Points are first redeemed as a cash payout that staff make. Spending points at checkout waits for the research in issue #116 and a separate approval.
+6. Points are first redeemed as a cash payout that staff make. Since the approval of 2027-01-01 they can also pay part of a Nuitée hotel, through a voucher (point 12).
 7. Goodwill coupons are separate from points and never change a balance.
 8. Coupons, points and payouts are off by default, with no default rates.
 

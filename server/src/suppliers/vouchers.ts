@@ -14,6 +14,8 @@ export interface VoucherInput {
   usageLimit: number;
   budget: number | null;
   terms: string;
+  /** What staff see at Nuitée. Never customer data. */
+  description?: string;
 }
 
 export interface VoucherState {
@@ -54,8 +56,7 @@ export const createVoucher = async (client: LiteApiClient, voucher: VoucherInput
     usages_limit: voucher.usageLimit,
     ...(budget === null ? {} : { budget }),
     status: "active",
-    // Never customer data.
-    description: "RTGT coupon",
+    description: voucher.description ?? "RTGT coupon",
     terms_and_conditions: voucher.terms,
   }, "voucher creation");
   return idOf(at(reply, "voucher"), "voucher creation");
