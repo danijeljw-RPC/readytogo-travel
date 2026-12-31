@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,14 +80,12 @@ GoRouter _createRouter(Session session, String? initialLocation) {
   return GoRouter(
     initialLocation: initialLocation,
     refreshListenable: session,
-    extraCodec: _Kept(),
     redirect: (context, state) {
       final path = state.uri.path;
       switch (session.status) {
         case SessionStatus.loading || SessionStatus.unavailable:
           return path == '/loading' ? null : session.hasSignedOut ? '/loading' : withFrom('/loading', state);
         case SessionStatus.signedOut:
-          if (path == '/confirm-email' && state.extra is! NewAccount) return '/sign-in';
           if (path == '/register' && !session.registrationOpen) return '/sign-in';
           if (_entryPaths.contains(path)) return null;
           // A page asked for before the session was known, such as a link to register.
@@ -118,7 +115,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       GoRoute(path: '/loading', pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const LoadingPage())),
       GoRoute(path: '/sign-in', builder: (_, state) => SignInPage(passwordChanged: state.uri.queryParameters.containsKey('changed'))),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
-      GoRoute(path: '/confirm-email', builder: (_, state) => ConfirmEmailPage(account: state.extra! as NewAccount)),
+      GoRoute(path: '/confirm-email', builder: (_, state) => _OpenedWith<NewAccount>(
+          state.extra, builder: (account) => account == null ? const SignInPage() : ConfirmEmailPage(account: account))),
       GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordPage()),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
       ShellRoute(
@@ -145,11 +143,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
             // Prices are held for minutes, so there is nothing to come back to after a reload.
             redirect: (_, state) => state.extra is Choice ? null : '/trips/${state.pathParameters['id']}',
             pageBuilder: (_, state) => NoTransitionPage(
-                key: state.pageKey, child: PageBody(switch (state.extra) {
-                  final Choice choice => CheckoutPage(tripId: state.pathParameters['id']!, choice: choice),
-                  // Such as after a reload and the browser's forward button.
-                  _ => TripPage(id: state.pathParameters['id']!),
-                }))),
+                key: state.pageKey, child: PageBody(_OpenedWith<Choice>(state.extra, builder: (choice) => choice == null
+                    ? TripPage(id: state.pathParameters['id']!) : CheckoutPage(tripId: state.pathParameters['id']!, choice: choice))))),
           GoRoute(path: '/bookings/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), BookingPage(id: state.pathParameters['id']!)))),
           GoRoute(path: '/help/new', pageBuilder: (_, state) => NoTransitionPage(
@@ -162,36 +157,41 @@ GoRouter _createRouter(Session session, String? initialLocation) {
   );
 }
 
-/// Remembers what a page was opened with. The router writes its pages down and reads them again whenever the session changes,
-/// and would lose anything that is not JSON.
-class _Kept extends Codec<Object?, Object?> {
-  final _objects = <String, Object>{};
+/// Holds what a page was opened with, for as long as the page is open. The router forgets it whenever the session changes, and leaves
+/// nothing of it in the browser's history, where the next person would find it.
+class _OpenedWith<T extends Object> extends StatefulWidget {
+  const _OpenedWith(this.given, {required this.builder});
 
-  /// The browser's history outlives a reload, and must not find another object under an old name.
-  final _start = DateTime.now().microsecondsSinceEpoch;
+  final Object? given;
 
-  @override
-  late final Converter<Object?, Object?> encoder = _Convert((object) {
-    if (object == null) return null;
-    for (final MapEntry(:key, :value) in _objects.entries) {
-      if (identical(value, object)) return key;
-    }
-    final name = '$_start-${_objects.length}';
-    _objects[name] = object;
-    return name;
-  });
+  /// Without it after a reload, or the browser's back and forward buttons.
+  final Widget Function(T? given) builder;
 
   @override
-  late final Converter<Object?, Object?> decoder = _Convert((name) => _objects[name]);
+  State<_OpenedWith<T>> createState() => _OpenedWithState<T>();
 }
 
-class _Convert extends Converter<Object?, Object?> {
-  const _Convert(this._convert);
-
-  final Object? Function(Object?) _convert;
+class _OpenedWithState<T extends Object> extends State<_OpenedWith<T>> {
+  T? _given;
 
   @override
-  Object? convert(Object? input) => _convert(input);
+  void initState() {
+    super.initState();
+    _take();
+  }
+
+  @override
+  void didUpdateWidget(_OpenedWith<T> old) {
+    super.didUpdateWidget(old);
+    _take();
+  }
+
+  void _take() {
+    if (widget.given case final T given) _given = given;
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_given);
 }
 
 /// A route keeps its page key whatever the ID, so without this a page opened from another of its kind would still show the first.

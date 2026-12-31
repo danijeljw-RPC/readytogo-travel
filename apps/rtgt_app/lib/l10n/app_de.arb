@@ -393,7 +393,7 @@
   "errorCodeNotSent": "Der Code konnte nicht gesendet werden. Versuche es erneut.",
   "errorPayoutNotCancellable": "Diese Auszahlung kann nicht mehr storniert werden.",
   "errorPayoutBeingPaid": "Dieses Konto kann nicht geschlossen werden, solange eine Auszahlung läuft.",
-  "usePoints": "Punkte einsetzen",
+  "usePoints": "Punkte nutzen",
   "useAllPoints": "Alle einsetzen",
   "pointsUsed": "Eingesetzte Punkte",
   "pointsReturned": "Punkte zurück",

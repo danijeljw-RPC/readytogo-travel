@@ -28,8 +28,10 @@ import 'package:rtgt_app/rewards.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
+import 'package:rtgt_app/screens/register.dart';
 import 'package:rtgt_app/screens/rewards.dart';
 import 'package:rtgt_app/screens/search.dart';
+import 'package:rtgt_app/screens/sign_in.dart';
 import 'package:rtgt_app/screens/trips.dart';
 import 'package:rtgt_app/session.dart';
 import 'package:rtgt_app/theme.dart';
@@ -1843,6 +1845,65 @@ void main() {
         }
       });
 
+      testWidgets('are counted again when a new language brings a new price', (tester) async {
+        final api = await withPoints(tester);
+        api.bookings.last = FakeApi.booking(total: 499, revision: 2);
+        api.usable = FakeApi.noPoints('points_too_few');
+        await SessionScope.of(tester.element(find.byType(CheckoutPage))).setLanguage(Language.german);
+        await tester.pumpAndSettle();
+        expect(find.text('AUD 499,00'), findsOneWidget);
+        expect(find.text(lookupTexts(const Locale('de')).usePoints), findsNothing);
+      });
+
+      testWidgets('show what is wrong above the keyboard with large text', (tester) async {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final language in Language.values) {
+          for (final byButton in [true, false]) {
+            final texts = lookupTexts(language.locale);
+            tester.platformDispatcher.clearTextScaleFactorTestValue();
+            await withPoints(tester, size: const Size(320, 568), locale: language.code);
+            tester.platformDispatcher.textScaleFactorTestValue = 2;
+            await tester.pumpAndSettle();
+            await press(tester, texts.usePoints);
+            tester.view.viewInsets = const FakeViewPadding(bottom: 253);
+            await tester.pumpAndSettle();
+            await tester.enterText(find.descendant(of: sheet, matching: find.byType(TextField)), '99999999');
+            await tester.pumpAndSettle();
+            if (byButton) {
+              await apply(tester);
+            } else {
+              await tester.testTextInput.receiveAction(TextInputAction.done);
+              await tester.pumpAndSettle();
+            }
+            final reason = '$language, button: $byButton';
+            final field = find.descendant(of: sheet, matching: find.byType(TextField));
+            final error = tester.state<FormFieldState<String>>(find.descendant(of: sheet, matching: find.byType(TextFormField))).errorText!;
+            final view = tester.getRect(find.descendant(of: sheet, matching: find.byType(PageScroll)));
+            final said = tester.getRect(find.descendant(of: sheet, matching: find.text(error)));
+            expect(said.bottom, lessThanOrEqualTo(view.bottom + 0.1), reason: reason);
+            expect(said.top, greaterThanOrEqualTo(view.top - 0.1), reason: reason);
+            expect(tester.getRect(field).top, greaterThanOrEqualTo(view.top - 0.1), reason: '$reason, box $said $view');
+            tester.view.resetViewInsets();
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+      });
+
+      testWidgets('have a title that breaks between words only', (tester) async {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final language in Language.values.where((language) => !const {Language.chinese, Language.arabic}.contains(language))) {
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+          await withPoints(tester, size: const Size(320, 568), locale: language.code);
+          tester.platformDispatcher.textScaleFactorTestValue = 3;
+          await tester.pumpAndSettle();
+          final title = lookupTexts(language.locale).usePoints;
+          await press(tester, title);
+          final written = tester.renderObject<RenderParagraph>(find.descendant(of: find.descendant(of: sheet, matching: find.text(title)), matching: find.byType(RichText)));
+          expect(written.getMinIntrinsicWidth(double.infinity), lessThanOrEqualTo(written.size.width + 0.1), reason: '$language');
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
       testWidgets('asks for the figures again when they could not be read', (tester) async {
         for (final status in [502, 408, 429]) {
           final api = await withPoints(tester, prepare: (api) => api.refusals[options] = (status, {'code': 'request_failed'}));
@@ -2211,6 +2272,148 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('400000000'), findsOneWidget);
       expect(tester.widgetList<Checkbox>(find.byType(Checkbox)).first.value, isTrue);
+    });
+
+    /// What the router leaves with the browser, for its back and forward buttons.
+    List<MethodCall> browserHistory(WidgetTester tester) {
+      final left = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.navigation, (call) async {
+        if (call.method == 'routeInformationUpdated') left.add(call);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.navigation, null));
+      return left;
+    }
+
+    Future<void> goBackTo(WidgetTester tester, MethodCall left) async {
+      final Map<Object?, Object?> page = left.arguments as Map<Object?, Object?>;
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(SystemChannels.navigation.name,
+          SystemChannels.navigation.codec.encodeMethodCall(MethodCall('pushRouteInformation', {'location': page['uri'], 'state': page['state']})), (_) {});
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('keeps a checkout from the next person in the same tab', (tester) async {
+      final history = browserHistory(tester);
+      final api = signedIn();
+      final session = await open(tester, api, at: '/trips/a/stays', size: desktop);
+      for (final button in ['Search', 'See rooms', 'Choose']) {
+        await press(tester, button);
+      }
+      expect(find.byType(CheckoutPage), findsOneWidget);
+      final checkout = history.lastWhere((call) => '${call.arguments}'.contains('/checkout'));
+      // It is open through a change of the session.
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(find.byType(CheckoutPage), findsOneWidget);
+      for (final call in history) {
+        expect('${call.arguments}', isNot(anyOf(contains('Harbour'), contains('450'), contains('sam@'))));
+      }
+
+      await session.signOut();
+      await tester.pumpAndSettle();
+      expect(find.byType(SignInPage), findsOneWidget);
+      api
+        ..customerId = 'c2'
+        ..isSignedIn = true
+        ..trips.clear();
+      await session.start();
+      await tester.pumpAndSettle();
+      expect(session.customerId, 'c2');
+      for (final left in [checkout, history.lastWhere((call) => '${call.arguments}'.contains('/checkout'))]) {
+        await goBackTo(tester, left);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(CheckoutPage), findsNothing);
+        expect(find.textContaining('Harbour'), findsNothing);
+      }
+    });
+
+    testWidgets('forgets the password of a new account with its page', (tester) async {
+      final history = browserHistory(tester);
+      final api = FakeApi();
+      final session = await open(tester, api, at: '/register', size: desktop);
+      await type(tester, {'Your name': 'Marlowe', 'Email': FakeApi.email, 'Password': FakeApi.password});
+      await press(tester, 'Create an account');
+      expect(find.byType(ConfirmEmailPage), findsOneWidget);
+      final confirm = history.lastWhere((call) => '${call.arguments}'.contains('/confirm-email'));
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfirmEmailPage), findsOneWidget);
+      expect(find.textContaining(FakeApi.email), findsOneWidget);
+      for (final call in history) {
+        expect('${call.arguments}', isNot(anyOf(contains(FakeApi.email), contains(FakeApi.password))));
+      }
+
+      await press(tester, lookupTexts(const Locale('de')).backToSignIn);
+      await goBackTo(tester, confirm);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ConfirmEmailPage), findsNothing);
+      expect(find.byType(SignInPage), findsOneWidget);
+      expect(find.textContaining(FakeApi.email), findsNothing);
+    });
+
+    testWidgets('take the newest of two languages chosen quickly', (tester) async {
+      for (final isCheckout in [true, false]) {
+        final FakeApi api;
+        final Session session;
+        if (isCheckout) {
+          api = await toPay(tester);
+          session = SessionScope.of(tester.element(find.byType(CheckoutPage)));
+        } else {
+          api = signedIn()..bookings.addAll([FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b2', status: 'Completed')]);
+          api.hotel = {...FakeApi.hotelDetails(), 'address': 'Check-in'};
+          session = await open(tester, api, at: '/bookings/b1');
+        }
+        final calls = isCheckout ? ['GET v1/checkouts/b1'] : ['GET v1/checkouts/b1', 'GET v1/checkouts', api.calls.lastWhere((call) => call.endsWith('/hotel'))];
+        void words(String word) {
+          for (var i = 0; i < api.bookings.length; i++) {
+            api.bookings[i] = jsonDecode(jsonEncode(api.bookings[i]).replaceAll(RegExp('Check-in|Anreise|Llegada'), word)) as Map<String, Object?>;
+          }
+          api.hotel = {...FakeApi.hotelDetails(), 'address': word};
+        }
+
+        // The answer to the first question comes last, and the other way round.
+        for (final isLate in [true, false]) {
+          final waits = [for (final call in calls) api.waits[call] = Completer<void>()];
+          await session.setLanguage(Language.german);
+          await tester.pump();
+          await tester.pump();
+          api.waits.clear();
+          void answerFirst() {
+            for (final wait in waits) {
+              wait.complete();
+            }
+          }
+
+          if (isLate) {
+            words('Llegada');
+            await session.setLanguage(Language.spanish);
+            await tester.pump(const Duration(milliseconds: 100));
+            words('Anreise');
+            answerFirst();
+          } else {
+            final later = [for (final call in calls) api.waits[call] = Completer<void>()];
+            await session.setLanguage(Language.spanish);
+            await tester.pump();
+            await tester.pump();
+            words('Anreise');
+            answerFirst();
+            await tester.pump(const Duration(milliseconds: 100));
+            api.waits.clear();
+            words('Llegada');
+            for (final wait in later) {
+              wait.complete();
+            }
+          }
+          await tester.pumpAndSettle();
+          final reason = 'checkout: $isCheckout, late: $isLate';
+          expect(find.textContaining('Anreise', findRichText: true), findsNothing, reason: reason);
+          expect(find.textContaining('Llegada', findRichText: true), findsNWidgets(isCheckout ? 1 : 3), reason: reason);
+          words('Check-in');
+          await session.setLanguage(Language.english);
+          await tester.pumpAndSettle();
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('names each flight by what tells it apart', (tester) async {

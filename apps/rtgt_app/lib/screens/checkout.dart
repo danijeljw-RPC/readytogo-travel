@@ -131,6 +131,9 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     super.dispose();
   }
 
+  /// Counts these questions, because an earlier answer may be in another language.
+  int _readings = 0;
+
   /// The same price in other words stays accepted.
   @override
   void readAgain() => unawaited(_readBooking());
@@ -138,16 +141,19 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   Future<void> _readBooking() async {
     final shown = _booking;
     if (shown == null) return;
+    final reading = ++_readings;
     final Booking latest;
     try {
       latest = await context.session.api.booking(shown.id);
     } on ApiFailure {
       return;
     }
-    if (!mounted || !identical(shown, _booking)) return;
+    if (!mounted || reading != _readings || !identical(shown, _booking)) return;
     if (latest.number == shown.number) return setState(() => _booking = latest);
     // What is being sent finds out by itself.
-    if (!isBusy) _showChanged(latest);
+    if (isBusy) return;
+    _showChanged(latest);
+    unawaited(_findPoints());
   }
 
   Future<void> _review() async {
@@ -619,15 +625,21 @@ class _PointsDialogState extends State<_PointsDialog> {
 
   /// The keyboard, once it is up, leaves less room than there was.
   bool _keepInView(ScrollMetricsNotification _) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_box.currentContext case final box? when _focus.hasFocus) unawaited(Scrollable.ensureVisible(box, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd));
-    });
+    if (_focus.hasFocus) _showBox();
     return false;
   }
 
+  /// With what is wrong with it. That is at the end, which matters most when there is no room for all.
+  void _showBox() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final edge in [ScrollPositionAlignmentPolicy.keepVisibleAtStart, ScrollPositionAlignmentPolicy.keepVisibleAtEnd]) {
+          if (_box.currentContext case final box?) unawaited(Scrollable.ensureVisible(box, alignmentPolicy: edge));
+        }
+      });
+
   void _apply() {
     setState(() => _isChecked = true);
-    if (_form.currentState!.validate()) Navigator.pop(context, _read(_points.text));
+    if (!_form.currentState!.validate()) return _showBox();
+    Navigator.pop(context, _read(_points.text));
   }
 
   @override

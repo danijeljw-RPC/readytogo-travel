@@ -266,6 +266,10 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
   int _checks = 0;
   Hotel? _hotel;
   bool _isHotelAsked = false;
+
+  /// Count the questions, because an earlier answer may be in another language.
+  int _hotelReadings = 0;
+  int _restReadings = 0;
   Trip? _trip;
   List<Booking> _others = const [];
 
@@ -307,23 +311,25 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
   Future<void> _findHotel() async {
     if (_isHotelAsked || widget.booking.isFlight || widget.booking.state != BookingState.booked) return;
     _isHotelAsked = true;
+    final reading = ++_hotelReadings;
     try {
       final hotel = await context.session.api.bookedHotel(widget.booking);
-      if (mounted) setState(() => _hotel = hotel);
+      if (mounted && reading == _hotelReadings) setState(() => _hotel = hotel);
     } on ApiFailure {
-      _isHotelAsked = false;
+      if (reading == _hotelReadings) _isHotelAsked = false;
     }
   }
 
   /// The trip this belongs to, and what else is booked for it. The booking stands without them, so a failure is not shown.
   Future<void> _findRest() async {
     if (!mounted) return;
+    final reading = ++_restReadings;
     final api = context.session.api;
     final Booking(:id, :tripId) = widget.booking;
     try {
       final trip = await api.trip(tripId);
       final all = await api.bookings(tripId);
-      if (mounted) setState(() { _trip = trip; _others = [for (final booking in all) if (booking.id != id) booking]; });
+      if (mounted && reading == _restReadings) setState(() { _trip = trip; _others = [for (final booking in all) if (booking.id != id) booking]; });
     } on ApiFailure {
       return;
     }

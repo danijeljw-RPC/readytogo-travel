@@ -631,7 +631,8 @@ class FormDialog extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
           child: PageScroll(
-            padding: const EdgeInsets.all(24),
+            // On the narrowest phone a word of a title in large text needs the room.
+            padding: EdgeInsets.all(context.isWide ? 24 : 20),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Heading(title, style: context.type.headlineSmall), const SizedBox(height: 20),
               ErrorNote(error),
