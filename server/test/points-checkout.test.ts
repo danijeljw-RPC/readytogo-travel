@@ -810,11 +810,11 @@ describe("points at checkout", () => {
       expect((await moved()).slice(2)).toEqual([["Returned", 2327, 0]]);
     });
 
-    it("takes and gives back the points of a booking that is cancelled before it was ever confirmed", async () => {
+    it.each(["CANCELLED", "FAILED"])("gives back the points of a booking that is %s before it was ever confirmed", async (status) => {
       const { app, checkout, page, moved } = await open(2000);
       app.supplier.answer(bookHotel, async () => {
         const { data } = await nuitee.book(app.supplier).json() as { data: { bookingId: string } };
-        app.supplier.reply(`GET /v3.0/bookings/${data.bookingId}`, { data: { ...data, status: "CANCELLED" } });
+        app.supplier.reply(`GET /v3.0/bookings/${data.bookingId}`, { data: { ...data, status } });
         return Response.json({ data: { ...data, status: "SOMETHING" } });
       });
       await app.ok("POST", `${page}/complete`);
@@ -822,8 +822,8 @@ describe("points at checkout", () => {
       app.advance(1);
       await checkBookings(app.services);
       await sweepRedemptions(app.services);
-      expect((await app.get(checkout)).components[0]).toMatchObject({ status: "Cancelled" });
-      expect(await moved()).toEqual([held, taken, ["Returned", 2000, 0]]);
+      expect((await app.get(checkout)).components[0]).toMatchObject({ status: "RefundRequired", refund: { amount: 458.52 }, points: { returned: 2000 } });
+      expect(await moved()).toEqual([held, released]);
     });
 
     it("tells staff when a booking stands although its points went back", async () => {

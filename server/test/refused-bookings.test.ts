@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listProblemCases } from "../src/booking/cases.ts";
+import { checkBookings } from "../src/booking/checks.ts";
 import { findLostOrders } from "../src/booking/lost-orders.ts";
 import { settleOutcome } from "../src/booking/outcomes.ts";
+import { findPrebookByBooking, readDetails } from "../src/booking/prebooks.ts";
 import { payRefund } from "../src/booking/refunds.ts";
+import { enqueueCheck } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
@@ -15,7 +19,7 @@ type App = ReturnType<typeof startJourney>;
 describe("bookings that were not made", () => {
   const database = useDatabase();
   beforeEach(async () => {
-    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.operational_cases, booking.problem_case_events, booking.notification_outbox cascade");
+    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.operational_cases, booking.problem_case_events, booking.notification_outbox, booking.booking_versions cascade");
     for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
   });
   const casesOf = (checkout: JourneyCheckout) => database.db.query<{ reason: string; open: boolean }>(
@@ -213,6 +217,92 @@ describe("bookings that were not made", () => {
       expect((await app.get(checkout)).status).toBe("Completed");
       expect(await page()).not.toContain("Record outcome");
       expect((await post({ outcome: "not-booked" })).status).toBe(409);
+    });
+  });
+
+  describe("a booking that ends before it was ever confirmed", () => {
+    const products = {
+      Hotel: { book: bookHotel, get: "GET /v3.0/bookings/hotel-booking-1", total: 734.81, says: (status: string) => {
+        const { data } = JSON.parse(recording("hotel-booking"));
+        return { data: { ...data, status } };
+      } },
+      Flight: { book: "POST /v3.0/flights/bookings/", get: "GET /v3.0/flights/bookings/flight-booking-1", total: 119.36, says: (status: string) => {
+        const { data: [{ booking }] } = JSON.parse(recording("flight-booking"));
+        return { data: [{ booking: { ...booking, status } }] };
+      } },
+    };
+    const pending = async (product: keyof typeof products) => {
+      const app = startJourney(database.db);
+      app.supplier.paymentStatus = "requires_capture";
+      const { book, get, says, total } = products[product];
+      for (const route of [book, get]) app.supplier.reply(route, says("PENDING"));
+      const checkout = await app.acceptOffer(product === "Hotel");
+      await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+      expect(await app.get(checkout)).toMatchObject({ status: "BookingPending", payments: [{ status: "Authorised" }] });
+      return { app, checkout, total, ends: async (status: string, payment: string) => {
+        app.supplier.reply(get, says(status));
+        app.supplier.paymentStatus = payment;
+        app.advance(6);
+        await checkBookings(app.services);
+      } };
+    };
+    const kept = async () => (await database.db.one<{ details: string | null }>("select protected_details as details from booking.supplier_prebooks"))!.details;
+    const templates = async () => (await database.db.query<{ template: string }>("select template from booking.notification_outbox where template <> 'booking-pending-v1' order by created_at, id")).map(({ template }) => template);
+
+    it.each([["Hotel", "FAILED"], ["Hotel", "CANCELLED"], ["Flight", "FAILED"], ["Flight", "CANCELLED"]] as const)("owes nothing when the payment of a %s that is %s was not taken", async (product, status) => {
+      const { app, checkout, ends } = await pending(product);
+      await ends(status, "canceled");
+      expect(await app.get(checkout)).toMatchObject({ status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", failureCode: "supplier_booking_not_active", refund: null }] });
+      expect(await listProblemCases(database.db, { checkoutId: checkout.id })).toEqual([]);
+      expect([await templates(), await kept()]).toEqual([["booking-failed-v1"], null]);
+    });
+
+    it.each(["Hotel", "Flight"] as const)("owes the full amount when the payment of a %s was taken", async (product) => {
+      const { app, checkout, ends, total } = await pending(product);
+      await ends("CANCELLED", "succeeded");
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: total } }] });
+      expect((await listProblemCases(database.db, { checkoutId: checkout.id })).map(({ reason }) => reason)).toEqual(["refund_required"]);
+      expect(await kept()).toBeNull();
+    });
+
+    it.each([["Hotel", "check"], ["Flight", "check"], ["Hotel", "customer"]] as const)("goes on asking about the payment of a %s that nobody knows about, after a look by the %s", async (product, by) => {
+      const { app, checkout, ends, total } = await pending(product);
+      if (by === "check") await ends("FAILED", "requires_capture");
+      else {
+        app.supplier.reply(products[product].get, products[product].says("FAILED"));
+        await app.ok("POST", `/checkouts/${checkout.id}/recover`, {});
+        await checkBookings(app.services);
+      }
+      const unknown = { status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }], components: [{ status: "RefundRequired", refund: { amount: null } }] };
+      expect(await app.get(checkout)).toMatchObject(unknown);
+      expect(await casesOf(checkout)).toEqual([{ reason: "payment_outcome_unknown", open: true }]);
+      // The supplier says the same again, and that changes nothing.
+      await enqueueCheck(database.db, { id: checkout.componentId, product }, "Webhook", "test", app.services.now());
+      await checkBookings(app.services);
+      expect(await app.get(checkout)).toMatchObject(unknown);
+      app.supplier.paymentStatus = "succeeded";
+      app.advance(16);
+      await sweepCheckouts(app.services);
+      expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: total } }] });
+      expect(await kept()).toBeNull();
+    });
+
+    it("keeps no travellers for that, and nothing once it is confirmed", async () => {
+      const { app, checkout, ends } = await pending("Flight");
+      const details = readDetails(app.services.payments.dataKeys, { ...(await findPrebookByBooking(database.db, "flight-booking-1"))! });
+      expect(details).toEqual({ browserToken: expect.any(String), paymentSecret: expect.any(String), party: null });
+      await ends("CONFIRMED", "succeeded");
+      expect((await app.get(checkout)).status).toBe("Completed");
+      expect(await kept()).toBeNull();
+    });
+
+    it("tells staff when the supplier confirms it after all", async () => {
+      const { app, checkout, ends } = await pending("Hotel");
+      await ends("FAILED", "canceled");
+      await enqueueCheck(database.db, { id: checkout.componentId, product: "Hotel" }, "Webhook", "test", app.services.now());
+      await ends("CONFIRMED", "canceled");
+      expect((await app.get(checkout)).status).toBe("Failed");
+      expect((await listProblemCases(database.db, { checkoutId: checkout.id })).map(({ reason }) => reason)).toEqual(["booking_confirmed_after_it_ended"]);
     });
   });
 

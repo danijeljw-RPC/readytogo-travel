@@ -6,9 +6,10 @@ import { endOfTrip } from "../rewards/earn.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { applyRetrievedStatus, type Component, type Product, recordCancellation } from "./checkout.ts";
+import { applyRetrievedStatus, type Component, endsUnconfirmed, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
-import type { BookingServices } from "./payment.ts";
+import { type BookingServices, fateOf } from "./payment.ts";
+import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { loadCheckouts, saveCheckout } from "./store.ts";
 import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf } from "./versions.ts";
@@ -85,14 +86,24 @@ async function check(services: BookingServices, work: Work): Promise<void> {
   if (!state) return retry("supplier_state_unavailable", "supplier_state_retry_exhausted");
   if (state.product !== booked.product) return giveUp("booking_product_mismatch");
 
+  const load = async (from: Db) => {
+    const [checkout] = await loadCheckouts(from, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1", [componentId]);
+    return { checkout: checkout!, component: checkout!.components.find((item) => item.id === componentId)! };
+  };
+  const asked = await load(db);
+  const fate = endsUnconfirmed(asked.component, state.status) ? await fateOf(services, lastPayment(asked.checkout)!, found) : undefined;
+
   await db.transaction(async (tx) => {
-    const [checkout] = await loadCheckouts(tx, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1", [componentId]);
-    const component = checkout!.components.find((item) => item.id === componentId)!;
+    const { checkout, component } = await load(tx);
     const previous = await tx.one<Previous>(
       `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
     const now = services.now();
     if (isStale(state, component, previous?.effective_at ?? null)) {
+      // It may stand and be charged, although the customer was told that it was not made.
+      if (state.status === "Confirmed" && state.supplierObservedAt === null && (component.status === "Failed" || component.status === "RefundRequired")) {
+        await openCase(tx, now, { scope: "reconciliation", key: [componentId], componentId, category: "Reconciliation", reason: "booking_confirmed_after_it_ended" });
+      }
       return finish(tx, "IgnoredStale", "supplier_state_stale", nextCheck(component, work.created_at, now));
     }
 
@@ -107,9 +118,12 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     const before = component.status;
     const isOwnCancellation = state.status === "Cancelled" && isCustomersOwn(await readCancellation(tx, componentId), now);
-    if (isOwnCancellation) recordCancellation(checkout!, component, now);
-    else applyRetrievedStatus(checkout!, component, state.status, now);
-    await saveCheckout(tx, checkout!);
+    const isNeverMade = endsUnconfirmed(component, state.status);
+    if (isOwnCancellation) recordCancellation(checkout, component, now);
+    else applyRetrievedStatus(checkout, component, state.status, now, fate);
+    await saveCheckout(tx, checkout);
+    const payment = lastPayment(checkout);
+    if (payment && component.status !== "BookingPending" && payment.status !== "OutcomeUnknown") await forgetDetails(tx, payment.providerPaymentReference);
 
     if (isChanged) {
       const versionId = uuidv7(now);
@@ -130,21 +144,22 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       const hasStopped = isStopped(component.status) && !isStopped(before);
       const statusDiff: Difference[] = [{ path: "status", changeType: "replaced", oldValue: before, newValue: state.status }];
       if (!isOwnCancellation && isBooked(before) && (previous ? change.tellCustomer : hasStopped)) {
-        await enqueueBookingChange(tx, now, checkout!, componentId, versionId, previous ? change.severity : "TravelBlocking", {
+        await enqueueBookingChange(tx, now, checkout, componentId, versionId, previous ? change.severity : "TravelBlocking", {
           componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous?.id ?? null, versionId,
           flags: previous ? change.flags : ["status"], diff: previous ? change.diff : statusDiff,
           before: previous ? (JSON.parse(previous.metadata_json) as { trip?: Trip }).trip ?? null : null, after: tripOf(state),
         });
       }
-      if (!isOwnCancellation && checkout!.status !== "Cancelled" && (hasStopped || (previous && change.severity === "TravelBlocking"))) {
+      // One that was never made has a case about its payment, if there is anything left to do.
+      if (!isOwnCancellation && !isNeverMade && checkout.status !== "Cancelled" && (hasStopped || (previous && change.severity === "TravelBlocking"))) {
         await openCase(tx, now, {
           scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
         });
       }
     }
-    if (isBooked(component.status)) await scheduleReminder(tx, now, checkout!, componentId, tripOf(state));
+    if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, tripOf(state));
     if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
-    const isNeverConfirmed = component.status === "BookingPending" && component.product === "Hotel" && hasLongEnded(state.hotel?.checkOut ?? endOfTrip(checkout!, componentId), now);
+    const isNeverConfirmed = component.status === "BookingPending" && component.product === "Hotel" && hasLongEnded(state.hotel?.checkOut ?? endOfTrip(checkout, componentId), now);
     await finish(tx, "Succeeded", null, isNeverConfirmed ? null : nextCheck(component, work.created_at, now));
     // Staff are told once, however often a customer or the supplier has it checked again.
     if (isNeverConfirmed && !(await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and reason = $2", [componentId, neverConfirmed]))) {
@@ -157,7 +172,7 @@ const neverConfirmed = "booking_never_confirmed";
 /** A supplier that still has not confirmed a stay a week after its check-out never will. */
 const hasLongEnded = (checkOut: string | null, now: Date): boolean => checkOut !== null && now.getTime() >= Date.parse(checkOut) + 7 * day;
 
-const isOver = (component: Component): boolean => ["Cancelled", "Failed", "Completed"].includes(component.status);
+const isOver = (component: Component): boolean => ["Cancelled", "Failed", "RefundRequired", "Completed"].includes(component.status);
 
 /** An answer older than what we already have, or one that would revive a finished booking without proof that it is newer. */
 function isStale(state: RetrievedState, component: Component, previous: Date | null): boolean {

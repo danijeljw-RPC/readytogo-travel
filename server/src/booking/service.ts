@@ -494,13 +494,13 @@ async function bookWithSupplier(
   /** Another attempt may have sent the order, so it is looked for and never sent again. Finding none proves nothing. */
   const lookUp = async (sent: Prebook): Promise<Execution> => {
     const found = await foundNow(findOrder(services, sent, offer ?? null, reference));
-    if (found?.reference) await markBooked(db, sent.id, found.reference);
+    if (found?.reference) await markBooked(db, payments.dataKeys, sent.id, found.reference, found.status === "Confirmed");
     return found ?? notBooked("Unknown", "booking_outcome_unknown");
   };
   if (prebook?.orderedAt) return lookUp(prebook);
   if (standing === "NotPaid") return notBooked("Failed", "payment_not_completed");
   const details = prebook && readDetails(payments.dataKeys, prebook);
-  if (standing === "TooLate" || !prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
+  if (standing === "TooLate" || !prebook || !offer || !details?.party || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const supplier = supplierCheckout(suppliers, prebook.provider);
   // Paid in a window that was still open after the customer cancelled, when others had taken every use of the coupon.
   if (!(await holdsUse(db, checkout))) return notBooked("Failed", "coupon_used_up");
@@ -510,7 +510,7 @@ async function bookWithSupplier(
   if (claim === "AlreadySent") return lookUp(prebook);
   if (claim === "SearchUsed") return notBooked("Failed", "flight_search_already_used");
   const execution = await supplier.book({ prebook, offer, party: details.party, reference });
-  if (execution.reference) await markBooked(db, prebook.id, execution.reference);
+  if (execution.reference) await markBooked(db, payments.dataKeys, prebook.id, execution.reference, execution.status === "Confirmed");
   else if (execution.errorCode === "payment_not_completed") await forgetOrder(db, prebook.id);
   return execution;
 }

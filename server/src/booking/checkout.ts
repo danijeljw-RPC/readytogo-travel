@@ -412,28 +412,40 @@ export const inDoubt = (checkout: Checkout): Component[] => checkout.status !== 
   component.providerBookingReference === null && (component.status === "RequiresSupport" || isNeverSent(checkout, component)));
 export const isNeverSent = (checkout: Checkout, { status }: Component): boolean => status === "PaymentPending" && lastPayment(checkout)?.status === "OutcomeUnknown";
 
+/** Records an outcome at last for a booking that nobody was sure of. */
+function endDoubt(checkout: Checkout, component: Component, report: BookingReport, now: Date, fate?: PaymentFate): string | null {
+  move(component, "BookingPending", now);
+  move(checkout, "BookingPending", now);
+  const code = recordBooking(checkout, component.id, report, now, fate);
+  if (code === null && report.status === "Confirmed") confirmPaymentCaptured(checkout, now);
+  return code;
+}
+
 /** Staff found out that a booking in doubt was not made. */
 export function recordNotBooked(checkout: Checkout, componentId: string, fate: PaymentFate, now: Date): string | null {
   const component = inDoubt(checkout).find((item) => item.id === componentId);
-  if (!component) return "booking_not_in_doubt";
-  move(component, "BookingPending", now);
-  move(checkout, "BookingPending", now);
-  return recordBooking(checkout, componentId, { status: "Failed", reference: null, errorCode: "booking_not_made" }, now, fate);
+  return component ? endDoubt(checkout, component, { status: "Failed", reference: null, errorCode: "booking_not_made" }, now, fate) : "booking_not_in_doubt";
 }
 
 /** A booking whose outcome was unknown turned out to be made. */
 export function recordFoundBooking(checkout: Checkout, componentId: string, report: BookingReport, now: Date): string | null {
   const component = checkout.components.find((item) => item.id === componentId);
   if (checkout.status !== "RequiresSupport" || component?.status !== "RequiresSupport" || component.providerBookingReference) return "booking_not_in_doubt";
-  move(component, "BookingPending", now);
-  move(checkout, "BookingPending", now);
-  const code = recordBooking(checkout, componentId, report, now);
-  if (code === null && report.status === "Confirmed") confirmPaymentCaptured(checkout, now);
-  return code;
+  return endDoubt(checkout, component, report, now);
 }
 
-/** Applies what a later check with the supplier found. */
-export function applyRetrievedStatus(checkout: Checkout, component: Component, status: RetrievedStatus, now: Date): void {
+const isGone = (status: RetrievedStatus): boolean => status === "Failed" || status === "Cancelled";
+/** Whether the supplier has now ended a booking that it never confirmed. What became of its payment has to be asked then. */
+export const endsUnconfirmed = ({ status }: Component, found: RetrievedStatus): boolean => isGone(found) && (status === "BookingPending" || status === "RequiresSupport");
+
+/** Applies what a later check with the supplier found. The fate is that of the payment, for a booking that was never confirmed. */
+export function applyRetrievedStatus(checkout: Checkout, component: Component, status: RetrievedStatus, now: Date, fate?: PaymentFate): void {
+  if (endsUnconfirmed(component, status)) {
+    endDoubt(checkout, component, { status: "Failed", reference: component.providerBookingReference, errorCode: "supplier_booking_not_active" }, now, fate);
+    return;
+  }
+  // It has ended before, and its payment is dealt with.
+  if (isGone(status) && (component.status === "Failed" || component.status === "RefundRequired")) return;
   // A supplier still working on a change does not undo a booking it already confirmed.
   const keeps = status === "Pending" && (component.status === "Confirmed" || component.status === "Completed");
   move(component, keeps ? component.status : status === "Pending" ? "BookingPending" : status, now);

@@ -84,7 +84,7 @@ async function settle(services: BookingServices, lost: LostOrder): Promise<void>
       return;
     }
     await saveCheckout(tx, checkout);
-    await markBooked(tx, lost.id, reference);
+    await markBooked(tx, services.payments.dataKeys, lost.id, reference, found.status === "Confirmed");
     await enqueueCheck(tx, component, "LostOrder", `checkout:${checkout.id.replaceAll("-", "")}`, now);
   });
 }

@@ -110,7 +110,7 @@ async function settleAsBooked(services: BookingServices, staff: string, checkout
     await tx.run("select pg_advisory_xact_lock(hashtextextended($1, 0))", [`booking-reference:${reference}`]);
     if (await isUsed()) return "booking_reference_used";
     await saveCheckout(tx, checkout);
-    await markBooked(tx, prebook.id, reference);
+    await markBooked(tx, services.payments.dataKeys, prebook.id, reference, found.status === "Confirmed");
     await enqueueCheck(tx, component, "Staff", `checkout:${checkout.id.replaceAll("-", "")}`, now);
     await closeCases(tx, now, staff, checkout, componentId, note);
     return null;

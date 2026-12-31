@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { checkBookings } from "../src/booking/checks.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import type { Party } from "../src/booking/party.ts";
 import { payRefund } from "../src/booking/refunds.ts";
@@ -666,6 +667,16 @@ describe("a coupon at checkout", () => {
       prepare(app);
       await app.ok("POST", `${page}/complete`);
       expect(await useOf(checkout)).toBe(status);
+    });
+
+    it("is free again when a pending booking fails", async () => {
+      const { app, checkout, page } = await opened();
+      app.supplier.reply(bookHotel, bookingWith({ status: "PENDING" }));
+      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", bookingWith({ status: "FAILED" }));
+      await app.ok("POST", `${page}/complete`);
+      await checkBookings(app.services);
+      expect((await app.get(checkout)).components[0]).toMatchObject({ status: "RefundRequired", refund: { amount: 714.81 } });
+      expect(await useOf(checkout)).toBe("Released");
     });
 
     it("stays used when the booking is cancelled", async () => {

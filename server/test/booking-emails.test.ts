@@ -222,7 +222,9 @@ describe("emails about a booking", () => {
       booking.app.advance(20);
       await booking.deliver();
       expect(booking.subjects()).toEqual(["Your booking was not made"]);
-      expect(await booking.cases()).toEqual([{ reason: "customer_action_required" }]);
+      expect(booking.text()).toContain("Refund owed: AUD 119.36");
+      expect(await booking.cases()).toEqual([]);
+      expect(await database.db.query("select reason from booking.booking_recovery_cases")).toEqual([{ reason: "refund_required" }]);
     });
   });
 
