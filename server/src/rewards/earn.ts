@@ -1,8 +1,9 @@
+import { readCancellation } from "../booking/cancellations.ts";
 import { chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
 import { isBooked, isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import type { Services } from "../lib/api.ts";
-import type { Db } from "../lib/db.ts";
+import { causeOf, type Db } from "../lib/db.ts";
 import { parseBinding } from "../search/offers.ts";
 import { addEntry } from "./ledger.ts";
 import { lockMember, wasMemberAt } from "./members.ts";
@@ -19,6 +20,11 @@ const settledAfterMs = 10 * minute;
 /** When a booking that was taken, and not finished, may be taken again. */
 const againAfterMs = hour;
 const atOnce = 50;
+/** Most bookings are confirmed this soon after payment. The rest are looked for once an hour. */
+const newForMs = 7 * day;
+const fullLookEveryMs = hour;
+/** A note this long past its time belongs to a booking that nothing looks for any more. */
+const oldNoteMs = 3 * day;
 
 type EarnServices = Pick<Services, "db" | "now" | "rewardsEnabled">;
 type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall";
@@ -26,16 +32,28 @@ type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue"
 /** Judges each paid booking once: what it earns goes by the moment its payment was opened. */
 export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Promise<void> {
   if (!rewardsEnabled) return;
-  const ids = await take(db, now(), atOnce,
-    `select c.id, min(p.created_at) as since from booking.payment_attempts p join booking.component_bookings c on c.checkout_session_id = p.checkout_session_id
-      where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= $4
-        and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
-        and c.status in ('Confirmed', 'Completed') and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id)
-      group by c.id`, [new Date(now().getTime() - settledAfterMs)]);
-  await each(db, ids, "points could not be awarded", async (tx, id) => {
-    await award(tx, now, id);
-    await letGo(tx, id);
-  });
+  const at = now();
+  /** Returns how many bookings it took. */
+  const judge = async (openedFrom: Date, limit: number): Promise<number> => {
+    const ids = await take(db, at, limit,
+      `select c.id, min(p.created_at) as since from booking.payment_attempts p join booking.component_bookings c on c.checkout_session_id = p.checkout_session_id
+        where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= $4 and p.created_at >= $5
+          and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
+          and c.status in ('Confirmed', 'Completed') and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id)
+        group by c.id`, [new Date(at.getTime() - settledAfterMs), openedFrom]);
+    await each(db, ids, "points could not be awarded", async (tx, id) => {
+      await award(tx, now, id);
+      await letGo(tx, id);
+    });
+    return ids.length;
+  };
+  const left = atOnce - await judge(new Date(at.getTime() - newForMs), atOnce);
+  // Another Worker's clock may have been ahead.
+  if (await db.one("select 1 from rewards.full_looks where at > $1 and at <= $2", [new Date(at.getTime() - fullLookEveryMs), at])) return;
+  // Written last, and only when there was room for every booking, so that a look that fails, dies or is full is made again in the next run.
+  if (await judge(new Date(0), left) < left) {
+    await db.run("insert into rewards.full_looks (at) values ($1) on conflict (is_only) do update set at = excluded.at", [at]);
+  }
 }
 
 /**
@@ -56,8 +74,8 @@ const letGo = (tx: Db, componentId: string) => tx.run("delete from rewards.looks
 /** Works on each booking in a transaction of its own. */
 async function each(db: Db, componentIds: readonly string[], failure: string, work: (tx: Db, componentId: string) => Promise<void>): Promise<void> {
   for (const componentId of componentIds) {
-    // The ID alone: an error can name the customer.
-    await db.transaction((tx) => work(tx, componentId)).catch(() => console.error(JSON.stringify({ message: failure, componentId })));
+    await db.transaction((tx) => work(tx, componentId)).catch((error: unknown) =>
+      console.error(JSON.stringify({ message: failure, componentId, ...causeOf(error) })));
   }
 }
 
@@ -100,8 +118,8 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   await tx.run("insert into rewards.releases (award_id, due_at) values ($1, $2)", [saved.id, nextLook(endOfTrip(checkout, componentId), createdAt)]);
 }
 
-/** One whole day after the last day of the trip. NaN, which no time reaches, when that is not known or not a date. */
-const availableAt = (end: string | null): number => (end === null ? NaN : Date.parse(end) + 2 * day);
+/** Noon UTC, when the whole day after the last day of the trip is over everywhere, also in Honolulu. NaN, which no time reaches, when that is not known or not a date. */
+const availableAt = (end: string | null): number => (end === null ? NaN : Date.parse(end) + 2 * day + 12 * hour);
 /** At least daily, because dates can move. */
 const nextLook = (end: string | null, now: Date): Date => {
   const [available, tomorrow] = [availableAt(end), now.getTime() + day];
@@ -123,8 +141,10 @@ export async function settlePoints({ db, now }: Pick<Services, "db" | "now">): P
   const due = await db.query<{ id: string }>(
     `with due as materialized (select award_id from rewards.releases where due_at <= $1 order by due_at, award_id limit $3 for update skip locked)
      update rewards.releases r set due_at = $2 from due join rewards.awards a on a.id = due.award_id where r.award_id = due.award_id
-      returning a.component_booking_id as id`, [at, new Date(at.getTime() + againAfterMs), atOnce - stopped.length]);
+      returning a.component_booking_id as id`, [at, new Date(at.getTime() + againAfterMs), atOnce]);
   await each(db, due.map(({ id }) => id), "points could not be released", (tx, id) => release(tx, now, id));
+  await db.run("delete from rewards.looks where component_booking_id in (select component_booking_id from rewards.looks where next_at < $1 for update skip locked)",
+    [new Date(at.getTime() - oldNoteMs)]);
 }
 
 /** The award of a booking, and what its own entries still hold. */
@@ -138,11 +158,12 @@ async function release(tx: Db, now: () => Date, componentId: string): Promise<vo
   const { awardId, pending } = await heldBy(tx, componentId);
   const createdAt = now();
   const end = endOfTrip(checkout, componentId);
-  if (!(createdAt.getTime() >= availableAt(end))) {
-    await tx.run("update rewards.releases set due_at = $2 where award_id = $1", [awardId, nextLook(end, createdAt)]);
+  const isOver = createdAt.getTime() >= availableAt(end);
+  if (!isOver || !isBooked(component.status) || await hasOpenCase(tx, checkout, componentId) || await isBeingCancelled(tx, componentId)) {
+    // Once the trip is over there is no date to wait for, so it is looked at daily.
+    await tx.run("update rewards.releases set due_at = $2 where award_id = $1", [awardId, nextLook(isOver ? null : end, createdAt)]);
     return;
   }
-  if (!isBooked(component.status) || await hasOpenCase(tx, checkout, componentId)) return;
   // Another run may have been first.
   if (pending !== 0) {
     await addEntry(tx, {
@@ -171,6 +192,9 @@ async function reverse(tx: Db, now: () => Date, componentId: string): Promise<vo
 const hasOpenCase = async (tx: Db, { recoveryCases }: Checkout, componentId: string): Promise<boolean> =>
   recoveryCases.some((item) => !item.resolvedAt && (item.componentBookingId === null || item.componentBookingId === componentId))
   || await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and resolved_at is null", [componentId]) !== undefined;
+
+/** Whether the supplier has accepted the customer's cancellation and not finished it. The booking still stands until then. */
+const isBeingCancelled = async (tx: Db, componentId: string): Promise<boolean> => (await readCancellation(tx, componentId))?.acceptedAt != null;
 
 /** The local date a booking's trip ends, as the supplier last described it, or else as it was booked. Null when neither says. */
 export const endOfTrip = (checkout: Checkout, componentId: string): string | null => {

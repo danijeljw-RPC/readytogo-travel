@@ -36,6 +36,12 @@ create table rewards.looks (
   next_at timestamptz not null
 );
 
+-- When a look for bookings to judge last went through all payments and not only the new ones. One row.
+create table rewards.full_looks (
+  is_only boolean primary key default true check (is_only),
+  at timestamptz not null
+);
+
 create index payment_attempts_collected_idx on booking.payment_attempts (created_at) where status in ('Authorised', 'Captured') and is_collected;
 create index component_bookings_stopped_idx on booking.component_bookings (id) where status in ('Cancelled', 'Failed', 'RefundRequired');
 create index operational_cases_open_booking_idx on booking.operational_cases (component_booking_id) where resolved_at is null;

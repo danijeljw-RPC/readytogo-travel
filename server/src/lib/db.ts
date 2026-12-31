@@ -48,3 +48,11 @@ export const fromPool = (pool: pg.Pool): Db =>
 /** True when a write failed because a row with the same unique value exists. */
 export const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Error && (error as Error & { code?: string }).code === "23505";
+
+/** What went wrong, for a log. An error's message and detail are left out, because they can hold what is in a row. */
+export const causeOf = (error: unknown): { error: string; code?: string; constraint?: string; table?: string } => {
+  const name = error instanceof Error ? error.name : "unknown";
+  if (!(error instanceof pg.DatabaseError)) return { error: name };
+  const { code, constraint, table } = error;
+  return { error: name, ...(code && /^[0-9A-Z]{5}$/.test(code) ? { code } : {}), ...(constraint ? { constraint } : {}), ...(table ? { table } : {}) };
+};

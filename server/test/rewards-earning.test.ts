@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  acceptRevision, beginBooking, beginPayment, type Checkout, type CheckoutOffer, createCheckout, currentRevision, type Product, recordBooking, recordPayment,
+  acceptRevision, applyRetrievedStatus, beginBooking, beginPayment, type Checkout, type CheckoutOffer, createCheckout, currentRevision, type Product, recordBooking, recordCancellation, recordPayment,
 } from "../src/booking/checkout.ts";
 import type { BookingSegment } from "../src/booking/suppliers.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
@@ -13,10 +13,13 @@ import { awardPoints, endOfTrip, settlePoints } from "../src/rewards/earn.ts";
 import { adjust, balanceOf } from "../src/rewards/ledger.ts";
 import { join, leave } from "../src/rewards/members.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
+import type { Db } from "../src/lib/db.ts";
+import { sweepRetention } from "../src/retention/sweep.ts";
 import type { OfferFacts } from "../src/search/facts.ts";
 import type { FlightSegment } from "../src/search/flights.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
+import { MemoryFiles } from "./files.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
@@ -128,7 +131,7 @@ describe("points for bookings", () => {
     errors.mockClear();
     now = launchedAt;
     await database.db.run(`truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.coupons,
-      booking.operational_cases, booking.notification_outbox, booking.booking_versions, rewards.programme_changes, rewards.point_values, rewards.terms,
+      booking.operational_cases, booking.notification_outbox, booking.booking_versions, rewards.programme_changes, rewards.point_values, rewards.terms, rewards.full_looks,
       rewards.earning_rules, rewards.members cascade`);
     await launch();
   });
@@ -144,6 +147,20 @@ describe("points for bookings", () => {
     const id = await addCustomer();
     expect(await join(services, id, 1)).toEqual({ ok: true });
     return id;
+  };
+  const addMemberAt = async (at: Date) => {
+    const [id, before] = [await addCustomer(), now];
+    now = at;
+    await join(services, id, 1);
+    now = before;
+    return id;
+  };
+  /** As a supplier's answer or the customer changes it, saved by the checkout's own code. */
+  const change = async (checkoutId: string, to: "Cancelled" | "Confirmed", db: Db = database.db) => {
+    const checkout = (await loadCheckout(db, checkoutId))!;
+    if (to === "Cancelled") recordCancellation(checkout, checkout.components[0]!, now);
+    else applyRetrievedStatus(checkout, checkout.components[0]!, to, now);
+    await saveCheckout(db, checkout);
   };
   const book = async (customerId: string, order: Order = {}) => {
     const checkout = paidCheckout(customerId, { at: now, ...order });
@@ -169,9 +186,12 @@ describe("points for bookings", () => {
   };
   /** Every write of an entry or award for this booking fails. */
   const breakBooking = async (table: "entries" | "awards", componentIds: string[]) => {
-    await database.db.run("create or replace function pg_temp_fail() returns trigger language plpgsql as $$ begin raise exception 'broken'; end; $$");
+    await database.db.run(`create or replace function pg_temp_fail() returns trigger language plpgsql as $$ begin
+      raise exception 'customer %', new.customer_id using errcode = '23514', detail = new.customer_id, hint = new.customer_id, constraint = 'broken_check', table = 'broken';
+    end; $$`);
     await database.db.run(`create trigger broken before insert on rewards.${table} for each row when (new.component_booking_id = any('{${componentIds.join(",")}}')) execute function pg_temp_fail()`);
   };
+  const cause = { error: "error", code: "23514", constraint: "broken_check", table: "broken" };
   const mend = (table: "entries" | "awards") => database.db.run(`drop trigger if exists broken on rewards.${table}`);
 
   /** The same reply with another price. */
@@ -229,27 +249,28 @@ describe("points for bookings", () => {
       expect(failures()).toEqual([]);
     });
 
-    it("count what was paid after a coupon", async () => {
+    it("count the cents that were paid after a coupon", async () => {
       const guest = await start();
       const { app } = guest;
       await guest.join();
-      app.supplier.reply("POST /v3.0/hotels/rates", priced("hotel-rates", 1_000));
+      app.supplier.reply("POST /v3.0/hotels/rates", priced("hotel-rates", 1_000.55));
       app.supplier.reply("POST /vouchers", { voucher: { id: 115904 } });
       const issued = await issueCoupon(app.services, "staff-1", {
-        customerId: null, benefit: { kind: "fixed_amount", value: 100 }, minimumSpend: 0, startsOn: "2026-12-01", endsOn: "2027-06-30", usageLimit: 1, budget: null,
+        customerId: null, benefit: { kind: "fixed_amount", value: 100.3 }, minimumSpend: 0, startsOn: "2026-12-01", endsOn: "2027-06-30", usageLimit: 1, budget: null,
         reason: "Test", terms: "One per stay.", checkoutId: null, supportTicketId: null,
       }, randomUUID());
       if (!issued.ok) throw new Error(issued.code);
       const checkout = await app.acceptOffer(true);
       await app.accept(await app.ok("PUT", `/checkouts/${checkout.id}/coupon`, { code: issued.coupon.code }));
-      const { data } = priced("hotel-prebook", 1_000);
-      app.supplier.reply("POST /v3.0/rates/prebook", { data: { ...data, sellingPriceToUser: 900, voucherTotalAmount: 100 } });
-      app.supplier.paidAmount = 90_000;
-      guest.answerHotel();
+      const { data } = priced("hotel-prebook", 1_000.55);
+      app.supplier.reply("POST /v3.0/rates/prebook", { data: { ...data, sellingPriceToUser: 900.25, voucherTotalAmount: 100.3 } });
+      app.supplier.paidAmount = 90_025;
+      guest.answerHotel({}, 1_000.55);
       await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
       app.advance(10);
       await guest.jobs();
-      expect(await awards()).toMatchObject([{ outcome: "Earned", paid: 900, points: 1_800 }]);
+      // Whole dollars would give 1,800.
+      expect(await awards()).toMatchObject([{ outcome: "Earned", paid: 900.25, points: 1_801 }]);
     });
 
     it("are pending for a flight", async () => {
@@ -467,7 +488,7 @@ describe("points for bookings", () => {
       const checkout = await book(customer);
       now = after(12);
       await whileLocked("rewards.members", "customer_id", customer, 1, () => [awardPoints(services)],
-        () => database.db.run("update booking.component_bookings set status = 'Cancelled' where checkout_session_id = $1", [checkout.id]));
+        () => change(checkout.id, "Cancelled"));
       expect(await awards()).toEqual([]);
     });
 
@@ -480,8 +501,9 @@ describe("points for bookings", () => {
       await awardPoints(services);
       expect(await awards()).toEqual([]);
       expect(await database.db.query("select 1 from rewards.releases")).toEqual([]);
-      // Its ID and nothing else.
-      expect(failures()).toEqual([{ message: "points could not be awarded", componentId: component!.id }]);
+      // Neither the message nor the detail, which name the customer.
+      expect(JSON.stringify(failures())).not.toContain(customer);
+      expect(failures()).toEqual([{ message: "points could not be awarded", componentId: component!.id, ...cause }]);
       await mend("entries");
       now = after(72);
       await awardPoints(services);
@@ -513,6 +535,116 @@ describe("points for bookings", () => {
       expect(await awards()).toHaveLength(52);
     });
 
+    it("name the kind of error when the database is not at fault", async () => {
+      const customer = await addMember();
+      await rule(100);
+      await value(10_000);
+      now = after(1);
+      const [component] = (await book(customer, { price: 9_000_000_000_000 })).components;
+      expect(await judged()).toEqual([]);
+      expect(failures()).toEqual([{ message: "points could not be awarded", componentId: component!.id, error: "RangeError" }]);
+    });
+
+    const status = (checkout: Checkout, to: string) =>
+      database.db.run("update booking.component_bookings set status = $2 where checkout_session_id = $1", [checkout.id, to]);
+    const judge = async (minutes: number) => {
+      now = after(minutes);
+      await awardPoints(services);
+      return (await awards()).length;
+    };
+    const days = 24 * 60;
+
+    it("come within the hour for a booking confirmed 8 days after its payment", async () => {
+      const customer = await addMember();
+      now = after(1);
+      const checkout = await book(customer);
+      await status(checkout, "BookingPending");
+      expect(await judge(8 * days)).toBe(0);
+      await status(checkout, "Confirmed");
+      // Payments this old are only looked for once an hour.
+      expect(await judge(8 * days + 59)).toBe(0);
+      expect(await judge(8 * days + 60)).toBe(1);
+      expect(await balance(customer)).toEqual({ ...none, pending: 2_000 });
+    });
+
+    it("come in the next run for a booking confirmed within 7 days", async () => {
+      now = after(1);
+      const checkout = await book(await addMemberAt(launchedAt));
+      await status(checkout, "BookingPending");
+      expect(await judge(7 * days - 1)).toBe(0);
+      await status(checkout, "Confirmed");
+      expect(await judge(7 * days)).toBe(1);
+    });
+
+    it("come for what was paid during a long switch-off", async () => {
+      const customer = await addMember();
+      expect(await judge(1)).toBe(0);
+      now = after(2);
+      await book(customer);
+      for (const day of [1, 10, 30]) await awardPoints({ ...services, rewardsEnabled: false, now: () => after(day * days) });
+      expect(await judge(40 * days)).toBe(1);
+    });
+
+    it("are looked for again the next minute when the hourly look fails, dies or is full", async () => {
+      const customer = await addMember();
+      const ids: string[] = [];
+      for (let index = 0; index < 52; index++) {
+        now = after(1 + index / 60);
+        ids.push((await book(customer)).components[0]!.id);
+      }
+      await database.db.run("create or replace function pg_temp_fail() returns trigger language plpgsql as $$ begin raise exception 'broken'; end; $$");
+      await database.db.run("create trigger broken before insert on rewards.looks execute function pg_temp_fail()");
+      try {
+        now = after(20 * days);
+        await expect(awardPoints(services)).rejects.toThrow("broken");
+      } finally {
+        await database.db.run("drop trigger broken on rewards.looks");
+      }
+      expect(await judge(20 * days + 1)).toBe(50);
+      expect(await judge(20 * days + 2)).toBe(52);
+    });
+
+    it("are looked for although another clock was far ahead", async () => {
+      const customer = await addMember();
+      expect(await judge(100 * days)).toBe(0);
+      now = after(1);
+      await book(customer);
+      expect(await judge(20 * days)).toBe(1);
+    });
+
+    it("count for a customer who left and joined again between booking and stay", async () => {
+      const customer = await addMember();
+      now = after(1);
+      await book(customer);
+      now = after(2);
+      await leave(services, customer);
+      now = after(3);
+      await book(customer);
+      now = after(5);
+      await join(services, customer, 1);
+      now = after(13);
+      await awardPoints(services);
+      expect((await awards()).map(({ outcome, points }) => [outcome, points])).toEqual([["Earned", 2_000], ["NotMember", 0]]);
+      for (const at of ["2027-02-15T11:59:00Z", "2027-02-15T12:00:00Z"]) await settlePoints({ ...services, now: () => new Date(at) });
+      expect(await balance(customer)).toEqual({ ...none, available: 2_000 });
+      expect(await entries(customer)).toHaveLength(2);
+    });
+
+    it("leave no notes behind of bookings that nobody will judge", async () => {
+      const checkout = await book(await addMember());
+      const note = (at: Date) => database.db.run(
+        "insert into rewards.looks (component_booking_id, next_at) values ($1, $2) on conflict (component_booking_id) do update set next_at = excluded.next_at", [checkout.components[0]!.id, at]);
+      const notes = async () => (await database.db.query("select 1 from rewards.looks")).length;
+      await status(checkout, "Cancelled");
+      now = after(5 * days);
+      await note(after(2 * days));
+      await settlePoints(services);
+      expect(await notes()).toBe(1);
+      await note(after(2 * days - 1));
+      await settlePoints(services);
+      expect(await notes()).toBe(0);
+    });
+
     it("stay as they are for good", async () => {
       now = after(1);
       await book(await addMember());
@@ -523,7 +655,7 @@ describe("points for bookings", () => {
   });
 
   const releases = async () => (await database.db.query<{ at: Date }>("select due_at as at from rewards.releases order by due_at")).map(({ at }) => at.toISOString());
-  /** A member's booking, judged. The stay ends on 13 February, so its points come on the 15th. */
+  /** A member's booking, judged. The stay ends on 13 February, so its points come at noon on the 15th. */
   const awarded = async (order: Order = {}) => {
     now = launchedAt;
     const customerId = await addMember();
@@ -540,7 +672,7 @@ describe("points for bookings", () => {
     now = new Date(at);
     await settlePoints(services);
   };
-  const due = "2027-02-15T00:00:00.000Z";
+  const due = "2027-02-15T12:00:00.000Z";
   const released = { ...none, available: 2_000 };
   const waiting = { ...none, pending: 2_000 };
   const setStatus = (componentId: string, status: string) => database.db.run("update booking.component_bookings set status = $2 where id = $1", [componentId, status]);
@@ -552,12 +684,12 @@ describe("points for bookings", () => {
       await guest.bookHotel();
       guest.app.advance(10);
       await guest.jobs();
-      for (const at of ["2027-02-13T12:00:00Z", "2027-02-14T12:00:00Z", "2027-02-14T23:59:00Z"]) {
+      for (const at of ["2027-02-13T12:00:00Z", "2027-02-15T00:00:00Z", "2027-02-15T11:59:00Z"]) {
         guest.goTo(at);
         await guest.jobs();
         expect(await guest.balance(), at).toEqual(waiting);
       }
-      guest.goTo("2027-02-15T00:00:00Z");
+      guest.goTo("2027-02-15T12:00:00Z");
       await guest.jobs({ rewardsEnabled: false });
       expect(await guest.balance()).toEqual(released);
       const { id } = (await awards())[0]!;
@@ -570,8 +702,8 @@ describe("points for bookings", () => {
     });
 
     it.each([
-      ["earlier", "2027-02-12", "2027-02-13T23:59:00Z", "2027-02-14T00:00:00Z"],
-      ["later", "2027-02-16", "2027-02-17T23:59:00Z", "2027-02-18T00:00:00Z"],
+      ["earlier", "2027-02-12", "2027-02-14T11:59:00Z", "2027-02-14T12:00:00Z"],
+      ["later", "2027-02-16", "2027-02-18T11:59:00Z", "2027-02-18T12:00:00Z"],
     ])("move with a check-out that the hotel moved %s", async (_, checkout, before, then) => {
       const guest = await start();
       await guest.join();
@@ -594,7 +726,7 @@ describe("points for bookings", () => {
       expect(await releases()).toEqual([after(12 + 24 * 60).toISOString()]);
       await settleAt("2027-01-10T06:00:00Z");
       expect(await releases()).toEqual(["2027-01-11T06:00:00.000Z"]);
-      await settleAt("2027-02-14T06:00:00Z");
+      await settleAt("2027-02-14T13:00:00Z");
       expect(await releases()).toEqual([due]);
     });
 
@@ -620,8 +752,53 @@ describe("points for bookings", () => {
       await settleAt(due);
       expect(await balance(customerId)).toEqual(waiting);
       await changeCase(database.db, now, id, "staff-1", { action: "resolve", note: "Done" });
-      await settleAt("2027-02-15T01:00:00Z");
+      expect(await releases()).toEqual(["2027-02-16T12:00:00.000Z"]);
+      await settleAt("2027-02-16T12:00:00Z");
       expect(await balance(customerId)).toEqual(released);
+    });
+
+    describe("with a cancellation the customer asked for", () => {
+      const guestCancelling = async (answer: (app: Awaited<ReturnType<typeof start>>["app"]) => void) => {
+        const guest = await start();
+        await guest.join();
+        const { id, componentId } = await guest.bookHotel();
+        guest.app.advance(10);
+        await guest.jobs();
+        answer(guest.app);
+        const reply = await guest.app.send("POST", `/checkouts/${id}/components/${componentId}/cancellation`, { acceptedRefundAmount: 0 });
+        guest.goTo("2027-02-15T12:00:00Z");
+        await guest.jobs();
+        return { ...guest, id, status: reply.status };
+      };
+      const cancelRoute = "PUT /v3.0/bookings/hotel-booking-1";
+
+      it("wait while it is accepted and not finished", async () => {
+        const guest = await guestCancelling((app) => app.supplier.reply(cancelRoute, { data: { bookingId: "hotel-booking-1", status: "PENDING" } }));
+        expect(guest.status).toBe(202);
+        expect(await guest.balance()).toEqual(waiting);
+        expect(await releases()).toEqual(["2027-02-16T12:00:00.000Z"]);
+        guest.goTo("2027-02-16T12:00:00Z");
+        await guest.jobs();
+        expect(await guest.balance()).toEqual(waiting);
+        await change(guest.id, "Cancelled");
+        guest.app.advance(1);
+        await guest.jobs();
+        expect(await guest.balance()).toEqual(none);
+        expect((await entries(await guest.customer())).map(({ kind }) => kind)).toEqual(["Pending", "Reversed"]);
+      });
+
+      it("come when it was refused", async () => {
+        const guest = await guestCancelling((app) => app.supplier.reply(cancelRoute, { error: { code: 400, description: "no" } }, 400));
+        expect(guest.status).toBe(502);
+        expect(await guest.balance()).toEqual(released);
+      });
+
+      it("come when it was never accepted", async () => {
+        const guest = await guestCancelling((app) => app.supplier.fail(cancelRoute));
+        expect(guest.status).toBe(502);
+        expect((await database.db.one<{ request: object }>("select cancellation_request as request from booking.component_bookings"))!.request).toMatchObject({ acceptedAt: null });
+        expect(await guest.balance()).toEqual(released);
+      });
     });
 
     it("do not wait for a case about something else", async () => {
@@ -642,7 +819,7 @@ describe("points for bookings", () => {
       await settleAt(due);
       expect(await balance(customerId)).toEqual(waiting);
       await setStatus(componentId, "Completed");
-      await settleAt("2027-02-15T01:00:00Z");
+      await settleAt("2027-02-16T12:00:00Z");
       expect(await balance(customerId)).toEqual(released);
     });
 
@@ -662,7 +839,7 @@ describe("points for bookings", () => {
       await whileLocked("rewards.members", "customer_id", customerId, 2, () => {
         const first = settlePoints(services);
         const second = vi.waitFor(async () => expect(await releases()).not.toEqual([after(12 + 24 * 60).toISOString()])).then(() => {
-          now = new Date("2027-02-15T02:00:00Z");
+          now = new Date("2027-02-15T14:00:00Z");
           return settlePoints(services);
         });
         return [first, second];
@@ -684,9 +861,9 @@ describe("points for bookings", () => {
     });
 
     it("do not come when the booking was cancelled while its turn came", async () => {
-      const { customerId, componentId } = await awarded();
+      const { customerId, checkout } = await awarded();
       now = new Date(due);
-      await whileLocked("rewards.members", "customer_id", customerId, 1, () => [settlePoints(services)], () => setStatus(componentId, "Cancelled"));
+      await whileLocked("rewards.members", "customer_id", customerId, 1, () => [settlePoints(services)], () => change(checkout.id, "Cancelled"));
       expect((await entries(customerId)).map(({ kind }) => kind)).toEqual(["Pending"]);
     });
 
@@ -709,15 +886,15 @@ describe("points for bookings", () => {
       try {
         await settleAt(due);
         expect(failures()).toHaveLength(50);
-        expect(failures()[0]).toEqual({ message: "points could not be released", componentId: expect.any(String) });
+        expect(failures()[0]).toEqual({ message: "points could not be released", componentId: expect.any(String), ...cause });
         expect((await balance(customerId)).available).toBe(0);
-        await settleAt("2027-02-15T00:01:00Z");
+        await settleAt("2027-02-15T12:01:00Z");
         expect((await balance(customerId)).available).toBe(4_000);
         expect(failures()).toHaveLength(50);
       } finally {
         await mend("entries");
       }
-      await settleAt("2027-02-15T01:00:00Z");
+      await settleAt("2027-02-15T13:00:00Z");
       expect((await balance(customerId))).toEqual({ ...none, available: 104_000 });
     });
   });
@@ -754,7 +931,7 @@ describe("points for bookings", () => {
       await settleAt(due);
       expect(await balance(customerId)).toEqual(released);
       await setStatus(componentId, status);
-      await settleAt("2027-02-15T00:01:00Z");
+      await settleAt("2027-02-15T12:01:00Z");
       expect(await balance(customerId)).toEqual(none);
       expect((await entries(customerId)).at(-1)).toMatchObject({ kind: "Reversed", pending: 0, available: -2_000 });
     });
@@ -765,7 +942,7 @@ describe("points for bookings", () => {
       expect(await take(customerId, -1_500)).toMatchObject({ ok: true });
       await leave(services, customerId);
       await setStatus(componentId, "Cancelled");
-      await settleAt("2027-02-15T00:01:00Z");
+      await settleAt("2027-02-15T12:01:00Z");
       expect(await balance(customerId)).toEqual({ ...none, available: -1_500 });
     });
 
@@ -773,13 +950,13 @@ describe("points for bookings", () => {
       const { customerId, checkout, componentId } = await awarded({ products: ["Hotel", "Flight"] });
       await adjust(services, "staff-1", { customerId, points: 70, reason: "Test", componentBookingId: componentId }, randomUUID());
       // The flight ends first, so its points are available by now.
-      await settleAt("2027-02-13T09:00:00Z");
+      await settleAt("2027-02-13T13:00:00Z");
       expect(await balance(customerId)).toEqual({ available: 570, pending: 2_000, reserved: 0 });
       await setStatus(componentId, "Cancelled");
-      await settleAt("2027-02-13T09:01:00Z");
+      await settleAt("2027-02-13T13:01:00Z");
       expect(await balance(customerId)).toEqual({ available: 570, pending: 0, reserved: 0 });
       await setStatus(checkout.components[1]!.id, "Cancelled");
-      await settleAt("2027-02-13T09:02:00Z");
+      await settleAt("2027-02-13T13:02:00Z");
       expect(await balance(customerId)).toEqual({ ...none, available: 70 });
     });
 
@@ -828,19 +1005,36 @@ describe("points for bookings", () => {
     });
 
     it("go in the next run when the cancellation came just after the release", async () => {
-      const { customerId, componentId } = await awarded();
+      const { customerId, checkout } = await awarded();
       await settleAt(due);
-      await setStatus(componentId, "Cancelled");
+      await change(checkout.id, "Cancelled");
       expect(await balance(customerId)).toEqual(released);
       await settlePoints(services);
       expect(await balance(customerId)).toEqual(none);
     });
 
+    it("go in the next run when the cancellation is still being saved, and neither waits for the other", async () => {
+      const customerId = await addMember();
+      now = after(1);
+      const checkout = await book(customerId);
+      now = after(12);
+      // The save holds its rows until both jobs are done, so waiting for it would never end.
+      await database.db.transaction(async (tx) => {
+        await change(checkout.id, "Cancelled", tx);
+        await awardPoints(services);
+        await settleAt(due);
+      });
+      expect(await balance(customerId)).toEqual(released);
+      await settlePoints(services);
+      expect(await balance(customerId)).toEqual(none);
+      expect(failures()).toEqual([]);
+    });
+
     it("stay when the booking stands again once its turn comes", async () => {
-      const { customerId, componentId } = await awarded();
-      await setStatus(componentId, "Cancelled");
+      const { customerId, checkout } = await awarded();
+      await change(checkout.id, "Cancelled");
       now = after(20);
-      await whileLocked("rewards.members", "customer_id", customerId, 1, () => [settlePoints(services)], () => setStatus(componentId, "Confirmed"));
+      await whileLocked("rewards.members", "customer_id", customerId, 1, () => [settlePoints(services)], () => change(checkout.id, "Confirmed"));
       expect(await balance(customerId)).toEqual(waiting);
     });
 
@@ -860,19 +1054,56 @@ describe("points for bookings", () => {
       try {
         await settleAt(due);
         expect(failures()).toHaveLength(50);
-        expect(failures()[0]).toEqual({ message: "points could not be reversed", componentId: expect.any(String) });
-        for (const at of ["2027-02-15T00:01:00Z", "2027-02-15T00:02:00Z"]) await settleAt(at);
+        expect(failures()[0]).toEqual({ message: "points could not be reversed", componentId: expect.any(String), ...cause });
+        for (const at of ["2027-02-15T12:01:00Z", "2027-02-15T12:02:00Z"]) await settleAt(at);
         expect(await balance(customerId)).toEqual({ ...none, available: 2_000, pending: 100_000 });
         expect(failures()).toHaveLength(50);
       } finally {
         await mend("entries");
       }
-      await settleAt("2027-02-15T01:00:00Z");
+      await settleAt("2027-02-15T13:00:00Z");
       expect(await balance(customerId)).toEqual(released);
       // Those already reversed are not looked at again.
       await setStatus(ids[51]!, "Cancelled");
-      await settleAt("2027-02-15T01:01:00Z");
+      await settleAt("2027-02-15T13:01:00Z");
       expect(await balance(customerId)).toEqual(none);
     });
+
+    it("do not delay releases, however many there are", async () => {
+      const waitingFor = await awarded();
+      const customerId = await addMember();
+      for (let index = 0; index < 50; index++) {
+        now = after(13 + index / 60);
+        await book(customerId);
+      }
+      now = after(30);
+      await awardPoints(services);
+      await database.db.run("update booking.component_bookings set status = 'Cancelled' where id <> $1", [waitingFor.componentId]);
+      await settleAt(due);
+      expect(await balance(customerId)).toEqual(none);
+      expect(await balance(waitingFor.customerId)).toEqual(released);
+    });
+  });
+
+  it("keep their awards, entries and bookings through the retention sweep", async () => {
+    const [settled, stillPending] = [await awarded(), await awarded({ facts: null })];
+    const nothing = await awarded({ price: 0.24 });
+    await settleAt(due);
+    const abandoned = paidCheckout(settled.customerId);
+    Object.assign(abandoned, { status: "ReadyForPayment", payments: [] });
+    await saveCheckout(database.db, abandoned);
+    await database.db.run("update consumer.customers set status = 'Closed', closed_at = $2 where id = $1", [settled.customerId, now]);
+    const kept = async () => ({
+      awards: await awards(), entries: await Promise.all([settled, stillPending].map(({ customerId }) => entries(customerId))), releases: await releases(),
+      bookings: (await database.db.query<{ id: string }>("select id from booking.component_bookings where id <> $1 order by id", [abandoned.components[0]!.id])).map(({ id }) => id),
+    });
+    const before = await kept();
+    expect([before.awards.length, before.entries.map((list) => list.length), before.releases.length, before.bookings.length]).toEqual([3, [2, 1], 1, 3]);
+    await sweepRetention({ db: database.db, now: () => new Date("2040-01-01T00:00:00Z"), files: new MemoryFiles() });
+    expect(await kept()).toEqual(before);
+    expect(await loadCheckout(database.db, abandoned.id)).toBeUndefined();
+    expect((await loadCheckout(database.db, nothing.checkout.id))!.status).toBe("Completed");
+    expect(await database.db.query("select 1 from retention.retention_deletion_receipts where failure_count > 0")).toEqual([]);
+    expect(failures()).toEqual([]);
   });
 });
