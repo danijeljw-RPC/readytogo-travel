@@ -59,7 +59,7 @@ The checkout limit is 20 requests per minute per source.
 
 Each component returns what was chosen as a `title` and labelled `lines` in the customer's language. Bookings made before migration `0010` have only `productDetail`, the sentence the customer accepted.
 
-The payment page can drop an unpaid checkout, which then becomes `Expired`. The sweep does the same 15 minutes after the held price runs out. Both ask the payment provider first, and a payment that turns up later is still booked.
+The payment page can drop an unpaid checkout, which then becomes `Expired`. The sweep does the same 15 minutes after the held price runs out. Both ask the payment provider first, and a payment that turns up later is still booked, unless its coupon has no uses left by then. That payment is refunded by staff.
 
 ## Implemented Staff Booking Surface
 

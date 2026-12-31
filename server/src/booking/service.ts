@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
-import { checkCoupon, discountFor, findByEnteredCode, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
+import { checkCoupon, discountFor, findByEnteredCode, holdsUse, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
 import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -401,6 +401,11 @@ async function bookWithSupplier(services: BookingServices, checkout: Checkout, c
     if (found?.reference) await markBooked(db, prebook.id, found.reference);
     return found ?? notBooked("Unknown", "booking_outcome_unknown");
   }
+  // Paid in a window that was still open after the customer cancelled, when others had taken every use of the coupon.
+  if (!prebook.orderedAt && !(await holdsUse(db, checkout))) {
+    await releaseOrder(db, prebook.id);
+    return notBooked("Failed", "coupon_used_up");
+  }
   if (!(await claimSearch(db, prebook, services.now()))) {
     await releaseOrder(db, prebook.id);
     return notBooked("Failed", "flight_search_already_used");
@@ -520,8 +525,8 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
 }
 
 /**
- * A voucher paid for part of the price, so that part does not go to the customer. Nuitée has not yet shown us what
- * it refunds for such a booking: this takes its refund to be of the whole price.
+ * A voucher paid for part of the price, so that part does not go to the customer. Nuitée reports a full refund of the
+ * whole price for such a booking. How it reports a partial one is not known: this takes that to be before the discount too.
  */
 function lessDiscount(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
   const { discount, transactionCurrency } = currentRevision(checkout);

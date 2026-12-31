@@ -47,14 +47,24 @@ export async function checkCoupon(
   if (price < toCents(coupon.minimumSpend) || cents === 0) return refused("coupon_minimum_not_met");
   if (price - cents < smallestPaymentCents) return refused("coupon_exceeds_price");
 
-  const others = (await db.one<{ uses: number; spent: number }>(
-    `select count(*) as uses, coalesce(sum(discount), 0) as spent from booking.coupon_uses
-      where coupon_id = $1 and checkout_session_id <> $2 and status in ('Reserved', 'Used')`, [coupon.id, checkout.id]))!;
-  if (others.uses >= coupon.usageLimit || (coupon.budget !== null && toCents(others.spent) + cents > toCents(coupon.budget))) {
-    return refused("coupon_used_up");
-  }
+  if (!(await isUseLeft(db, coupon, checkout.id, amount))) return refused("coupon_used_up");
   return { ok: true, discount: { couponId: coupon.id, code: coupon.code, amount } };
 }
+
+/** Whether the usage limit and the budget leave room for this checkout's discount. */
+async function isUseLeft(db: Db, { id, usageLimit, budget }: Coupon, checkoutId: string, discount: number): Promise<boolean> {
+  const others = (await db.one<{ uses: number; spent: number }>(
+    `select count(*) as uses, coalesce(sum(discount), 0) as spent from booking.coupon_uses
+      where coupon_id = $1 and checkout_session_id <> $2 and status in ('Reserved', 'Used')`, [id, checkoutId]))!;
+  return others.uses < usageLimit && (budget === null || toCents(others.spent) + toCents(discount) <= toCents(budget));
+}
+
+/** Reads a coupon that nobody else can take a use of until the transaction ends. */
+const lockCoupon = async (tx: Db, id: string): Promise<Coupon | undefined> => {
+  // Locked by itself: a query that waited for the lock would still count the uses from before it waited.
+  await tx.run("select 1 from booking.coupons where id = $1 for no key update", [id]);
+  return findCoupon(tx, id);
+};
 
 /** What a checkout's coupon takes off these offers now. Null when it has none, or it no longer qualifies. */
 export async function discountFor(services: CouponServices, checkout: Checkout, offers: readonly CheckoutOffer[]): Promise<Discount | null> {
@@ -74,9 +84,7 @@ export const reserveUse = (services: CouponServices, checkout: Checkout): Promis
   // Always the checkout before the coupon, as when a checkout is saved.
   const isCurrent = await tx.one("select 1 from booking.checkout_sessions where id = $1 and updated_at = $2 for no key update", [checkout.id, checkout.updatedAt]);
   if (!isCurrent) throw new StaleCheckout();
-  // Locked by itself: a query that waited for the lock would still count the uses from before it waited.
-  await tx.run("select 1 from booking.coupons where id = $1 for no key update", [revision.couponId]);
-  const coupon = await findCoupon(tx, revision.couponId!);
+  const coupon = await lockCoupon(tx, revision.couponId!);
   const checked = await checkCoupon({ ...services, db: tx }, checkout, offersOf(revision), coupon);
   if (!checked.ok) return null;
   const { at } = (await tx.one<{ at: Date }>(
@@ -123,14 +131,19 @@ const useStatusOf = (checkout: Checkout): "Reserved" | "Used" | "Released" | nul
   return checkout.status === "PaymentPending" || checkout.status === "BookingPending" ? "Reserved" : null;
 };
 
-/**
- * Called with every save of a checkout: its use follows its booking. A payment made after all takes the use back,
- * even when none are left, because the customer has already paid the lower price.
- */
+/** Whether a checkout may be booked at the price its customer paid: it has no coupon, or still holds its use. */
+export const holdsUse = async (db: Db, checkout: Checkout): Promise<boolean> => currentRevision(checkout).couponId === null
+  || await db.one("select 1 from booking.coupon_uses where checkout_session_id = $1 and status <> 'Released'", [checkout.id]) !== undefined;
+
+/** Called with every save of a checkout: its use follows its booking. One that was released is only taken back while there is one left. */
 export async function followBooking(db: Db, checkout: Checkout): Promise<void> {
   if (checkout.revisions.every(({ couponId }) => couponId === null)) return;
   const status = useStatusOf(checkout);
   if (!status) return;
-  await db.run("update booking.coupon_uses set status = $2, updated_at = $3 where checkout_session_id = $1 and status <> $2",
-    [checkout.id, status, checkout.updatedAt]);
+  // Saving has locked the checkout, so its use cannot change meanwhile.
+  const use = await db.one<{ status: string; couponId: string; discount: number }>(
+    `select status, coupon_id as "couponId", discount from booking.coupon_uses where checkout_session_id = $1`, [checkout.id]);
+  if (!use || use.status === status) return;
+  if (use.status === "Released" && !(await isUseLeft(db, (await lockCoupon(db, use.couponId))!, checkout.id, use.discount))) return;
+  await db.run("update booking.coupon_uses set status = $2, updated_at = $3 where checkout_session_id = $1", [checkout.id, status, checkout.updatedAt]);
 }

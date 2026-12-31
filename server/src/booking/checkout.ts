@@ -270,7 +270,7 @@ export function dropPayment(checkout: Checkout, now: Date): string | null {
   return null;
 }
 export const isDropped = (checkout: Checkout): boolean => checkout.status === "Expired" && lastPayment(checkout)?.status === "ActionRequired";
-/** They paid after all, in a window that was still open, so they get what they paid for. */
+/** They paid after all, in a window that was still open. They get what they paid for, unless their coupon has no use left. */
 export const restorePayment = (checkout: Checkout, now: Date): void => move(checkout, "PaymentPending", now);
 
 const paymentSteps: Partial<Record<PaymentStatus, PaymentStatus[]>> = {

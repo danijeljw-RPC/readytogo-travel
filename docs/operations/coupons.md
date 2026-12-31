@@ -26,6 +26,8 @@ Never write personal details in the reason: it is kept with the coupon and its h
 | Refused | Nuitee did not make the voucher. | Check the values, then use **Copy**. |
 | This coupon is being changed | Another change has not finished. | Try again after 5 minutes. |
 | The customer is asked to accept the full price | The coupon stopped being valid, or Nuitee would have charged another amount. | Check the coupon's status, dates and uses left. |
+| Problem case "Refund required", with "Coupon used up" on the booking | The customer cancelled, others took the last use, and then the customer paid in a window that was still open. Nothing was booked. | Refund the payment. |
+| A use stays reserved | The booking's outcome is unknown. The use stays held, even after its problem case is closed. | If the customer should have another try, issue another coupon. |
 
 ## Refunds
 

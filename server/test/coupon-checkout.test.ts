@@ -556,10 +556,10 @@ describe("a coupon at checkout", () => {
     });
   });
 
-  /** The payment page of a checkout with a coupon that has one use. */
-  const opened = async (options?: Parameters<typeof start>[0]) => {
+  /** The payment page of a checkout with a coupon, which has one use unless told otherwise. */
+  const opened = async (change?: Partial<CouponInput>, options?: Parameters<typeof start>[0]) => {
     const app = start(options);
-    const { code } = await issue(app);
+    const { code } = await issue(app, change);
     const checkout = await discounted(app, code);
     return { app, code, checkout, page: await app.openPayment(checkout) };
   };
@@ -587,20 +587,72 @@ describe("a coupon at checkout", () => {
       await other.openPayment(await discounted(other, code));
     });
 
-    it("is taken back when they had paid after all, with none left", async () => {
-      const { app, code, checkout, page } = await opened();
-      app.supplier.paymentStatus = "requires_payment_method";
-      await app.ok("POST", `${page}/cancel`);
+    /** The customer cancelled in one tab, but its form is still open in another. */
+    const cancelled = async (change: Partial<CouponInput> = {}) => {
+      const booking = await opened(change);
+      booking.app.supplier.paymentStatus = "requires_payment_method";
+      await booking.app.ok("POST", `${booking.page}/cancel`);
+      expect(await useOf(booking.checkout)).toBe("Released");
+      return booking;
+    };
+    const refundOwed = {
+      status: "RequiresSupport", recoveryCaseCount: 1, payments: [{ status: "RefundRequired", amount: 714.81 }],
+      components: [{ status: "RefundRequired", failureCode: "coupon_used_up", refund: { amount: 714.81, currency: "AUD" } }],
+    };
+
+    it("is taken back when they had paid after all", async () => {
+      const { app, checkout, page } = await cancelled();
+      app.supplier.paymentStatus = "processing";
+      await app.ok("POST", `${page}/complete`);
+      expect(await useOf(checkout)).toBe("Reserved");
+      app.supplier.paymentStatus = "succeeded";
+      expect((await app.ok("POST", `${page}/complete`)).status).toBe("confirmed");
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", payments: [{ amount: 714.81 }] });
+      expect(await useOf(checkout)).toBe("Used");
+    });
+
+    it.each([{ usageLimit: 1 }, { usageLimit: 5, budget: 39.99 }])("is not taken back when none is left, so the payment is refunded (%j)", async (change) => {
+      const { app, code, checkout, page } = await cancelled(change);
       const other = start();
       const theirs = await discounted(other, code);
       await other.openPayment(theirs);
       app.supplier.paymentStatus = "processing";
       await app.ok("POST", `${page}/complete`);
-      expect([await useOf(checkout), await useOf(theirs)]).toEqual(["Reserved", "Reserved"]);
+      expect([await useOf(checkout), await useOf(theirs)]).toEqual(["Released", "Reserved"]);
       app.supplier.paymentStatus = "succeeded";
-      expect((await app.ok("POST", `${page}/complete`)).status).toBe("confirmed");
-      expect(await app.get(checkout)).toMatchObject({ status: "Completed", payments: [{ amount: 714.81 }] });
-      expect([await useOf(checkout), await useOf(theirs)]).toEqual(["Used", "Reserved"]);
+      expect((await app.ok("POST", `${page}/complete`)).status).toBe("support");
+      app.advance(4);
+      await sweepCheckouts(app.services);
+      expect((await app.ok("POST", `${page}/complete`)).status).toBe("support");
+      expect(await app.get(checkout)).toMatchObject(refundOwed);
+      expect(await database.db.query("select reason from booking.booking_recovery_cases where checkout_session_id = $1", [checkout.id])).toEqual([{ reason: "refund_required" }]);
+      expect(app.supplier.count(bookHotel)).toBe(0);
+      expect([await useOf(checkout), await useOf(theirs)]).toEqual(["Released", "Reserved"]);
+    });
+
+    it("goes to one of two old forms that are paid at the same time", async () => {
+      const first = await cancelled();
+      const app = start();
+      const checkout = await discounted(app, first.code);
+      app.supplier.reply(prebook, held({ transactionId: "another-transaction" }));
+      app.supplier.reply(bookHotel, bookingWith({ bookingId: "hotel-booking-2" }));
+      const second = { app, checkout, page: await app.openPayment(checkout) };
+      app.supplier.paymentStatus = "requires_payment_method";
+      await app.ok("POST", `${second.page}/cancel`);
+      const both = [first, second];
+      for (const { app: { supplier } } of both) supplier.paymentStatus = "succeeded";
+      expect((await Promise.all(both.map((one) => one.app.ok("POST", `${one.page}/complete`)))).map(({ status }) => status).sort()).toEqual(["confirmed", "support"]);
+      expect((await Promise.all(both.map((one) => useOf(one.checkout)))).sort()).toEqual(["Released", "Used"]);
+      expect(first.app.supplier.count(bookHotel) + app.supplier.count(bookHotel)).toBe(1);
+    });
+
+    it("is never held twice when an old form is paid while a new payment opens", async () => {
+      const { app, code, checkout, page } = await cancelled();
+      const other = start();
+      const theirs = await discounted(other, code);
+      app.supplier.paymentStatus = "succeeded";
+      await Promise.all([app.ok("POST", `${page}/complete`), pay(other, theirs)]);
+      expect([await useOf(checkout), await useOf(theirs)].filter((status) => status === "Reserved" || status === "Used")).toHaveLength(1);
     });
 
     it.each([
@@ -707,7 +759,7 @@ describe("a coupon at checkout", () => {
 
     it("tells the customer by email what they paid", async () => {
       const email = "coupon@b.co";
-      const { app, page } = await opened({ subject: await createAccount(database, email, "a long enough password") });
+      const { app, page } = await opened({}, { subject: await createAccount(database, email, "a long enough password") });
       app.supplier.reply(bookHotel, { error: { code: 2001, description: "sold out" } }, 400);
       await app.ok("POST", `${page}/complete`);
       const mail = mailbox();
