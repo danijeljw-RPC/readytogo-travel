@@ -50,7 +50,7 @@ class _Checkout extends StatefulWidget {
   State<_Checkout> createState() => _CheckoutState();
 }
 
-class _CheckoutState extends State<_Checkout> with Sending {
+class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   final _given = TextEditingController();
   final _family = TextEditingController();
   final _email = TextEditingController();
@@ -89,6 +89,10 @@ class _CheckoutState extends State<_Checkout> with Sending {
   /// Use points or Remove, whichever is shown.
   final _pointsButton = FocusNode();
 
+  /// Where the focus goes when the button that had it is gone.
+  final _errorFocus = FocusNode();
+  final _totalFocus = FocusNode();
+
   /// The number that was entered last, while it is not used.
   int? _entered;
 
@@ -121,8 +125,29 @@ class _CheckoutState extends State<_Checkout> with Sending {
     }
     _couponButton.dispose();
     _pointsButton.dispose();
+    _errorFocus.dispose();
+    _totalFocus.dispose();
     _askAgain?.cancel();
     super.dispose();
+  }
+
+  /// The same price in other words stays accepted.
+  @override
+  void readAgain() => unawaited(_readBooking());
+
+  Future<void> _readBooking() async {
+    final shown = _booking;
+    if (shown == null) return;
+    final Booking latest;
+    try {
+      latest = await context.session.api.booking(shown.id);
+    } on ApiFailure {
+      return;
+    }
+    if (!mounted || !identical(shown, _booking)) return;
+    if (latest.number == shown.number) return setState(() => _booking = latest);
+    // What is being sent finds out by itself.
+    if (!isBusy) _showChanged(latest);
   }
 
   Future<void> _review() async {
@@ -278,15 +303,23 @@ class _CheckoutState extends State<_Checkout> with Sending {
       }
       if (!mounted) return;
       onDone();
-      setState(() { _booking = latest; _isAccepted = _isPriceSettled = false; });
+      setState(() {
+        _isChanged = latest.price.amount != shown.price.amount || latest.termsHash != shown.termsHash;
+        _booking = latest;
+        _isAccepted = _isPriceSettled = false;
+      });
     }, checksForm: false);
     if (!mounted) return;
     unawaited(_findPoints());
-    // Not the box, which would open the keyboard. The button can take the focus once it is enabled again.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) button.requestFocus();
-    });
+    _focusOn(button);
   }
+
+  /// Not the box, which would open the keyboard. The button can take the focus once it is enabled again.
+  void _focusOn(FocusNode button) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final isShown = button.context?.mounted ?? false;
+        (isShown ? button : _isDiscountError && error != null ? _errorFocus : _totalFocus).requestFocus();
+      });
 
   /// Asks what can be used at the price as it is now. The booking stands without it, so a failure is not shown.
   Future<void> _findPoints([int triesLeft = 10]) async {
@@ -300,12 +333,14 @@ class _CheckoutState extends State<_Checkout> with Sending {
       found = await session.api.usablePoints(booking);
     } on ApiFailure catch (failure) {
       if (!mounted || asked != _asked) return;
-      if (failure.status == 0 || failure.status >= 500) {
+      if (failure.status == 0 || failure.status >= 500 || const {408, 429}.contains(failure.status)) {
         if (triesLeft > 0) _askAgain = Timer(const Duration(seconds: 5), () => _findPoints(triesLeft - 1));
         return;
       }
     }
-    if (mounted && asked == _asked) setState(() => _usable = found);
+    if (!mounted || asked != _asked) return;
+    if (found == null && _pointsButton.hasFocus) _focusOn(_pointsButton);
+    setState(() => _usable = found);
   }
 
   Future<void> _choosePoints(UsablePoints usable) async {
@@ -451,19 +486,24 @@ class _CheckoutState extends State<_Checkout> with Sending {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
-            if (_isDiscountError) ErrorNote(error),
+            if (_isDiscountError && error != null) Landing(_errorFocus, child: ErrorNote(error)),
             for (final row in [
               if (context.session.couponsEnabled && !widget.choice.isFlight && booking.points == null) _couponRow(context, booking),
               if (booking.couponCode == null) ?_pointsRow(context, booking),
             ]) ...[row, const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider())],
-            BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true),
+            BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true, focus: _totalFocus),
           ]),
         ),
         const SizedBox(height: 12),
         if (_isChanged) ...[
           const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, texts.priceChanged].join('\n')),
         ],
-        TickRow(label: texts.acceptConditions, value: _isAccepted, onChanged: (value) => setState(() => _isAccepted = value)), const SizedBox(height: 16),
+        TickRow(
+          label: texts.acceptConditions, value: _isAccepted,
+          onChanged: (value) {
+            if (!isBusy) setState(() => _isAccepted = value);
+          }),
+        const SizedBox(height: 16),
         if (!_isDiscountError) ErrorNote(error),
         Wrap(spacing: 12, runSpacing: 12, children: [
           SunButton(label: texts.continueToPayment, onPressed: _isAccepted ? _pay : null, isBusy: isBusy),
@@ -486,8 +526,9 @@ class _CheckoutState extends State<_Checkout> with Sending {
     }
     final field = LabelledField(
       label: texts.couponCode, controller: _coupon, maxLength: 40, isEnabled: !isBusy, textDirection: TextDirection.ltr, onSubmitted: _applyCoupon);
-    final button = OutlinedButton(
-      focusNode: _couponButton, style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : _applyCoupon, child: Text(texts.apply));
+    final button = OncePerPress(
+      child: OutlinedButton(
+        focusNode: _couponButton, style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : _applyCoupon, child: Text(texts.apply)));
     return LayoutBuilder(builder: (context, size) => size.maxWidth < MediaQuery.textScalerOf(context).scale(360)
         ? Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [field, button])
         : Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 12, children: [Expanded(child: field), button]));
@@ -527,7 +568,7 @@ class _Part extends StatelessWidget {
           MergeSemantics(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: context.font(16, color: Brand.muted)), ...values]),
           ),
-          button,
+          OncePerPress(child: button),
         ]),
       );
 }
@@ -547,6 +588,8 @@ class _PointsDialog extends StatefulWidget {
 
 class _PointsDialogState extends State<_PointsDialog> {
   final _form = GlobalKey<FormState>();
+  final _box = GlobalKey();
+  final _focus = FocusNode();
   late final _points = TextEditingController(text: widget.entered?.toString());
 
   /// From the first try on, what is wrong is said while it is typed.
@@ -555,6 +598,7 @@ class _PointsDialogState extends State<_PointsDialog> {
   @override
   void dispose() {
     _points.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -573,6 +617,14 @@ class _PointsDialogState extends State<_PointsDialog> {
     };
   }
 
+  /// The keyboard, once it is up, leaves less room than there was.
+  bool _keepInView(ScrollMetricsNotification _) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_box.currentContext case final box? when _focus.hasFocus) unawaited(Scrollable.ensureVisible(box, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd));
+    });
+    return false;
+  }
+
   void _apply() {
     setState(() => _isChecked = true);
     if (_form.currentState!.validate()) Navigator.pop(context, _read(_points.text));
@@ -585,17 +637,17 @@ class _PointsDialogState extends State<_PointsDialog> {
     return Form(
       key: _form,
       autovalidateMode: _isChecked ? AutovalidateMode.always : AutovalidateMode.disabled,
-      child: FormDialog(title: texts.usePoints, action: texts.apply, onSend: _apply, isBusy: false, children: [
+      child: NotificationListener<ScrollMetricsNotification>(onNotification: _keepInView, child: FormDialog(title: texts.usePoints, action: texts.apply, onSend: _apply, isBusy: false, children: [
         AmountRow(texts.pointsAvailable, pointsText(context, balance)),
         LabelledField(
-          label: texts.points, controller: _points, autofocus: true, validator: _problem, keyboard: TextInputType.number, textDirection: TextDirection.ltr, onSubmitted: _apply),
+          key: _box, label: texts.points, controller: _points, focus: _focus, autofocus: true, validator: _problem, keyboard: TextInputType.number, textDirection: TextDirection.ltr, onSubmitted: _apply),
         OutlinedButton(
           onPressed: () => _points.text = '$largest', child: Text(texts.useAllPoints, semanticsLabel: '${texts.useAllPoints}, ${pointsText(context, largest)}')),
         ValueListenableBuilder(
           valueListenable: _points,
           builder: (context, typed, _) => AmountRow(
             texts.pointsValue, switch (_read(typed.text)) { final points? when points <= balance => moneyText(context, worthOf(points)), _ => '–' }, isLive: true)),
-      ]),
+      ])),
     );
   }
 }

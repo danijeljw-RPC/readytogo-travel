@@ -22,7 +22,11 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> with Sending {
+  /// What went wrong was about closing the account, and is said beside that button.
+  bool _isClosing = false;
+
   Future<void> _close() => send(() async {
+        _isClosing = true;
         final texts = context.texts;
         final session = context.session;
         var isSure = await confirm(context, title: texts.closeAccountQuestion, detail: texts.closeAccountDetail, action: texts.closeAccount);
@@ -38,19 +42,24 @@ class _AccountPageState extends State<AccountPage> with Sending {
         }
       });
 
+  Future<void> _signOut() => send(() {
+        _isClosing = false;
+        return context.session.signOut();
+      });
+
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final session = context.session;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       PageTitle(texts.account),
-      ErrorNote(error),
+      if (!_isClosing) ErrorNote(error),
       Panel(
         child: SizedBox(
           width: double.infinity,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(texts.email, style: context.type.titleSmall), Text(session.email), const SizedBox(height: 16),
-            OutlinedButton(onPressed: isBusy ? null : () => send(session.signOut), child: Text(texts.signOut)),
+            OutlinedButton(onPressed: isBusy ? null : _signOut, child: Text(texts.signOut)),
           ]),
         ),
       ),
@@ -81,6 +90,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
       ),
       const SizedBox(height: 32),
       TextButton(onPressed: () => showLicensePage(context: context, applicationName: 'Ready To Go Travel'), child: Text(texts.licences)),
+      if (_isClosing && error != null) ...[const SizedBox(height: 8), ErrorNote(error)],
       TextButton(
         style: TextButton.styleFrom(foregroundColor: Brand.error), onPressed: isBusy ? null : _close, child: Text(texts.closeAccount)),
     ]);

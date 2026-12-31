@@ -166,17 +166,6 @@ class _ProgrammeState extends State<_Programme> with Sending {
   }
 }
 
-/// Somewhere to put the focus when what had it is gone. It is not a stop for the tab key.
-class Landing extends StatelessWidget {
-  const Landing(this.focus, {super.key, required this.child});
-
-  final FocusNode focus;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => MergeSemantics(child: Focus(focusNode: focus, skipTraversal: true, child: child));
-}
-
 class _Balance extends StatelessWidget {
   const _Balance(this.rewards);
 

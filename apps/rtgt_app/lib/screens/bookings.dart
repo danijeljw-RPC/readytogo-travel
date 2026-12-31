@@ -108,7 +108,7 @@ class AmountRow extends StatelessWidget {
 
 /// What a booking comes to. With a coupon or points, also the price and what they take off.
 class BookingAmounts extends StatelessWidget {
-  const BookingAmounts(this.booking, {super.key, required this.totalLabel, this.isLive = false});
+  const BookingAmounts(this.booking, {super.key, required this.totalLabel, this.isLive = false, this.focus});
 
   final Booking booking;
   final String totalLabel;
@@ -116,16 +116,22 @@ class BookingAmounts extends StatelessWidget {
   /// Whether the total can change while it is shown. The number of points is beside the way to change it then.
   final bool isLive;
 
+  /// Of the total.
+  final FocusNode? focus;
+
   @override
-  Widget build(BuildContext context) => Column(spacing: 4, children: [
+  Widget build(BuildContext context) {
+    final total = AmountRow(totalLabel, moneyText(context, booking.total), isMain: true, isLive: isLive);
+    return Column(spacing: 4, children: [
         if (booking.discount case final discount?) ...[
           AmountRow(context.texts.price, moneyText(context, booking.price)),
           AmountRow(
             booking.points == null ? context.texts.discount : context.texts.pointsUsed, asWritten(context, '−${moneyText(context, discount)}'),
             detail: switch (booking.points) { final points? when !isLive => pointsText(context, points), _ => null }),
         ],
-        AmountRow(totalLabel, moneyText(context, booking.total), isMain: true, isLive: isLive),
-      ]);
+        if (focus case final focus?) Landing(focus, child: total) else total,
+    ]);
+  }
 }
 
 /// What happens to the money for a booking that did not go ahead. Null when there is nothing to say.
@@ -142,11 +148,14 @@ Widget? _moneyBack(BuildContext context, Booking booking) {
 /// What comes back of the points of a booking. Null when there is nothing to say.
 Widget? _pointsBack(BuildContext context, Booking booking) {
   final texts = context.texts;
+  final isUnknown = switch (booking.refund) { final refund? => refund.amount == null && refund.paid == null, _ => false };
   // Until payment opens they are those of an earlier try.
   if (booking.state == BookingState.unfinished) return null;
   return switch (booking.paidPoints) {
     (returned: _, isReturning: true) => AmountRow(texts.pointsReturned, texts.pointsOnTheirWay),
     (:final returned, isReturning: _) when returned > 0 => AmountRow(texts.pointsReturned, pointsText(context, returned)),
+    // They follow the money.
+    _ when booking.points != null && booking.state == BookingState.cancelled && isUnknown => AmountRow(texts.pointsReturned, texts.pointsToBeConfirmed),
     _ => null,
   };
 }
@@ -252,7 +261,7 @@ class _BookingView extends StatefulWidget {
   State<_BookingView> createState() => _BookingViewState();
 }
 
-class _BookingViewState extends State<_BookingView> with Sending {
+class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguage {
   Timer? _timer;
   int _checks = 0;
   Hotel? _hotel;
@@ -271,6 +280,13 @@ class _BookingViewState extends State<_BookingView> with Sending {
   void didChangeDependencies() {
     super.didChangeDependencies();
     unawaited(_findHotel());
+  }
+
+  /// The booking itself is read again by the page.
+  @override
+  void readAgain() {
+    _isHotelAsked = false;
+    unawaited(_findRest());
   }
 
   @override

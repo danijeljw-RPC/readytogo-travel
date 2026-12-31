@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
@@ -439,6 +440,47 @@ class EmptyScene extends StatelessWidget {
       );
 }
 
+/// Somewhere to put the focus when what had it is gone. It is not a stop for the tab key.
+class Landing extends StatelessWidget {
+  const Landing(this.focus, {super.key, required this.child});
+
+  final FocusNode focus;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(child: Focus(focusNode: focus, skipTraversal: true, child: child));
+}
+
+/// Ignores Enter and the space bar while they are held. The button that takes the focus next would be pressed too.
+class OncePerPress extends StatelessWidget {
+  const OncePerPress({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false, skipTraversal: true, includeSemantics: false,
+        onKeyEvent: (_, event) => event is KeyRepeatEvent && {LogicalKeyboardKey.enter, LogicalKeyboardKey.numpadEnter, LogicalKeyboardKey.space}.contains(event.logicalKey)
+            ? KeyEventResult.handled : KeyEventResult.ignored,
+        child: child,
+      );
+}
+
+/// For what the server writes in the customer's language, and has to be asked for again when they choose another.
+mixin FollowsLanguage<T extends StatefulWidget> on State<T> {
+  Language? _language;
+
+  void readAgain();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final chosen = context.session.language;
+    if (_language != null && _language != chosen) readAgain();
+    _language = chosen;
+  }
+}
+
 /// Loads something, shows it, and offers another try when that fails.
 class Loaded<T> extends StatefulWidget {
   const Loaded({super.key, required this.load, required this.builder});
@@ -450,9 +492,12 @@ class Loaded<T> extends StatefulWidget {
   State<Loaded<T>> createState() => _LoadedState<T>();
 }
 
-class _LoadedState<T> extends State<Loaded<T>> {
+class _LoadedState<T> extends State<Loaded<T>> with FollowsLanguage {
   T? _value;
   ApiFailure? _failure;
+
+  /// Counts the questions, because an earlier answer may be in another language.
+  int _asked = 0;
 
   @override
   void initState() {
@@ -460,12 +505,17 @@ class _LoadedState<T> extends State<Loaded<T>> {
     unawaited(_reload());
   }
 
-  Future<void> _reload() async {
+  /// What is shown already stays when this fails.
+  @override
+  void readAgain() => unawaited(_reload(keepsValue: true));
+
+  Future<void> _reload({bool keepsValue = false}) async {
+    final asked = ++_asked;
     try {
       final value = await widget.load();
-      if (mounted) setState(() { _value = value; _failure = null; });
+      if (mounted && asked == _asked) setState(() { _value = value; _failure = null; });
     } on ApiFailure catch (failure) {
-      if (mounted) setState(() => _failure = failure);
+      if (mounted && asked == _asked && !(keepsValue && _value != null)) setState(() => _failure = failure);
     }
   }
 
@@ -545,16 +595,22 @@ Future<bool> confirm(BuildContext context, {required String title, String? detai
     await showAbout<bool>(
       context,
       (context) => AlertDialog(
-        // With large text a question is longer than a phone, and neither it nor its buttons may be cut off.
+        // With large text a question is longer than a phone. The buttons scroll with it, or they would leave it no room.
         scrollable: true,
         title: Text(title),
-        content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
-          OutlinedButton(
-            onPressed: () => Navigator.pop(context, true),
-            style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
-        ],
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          ?content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
+          const SizedBox(height: 24),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: OverflowBar(alignment: MainAxisAlignment.end, overflowAlignment: OverflowBarAlignment.end, spacing: 8, overflowSpacing: 8, children: [
+              TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
+              OutlinedButton(
+                onPressed: () => Navigator.pop(context, true),
+                style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
+            ]),
+          ),
+        ]),
       ),
     ) ?? false;
 

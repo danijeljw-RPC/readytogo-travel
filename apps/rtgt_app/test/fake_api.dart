@@ -185,13 +185,13 @@ class FakeApi {
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
   static Map<String, Object?> booking({
-    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, int? points, Object? used, String? payment, Object? refund, bool isOld = false, Object? itinerary,
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, int? points, Object? used, String? payment, Object? refund, bool isOld = false, Object? itinerary, String terms = 'hash',
   }) => {
         'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
         'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary, 'points': used}],
         'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
         'currentRevision': {
-          'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'points': points, 'total': total, 'termsHash': 'hash$revision',
+          'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'points': points, 'total': total, 'termsHash': terms,
           'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
             'flight': !isOld && product == 'Flight' ? details() : null,
             'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
@@ -208,7 +208,7 @@ class FakeApi {
       };
 
   static Map<String, Object?> acceptance(Object? revision, Object? total) =>
-      {'revisionNumber': revision, 'acceptedTotal': total, 'currency': 'AUD', 'termsHash': 'hash$revision', 'policyVersion': 'checkout-v1'};
+      {'revisionNumber': revision, 'acceptedTotal': total, 'currency': 'AUD', 'termsHash': 'hash', 'policyVersion': 'checkout-v1'};
 
   static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt, String? lockedAt}) => {
         'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt, 'lockedAt': lockedAt,
@@ -248,17 +248,17 @@ class FakeApi {
 
   List<Map<String, Object?>> flights = [flight(), flight(id: 'f2', isDirect: false)];
   static Map<String, Object?> flight({
-    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, List<Map<String, Object?>>? bags, String? leaves, String code = 'ZZ',
+    String id = 'f1', bool isDirect = true, String? carrier, num price = 210, bool? isRefundable = false, List<Map<String, Object?>>? bags, String? leaves, String code = 'ZZ', String number = '12', String to = 'HBA', String fare = 'Basic', String returns = '18:00',
   }) {
-    Map<String, Object?> hop(String from, String to, String leaves, String lands) =>
-        {'origin': from, 'destination': to, 'marketingCarrier': code, 'flightNumber': '12', 'departure': leaves, 'arrival': lands};
+    Map<String, Object?> hop(String from, String to, String leaves, String lands, [String number = '12']) =>
+        {'origin': from, 'destination': to, 'marketingCarrier': code, 'flightNumber': number, 'departure': leaves, 'arrival': lands};
     return {
       'offerId': id, 'marketingCarrier': code, 'carrierName': carrier ?? (isDirect ? 'Duffel Airways' : 'Slow Air'), 'stops': isDirect ? 0 : 1,
-      'fare': fare(bags: bags, isRefundable: isRefundable), 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'},
+      'fare': {...FakeApi.fare(bags: bags, isRefundable: isRefundable), 'name': fare}, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'},
       'segments': [
-        if (isDirect) hop('SYD', 'HBA', '2027-01-09T${leaves ?? '09:05'}:00+11:00', '2027-01-09T${leaves == null ? '10:55' : '23:15'}:00+11:00')
+        if (isDirect) hop('SYD', to, '2027-01-09T${leaves ?? '09:05'}:00+11:00', '2027-01-09T${leaves == null ? '10:55' : '23:15'}:00+11:00', number)
         else ...[hop('SYD', 'MEL', '2027-01-09T20:00:00+11:00', '2027-01-09T21:30:00+11:00'), hop('MEL', 'HBA', '2027-01-10T06:00:00+11:00', '2027-01-10T07:15:00+11:00')],
-        hop('HBA', 'SYD', '2027-01-12T18:00:00+11:00', '2027-01-12T19:50:00+11:00'),
+        hop(to, 'SYD', '2027-01-12T$returns:00+11:00', '2027-01-12T19:50:00+11:00'),
       ],
       'segmentsPerLeg': [isDirect ? 1 : 2, 1],
     };

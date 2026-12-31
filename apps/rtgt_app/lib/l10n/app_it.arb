@@ -398,9 +398,9 @@
   "pointsUsed": "Punti usati",
   "pointsReturned": "Punti restituiti",
   "pointsOnTheirWay": "In arrivo",
-  "pointsBack": "Punti restituiti: {points}",
-  "pointsBackAbout": "Punti restituiti: circa {points}",
-  "pointsBackUnknown": "Punti restituiti: non ancora noti",
+  "pointsBack": "Punti che riavrai: {points}",
+  "pointsBackAbout": "Punti che riavrai: circa {points}",
+  "pointsBackUnknown": "Punti che riavrai: non ancora noti",
   "pointsChanged": "I punti usati sono cambiati.",
   "activityHeldBooking": "Riservati per una prenotazione",
   "activityReturned": "Restituiti da una prenotazione annullata",
@@ -414,5 +414,6 @@
   "errorPointsChange": "I punti non si possono più modificare.",
   "errorPointsOnTheirWay": "I punti di un pagamento precedente sono ancora in arrivo. Riprova tra un minuto.",
   "errorPointsInUse": "Questo account non può essere chiuso finché ci sono punti riservati per una prenotazione.",
-  "errorCouponWithPoints": "Non si possono usare insieme un coupon e i punti."
+  "errorCouponWithPoints": "Non si possono usare insieme un coupon e i punti.",
+  "pointsToBeConfirmed": "Da confermare"
 }

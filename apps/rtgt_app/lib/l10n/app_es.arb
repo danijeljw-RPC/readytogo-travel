@@ -414,5 +414,6 @@
   "errorPointsChange": "Los puntos ya no se pueden cambiar.",
   "errorPointsOnTheirWay": "Los puntos de un pago anterior aún están en camino. Inténtalo de nuevo en un minuto.",
   "errorPointsInUse": "Esta cuenta no se puede cerrar mientras haya puntos reservados para una reserva.",
-  "errorCouponWithPoints": "No se pueden usar un cupón y puntos a la vez."
+  "errorCouponWithPoints": "No se pueden usar un cupón y puntos a la vez.",
+  "pointsToBeConfirmed": "Por confirmar"
 }

@@ -414,5 +414,6 @@
   "errorPointsChange": "积分已无法更改。",
   "errorPointsOnTheirWay": "上次付款的积分仍在退回中，请一分钟后重试。",
   "errorPointsInUse": "有积分为预订预留期间无法注销此账户。",
-  "errorCouponWithPoints": "优惠券和积分不能同时使用。"
+  "errorCouponWithPoints": "优惠券和积分不能同时使用。",
+  "pointsToBeConfirmed": "待确认"
 }

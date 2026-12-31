@@ -414,5 +414,6 @@
   "errorPointsChange": "لم يعد من الممكن تغيير النقاط.",
   "errorPointsOnTheirWay": "نقاط دفعة سابقة لا تزال في طريق العودة. حاول مرة أخرى بعد دقيقة.",
   "errorPointsInUse": "لا يمكن إغلاق هذا الحساب أثناء حجز نقاط لأحد الحجوزات.",
-  "errorCouponWithPoints": "لا يمكن استخدام قسيمة ونقاط معًا."
+  "errorCouponWithPoints": "لا يمكن استخدام قسيمة ونقاط معًا.",
+  "pointsToBeConfirmed": "قيد التأكيد"
 }

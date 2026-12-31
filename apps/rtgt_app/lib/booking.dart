@@ -272,6 +272,9 @@ class Booking {
   late final FlightDetails? flight = _shown['flight'] == null ? null : FlightDetails.fromJson(_shown['flight'] as Json);
   String get detail => _chosen['productDetail'] as String;
   int get number => revision['number'] as int;
+
+  /// Another one means other conditions.
+  String get termsHash => revision['termsHash'] as String;
   Money _money(dynamic amount) => Money(revision['currency'] as String, _number(amount)!);
   Money get total => _money(revision['total']);
 
@@ -513,7 +516,7 @@ extension BookingApi on Api {
 
   Future<void> acceptPrice(Booking booking) => postOnce('v1/checkouts/${booking.id}/acceptance', {
         'revisionNumber': booking.revision['number'], 'acceptedTotal': booking.revision['total'], 'currency': booking.revision['currency'],
-        'termsHash': booking.revision['termsHash'], 'policyVersion': 'checkout-v1',
+        'termsHash': booking.termsHash, 'policyVersion': 'checkout-v1',
       });
 
   /// Returns the address of the payment page, and the booking it is for. Without [details], the page that is already open.

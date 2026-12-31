@@ -396,7 +396,7 @@
   "usePoints": "Punkte einsetzen",
   "useAllPoints": "Alle einsetzen",
   "pointsUsed": "Eingesetzte Punkte",
-  "pointsReturned": "Zurückgegebene Punkte",
+  "pointsReturned": "Punkte zurück",
   "pointsOnTheirWay": "Auf dem Weg zurück",
   "pointsBack": "Punkte zurück: {points}",
   "pointsBackAbout": "Punkte zurück: etwa {points}",
@@ -414,5 +414,6 @@
   "errorPointsChange": "Die Punkte lassen sich nicht mehr ändern.",
   "errorPointsOnTheirWay": "Punkte aus einer früheren Zahlung sind noch auf dem Weg zurück. Versuche es in einer Minute erneut.",
   "errorPointsInUse": "Dieses Konto kann nicht geschlossen werden, solange Punkte für eine Buchung reserviert sind.",
-  "errorCouponWithPoints": "Gutschein und Punkte lassen sich nicht zusammen einsetzen."
+  "errorCouponWithPoints": "Gutschein und Punkte lassen sich nicht zusammen einsetzen.",
+  "pointsToBeConfirmed": "Noch offen"
 }

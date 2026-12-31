@@ -405,8 +405,8 @@
   "activityHeldBooking": "Giữ lại cho một đặt chỗ",
   "activityReturned": "Hoàn lại từ đặt chỗ đã hủy",
   "errorPointsMost": "Nhập nhiều nhất {points}",
-  "errorPointsStep": "Chỉ dùng được số xu chẵn. Hãy thử {points}",
-  "errorPointsCents": "Chỉ dùng được số xu chẵn.",
+  "errorPointsStep": "Chỉ dùng được số xu nguyên. Hãy thử {points}",
+  "errorPointsCents": "Chỉ dùng được số xu nguyên.",
   "errorPointsMember": "Bạn không phải là thành viên của Điểm du lịch RTGT.",
   "errorPointsBooking": "Không thể dùng điểm cho đặt chỗ này.",
   "errorPointsTooFew": "Ít hơn số điểm có thể dùng.",
@@ -414,5 +414,6 @@
   "errorPointsChange": "Không thể thay đổi số điểm nữa.",
   "errorPointsOnTheirWay": "Điểm từ lần thanh toán trước vẫn đang được hoàn. Hãy thử lại sau một phút.",
   "errorPointsInUse": "Không thể đóng tài khoản này khi điểm đang được giữ cho một đặt chỗ.",
-  "errorCouponWithPoints": "Không thể dùng phiếu giảm giá và điểm cùng lúc."
+  "errorCouponWithPoints": "Không thể dùng phiếu giảm giá và điểm cùng lúc.",
+  "pointsToBeConfirmed": "Chờ xác nhận"
 }

@@ -796,5 +796,6 @@
   "errorPointsChange": "The points can no longer be changed.",
   "errorPointsOnTheirWay": "Points from an earlier payment are still on their way back. Try again in a minute.",
   "errorPointsInUse": "This account can't be closed while points are held for a booking.",
-  "errorCouponWithPoints": "A coupon and points can't be used together."
+  "errorCouponWithPoints": "A coupon and points can't be used together.",
+  "pointsToBeConfirmed": "To be confirmed"
 }

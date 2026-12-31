@@ -10,6 +10,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey, MethodCall, SystemChannels, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/airline_logos.dart';
@@ -426,7 +427,7 @@ void main() {
       await tick(tester, 'I accept this price and these conditions');
       await press(tester, 'Continue to payment');
       expect(api.sent['POST v1/checkouts/b1/acceptance'],
-          {'revisionNumber': 1, 'acceptedTotal': 450.5, 'currency': 'AUD', 'termsHash': 'hash1', 'policyVersion': 'checkout-v1'});
+          {'revisionNumber': 1, 'acceptedTotal': 450.5, 'currency': 'AUD', 'termsHash': 'hash', 'policyVersion': 'checkout-v1'});
       expect(api.sent['POST v1/checkouts/b1/payment-session'], {
         'contact': {'givenName': 'Sam', 'familyName': 'Taylor', 'email': FakeApi.email, 'phoneCountryCode': '61', 'phoneNumber': '400000000'}, 'returnTo': 'app',
       });
@@ -1700,14 +1701,159 @@ void main() {
         expect(keysOf(api).reversed.take(2).toSet(), hasLength(1));
       });
 
-      testWidgets('asks for the figures again when they could not be read', (tester) async {
-        final api = await withPoints(tester, prepare: (api) => api.refusals[options] = (502, {'code': 'request_failed'}));
-        expect(find.text('Use points'), findsNothing);
-        expect(shownError, findsNothing);
-        await tester.pump(const Duration(seconds: 6));
+      testWidgets('say when the price or the terms changed along with them', (tester) async {
+        final said = find.textContaining('The price or conditions have changed');
+        Map<String, Object?> dearer({num discount = 0, int? points, String? coupon}) => FakeApi.booking(total: 520 - discount, discount: discount, points: points, coupon: coupon, revision: 4);
+        for (final isLost in [false, true]) {
+          Future<void> answer(FakeApi api, String call, Map<String, Object?> latest) async {
+            if (isLost) {
+              api.bookings.last = latest;
+              api.refusals[call] = (502, {'code': 'request_failed'});
+            } else {
+              api.refusals[call] = (200, latest);
+            }
+          }
+
+          final api = await withPoints(tester);
+          await use(tester, '500');
+          expect(said, findsNothing);
+          // The payment found the new price, and its answer was lost.
+          await answer(api, change, dearer());
+          await press(tester, 'Remove');
+          expect(find.text('AUD 520.00'), findsOneWidget);
+          expect(said, findsOneWidget, reason: 'taken off, lost: $isLost');
+          expect(isTicked(tester), isFalse);
+
+          await answer(api, change, dearer(discount: 5, points: 500));
+          await use(tester, '500');
+          expect(find.text('−AUD 5.00'), findsOneWidget);
+          expect(said, findsNothing, reason: 'the new price has been seen');
+          await tester.pumpWidget(const SizedBox());
+
+          final chosen = await withPoints(tester);
+          await answer(chosen, change, dearer(discount: 5, points: 500));
+          await use(tester, '500');
+          expect(find.text('AUD 515.00'), findsOneWidget);
+          expect(said, findsOneWidget, reason: 'chosen, lost: $isLost');
+          await tester.pumpWidget(const SizedBox());
+
+          final other = await withPoints(tester);
+          await answer(other, coupon, dearer(discount: 20, coupon: FakeApi.couponCode));
+          await type(tester, {'Coupon code': FakeApi.couponCode});
+          await press(tester, 'Apply');
+          expect(find.text('AUD 500.00'), findsOneWidget);
+          expect(said, findsOneWidget, reason: 'coupon, lost: $isLost');
+          await tester.pumpWidget(const SizedBox());
+
+          final terms = await withPoints(tester);
+          await answer(terms, change, FakeApi.booking(total: 445.5, discount: 5, points: 500, revision: 3, terms: 'other'));
+          await use(tester, '500');
+          expect(said, findsOneWidget, reason: 'terms, lost: $isLost');
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('leave the box alone while they are changed', (tester) async {
+        final api = await withPoints(tester);
+        final wait = api.waits[change] = Completer<void>();
+        await use(tester, '500');
+        await tester.ensureVisible(find.text(accept));
+        await tester.pump();
+        await tester.tap(find.text(accept));
+        await tester.pump();
+        expect(isTicked(tester), isFalse);
+        api.refusals[change] = (502, {'code': 'request_failed'});
+        api.refusals['GET v1/checkouts/b1'] = (502, {'code': 'request_failed'});
+        wait.complete();
         await tester.pumpAndSettle();
-        expect(find.text('Use points'), findsOneWidget);
-        expect(api.calls.where((call) => call == options), hasLength(2));
+        expect(shownError, findsOneWidget);
+        expect(isTicked(tester), isFalse);
+      });
+
+      testWidgets('stay on while Enter is held, and the coupon too', (tester) async {
+        final api = await withPoints(tester);
+        await press(tester, 'Use points');
+        await enter(tester, '500');
+        Future<void> hold(Finder button, String call) async {
+          await tester.ensureVisible(button);
+          Focus.of(tester.element(button)).requestFocus();
+          await tester.pump();
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.enter);
+          for (var i = 0; i < 5; i++) {
+            await tester.pumpAndSettle();
+            await tester.sendKeyRepeatEvent(LogicalKeyboardKey.enter);
+          }
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.enter);
+          await tester.pumpAndSettle();
+          expect(api.calls.where((made) => made == call), hasLength(1));
+          api.calls.clear();
+        }
+
+        await hold(inSheet('Apply'), change);
+        expect(find.text('Points used'), findsOneWidget);
+        await hold(find.text('Remove'), change);
+        expect(sheet, findsNothing);
+        await type(tester, {'Coupon code': FakeApi.couponCode});
+        await hold(find.text('Apply'), coupon);
+        expect(find.text(FakeApi.couponCode), findsOneWidget);
+        // Pressed anew, the button works.
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(find.text(FakeApi.couponCode), findsNothing);
+      });
+
+      testWidgets('keep the focus near when their button goes', (tester) async {
+        String? focused() => FocusManager.instance.primaryFocus?.context?.findRenderObject() == null ? null : [
+          for (final text in find.descendant(of: find.byElementPredicate((element) => element == FocusManager.instance.primaryFocus!.context), matching: find.byType(Text)).evaluate()) (text.widget as Text).data,
+        ].join(' ');
+        final api = await withPoints(tester);
+        await press(tester, 'Use points');
+        await enter(tester, '500');
+        api.usable = FakeApi.noPoints('points_not_a_member');
+        await apply(tester);
+        expect(find.text('Use points'), findsNothing);
+        expect(focused(), 'You are not a member of RTGT travel points.');
+        await tester.pumpWidget(const SizedBox());
+        // Taken off, and none can be used any more.
+        final last = await withPoints(tester);
+        await use(tester, '500');
+        last.usable = FakeApi.noPoints('points_too_few');
+        await press(tester, 'Remove');
+        expect(find.text('Use points'), findsNothing);
+        expect(focused(), 'Total to pay now AUD 450.50');
+      });
+
+      testWidgets('show the box above the keyboard with large text', (tester) async {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final language in [Language.english, Language.german]) {
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+          await withPoints(tester, size: const Size(320, 640), locale: language.code);
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          await tester.pumpAndSettle();
+          await press(tester, lookupTexts(language.locale).usePoints);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+          await tester.pumpAndSettle();
+          final box = tester.getRect(find.descendant(of: sheet, matching: find.byType(TextField)));
+          final view = tester.getRect(find.descendant(of: sheet, matching: find.byType(PageScroll)));
+          expect(view.bottom, lessThanOrEqualTo(340));
+          expect(box.top, greaterThanOrEqualTo(view.top), reason: '$language');
+          expect(box.bottom, lessThanOrEqualTo(view.bottom), reason: '$language');
+          tester.view.resetViewInsets();
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('asks for the figures again when they could not be read', (tester) async {
+        for (final status in [502, 408, 429]) {
+          final api = await withPoints(tester, prepare: (api) => api.refusals[options] = (status, {'code': 'request_failed'}));
+          expect(find.text('Use points'), findsNothing);
+          expect(shownError, findsNothing);
+          await tester.pump(const Duration(seconds: 6));
+          await tester.pumpAndSettle();
+          expect(find.text('Use points'), findsOneWidget, reason: '$status');
+          expect(api.calls.where((call) => call == options), hasLength(2));
+          await tester.pumpWidget(const SizedBox());
+        }
       });
 
       testWidgets('leaves out figures that arrive late', (tester) async {
@@ -1909,6 +2055,8 @@ void main() {
         (booked('Completed', used()), ['Points used', '2,327 points', '−AUD 23.27', 'AUD 478.50', 'AUD 455.23'], ['Points returned', 'Discount', 'On their way back']),
         (booked('Cancelled', used(returned: 1163.5), refund: refund), ['Points used', 'Refund owed', 'AUD 227.62', 'Points returned', '1,163.5 points'], ['On their way back']),
         (booked('Cancelled', used(isReturning: true), refund: refund), ['Points used', 'Points returned', 'On their way back'], ['0 points']),
+        (booked('Cancelled', used(), refund: {...refund, 'amount': null}), ['Refund owed', 'Amount to be confirmed', 'Points returned', 'To be confirmed'], ['On their way back']),
+        (booked('Cancelled', used(returned: 2327), refund: {...refund, 'amount': null, 'paidAmount': 455.23}), ['Refund paid', 'Points returned', '2,327 points'], ['To be confirmed']),
         (booked('Failed', used(returned: 2327)), ['Points used', 'Points returned', '2,327 points'], ['On their way back']),
         // Before payment opens, and from a server that sends something else.
         (booked('Completed', null), ['Points used', '2,327 points'], ['Points returned']),
@@ -1979,6 +2127,134 @@ void main() {
         await press(tester, texts.cancelBooking);
         expect(find.byType(AlertDialog), findsOneWidget);
         expect(tester.takeException(), isNull, reason: '$language question');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('are read again in a language that is chosen meanwhile', (tester) async {
+      // As a server answers that words them for whoever asks.
+      Map<String, Object?> arabic(Map<String, Object?> booking) => jsonDecode(jsonEncode(booking).replaceAll('Check-in', 'الوصول')) as Map<String, Object?>;
+      for (final (path, words) in [('/trips/a', 1), ('/bookings/b1', 2), ('/help/h1', 1)]) {
+        final api = signedIn()
+          ..bookings.addAll([FakeApi.booking(status: 'Completed'), if (path == '/bookings/b1') FakeApi.booking(id: 'b2', status: 'Completed')])
+          ..tickets.add(FakeApi.ticket(booking: 'b1'));
+        final session = await open(tester, api, at: path);
+        expect(find.textContaining('Check-in', findRichText: true), findsNWidgets(words), reason: path);
+        if (path == '/help/h1') await tester.enterText(find.byType(TextField), 'Not sent yet');
+        for (var i = 0; i < api.bookings.length; i++) {
+          api.bookings[i] = arabic(api.bookings[i]);
+        }
+        await session.setLanguage(Language.arabic);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Check-in', findRichText: true), findsNothing, reason: path);
+        expect(find.textContaining('الوصول', findRichText: true), findsNWidgets(words), reason: path);
+        if (path == '/help/h1') expect(find.text('Not sent yet'), findsOneWidget);
+
+        // What cannot be read again stays.
+        api.isOffline = true;
+        await session.setLanguage(Language.german);
+        await tester.pumpAndSettle();
+        expect(find.textContaining('الوصول', findRichText: true), findsNWidgets(words), reason: '$path offline');
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('leave out an answer in the language before', (tester) async {
+      final api = signedIn()..trips[0] = {...trip, 'title': 'Zweite'};
+      final session = await open(tester, api, at: '/account');
+      final wait = api.waits['GET v1/trips/a'] = Completer<void>();
+      // Not settled, which would go on until the question times out.
+      GoRouter.of(tester.element(find.text('Two-step sign-in'))).go('/trips/a');
+      await tester.pump();
+      await tester.pump();
+      expect(api.calls, contains('GET v1/trips/a'));
+      api.waits.clear();
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(find.text('Zweite'), findsWidgets);
+      api.trips[0] = {...trip, 'title': 'Erste'};
+      wait.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Zweite'), findsWidgets);
+      expect(find.text('Erste'), findsNothing);
+    });
+
+    testWidgets('keep a checkout and what was accepted when the language changes', (tester) async {
+      final api = await toPay(tester);
+      final session = SessionScope.of(tester.element(find.byType(CheckoutPage)));
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': 'WINTER'});
+      api.bookings.last = jsonDecode(jsonEncode(api.bookings.last).replaceAll('Check-in', 'Anreise')) as Map<String, Object?>;
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(find.text('Anreise'), findsOneWidget);
+      expect(find.text('AUD 450,50'), findsOneWidget);
+      expect(isTicked(tester), isTrue);
+      expect(find.text('WINTER'), findsOneWidget);
+
+      // Another price than the one on screen is never taken as accepted.
+      api.bookings.last = FakeApi.booking(total: 499, revision: 2);
+      await session.setLanguage(Language.english);
+      await tester.pumpAndSettle();
+      expect(find.text('AUD 499.00'), findsOneWidget);
+      expect(isTicked(tester), isFalse);
+      expect(find.textContaining('The price or conditions have changed'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, signedIn(), at: '/trips/a/stays', size: desktop);
+      for (final button in ['Search', 'See rooms', 'Choose']) {
+        await press(tester, button);
+      }
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      await SessionScope.of(tester.element(find.byType(CheckoutPage))).setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(find.text('400000000'), findsOneWidget);
+      expect(tester.widgetList<Checkbox>(find.byType(Checkbox)).first.value, isTrue);
+    });
+
+    testWidgets('names each flight by what tells it apart', (tester) async {
+      const base = 'Duffel Airways, ZZ12, SYD – HBA, 09:05, ZZ12, HBA – SYD, 18:00, Basic, AUD 210.00';
+      final offers = {
+        base: FakeApi.flight(),
+        'Duffel Airways, ZZ507, SYD – HBA, 09:05, ZZ12, HBA – SYD, 18:00, Basic, AUD 210.00': FakeApi.flight(id: 'f2', number: '507'),
+        'Duffel Airways, ZZ12, SYD – LST, 09:05, ZZ12, LST – SYD, 18:00, Basic, AUD 210.00': FakeApi.flight(id: 'f3', to: 'LST'),
+        'Duffel Airways, ZZ12, SYD – HBA, 09:05, ZZ12, HBA – SYD, 18:00, Flex, AUD 210.00': FakeApi.flight(id: 'f4', fare: 'Flex'),
+        'Duffel Airways, ZZ12, SYD – HBA, 09:05, ZZ12, HBA – SYD, 17:30, Basic, AUD 210.00': FakeApi.flight(id: 'f5', returns: '17:30'),
+        'Duffel Airways, ZZ12, SYD – HBA, 09:05, ZZ12, HBA – SYD, 18:00, Basic, AUD 230.00': FakeApi.flight(id: 'f6', price: 230),
+        'Slow Air, ZZ12, ZZ12, SYD – HBA, 20:00, ZZ12, HBA – SYD, 18:00, Basic, AUD 210.00': FakeApi.flight(id: 'f7', isDirect: false),
+      };
+      await open(tester, signedIn()..flights = offers.values.toList(), at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      for (final name in offers.keys) {
+        final named = find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.label == name);
+        await tester.ensureVisible(named);
+        await tester.pumpAndSettle();
+        expect(tester.getSemantics(named).getSemanticsData().label, '$name\nChoose');
+      }
+    });
+
+    testWidgets('says first what comes back when a question is longer than the phone', (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      for (final language in Language.values) {
+        final texts = lookupTexts(language.locale);
+        final api = signedIn()..locale = language.code..bookings.add(FakeApi.booking(status: 'Completed', total: 427.23, discount: 23.27, points: 2327));
+        api.quote = {...api.quote, 'pointsReturned': 1163.5};
+        await open(tester, api, at: '/bookings/b1', language: language, size: const Size(320, 640));
+        await press(tester, texts.cancelBooking);
+        final question = find.byType(AlertDialog);
+        final detail = tester.getRect(find.descendant(of: question, matching: find.byType(Text)).at(1));
+        final view = find.descendant(of: question, matching: find.byType(Scrollable));
+        expect(tester.getRect(view).bottom - detail.top, greaterThan(200), reason: '$language');
+        final position = tester.state<ScrollableState>(view).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        for (final button in [texts.keepBooking, texts.cancelBooking]) {
+          expect(find.descendant(of: question, matching: find.text(button)).hitTestable(), findsOneWidget, reason: '$language $button');
+        }
         await tester.pumpWidget(const SizedBox());
       }
     });
@@ -2801,7 +3077,9 @@ void main() {
           final closes = language == Language.german ? 'Konto schließen' : 'إغلاق الحساب';
           await press(tester, closes);
           expect(tester.takeException(), isNull, reason: '$language close');
-          await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(closes)));
+          final close = find.descendant(of: find.byType(AlertDialog), matching: find.text(closes));
+          await tester.ensureVisible(close);
+          await tester.tap(close);
           await tester.pumpAndSettle();
           expect(find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('AUD')), findsOneWidget);
           expect(tester.takeException(), isNull, reason: '$language lose points');
@@ -3108,7 +3386,7 @@ void main() {
         await open(tester, api, at: '/account');
         await press(tester, 'Close account');
         await isSure(tester);
-        expect(find.text("This account can't be closed while points are held for a booking."), findsOneWidget);
+        expect(find.text("This account can't be closed while points are held for a booking.").hitTestable(), findsOneWidget);
         expect(dialog, findsNothing);
         expect(find.text('Two-step sign-in'), findsOneWidget);
       });
@@ -3233,6 +3511,7 @@ void main() {
             await open(tester, FakeApi(isSignedIn: true, locale: language.code)..rewards = pointsNow(available: 1234567), at: '/account', language: language, size: size);
             final texts = lookupTexts(language.locale);
             await press(tester, texts.closeAccount);
+            await tester.ensureVisible(inDialog(texts.closeAccount));
             await tester.tap(inDialog(texts.closeAccount));
             await tester.pumpAndSettle();
             expect(tester.takeException(), isNull, reason: reason);
@@ -3253,6 +3532,8 @@ void main() {
               final now = tester.getRect(number);
               expect(far == box.top - seen.top ? now.top >= seen.top - 0.1 && now.top < seen.bottom : now.bottom <= seen.bottom + 0.1 && now.bottom > seen.top, isTrue, reason: '$reason $now $seen');
             }
+            position.jumpTo(position.maxScrollExtent);
+            await tester.pump();
             expect(inDialog(texts.losePointsAction).hitTestable(), findsOneWidget, reason: reason);
             await tester.pumpWidget(const SizedBox());
           }
@@ -3272,7 +3553,7 @@ void main() {
             await open(tester, api, at: path, language: language, size: const Size(320, 568));
             await press(tester, button);
             expect(tester.takeException(), isNull, reason: reason);
-            expect(inDialog(button).hitTestable(), findsOneWidget, reason: reason);
+            expect(tester.getSize(find.descendant(of: dialog, matching: find.byType(Scrollable))).height, greaterThan(400), reason: '$reason: room for the question');
             final written = tester.renderObject<RenderParagraph>(find.descendant(of: inDialog(words), matching: find.byType(RichText)));
             expect(written.size.height, written.getMaxIntrinsicHeight(written.size.width), reason: reason);
             final view = find.descendant(of: dialog, matching: find.byType(Scrollable));
@@ -3280,7 +3561,7 @@ void main() {
             final position = tester.state<ScrollableState>(view).position;
             position.jumpTo(position.maxScrollExtent);
             await tester.pump();
-            expect(tester.getRect(inDialog(words)).top, lessThan(tester.getRect(view).bottom), reason: reason);
+            expect(inDialog(button).hitTestable(), findsOneWidget, reason: reason);
             await tester.pumpWidget(const SizedBox());
           }
         }

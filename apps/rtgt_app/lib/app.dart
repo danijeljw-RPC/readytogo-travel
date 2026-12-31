@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -80,6 +81,7 @@ GoRouter _createRouter(Session session, String? initialLocation) {
   return GoRouter(
     initialLocation: initialLocation,
     refreshListenable: session,
+    extraCodec: _Kept(),
     redirect: (context, state) {
       final path = state.uri.path;
       switch (session.status) {
@@ -143,7 +145,11 @@ GoRouter _createRouter(Session session, String? initialLocation) {
             // Prices are held for minutes, so there is nothing to come back to after a reload.
             redirect: (_, state) => state.extra is Choice ? null : '/trips/${state.pathParameters['id']}',
             pageBuilder: (_, state) => NoTransitionPage(
-                key: state.pageKey, child: PageBody(CheckoutPage(tripId: state.pathParameters['id']!, choice: state.extra! as Choice)))),
+                key: state.pageKey, child: PageBody(switch (state.extra) {
+                  final Choice choice => CheckoutPage(tripId: state.pathParameters['id']!, choice: choice),
+                  // Such as after a reload and the browser's forward button.
+                  _ => TripPage(id: state.pathParameters['id']!),
+                }))),
           GoRoute(path: '/bookings/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), BookingPage(id: state.pathParameters['id']!)))),
           GoRoute(path: '/help/new', pageBuilder: (_, state) => NoTransitionPage(
@@ -154,6 +160,38 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       ),
     ],
   );
+}
+
+/// Remembers what a page was opened with. The router writes its pages down and reads them again whenever the session changes,
+/// and would lose anything that is not JSON.
+class _Kept extends Codec<Object?, Object?> {
+  final _objects = <String, Object>{};
+
+  /// The browser's history outlives a reload, and must not find another object under an old name.
+  final _start = DateTime.now().microsecondsSinceEpoch;
+
+  @override
+  late final Converter<Object?, Object?> encoder = _Convert((object) {
+    if (object == null) return null;
+    for (final MapEntry(:key, :value) in _objects.entries) {
+      if (identical(value, object)) return key;
+    }
+    final name = '$_start-${_objects.length}';
+    _objects[name] = object;
+    return name;
+  });
+
+  @override
+  late final Converter<Object?, Object?> decoder = _Convert((name) => _objects[name]);
+}
+
+class _Convert extends Converter<Object?, Object?> {
+  const _Convert(this._convert);
+
+  final Object? Function(Object?) _convert;
+
+  @override
+  Object? convert(Object? input) => _convert(input);
 }
 
 /// A route keeps its page key whatever the ID, so without this a page opened from another of its kind would still show the first.

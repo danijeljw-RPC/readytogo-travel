@@ -1,5 +1,4 @@
 import 'package:go_router/go_router.dart';
-import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -450,7 +449,14 @@ class _FlightCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final fare = offer.fare;
-    final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
+    // Two offers may leave at the same time, or be the same flight at another fare.
+    final name = [
+      asWritten(context, offer.carrier),
+      for (final flights in offer.legs) ...[
+        for (final flight in flights) flight.flight, asWritten(context, '${flights.first.origin} – ${flights.last.destination}'), timesOf(context, flights).$1,
+      ],
+      ownDirection(context, fare.name), moneyText(context, offer.price),
+    ].join(', ');
     final legs = [
       for (final (index, flights) in offer.legs.indexed)
         _Leg(flights, label: offer.legs.length == 1 ? null : index == 0 ? texts.outboundFlight : texts.inboundFlight),
@@ -485,7 +491,7 @@ class _FlightCard extends StatelessWidget {
               : Tag(changeText(context, fare.change), icon: Icons.edit_calendar_outlined, color: Brand.muted, fill: Brand.white),
         ]),
         const SizedBox(height: 14),
-        PriceRow(offer.price, action: texts.choose, name: '${offer.carrier}, ${clock.format(offer.legs.first.first.departure)}', onChoose: onChoose),
+        PriceRow(offer.price, action: texts.choose, name: name, onChoose: onChoose),
       ]),
     );
   }
