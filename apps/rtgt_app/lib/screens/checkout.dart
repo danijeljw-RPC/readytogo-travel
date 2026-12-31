@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +7,7 @@ import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
 import '../flight_view.dart';
+import '../rewards.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'bookings.dart';
@@ -47,7 +50,7 @@ class _Checkout extends StatefulWidget {
   State<_Checkout> createState() => _CheckoutState();
 }
 
-class _CheckoutState extends State<_Checkout> with Sending {
+class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   final _given = TextEditingController();
   final _family = TextEditingController();
   final _email = TextEditingController();
@@ -70,8 +73,32 @@ class _CheckoutState extends State<_Checkout> with Sending {
   /// The coupon stopped working after it was applied.
   bool _isCouponLost = false;
 
-  /// What went wrong was about the coupon, not the payment.
-  bool _isCouponError = false;
+  /// Another number of points is used than before, or none.
+  bool _arePointsChanged = false;
+
+  /// What went wrong was about the coupon or the points, not the payment.
+  bool _isDiscountError = false;
+
+  /// What the member can use. Null when that is nothing, or not known yet.
+  UsablePoints? _usable;
+
+  /// Counts the questions about [_usable], because only the newest answer matters.
+  int _asked = 0;
+  Timer? _askAgain;
+
+  /// Use points or Remove, whichever is shown.
+  final _pointsButton = FocusNode();
+
+  /// Where the focus goes when the button that had it is gone.
+  final _errorFocus = FocusNode();
+  final _totalFocus = FocusNode();
+
+  /// The number that was entered last, while it is not used.
+  int? _entered;
+
+  /// The number that was sent for which price, until the API has decided. It is sent again with the same key.
+  ({String bookingId, int number, int? points})? _sent;
+  String _key = '';
 
   /// The API has the customer's yes to this price.
   bool _isPriceSettled = false;
@@ -97,7 +124,36 @@ class _CheckoutState extends State<_Checkout> with Sending {
       field.dispose();
     }
     _couponButton.dispose();
+    _pointsButton.dispose();
+    _errorFocus.dispose();
+    _totalFocus.dispose();
+    _askAgain?.cancel();
     super.dispose();
+  }
+
+  /// Counts these questions, because an earlier answer may be in another language.
+  int _readings = 0;
+
+  /// The same price in other words stays accepted.
+  @override
+  void readAgain() => unawaited(_readBooking());
+
+  Future<void> _readBooking() async {
+    final shown = _booking;
+    if (shown == null) return;
+    final reading = ++_readings;
+    final Booking latest;
+    try {
+      latest = await context.session.api.booking(shown.id);
+    } on ApiFailure {
+      return;
+    }
+    if (!mounted || reading != _readings || !identical(shown, _booking)) return;
+    if (latest.number == shown.number) return setState(() => _booking = latest);
+    // What is being sent finds out by itself.
+    if (isBusy) return;
+    _showChanged(latest);
+    unawaited(_findPoints());
   }
 
   Future<void> _review() async {
@@ -112,7 +168,13 @@ class _CheckoutState extends State<_Checkout> with Sending {
         _savesContact = _isChangingContact = false;
       }
       final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, _going.keys);
-      if (mounted) setState(() { _booking = booking; _isAccepted = _isChanged = _isCouponLost = _isPriceSettled = false; });
+      if (!mounted) return;
+      setState(() {
+        _booking = booking;
+        _isAccepted = _isChanged = _isCouponLost = _arePointsChanged = _isPriceSettled = false;
+        _usable = _entered = null;
+      });
+      unawaited(_findPoints());
     });
   }
 
@@ -129,11 +191,11 @@ class _CheckoutState extends State<_Checkout> with Sending {
       };
 
   Future<void> _pay() async {
-    // A code that was only typed is applied first. The box is there only while no coupon is on.
-    if (_booking!.couponCode == null && _coupon.text.trim().isNotEmpty) return _applyCoupon();
+    // A code that was only typed is applied first, if its box is still there.
+    if (_booking!.couponCode == null && _booking!.points == null && _coupon.text.trim().isNotEmpty) return _applyCoupon();
     await send(() async {
       final session = context.session;
-      _isCouponError = false;
+      _isDiscountError = false;
       try {
         if (!_isPriceSettled) await session.api.acceptPrice(_booking!);
         _isPriceSettled = true;
@@ -148,7 +210,11 @@ class _CheckoutState extends State<_Checkout> with Sending {
         final latest = failure.booking;
         if (latest == null || !mounted) rethrow;
         if (_isElsewhere(latest)) return;
-        if (latest.number != _booking!.number) return _showChanged(latest, isCouponDropped: failure.code == 'price_acceptance_required');
+        if (latest.number != _booking!.number) {
+          _showChanged(latest, isCouponDropped: failure.code == 'price_acceptance_required');
+          unawaited(_findPoints());
+          return;
+        }
         if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
         rethrow;
       }
@@ -159,7 +225,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
   bool _isElsewhere(Booking latest) {
     if (latest.state == BookingState.unfinished) return false;
     if (latest.state == BookingState.expired) {
-      setState(() { _booking = latest; _isAccepted = _isPriceSettled = _isCouponError = false; });
+      setState(() { _booking = latest; _isAccepted = _isPriceSettled = _isDiscountError = false; });
       throw const ApiFailure(409, 'checkout_expired');
     }
     context.go('/bookings/${latest.id}');
@@ -174,6 +240,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
   /// Shows a booking that is no longer the one on screen, for the customer to accept again.
   /// [isCouponDropped] when the API may have taken the coupon off, not the customer in another window.
   void _showChanged(Booking latest, {bool isCouponDropped = false}) => setState(() {
+        _arePointsChanged = _booking!.points != latest.points;
         _isCouponLost = isCouponDropped && _booking!.couponCode != null && latest.couponCode == null;
         _booking = latest;
         _isAccepted = _isPriceSettled = false;
@@ -186,43 +253,107 @@ class _CheckoutState extends State<_Checkout> with Sending {
   }
 
   /// Puts a coupon on, or takes it off with null.
-  Future<void> _changeCoupon(String? code) async {
+  Future<void> _changeCoupon(String? code) => _changeDiscount(
+      _couponButton, (shown) => context.session.api.changeCoupon(shown, code), (latest) => latest.couponCode == code?.toUpperCase(), _coupon.clear);
+
+  /// Uses this many points, or none with null.
+  Future<void> _changePoints(int? points) => _changeDiscount(_pointsButton, (shown) async {
+        final sent = (bookingId: shown.id, number: shown.number, points: points);
+        if (sent != _sent) _key = Api.newKey();
+        _sent = sent;
+        final Booking latest;
+        try {
+          latest = await context.session.api.changePoints(shown, points, _key);
+        } on ApiFailure catch (failure) {
+          // A refusal is kept with its key, and would be the answer for good.
+          if (failure.status >= 400 && failure.status < 500) _sent = null;
+          if (failure.status == 400 && failure.code == 'request_failed') throw const ApiFailure(400, 'points_invalid');
+          rethrow;
+        }
+        // The first request is still running.
+        if (latest.points != points) throw const ApiFailure(202, 'UNKNOWN');
+        _sent = null;
+        return latest;
+      }, (latest) => latest.points == points, () => _entered = null);
+
+  /// [isDone] tells whether a booking has come to what was asked for.
+  Future<void> _changeDiscount(FocusNode button, Future<Booking> Function(Booking shown) change, bool Function(Booking latest) isDone, VoidCallback onDone) async {
     if (isBusy) return;
     await send(() async {
       final api = context.session.api;
       final shown = _booking!;
-      _isCouponError = true;
-      _isChanged = _isCouponLost = false;
+      _isDiscountError = true;
+      _isChanged = _isCouponLost = _arePointsChanged = false;
       Booking latest;
       try {
-        latest = await api.changeCoupon(shown, code);
+        latest = await change(shown);
       } on ApiFailure catch (failure) {
+        if (!mounted) return;
         if (failure.booking case final refused?) {
-          if (!mounted || _isElsewhere(refused)) return;
+          if (_isElsewhere(refused)) return;
           if (refused.number != shown.number) _showChanged(refused);
           rethrow;
         }
         // It may have been done all the same, so the price has to be accepted again whatever comes of asking.
-        if (mounted) setState(() => _isAccepted = _isPriceSettled = false);
+        setState(() => _isAccepted = _isPriceSettled = false);
         try {
           latest = await api.booking(shown.id);
         } on ApiFailure {
           throw failure;
         }
         if (!mounted || _isElsewhere(latest)) return;
-        if (latest.couponCode != code?.toUpperCase()) {
+        if (!isDone(latest)) {
           if (latest.number != shown.number) _showChanged(latest);
           rethrow;
         }
       }
       if (!mounted) return;
-      _coupon.clear();
-      setState(() { _booking = latest; _isAccepted = _isPriceSettled = false; });
+      onDone();
+      setState(() {
+        _isChanged = latest.price.amount != shown.price.amount || latest.termsHash != shown.termsHash;
+        _booking = latest;
+        _isAccepted = _isPriceSettled = false;
+      });
     }, checksForm: false);
-    // Not the box, which would open the keyboard. The button can take the focus once it is enabled again.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _couponButton.requestFocus();
-    });
+    if (!mounted) return;
+    unawaited(_findPoints());
+    _focusOn(button);
+  }
+
+  /// Not the box, which would open the keyboard. The button can take the focus once it is enabled again.
+  void _focusOn(FocusNode button) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final isShown = button.context?.mounted ?? false;
+        (isShown ? button : _isDiscountError && error != null ? _errorFocus : _totalFocus).requestFocus();
+      });
+
+  /// Asks what can be used at the price as it is now. The booking stands without it, so a failure is not shown.
+  Future<void> _findPoints([int triesLeft = 10]) async {
+    _askAgain?.cancel();
+    final asked = ++_asked;
+    final booking = _booking;
+    final session = context.session;
+    if (booking == null || booking.isFlight || !session.pointsAtCheckoutEnabled) return;
+    UsablePoints? found;
+    try {
+      found = await session.api.usablePoints(booking);
+    } on ApiFailure catch (failure) {
+      if (!mounted || asked != _asked) return;
+      if (failure.status == 0 || failure.status >= 500 || const {408, 429}.contains(failure.status)) {
+        if (triesLeft > 0) _askAgain = Timer(const Duration(seconds: 5), () => _findPoints(triesLeft - 1));
+        return;
+      }
+    }
+    if (!mounted || asked != _asked) return;
+    if (found == null && _pointsButton.hasFocus) _focusOn(_pointsButton);
+    setState(() => _usable = found);
+  }
+
+  Future<void> _choosePoints(UsablePoints usable) async {
+    final points = await showAbout<int>(context, (_) => _PointsDialog(usable, entered: _entered));
+    if (points == null || !mounted) return;
+    _entered = points;
+    await _changePoints(points);
   }
 
   Future<void> _addTraveller() async {
@@ -361,25 +492,30 @@ class _CheckoutState extends State<_Checkout> with Sending {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
-            if (context.session.couponsEnabled && !widget.choice.isFlight) ...[
-              if (_isCouponError) ErrorNote(error),
-              _couponRow(context, booking),
-              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
-            ],
-            BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true),
+            if (_isDiscountError && error != null) Landing(_errorFocus, child: ErrorNote(error)),
+            for (final row in [
+              if (context.session.couponsEnabled && !widget.choice.isFlight && booking.points == null) _couponRow(context, booking),
+              if (booking.couponCode == null) ?_pointsRow(context, booking),
+            ]) ...[row, const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider())],
+            BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true, focus: _totalFocus),
           ]),
         ),
         const SizedBox(height: 12),
         if (_isChanged) ...[
-          const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, texts.priceChanged].join('\n')),
+          const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, texts.priceChanged].join('\n')),
         ],
-        TickRow(label: texts.acceptConditions, value: _isAccepted, onChanged: (value) => setState(() => _isAccepted = value)), const SizedBox(height: 16),
-        if (!_isCouponError) ErrorNote(error),
+        TickRow(
+          label: texts.acceptConditions, value: _isAccepted,
+          onChanged: (value) {
+            if (!isBusy) setState(() => _isAccepted = value);
+          }),
+        const SizedBox(height: 16),
+        if (!_isDiscountError) ErrorNote(error),
         Wrap(spacing: 12, runSpacing: 12, children: [
           SunButton(label: texts.continueToPayment, onPressed: _isAccepted ? _pay : null, isBusy: isBusy),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)),
-            onPressed: isBusy ? null : () => setState(() { _booking = null; error = null; _isCouponError = false; }), child: Text(texts.back)),
+            onPressed: isBusy ? null : () => setState(() { _booking = null; error = null; _isDiscountError = false; }), child: Text(texts.back)),
         ]),
       ]),
     );
@@ -389,25 +525,141 @@ class _CheckoutState extends State<_Checkout> with Sending {
   Widget _couponRow(BuildContext context, Booking booking) {
     final texts = context.texts;
     if (booking.couponCode case final code?) {
-      return SizedBox(
-        width: double.infinity,
-        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
-          MergeSemantics(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(texts.couponCode, style: context.font(16, color: Brand.muted)),
-              Text(code, textDirection: TextDirection.ltr, style: context.font(17, weight: 650)),
-            ]),
-          ),
-          OutlinedButton(focusNode: _couponButton, onPressed: isBusy ? null : () => _changeCoupon(null), child: Text(texts.remove, semanticsLabel: '${texts.remove} $code')),
-        ]),
-      );
+      return _Part(
+        label: texts.couponCode, values: [Text(code, textDirection: TextDirection.ltr, style: context.font(17, weight: 650))],
+        button: OutlinedButton(
+          focusNode: _couponButton, onPressed: isBusy ? null : () => _changeCoupon(null), child: Text(texts.remove, semanticsLabel: '${texts.remove} $code')));
     }
     final field = LabelledField(
       label: texts.couponCode, controller: _coupon, maxLength: 40, isEnabled: !isBusy, textDirection: TextDirection.ltr, onSubmitted: _applyCoupon);
-    final button = OutlinedButton(
-      focusNode: _couponButton, style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : _applyCoupon, child: Text(texts.apply));
+    final button = OncePerPress(
+      child: OutlinedButton(
+        focusNode: _couponButton, style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : _applyCoupon, child: Text(texts.apply)));
     return LayoutBuilder(builder: (context, size) => size.maxWidth < MediaQuery.textScalerOf(context).scale(360)
         ? Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [field, button])
         : Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 12, children: [Expanded(child: field), button]));
+  }
+
+  /// The points on this booking, or what the member has to use. Null when there are neither.
+  Widget? _pointsRow(BuildContext context, Booking booking) {
+    final texts = context.texts;
+    final strong = context.font(17, weight: 650);
+    if (booking.points case final points?) {
+      final number = pointsText(context, points);
+      return _Part(
+        label: texts.points, values: [Text(number, style: strong)],
+        button: OutlinedButton(
+          focusNode: _pointsButton, onPressed: isBusy ? null : () => _changePoints(null), child: Text(texts.remove, semanticsLabel: '${texts.remove} $number')));
+    }
+    final usable = _usable;
+    if (usable == null) return null;
+    return _Part(
+      label: texts.points, values: [Text(pointsText(context, usable.balance), style: strong), Text(moneyText(context, usable.value))],
+      button: OutlinedButton(focusNode: _pointsButton, onPressed: isBusy ? null : () => _choosePoints(usable), child: Text(texts.usePoints)));
+  }
+}
+
+/// A coupon or points, with a button at the end of the line.
+class _Part extends StatelessWidget {
+  const _Part({required this.label, required this.values, required this.button});
+
+  final String label;
+  final List<Widget> values;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: double.infinity,
+        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
+          MergeSemantics(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(label, style: context.font(16, color: Brand.muted)), ...values]),
+          ),
+          OncePerPress(child: button),
+        ]),
+      );
+}
+
+/// Asks how many points to use, and gives a number that can be.
+class _PointsDialog extends StatefulWidget {
+  const _PointsDialog(this.usable, {this.entered});
+
+  final UsablePoints usable;
+
+  /// What was asked for before, and not done.
+  final int? entered;
+
+  @override
+  State<_PointsDialog> createState() => _PointsDialogState();
+}
+
+class _PointsDialogState extends State<_PointsDialog> {
+  final _form = GlobalKey<FormState>();
+  final _box = GlobalKey();
+  final _focus = FocusNode();
+  late final _points = TextEditingController(text: widget.entered?.toString());
+
+  /// From the first try on, what is wrong is said while it is typed.
+  bool _isChecked = false;
+
+  @override
+  void dispose() {
+    _points.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  int? _read(String text) => readPoints(withoutSeparators(text, thousandsMark(context)));
+
+  String? _problem(String text) {
+    final texts = context.texts;
+    final UsablePoints(:smallest, :largest, :step) = widget.usable;
+    if (text.trim().isEmpty) return texts.errorRequired;
+    return switch (_read(text)) {
+      null => texts.errorWholeNumber,
+      final points when points < smallest => texts.errorPayoutFewest(pointsText(context, smallest)),
+      final points when points > largest => texts.errorPointsMost(pointsText(context, largest)),
+      final points when points % step != 0 => texts.errorPointsStep(pointsText(context, points - points % step)),
+      _ => null,
+    };
+  }
+
+  /// The keyboard, once it is up, leaves less room than there was.
+  bool _keepInView(ScrollMetricsNotification _) {
+    if (_focus.hasFocus) _showBox();
+    return false;
+  }
+
+  /// With what is wrong with it. That is at the end, which matters most when there is no room for all.
+  void _showBox() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final edge in [ScrollPositionAlignmentPolicy.keepVisibleAtStart, ScrollPositionAlignmentPolicy.keepVisibleAtEnd]) {
+          if (_box.currentContext case final box?) unawaited(Scrollable.ensureVisible(box, alignmentPolicy: edge));
+        }
+      });
+
+  void _apply() {
+    setState(() => _isChecked = true);
+    if (!_form.currentState!.validate()) return _showBox();
+    Navigator.pop(context, _read(_points.text));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final UsablePoints(:balance, :largest, :worthOf) = widget.usable;
+    return Form(
+      key: _form,
+      autovalidateMode: _isChecked ? AutovalidateMode.always : AutovalidateMode.disabled,
+      child: NotificationListener<ScrollMetricsNotification>(onNotification: _keepInView, child: FormDialog(title: texts.usePoints, action: texts.apply, onSend: _apply, isBusy: false, children: [
+        AmountRow(texts.pointsAvailable, pointsText(context, balance)),
+        LabelledField(
+          key: _box, label: texts.points, controller: _points, focus: _focus, autofocus: true, validator: _problem, keyboard: TextInputType.number, textDirection: TextDirection.ltr, onSubmitted: _apply),
+        OutlinedButton(
+          onPressed: () => _points.text = '$largest', child: Text(texts.useAllPoints, semanticsLabel: '${texts.useAllPoints}, ${pointsText(context, largest)}')),
+        ValueListenableBuilder(
+          valueListenable: _points,
+          builder: (context, typed, _) => AmountRow(
+            texts.pointsValue, switch (_read(typed.text)) { final points? when points <= balance => moneyText(context, worthOf(points)), _ => '–' }, isLive: true)),
+      ])),
+    );
   }
 }

@@ -136,8 +136,42 @@ class PayoutSums {
   bool isSame(PayoutSums other) => _cents(fee) == _cents(other.fee) && _cents(amount) == _cents(other.amount);
 }
 
+/// What a member can use for one booking: any multiple of [step] from [smallest] to [largest].
+class UsablePoints {
+  const UsablePoints._(this.balance, this.value, this.pointsPerAud, this.smallest, this.largest, this.step);
+
+  /// Null when none can be used.
+  static UsablePoints? read(dynamic json) => switch (json) {
+        {
+          'canUse': true, 'balance': final int balance, 'value': final num value, 'pointsPerAud': final int pointsPerAud,
+          'smallest': final int smallest, 'largest': final int largest, 'step': final int step,
+        } when pointsPerAud > 0 && step > 0 && smallest <= largest => UsablePoints._(balance, _aud(value), pointsPerAud, smallest, largest, step),
+        _ => null,
+      };
+
+  final int balance;
+
+  /// Of the balance.
+  final Money value;
+  final int pointsPerAud;
+  final int smallest;
+  final int largest;
+  final int step;
+
+  /// In whole cents, rounded down.
+  Money worthOf(int points) => Money('AUD', (points * 100 ~/ pointsPerAud) / 100);
+}
+
 /// Arabic and Persian keyboards have digits of their own.
 String _latinDigits(String text) => text.replaceAllMapped(RegExp('[\u0660-\u0669\u06f0-\u06f9]'), (digit) => '${digit[0]!.codeUnitAt(0) & 0xf}');
+
+/// The same number without what stands between its thousands: spaces, or [separator].
+String withoutSeparators(String text, String separator) {
+  // The marks around a number that was copied from right-to-left text.
+  final number = _latinDigits(text.replaceAll(RegExp('[\u200e\u200f\u061c\u2066-\u2069]'), '').trim());
+  final mark = '[\\s\u066c${RegExp.escape(separator)}]';
+  return RegExp('^\\d{1,3}($mark)\\d{3}(?:\\1\\d{3})*\$').hasMatch(number) ? number.replaceAll(RegExp(mark), '') : number;
+}
 
 /// A whole number of points, or null when it is anything else.
 int? readPoints(String text) => switch (_latinDigits(text.trim())) {
@@ -192,6 +226,12 @@ Json _bodyOf(PayoutDetails details) => {
     };
 
 extension RewardsApi on Api {
+  Future<UsablePoints?> usablePoints(Booking booking) async => UsablePoints.read(await get('v1/checkouts/${booking.id}/points'));
+
+  /// Takes them off when [points] is null. Asking again with the same [key] gets the same answer.
+  Future<Booking> changePoints(Booking booking, int? points, String key) async =>
+      Booking.fromJson(await putOnce('v1/checkouts/${booking.id}/points', {'points': points}, key) as Json);
+
   Future<Rewards> rewards() async => Rewards.fromJson(await get('v1/me/rewards') as Json);
   Future<Rewards> joinRewards(int termsVersion) async => Rewards.fromJson(await post('v1/me/rewards/membership', {'termsVersion': termsVersion}) as Json);
   Future<void> leaveRewards() => delete('v1/me/rewards/membership');

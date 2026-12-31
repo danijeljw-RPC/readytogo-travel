@@ -135,7 +135,7 @@ class _AboutBooking extends StatefulWidget {
   State<_AboutBooking> createState() => _AboutBookingState();
 }
 
-class _AboutBookingState extends State<_AboutBooking> {
+class _AboutBookingState extends State<_AboutBooking> with FollowsLanguage {
   Booking? _booking;
 
   @override
@@ -144,10 +144,18 @@ class _AboutBookingState extends State<_AboutBooking> {
     if (_booking == null) unawaited(_load());
   }
 
+  @override
+  void readAgain() {
+    if (_booking != null) unawaited(_load());
+  }
+
   Future<void> _load() async {
+    final session = context.session;
+    final language = session.language;
     try {
-      final booking = await context.session.api.booking(widget.id);
+      final booking = await session.api.booking(widget.id);
       if (!mounted) return;
+      if (session.language != language) return await _load();
       setState(() => _booking = booking);
       widget.onShown?.call();
     } on ApiFailure {
