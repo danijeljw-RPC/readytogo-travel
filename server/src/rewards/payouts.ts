@@ -470,7 +470,17 @@ export const revealRecipient = async (
   let recipient: Recipient;
   const seen = await take(services, staffSubject, payoutId, requestId, {
     action: "RecipientViewed", from: "Paying", isClaimers: true, isRepeated: true,
-    change: (_, payout) => { recipient = openRecipient(services.payments.dataKeys, payout.id, payout.recipient!); },
+    problem: (_, payout) => {
+      try {
+        recipient = openRecipient(services.payments.dataKeys, payout.id, payout.recipient!);
+        return null;
+      } catch {
+        // The key that sealed it is gone.
+        console.error(JSON.stringify({ message: "payout recipient could not be opened", payoutId: payout.id }));
+        return "payout_recipient_sealed";
+      }
+    },
+    change: () => {},
   });
   return seen.ok ? { ok: true, recipient: recipient! } : seen;
 };

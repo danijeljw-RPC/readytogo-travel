@@ -140,6 +140,7 @@ export const messages: Record<string, string> = {
   payout_own: "You cannot handle your own payout.", payout_status_changed: "The payout has changed. Check it before you go on.",
   payout_balance_below_zero: "The customer's balance is below zero.", payout_claimed_by_other: "Somebody else is paying this payout.",
   payout_claimed_by_you: "You are already paying this payout.", payout_claimer_changed: "Somebody else took over this payout.", payout_already_unclear: "This payout is already marked as unclear.",
+  payout_recipient_sealed: "The recipient cannot be opened with the present key.",
   payout_reference_required: "Enter the payment reference.", payout_reference_invalid: "Enter the reference in plain letters, numbers and signs, up to 100.",
   payout_reference_used: "This reference was already used for another payout.", payout_amount_wrong: "Enter the exact amount of the payout, such as 1234.50.",
   payout_date_invalid: "Enter the date it was paid.", payout_date_before_claim: "The date is before the payout was claimed.", payout_date_in_future: "The date is in the future.",

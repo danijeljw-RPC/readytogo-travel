@@ -56,7 +56,7 @@ describe("the staff payout pages", () => {
 
   const site = (subject = ana, roles: string[] | null = officer, needsTwoStep = false) => {
     const app = createAdminApp({ ...services, authenticate: async () => roles && { subject, email: "staff@example.com", roles, needsTwoStep } }, {} as StaffSignIn);
-    const read = async (response: Response) => ({ status: response.status, location: response.headers.get("location"), stored: response.headers.get("cache-control"), html: await response.text() });
+    const read = async (response: Response) => ({ status: response.status, location: response.headers.get("location"), stored: response.headers.get("cache-control"), refresh: response.headers.get("refresh"), html: await response.text() });
     return {
       get: async (path: string) => read(await app.request(origin + path)),
       post: async (path: string, form: Record<string, string> = {}, from: string | null = origin) => read(await app.request(origin + path, {
@@ -399,6 +399,29 @@ describe("the staff payout pages", () => {
       expect(logged()).not.toMatch(secret);
     });
 
+    it("goes from an open page after 2 minutes, and no other page is loaded again", async () => {
+      const { id } = await inSituation("Paying");
+      const path = `${area}/${id}`;
+      const shown = await show(id);
+      expect([fact(shown.html, "Account"), shown.refresh]).toEqual([own.account, `120; url=${path}`]);
+      const masked = await site().get(path);
+      expect([masked.status, /marlowe/i.test(masked.html), masked.refresh]).toEqual([200, false, null]);
+      const others = [await site().get(area), await site().get(`${path}/paid`), await site().get(`${path}?done=claim`), await show(id, "1"), await show(id, randomUUID(), ben)];
+      expect(others.map(({ status: answered, refresh }) => [answered, refresh])).toEqual([[200, null], [200, null], [200, null], [400, null], [409, null]]);
+    });
+
+    it("says that the key is gone, and saves no view", async () => {
+      const { id } = await inSituation("Paying");
+      services.payments = { ...testPayments, dataKeys: ["another-key"] };
+      for (const log of logs) log.mockClear();
+      const { status: answered, html, refresh } = await show(id);
+      expect([answered, alert(html), fact(html, "Account"), refresh]).toEqual([409, "The recipient cannot be opened with the present key.", "m•••@pemberton.example", null]);
+      expect(await views(id)).toEqual([]);
+      expect(vi.mocked(console.error).mock.calls).toEqual([[JSON.stringify({ message: "payout recipient could not be opened", payoutId: id })]]);
+      services.payments = { ...testPayments, dataKeys: ["another-key", testPayments.dataKeys[0]] };
+      expect(fact((await show(id)).html, "Account")).toBe(own.account);
+    });
+
     it("is not shown any more once somebody else took over, also by refreshing", async () => {
       const { id } = await inSituation("Paying");
       const formId = randomUUID();
@@ -434,8 +457,8 @@ describe("the staff payout pages", () => {
         await takeOver(services, ben, id, { from: ana, reason: "On leave" }, randomUUID());
         return result;
       } };
-      const { html } = await show(id);
-      expect([fact(html, "Claimed by"), /marlowe/i.test(html)]).toEqual(["Ben", false]);
+      const { html, refresh } = await show(id);
+      expect([fact(html, "Claimed by"), /marlowe/i.test(html), refresh]).toEqual(["Ben", false, null]);
     });
   });
 

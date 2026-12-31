@@ -43,7 +43,7 @@ export async function alertStaff({ db, now, sendAlert }: Pick<Services, "db" | "
       problems: countOf(cases.map(({ reason }) => reason)).map(([reason, count]) => ({ reason, count })),
       payouts,
     }));
-    // Undoes the marks, so the next run tries again. After a late answer staff may get it twice, which is better than never.
+    // Undoes the marks, so the next run tries again. While the mail service is too slow to confirm, staff can get it every minute, which is better than never.
     if (!result.sent) throw new Error(`Staff alert not sent: ${result.errorCode}`);
   });
 }

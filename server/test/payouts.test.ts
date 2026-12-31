@@ -2413,7 +2413,10 @@ describe("asking for a payout", () => {
         "+61401234567", "+16505550123", "+447012345678", "+33601020304", "+34600123456", "+4366012345678", "+5510961234567", "+971501234567", "+85250123456", "+96170123456",
         // Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan.
         "+393123456789", "+390612345678", "+37866661212", "+3780549886377", "+2250123456789", "+22607921370", "+2290195123456", "+24106031234", "+242061234567", "+992099407972",
+        "+24165381841",
       ]) expect(accountOf(number)).toBe(number);
+      // Gabon's nine digits at home are eight from abroad, and the eight of before keep their zero.
+      expect(["+241065381841", "+24106763339"].map(accountOf)).toEqual([null, "+24106763339"]);
     });
 
     it("has a name with the marks that names have", () => {

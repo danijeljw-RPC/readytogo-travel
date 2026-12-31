@@ -140,6 +140,8 @@ const balanceFacts = ({ balance, going }: Found): Facts => [
   ["Available", pointsText(balance.available)], ...(going === 0 ? [] : [["Cancelled bookings", signedText(-going)], ["Available after cancelled bookings", pointsText(balance.available - going)]] as Facts),
   ["Pending", pointsText(balance.pending)], ["Reserved", pointsText(balance.reserved)],
 ];
+/** For how long an open page shows a recipient. */
+const shownForSeconds = 120;
 /** The cancelled bookings that take from the balance. */
 async function cancelledPart(c: Ctx, customerId: string) {
   const { db } = c.get("services");
@@ -181,9 +183,12 @@ async function showPayout(c: Ctx, { notice: shown, status = 200, recipient: reve
   const message = shown ?? outcomeOf(c, payout);
   // Somebody else may have taken it over since it was read.
   const isClaimers = whyNot("paid", found, me) === null;
-  const recipient = isClaimers && revealed ? revealed : payout.recipient;
+  const isRevealed = isClaimers && revealed !== undefined;
+  const recipient = isRevealed ? revealed : payout.recipient;
   const { id, channel, points, pointsPerAud, fee, amount, customerId, email, termsVersion, requestedAt, claimedAt, claimerName, unclearAt, reference, paidOn, endedAt } = payout;
   const path = `${area}/${id}`;
+  // Whoever left the page open comes back to the payout as it is then, with the recipient masked.
+  if (isRevealed) c.header("refresh", `${shownForSeconds}; url=${path}`);
   const possible = (Object.keys(steps) as Step[]).filter((step) => whyNot(step, found, me) === null);
   return page(c, `Payout ${shortId(c)}`, html`<p><a href="${area}">Payouts</a></p>
 <div class="title"><h1>${aud(amount)}</h1>${pillsOf(payout)}</div>
@@ -195,7 +200,7 @@ ${typed.length === 0 ? "" : html`<section class="panel alert"><h2>Not saved</h2>
     ...(reference && paidOn ? [["Payment reference", code(reference)], ["Date paid", formatDate(paidOn)]] as Facts : []), ...(endedAt ? [["Ended", time(endedAt)]] as Facts : []),
   ])}
 ${mayBePaid(payout) ? paidWarning : ""}
-${!isClaimers ? "" : recipient === revealed ? html`<a class="button" href="${path}">Hide recipient</a>` : html`<form class="actions" method="post" action="${path}">
+${!isClaimers ? "" : isRevealed ? html`<a class="button" href="${path}">Hide recipient</a>` : html`<form class="actions" method="post" action="${path}">
 <input type="hidden" name="formId" value="${uuidv7(now())}">
 <button class="primary" type="submit">Show recipient</button>
 </form>`}</section>
