@@ -5,6 +5,7 @@ import { recordBounces } from "../src/email/bounces.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { renderText } from "../src/email/layout.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
+import { addEntry } from "../src/rewards/ledger.ts";
 import { createAccount, mailbox } from "./accounts.ts";
 import { testClient, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
@@ -557,5 +558,22 @@ describe("emails about a booking", () => {
       await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
     }
     expect(mail.emails).toMatchObject([{ to: "leaver@b.co", subject: "Your account is closed" }]);
+    expect(renderText(mail.emails[0]!)).not.toContain("Points");
+  });
+
+  it("names the points that were lost with an account", async () => {
+    for (const [email, preferredLocale, line] of [["points@b.co", "en-AU", /Points lost:?\s+1,807/], ["punti@b.co", "it", /Punti persi:?\s+1\.?807/]] as const) {
+      const subject = await createAccount(database, email, "a long enough password");
+      const me = testClient(database.db).as(subject);
+      const { id } = (await me.send("PUT", "/me", { preferredLocale, adultConfirmed: true })).body;
+      const at = new Date();
+      await database.db.run("insert into rewards.members (customer_id, created_at) values ($1, $2)", [id, at]);
+      await addEntry(database.db, { customerId: id, kind: "Available", available: 1807, dedupeKey: id, createdAt: at });
+      expect((await me.send("POST", "/me/close", { pointsLost: 1807 })).status).toBe(204);
+      const mail = mailbox();
+      await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+      expect(mail.emails).toHaveLength(1);
+      expect(renderText(mail.emails[0]!)).toMatch(line);
+    }
   });
 });

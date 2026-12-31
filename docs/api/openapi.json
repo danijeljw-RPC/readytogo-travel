@@ -1228,9 +1228,28 @@
           "ConsumerEndpoints"
         ],
         "operationId": "CloseAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseAccountRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not Found",
@@ -1243,11 +1262,18 @@
             }
           },
           "409": {
-            "description": "`payout_being_paid`: a payout is being paid. Try again once it has ended.",
+            "description": "`payout_being_paid`: a payout is being paid. Try again once it has ended. `points_would_be_lost`: the customer still has points, and the request does not say exactly how many. Nothing has changed. Show the number in this answer to the customer, and send it once they confirm it.",
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProblemDetails"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PointsLostProblem"
+                    }
+                  ]
                 }
               }
             }
@@ -9797,6 +9823,61 @@
               "$ref": "#/components/schemas/PayoutResponse"
             },
             "description": "The newest 100."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CloseAccountRequest": {
+        "type": "object",
+        "properties": {
+          "pointsLost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many points the customer agreed to lose. Needed only when they have any."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PointsLostProblem": {
+        "type": "object",
+        "required": [
+          "title",
+          "status",
+          "points",
+          "value",
+          "code",
+          "correlationId"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Everything that would be lost: available, pending and held for a payout."
+          },
+          "value": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "What they are worth in AUD. Null when no point value is published."
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "points_would_be_lost"
+            ]
+          },
+          "correlationId": {
+            "type": "string"
           }
         },
         "additionalProperties": false

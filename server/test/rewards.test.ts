@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry } from "../src/rewards/ledger.ts";
+import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry, exposure, membersBehind } from "../src/rewards/ledger.ts";
 import { join, joinedAtOf, leave, wasMemberAt } from "../src/rewards/members.ts";
 import { pointsFor } from "../src/rewards/points.ts";
 import {
@@ -921,11 +921,9 @@ describe("points programme members", () => {
     it("ends the membership with the account, also while the programme is off", async () => {
       for (const rewardsEnabled of [true, false]) {
         const { subject, id } = await joined();
-        await add(id, { pending: 5 });
         now = after(1000);
         for (const _ of [1, 2]) expect((await client(subject, { rewardsEnabled }).send("POST", "/me/close")).status).toBe(204);
         expect((await events(id)).map(({ action }) => action)).toEqual(["Joined", "Left"]);
-        expect(await balance(id)).toEqual({ ...none, pending: 5 });
         now = start;
       }
       const { id, api } = await someone();
@@ -933,13 +931,15 @@ describe("points programme members", () => {
       expect(await events(id)).toEqual([]);
     });
 
-    it.each(["membership_events", "notification_outbox"])("closes nothing and ends nothing when writing to %s fails", async (table) => {
+    it.each(["membership_events", "notification_outbox"])("closes nothing, takes nothing and ends nothing when writing to %s fails", async (table) => {
       const { subject, id } = await joined();
+      await add(id, { pending: 5 });
       const broken = { ...database.db, transaction: <T>(work: (tx: typeof database.db) => Promise<T>) => database.db.transaction((tx) => {
         const failing: typeof tx = { ...tx, transaction: (inner) => inner(failing), run: (sql, values) => sql.includes(table) ? Promise.reject(new Error("down")) : tx.run(sql, values) };
         return work(failing);
       }) };
-      expect((await testClient(broken).as(subject).send("POST", "/me/close")).status).toBe(500);
+      expect((await testClient(broken).as(subject).send("POST", "/me/close", { pointsLost: 5 })).status).toBe(500);
+      expect(await balance(id)).toEqual({ ...none, pending: 5 });
       expect(await database.db.one("select status from consumer.customers where id = $1", [id])).toEqual({ status: "Active" });
       expect(await joinedAtOf(database.db, id)).toEqual(start);
     });
@@ -959,15 +959,167 @@ describe("points programme members", () => {
       for (let round = 0; round < 10; round++) {
         const person = await (round % 2 ? joined() : someone());
         const request = { customerId: person.id, points: 5, reason: "Test", componentBookingId: null };
-        const [close, joining, , adjusted] = await Promise.all([
+        const [closing, joining, , adjusted] = await Promise.all([
           person.api.send("POST", "/me/close"), person.api.send("POST", "/me/rewards/membership", { termsVersion: 1 }),
           person.api.send("DELETE", "/me/rewards/membership"), adjust(services(), "staff-1", request, randomUUID()),
         ]);
-        expect(close.status).toBe(204);
+        // The points came first, or not at all.
+        if (adjusted.ok) {
+          expect(closing).toMatchObject({ status: 409, body: { code: "points_would_be_lost", points: 5 } });
+          expect((await person.api.send("POST", "/me/close", { pointsLost: 5 })).status).toBe(204);
+        } else expect(closing.status).toBe(204);
         expect([200, 409]).toContain(joining.status);
-        expect((await balance(person.id)).available).toBe(adjusted.ok ? 5 : 0);
+        expect(await balance(person.id)).toEqual(none);
         expect(await joinedAtOf(database.db, person.id)).toBeNull();
       }
+    });
+
+    describe("closing an account with points", () => {
+      const close = (api: ReturnType<typeof client>, body?: unknown) => api.send("POST", "/me/close", body);
+      const moved = async (id: string) => (await entries(id)).map(({ kind, pending, available }) => [kind, pending, available]);
+      const isOpen = async (id: string) => (await database.db.one<{ status: string }>("select status from consumer.customers where id = $1", [id]))!.status === "Active";
+      const emailed = () => database.db.query("select payload_json as payload from booking.notification_outbox where template = 'account-closed-v1' order by created_at, id");
+      const adjusting = (id: string, points: number, requestId: string = randomUUID(), mayGoBelowZero = false) =>
+        adjust(services(), "staff-1", { customerId: id, points, reason: "Test", componentBookingId: null, mayGoBelowZero }, requestId);
+      beforeEach(() => database.db.run("truncate booking.notification_outbox cascade"));
+
+      it.each([true, false])("needs their exact number, also while the programme is off: %s", async (rewardsEnabled) => {
+        const { subject, id } = await joined();
+        const api = client(subject, { rewardsEnabled });
+        await add(id, { kind: "Available", available: 800 });
+        await add(id, { pending: 7 });
+        const before = await entries(id);
+        for (const body of [undefined, {}, { pointsLost: 806 }, { pointsLost: 808 }, { pointsLost: 800 }, { pointsLost: 0 }, { pointsLost: -807 }]) {
+          expect(await close(api, body), JSON.stringify(body)).toMatchObject({ status: 409, body: { code: "points_would_be_lost", points: 807, value: 8.07 } });
+        }
+        expect([await entries(id), await isOpen(id), await joinedAtOf(database.db, id), await emailed()]).toEqual([before, true, start, []]);
+
+        now = after(1000);
+        expect((await close(api, { pointsLost: 807 })).status).toBe(204);
+        expect(await isOpen(id)).toBe(false);
+        expect(await balance(id)).toEqual(none);
+        expect((await entries(id)).at(-1)).toMatchObject({ kind: "Forfeited", available: -800, pending: -7, reserved: 0, award_id: null, payout_id: null, created_at: now });
+        expect((await activityOf(database.db, id, null, 1)).items).toMatchObject([{ kind: "Forfeited", points: -807 }]);
+        expect(await emailed()).toEqual([{ payload: JSON.stringify({ pointsLost: 807 }) }]);
+        // Closed already, so every answer is the first one's.
+        for (const body of [undefined, { pointsLost: 807 }, { pointsLost: 1 }]) expect((await close(api, body)).status).toBe(204);
+        expect(await entries(id)).toHaveLength(3);
+        expect(await emailed()).toHaveLength(1);
+      });
+
+      it("no longer counts them as owed", async () => {
+        const [gone, stays] = [await joined(), await joined()];
+        await add(gone.id, { kind: "Available", available: 800 });
+        await add(gone.id, { pending: 7 });
+        await add(stays.id, { pending: 50 });
+        expect(await exposure(database.db, now)).toMatchObject({ members: 2, available: 800, pending: 57 });
+        await close(gone.api, { pointsLost: 807 });
+        expect(await exposure(database.db, now)).toMatchObject({ members: 1, available: 0, pending: 50, reserved: 0, belowZero: 0 });
+        expect((await membersBehind(database.db, now, "owed", 0, 10)).members.map(({ customerId }) => customerId)).toEqual([stays.id]);
+      });
+
+      it("says no value when none is published", async () => {
+        const { id, api } = await joined();
+        await database.db.run("truncate rewards.point_values cascade");
+        await add(id, { pending: 5 });
+        expect((await close(api)).body).toMatchObject({ code: "points_would_be_lost", points: 5, value: null });
+      });
+
+      it.each([{ pointsLost: "5" }, { pointsLost: 5.5 }, { pointsLost: null }, { points: 5 }, "{", []])("cannot read %j", async (body) => {
+        const { id, api } = await joined();
+        await add(id, { pending: 5 });
+        expect((await close(api, body)).status).toBe(400);
+        expect(await isOpen(id)).toBe(true);
+      });
+
+      it("asks again when the number changed", async () => {
+        const { id, api } = await joined();
+        await add(id, { pending: 5 });
+        expect((await close(api)).body.points).toBe(5);
+        await adjusting(id, 3);
+        expect(await close(api, { pointsLost: 5 })).toMatchObject({ status: 409, body: { points: 8, value: 0.08 } });
+        expect(await balance(id)).toEqual({ available: 3, pending: 5, reserved: 0 });
+        expect((await close(api, { pointsLost: 8 })).status).toBe(204);
+        expect(await balance(id)).toEqual(none);
+      });
+
+      it.each([
+        // Available and pending before, the entry, and what is left available.
+        ["nothing", 0, 0, null, 0], ["a balance below zero", -5, 0, null, -5], ["pending points that make up for it", -300, 300, [-300, 300], 0],
+        ["pending points that make up for some of it", -500, 300, [-300, 300], -200],
+      ] as const)("asks nothing and takes nothing with %s", async (_, available, pending, entry, left) => {
+        const { id, api } = await joined();
+        if (available) await add(id, { kind: "Reversed", available });
+        if (pending) await add(id, { pending });
+        const before = await moved(id);
+        // A number from before does not matter either.
+        expect((await close(api, available ? { pointsLost: 50 } : undefined)).status).toBe(204);
+        expect(await moved(id)).toEqual([...before, ...(entry ? [["Forfeited", ...entry]] : [])]);
+        expect(await balance(id)).toEqual({ ...none, available: left });
+        expect(await emailed()).toEqual([{ payload: "{}" }]);
+      });
+
+      it("takes what is left when more is pending than available is below zero", async () => {
+        const { id, api } = await joined();
+        await add(id, { kind: "Reversed", available: -300 });
+        await add(id, { pending: 500 });
+        expect((await close(api)).body).toMatchObject({ points: 200, value: 2 });
+        expect((await close(api, { pointsLost: 200 })).status).toBe(204);
+        expect(await balance(id)).toEqual(none);
+        expect((await activityOf(database.db, id, null, 1)).items).toMatchObject([{ kind: "Forfeited", points: -200 }]);
+      });
+
+      it("lets nothing change them afterwards", async () => {
+        const { id, api } = await joined();
+        const requestId = randomUUID();
+        const given = await adjusting(id, 5, requestId);
+        await close(api, { pointsLost: 5 });
+        const before = await entries(id);
+        for (const points of [5, -5]) expect(await adjusting(id, points, randomUUID(), true)).toEqual(refused("rewards_account_closed"));
+        // A repeated form still gets its first answer.
+        expect(await adjusting(id, 5, requestId)).toEqual(given);
+        for (const entry of [{ pending: 5 }, { kind: "Available", available: 5 }, { kind: "Reversed", available: -5 }] as const) await expect(add(id, entry)).rejects.toThrow("account is closed");
+        expect(await entries(id)).toEqual(before);
+      });
+
+      it("never gives points", async () => {
+        const { id } = await joined();
+        await expect(add(id, { kind: "Forfeited", pending: -5, available: 6 })).rejects.toMatchObject({ constraint: "entries_forfeited_check" });
+        expect(await add(id, { kind: "Forfeited", pending: -5, available: 5 })).not.toBeNull();
+      });
+
+      it("takes them once from two tabs", async () => {
+        const { id, api } = await joined();
+        await add(id, { pending: 5 });
+        const replies = await whileLocked("consumer.customers", "id", id, 2, () => [close(api, { pointsLost: 5 }), close(api, { pointsLost: 5 })]);
+        expect(replies.map((reply) => (reply as { status: number }).status)).toEqual([204, 204]);
+        expect(await moved(id)).toEqual([["Pending", 5, 0], ["Forfeited", -5, 0]]);
+        expect(await emailed()).toHaveLength(1);
+      });
+
+      it("meets a correction: whichever is second sees what the first did", async () => {
+        for (const isClosingFirst of [true, false]) {
+          const { id, api } = await joined();
+          await add(id, { pending: 5 });
+          const work = [() => close(api, { pointsLost: 5 }), () => adjusting(id, 3)];
+          if (!isClosingFirst) work.reverse();
+          const all: Promise<unknown>[] = [];
+          await database.db.transaction(async (tx) => {
+            await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [id]);
+            for (const each of work) {
+              all.push(each());
+              await vi.waitFor(async () => {
+                await tx.run("select pg_stat_clear_snapshot()");
+                expect(await tx.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(all.length);
+              });
+            }
+          });
+          const results = await Promise.all(all);
+          if (isClosingFirst) expect(results).toMatchObject([{ status: 204 }, refused("rewards_account_closed")]);
+          else expect(results).toMatchObject([{ ok: true }, { status: 409, body: { code: "points_would_be_lost", points: 8 } }]);
+          expect([await isOpen(id), await balance(id)]).toEqual(isClosingFirst ? [false, none] : [true, { available: 3, pending: 5, reserved: 0 }]);
+        }
+      });
     });
 
     describe("as docs/api/openapi.json describes it", () => {

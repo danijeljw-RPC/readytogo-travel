@@ -133,7 +133,7 @@ export const messages: Record<string, string> = {
   rewards_value_invalid: "Enter a whole number of points from 1 to 10,000.", rewards_not_ready: "The programme cannot start.",
   rewards_member_not_found: "This customer never joined.", rewards_points_invalid: "Enter whole points up to 1,000,000, such as +500 or -500.",
   rewards_booking_not_found: "This customer has no booking with this ID.", rewards_balance_too_low: "There are not enough available points.",
-  rewards_own_points: "You cannot adjust your own points.", rewards_booking_points_too_low: "This booking does not have that many points.",
+  rewards_own_points: "You cannot adjust your own points.", rewards_account_closed: "This account is closed.", rewards_booking_points_too_low: "This booking does not have that many points.",
   rewards_booking_not_adjustable: "Points for this booking cannot be corrected.",
   payout_channel_unknown: "Choose a channel.", payout_action_required: "Choose to open or close the channel.", payout_minimum_invalid: "Enter the smallest number of points, above zero.",
   payout_fee_invalid: "Enter the fee from 0 to 10,000, such as 1.50.", payout_settings_not_needed: "Remove the number of points and the fee, or open the channel.",
@@ -148,7 +148,7 @@ export const messages: Record<string, string> = {
 };
 /** What is wrong with the state of things and not with what was typed. */
 const conflicts = new Set([
-  "rewards_not_ready", "rewards_request_reused", "rewards_member_not_found", "rewards_balance_too_low", "rewards_own_points", "rewards_booking_points_too_low", "rewards_booking_not_adjustable",
+  "rewards_not_ready", "rewards_request_reused", "rewards_member_not_found", "rewards_balance_too_low", "rewards_own_points", "rewards_account_closed", "rewards_booking_points_too_low", "rewards_booking_not_adjustable",
   "payout_reference_used",
 ]);
 

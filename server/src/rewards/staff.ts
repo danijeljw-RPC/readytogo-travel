@@ -166,11 +166,11 @@ export const payoutHistory = (db: Db, id: string): Promise<StaffPayoutEvent[]> =
     where e.payout_id = $1 order by e.id`, [id]);
 
 export interface CancelledBooking { componentId: string; status: ComponentStatus | "CancellationAccepted"; takenBack: number; toTakeBack: number }
-/** The bookings that gave a customer available points and are cancelled or about to be, newest first. */
+/** The bookings that gave a customer available points and are cancelled or about to be, newest first. Nothing more is taken back once the account is closed. */
 export const cancelledBookings = async (db: Db, customerId: string): Promise<CancelledBooking[]> => {
   const booked = await db.query<{ componentId: string; status: ComponentStatus; request: CancellationRequest | null; takenBack: number; toTakeBack: number }>(
     `select c.id as "componentId", c.status, c.cancellation_request as request, e."takenBack", e."toTakeBack"
-       from (select award_id, sum(available) as "toTakeBack", coalesce(-sum(available) filter (where kind = 'Reversed'), 0) as "takenBack"
+       from (select award_id, case when exists (select 1 from consumer.customers where id = $1 and status = 'Closed') then 0 else sum(available) end as "toTakeBack", coalesce(-sum(available) filter (where kind = 'Reversed'), 0) as "takenBack"
                from rewards.entries where customer_id = $1 and award_id is not null group by award_id) e
        join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id
       where e."toTakeBack" <> 0 or e."takenBack" <> 0 order by a.id desc`, [customerId]);

@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import type { PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
+import type { AccountClosedPayload, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
@@ -221,11 +221,12 @@ export function refundPaidEmail(to: string, booked: Booked, { amount, currency }
   };
 }
 
-export const accountClosedEmail = (to: string, words = english): Email => {
+export const accountClosedEmail = (to: string, { pointsLost }: AccountClosedPayload, words = english): Email => {
   const { t } = words;
   return {
     to, words, subject: t`Your account is closed`,
     paragraphs: [t`Your Ready To Go Travel account is closed, as you asked.`, t`Closing it did not cancel any bookings.`],
+    ...(pointsLost ? { facts: [{ label: t`Points lost`, value: words.number(pointsLost) }] } : {}),
     closing: [t`If this was not you, or you need help with a booking, reply to this email.`],
   };
 };
@@ -276,7 +277,7 @@ export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMe
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
   const words = wordsIn(message.locale);
   const { template } = message;
-  if (template === "account-closed-v1") return send(accountClosedEmail(account.email, words));
+  if (template === "account-closed-v1") return send(accountClosedEmail(account.email, message.payload as AccountClosedPayload, words));
   if (isPayouts(template)) {
     const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);
     return payout ? send(payoutEmails[template](account.email, payout, words)) : { sent: false, retryable: false, errorCode: "payout_unavailable" };

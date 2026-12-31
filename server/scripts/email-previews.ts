@@ -93,7 +93,8 @@ export const samples: Sample[] = [
     "Already has an account": accountExistsEmail(to),
     "Reset password": passwordCodeEmail(to, "48213907"),
     "Password changed": passwordChangedEmail(to),
-    "Account closed": accountClosedEmail(to),
+    "Account closed": accountClosedEmail(to, {}),
+    "Account closed, with points": accountClosedEmail(to, { pointsLost: 807 }),
   }),
   ...group("Payouts", {
     "Confirm a payout": payoutCodeEmail(to, "48213907", payout),

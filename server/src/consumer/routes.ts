@@ -5,8 +5,11 @@ import { type Coupon, couponsFor } from "../coupons/coupons.ts";
 import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
+import { forfeit } from "../rewards/ledger.ts";
 import { leave } from "../rewards/members.ts";
 import { cancelForClosing } from "../rewards/payouts.ts";
+import { audFor } from "../rewards/points.ts";
+import { valueAt } from "../rewards/settings.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
 import { checkContact, checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
@@ -24,6 +27,7 @@ const profileBody = z.strictObject({ preferredLocale: z.string(), adultConfirmed
 const contactBody = z.strictObject({
   givenName: z.string().nullable(), familyName: z.string().nullable(), phoneCountryCode: z.string().nullable(), phoneNumber: z.string().nullable(),
 });
+const closeBody = z.strictObject({ pointsLost: z.int().optional() });
 const tripBody = z.strictObject({
   title: z.string(),
   primaryDestination: z.string().nullish(),
@@ -118,21 +122,31 @@ export const consumerRoutes = new Hono<AppEnv>()
   .post("/me/close", async (c) => {
     const { db, now } = c.get("services");
     const { subject } = signedIn(c);
+    // Callers from before the points sent no body.
+    const { pointsLost } = c.req.header("content-type") === undefined ? {} : await readBody(c, closeBody);
     await db.transaction(async (tx) => {
       const at = now();
-      const closed = await tx.one<{ id: string; locale: string }>(
-        `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2,
-           contact_given_name = null, contact_family_name = null, contact_phone_country_code = null, contact_phone_number = null
-          where subject = $1 and status <> 'Closed' returning id, preferred_locale as locale`, [subject, at]);
-      if (closed) {
-        // Thrown, so that nothing of the closing stays.
-        if (!(await cancelForClosing(tx, now(), closed.id))) throw new Problem(409, "payout_being_paid", "A payout is being paid");
-        await leave({ db: tx, now }, closed.id);
-        await enqueueAccountClosed(tx, at, closed.id, closed.locale);
-      } else if (!(await tx.one("select id from consumer.customers where subject = $1", [subject]))) {
+      const customer = await tx.one<{ id: string; locale: string }>(
+        "select id, preferred_locale as locale from consumer.customers where subject = $1 and status <> 'Closed' for no key update", [subject]);
+      if (!customer) {
         // Closing twice is fine and keeps the first closing time.
-        throw profileNotFound();
+        if (!(await tx.one("select id from consumer.customers where subject = $1", [subject]))) throw profileNotFound();
+        return;
       }
+      const { id, locale } = customer;
+      // Thrown, so that nothing of the closing stays.
+      if (!(await cancelForClosing(tx, now(), id))) throw new Problem(409, "payout_being_paid", "A payout is being paid");
+      const { isConfirmed, lost } = await forfeit(tx, now(), id, pointsLost);
+      if (!isConfirmed) {
+        const pointsPerAud = await valueAt(tx, now());
+        throw new Problem(409, "points_would_be_lost", "Closing the account loses points", { points: lost, value: pointsPerAud === null ? null : audFor(lost, pointsPerAud) });
+      }
+      await leave({ db: tx, now }, id);
+      // Last, because a closed account takes no more entries.
+      await tx.run(
+        `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2,
+           contact_given_name = null, contact_family_name = null, contact_phone_country_code = null, contact_phone_number = null where id = $1`, [id, at]);
+      await enqueueAccountClosed(tx, at, id, locale, lost);
     });
     return c.body(null, 204);
   })

@@ -15,7 +15,7 @@ import { maskRecipient } from "../src/rewards/payout-recipient.ts";
 import type { Channel } from "../src/rewards/payout-settings.ts";
 import { addEvent, approve, claim, markUnclear, recordFailed, recordPaid, reject, sealRecipient, takeOver } from "../src/rewards/payouts.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
-import { testPayments, testServices, useDatabase } from "./harness.ts";
+import { testClient, testPayments, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
 /** Every way to write to the log. */
@@ -340,6 +340,18 @@ describe("the staff payout pages", () => {
       const { id, customer } = await inSituation(situation);
       const seen = async (subject: string) => offered((await site(subject).get(`${area}/${id}`)).html, id);
       expect([await seen(ana), await seen(ben), await seen(customer.subject)]).toEqual([forAna, forBen, []]);
+    });
+
+    it("takes nothing back for a cancelled booking once the account is closed", async () => {
+      const { id, customer } = await request();
+      const { componentId, stop } = await addBooking(customer, 200);
+      const { available, reserved } = await balanceOf(database.db, customer.id);
+      expect((await testClient(database.db, { now: () => now }).as(customer.subject).send("POST", "/me/close", { pointsLost: available + reserved })).status).toBe(204);
+      await stop();
+      const { html } = await site().get(`${area}/${id}`);
+      expect(["Available", "Cancelled bookings", "Available after cancelled bookings"].map((name) => fact(html, name))).toEqual(["0", undefined, undefined]);
+      expect(html).not.toContain(componentId);
+      expect(html).not.toContain("Below zero");
     });
 
     it("shows cancelled bookings behind the points, and offers no approval below zero", async () => {

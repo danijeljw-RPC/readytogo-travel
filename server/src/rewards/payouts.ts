@@ -264,7 +264,7 @@ export const cancelPayout = ({ db, now }: Pick<Services, "db" | "now">, customer
   return { ok: true, payout: (await payoutOf(tx, customerId, payoutId))! };
 });
 
-/** Before an account is closed: cancels its payout. False when that is being paid, and the account has to stay. The caller has locked the customer. */
+/** Before an account is closed: locks the member and cancels the payout. False when that is being paid, and the account has to stay. The caller has locked the customer. */
 export const cancelForClosing = async (tx: Db, at: Date, customerId: string): Promise<boolean> => {
   await lockMember(tx, customerId);
   const payout = await lockPayout(tx, "p.customer_id = $1 and p.ended_at is null", [customerId]);

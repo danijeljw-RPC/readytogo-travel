@@ -691,6 +691,7 @@ describe("asking for a payout", () => {
     "update rewards.payouts set recipient = null, recipient_erased_at = ended_at + interval '90 days', masked_name = '•••', masked_account = rewards.recipient_kind(masked_account) where id = $1", [id]);
   const events = async (id: string) => (await database.db.query<{ action: string; actor: string; reason: string | null }>(
     "select action, actor_subject as actor, reason from rewards.payout_events where payout_id = $1 order by id", [id])).slice(1);
+  const closeAccount = (person: Person, pointsLost?: number) => testClient(database.db, base()).as(person.subject).send("POST", "/me/close", pointsLost === undefined ? undefined : { pointsLost });
   const kinds = async (person: Person) => (await activityOf(database.db, person.id, null, 20)).items.map(({ kind, points }) => [kind, points]);
 
   describe("cancelling", () => {
@@ -718,7 +719,7 @@ describe("asking for a payout", () => {
       await closed.request();
       now = start;
       expect((await cancelled.send("POST", `/${body.id}/cancel`)).body).toMatchObject({ status: "Cancelled", endedAt: body.requestedAt });
-      expect((await testClient(database.db, base()).as(closed.subject).send("POST", "/me/close")).status).toBe(204);
+      expect((await closeAccount(closed, 5000)).status).toBe(204);
       expect(await payoutsIn(closed)).toMatchObject([{ status: "Cancelled", ended_at: after(5000) }]);
     });
 
@@ -743,24 +744,30 @@ describe("asking for a payout", () => {
   });
 
   describe("closing the account", () => {
-    const close = (person: Person) => testClient(database.db, base()).as(person.subject).send("POST", "/me/close");
+    const close = (person: Person, pointsLost?: number) => closeAccount(person, pointsLost);
 
-    it.each(["Requested", "Approved"] as const)("cancels a payout that is %s, and gives its points back", async (status) => {
+    it.each(["Requested", "Approved"] as const)("cancels a payout that is %s, and takes its points with the others", async (status) => {
       const person = await someone();
       const { body } = await person.request();
       if (status === "Approved") await move(body.id, status);
-      expect((await close(person)).status).toBe(204);
+      const before = [await payoutsIn(person), await events(body.id), await kinds(person)];
+      // The points of the payout count, and nothing happens to it until their number is confirmed.
+      for (const wrong of [undefined, 3766, 1234]) expect(await close(person, wrong)).toMatchObject({ status: 409, body: { code: "points_would_be_lost", points: 5000, value: 50 } });
+      expect([await payoutsIn(person), await events(body.id), await kinds(person)]).toEqual(before);
+      expect(await person.balance()).toEqual({ available: 3766, pending: 0, reserved: 1234 });
+      expect((await close(person, 5000)).status).toBe(204);
       expect((await close(person)).status).toBe(204);
       expect(await payoutsIn(person)).toMatchObject([{ status: "Cancelled", ended_at: now }]);
       expect(await events(body.id)).toEqual([{ action: "Cancelled", actor: person.subject, reason: "Account closed" }]);
-      expect(await person.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+      expect(await kinds(person)).toEqual([["Forfeited", -5000], ["Released", 1234], ["Reserved", -1234], ["Available", 5000]]);
+      expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
     });
 
     it("is refused while a payout is being paid, and changes nothing", async () => {
       const person = await someone();
       const { body } = await person.request();
       await move(body.id, "Paying");
-      expect(answer(await close(person))).toEqual([409, "payout_being_paid"]);
+      for (const pointsLost of [undefined, 5000]) expect(answer(await close(person, pointsLost))).toEqual([409, "payout_being_paid"]);
       expect(await database.db.one("select status from consumer.customers where id = $1", [person.id])).toEqual({ status: "Active" });
       expect(await joinedAtOf(database.db, person.id)).toEqual(start);
       expect(await person.balance()).toMatchObject({ reserved: 1234 });
@@ -774,7 +781,9 @@ describe("asking for a payout", () => {
       const [before] = await payoutsIn(person);
       await person.codeFor();
       now = after(1000);
-      expect((await close(person)).status).toBe(204);
+      expect((await close(person)).status).toBe(409);
+      expect(await database.db.query("select 1 from rewards.payout_codes")).toHaveLength(1);
+      expect((await close(person, 5000)).status).toBe(204);
       expect(await payoutsIn(person)).toEqual([before]);
       expect(await database.db.query("select 1 from rewards.payout_codes")).toEqual([]);
     });
@@ -881,12 +890,12 @@ describe("asking for a payout", () => {
         const person = await someone();
         const code = await person.codeFor();
         const work = [
-          async () => answer(await person.ask(code)), async () => answer(await testClient(database.db, base()).as(person.subject).send("POST", "/me/close")),
+          async () => answer(await person.ask(code)), async () => answer(await closeAccount(person, 5000)),
         ];
         const results = await together(person, isRequestFirst ? work : work.toReversed(), "consumer.customers", "id");
         expect(results).toEqual(isRequestFirst ? [[201, undefined], [204, undefined]] : [[204, undefined], [409, "profile_required"]]);
         expect((await payoutsIn(person)).map(({ status }) => status)).toEqual(isRequestFirst ? ["Cancelled"] : []);
-        expect(await person.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+        expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
       }
     });
 
@@ -900,7 +909,7 @@ describe("asking for a payout", () => {
 
     it("a code is not sent once the account is closed", async () => {
       const person = await someone();
-      const work = [() => testClient(database.db, base()).as(person.subject).send("POST", "/me/close"), () => person.askCode()];
+      const work = [() => closeAccount(person, 5000), () => person.askCode()];
       expect((await together(person, work, "consumer.customers", "id")).map(answer)).toEqual([[204, undefined], [409, "profile_required"]]);
       expect(emails).toEqual([]);
       expect(await database.db.query("select 1 from rewards.payout_codes")).toEqual([]);
@@ -909,10 +918,10 @@ describe("asking for a payout", () => {
     it("a cancellation and closing the account give the points back once", async () => {
       const person = await someone();
       const { body } = await person.request();
-      const work = [() => testClient(database.db, base()).as(person.subject).send("POST", "/me/close"), () => person.send("POST", `/${body.id}/cancel`)];
+      const work = [() => closeAccount(person, 5000), () => person.send("POST", `/${body.id}/cancel`)];
       expect((await together(person, work)).map(({ status }) => status)).toEqual([204, 200]);
       expect(await events(body.id)).toHaveLength(1);
-      expect(await person.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+      expect(await kinds(person)).toEqual([["Forfeited", -5000], ["Released", 1234], ["Reserved", -1234], ["Available", 5000]]);
     });
 
     it("a request, a cancellation, a correction and closing never block one another", async () => {
@@ -921,11 +930,14 @@ describe("asking for a payout", () => {
         const code = await person.codeFor();
         const { id } = (await person.ask(code)).body;
         const replies = await Promise.all([
-          person.send("POST", `/${id}/cancel`), person.askCode(), person.ask(code), testClient(database.db, base()).as(person.subject).send("POST", "/me/close"),
+          person.send("POST", `/${id}/cancel`), person.askCode(), person.ask(code), closeAccount(person, 5000),
           adjust(settings(), "staff-1", { customerId: person.id, points: 5, reason: "Test", componentBookingId: null }, randomUUID()),
         ]);
         expect(replies.every((reply) => "ok" in reply || reply.status < 500)).toBe(true);
-        expect(await person.balance()).toEqual({ available: 5005, pending: 0, reserved: 0 });
+        const [closing, adjusted] = [replies[3] as { status: number }, replies[4] as { ok: boolean }];
+        // Either the correction came first and the number was wrong, or the account was closed and there is none.
+        expect(closing.status).toBe(adjusted.ok ? 409 : 204);
+        expect(await person.balance()).toEqual({ available: adjusted.ok ? 5005 : 0, pending: 0, reserved: 0 });
       }
     });
   });
@@ -1458,8 +1470,18 @@ describe("asking for a payout", () => {
       back(40_000);
       await expectOk(approve(services(), ana, closed.id, randomUUID()));
       back(35_000);
-      expect((await testClient(database.db, base()).as(closed.person.subject).send("POST", "/me/close")).status).toBe(204);
+      expect((await closeAccount(closed.person, 5000)).status).toBe(204);
       expect(await rowOf(closed.id)).toMatchObject({ status: "Cancelled", ended_at: after(40_000) });
+    });
+
+    it.each([["Paid", 3766], ["Rejected", 5000], ["Failed", 5000], ["Cancelled", 5000]] as const)("closing the account after a payout was %s takes the %i points that are left", async (situation, left) => {
+      const { person, id } = await inSituation(situation);
+      const before = await rowOf(id);
+      expect(await closeAccount(person)).toMatchObject({ status: 409, body: { code: "points_would_be_lost", points: left } });
+      expect((await closeAccount(person, left)).status).toBe(204);
+      expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
+      expect(await rowOf(id)).toEqual(before);
+      await expectAgreement();
     });
 
     describe("the recipient in full", () => {
@@ -1610,9 +1632,21 @@ describe("asking for a payout", () => {
       it("claiming and closing the account: it is paid, or the account is closed", async () => {
         for (const isStaffFirst of [true, false]) {
           const { person, id } = await inSituation("Approved");
-          const work = [async () => code(await actions.claim(id, randomUUID())), async () => (await testClient(database.db, base()).as(person.subject).send("POST", "/me/close")).status];
+          const work = [async () => code(await actions.claim(id, randomUUID())), async () => (await closeAccount(person, 5000)).status];
           expect(await together<unknown>(person, isStaffFirst ? work : work.toReversed())).toEqual(isStaffFirst ? ["ok", 409] : [204, "payout_status_changed"]);
           expect(await rowOf(id)).toMatchObject({ status: isStaffFirst ? "Paying" : "Cancelled" });
+          expect(await person.balance()).toEqual(isStaffFirst ? { available: 3766, pending: 0, reserved: 1234 } : { available: 0, pending: 0, reserved: 0 });
+          await expectAgreement();
+        }
+      });
+
+      it("rejecting and closing the account: the points are given back once, and then lost", async () => {
+        for (const isStaffFirst of [true, false]) {
+          const { person, id } = await inSituation("Requested");
+          const work = [async () => code(await reject(services(), ana, id, { seen: "Requested", reason: "Test" }, randomUUID())), async () => (await closeAccount(person, 5000)).status];
+          expect(await together<unknown>(person, isStaffFirst ? work : work.toReversed())).toEqual(isStaffFirst ? ["ok", 204] : [204, "payout_status_changed"]);
+          expect((await kinds(person)).map(([kind]) => kind)).toEqual(["Forfeited", "Released", "Reserved", "Available"]);
+          expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
           await expectAgreement();
         }
       });
@@ -1971,7 +2005,7 @@ describe("asking for a payout", () => {
         await stop();
         const results = await Promise.allSettled([
           actions.approve(id, randomUUID()), actions.claim(id, randomUUID()), actions["reject as approved"](id, randomUUID()), person.send("POST", `/${id}/cancel`),
-          testClient(database.db, base()).as(person.subject).send("POST", "/me/close"), settlePoints(settings()),
+          closeAccount(person, 5000), settlePoints(settings()),
           adjust(settings(), "staff-1", { customerId: person.id, points: 5, reason: "Test", componentBookingId: null }, randomUUID()),
           alertStaff({ db: database.db, now: () => now, sendAlert: async () => ({ sent: true, reference: "m" }) }),
           sweepRetention({ db: database.db, now: () => now, files: new MemoryFiles() }),
@@ -2130,6 +2164,16 @@ describe("asking for a payout", () => {
         [(await testClient(database.db, base()).as(person.subject).send("GET", "/me/rewards/activity")).body, { items: [{ id: 1, kind: "Redeemed", points: 0, createdAt: start.toISOString(), booking: { checkoutId: "x", title: "x" } }], next: 1 }], "activity");
     });
 
+    it("describes closing an account, and what its points come to", async () => {
+      const [other, lost] = described("POST", "/me/close").responses["409"]!.content!["application/problem+json"]!.schema.oneOf!;
+      expect(other!.$ref).toMatch(/ProblemDetails$/);
+      const person = await someone();
+      const { body } = await closeAccount(person);
+      await database.db.run("truncate rewards.point_values cascade");
+      await give(person.id, { available: 5000 });
+      expectSchema(lost!, [body, (await closeAccount(person)).body], "refusal");
+    });
+
     it("names every reason a request can be refused for", () => {
       const reasons = (path: string) => Object.values(described("POST", path).responses).flatMap(({ description = "" }) => [...description.matchAll(/`([a-z_]+)`/g)].map(([, code]) => code!)).sort();
       const both = ["profile_required", "rewards_off", "payouts_off", "payout_other_customer", "payout_channel_closed", "rewards_terms_changed", "payout_recipient_invalid",
@@ -2137,7 +2181,7 @@ describe("asking for a payout", () => {
       expect(reasons("/me/rewards/payouts/code")).toEqual([...both, "payout_code_not_sent"].sort());
       expect(reasons("/me/rewards/payouts")).toEqual([...both, "payout_changed", "payout_code_wrong", "payout_code_expired", "idempotency_conflict", "idempotency_key_required"].sort());
       expect(reasons("/me/rewards/payouts/{payoutId}/cancel")).toEqual(["payout_not_cancellable", "payout_not_found", "profile_required", "rewards_off"]);
-      expect(reasons("/me/close")).toEqual(["payout_being_paid"]);
+      expect(reasons("/me/close")).toEqual(["payout_being_paid", "points_would_be_lost"]);
       expect(described("POST", "/me/rewards/payouts/code").responses["429"]!.description).toMatch(/5 codes an hour.*10 a day/);
     });
   });

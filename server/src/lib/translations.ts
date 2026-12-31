@@ -974,6 +974,15 @@ export const translations: Record<string, string[]> = {
     "Il tuo account è chiuso",
     "Dein Konto ist geschlossen",
   ],
+  "Points lost": [
+    "失去的积分",
+    "النقاط المفقودة",
+    "Điểm bị mất",
+    "Puntos perdidos",
+    "Pontos perdidos",
+    "Punti persi",
+    "Verlorene Punkte",
+  ],
   "Your Ready To Go Travel account is closed, as you asked.": [
     "我们已按您的要求关闭您的 Ready To Go Travel 账户。",
     "تم إغلاق حسابك في Ready To Go Travel كما طلبت.",

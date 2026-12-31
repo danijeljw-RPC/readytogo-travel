@@ -22,7 +22,7 @@ import type { FlightSegment } from "../src/search/flights.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
 import { MemoryFiles } from "./files.ts";
-import { testServices, useDatabase } from "./harness.ts";
+import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
 
@@ -1372,6 +1372,137 @@ describe("points for bookings", () => {
       expect((await entries(customerId)).map(({ kind }) => kind)).toEqual(["Pending", "Reversed", "Adjusted", "Reversed"]);
       expect(await balance(customerId)).toEqual(none);
       expect(failures()).toEqual([]);
+    });
+  });
+
+  describe("of an account that is closed", () => {
+    const take = (customerId: string, points: number) => adjust(services, "staff-1", { customerId, points, reason: "Test", componentBookingId: null }, randomUUID());
+    const close = async (customerId: string, pointsLost?: number, db: Db = database.db) => {
+      const { subject } = (await database.db.one<{ subject: string }>("select subject from consumer.customers where id = $1", [customerId]))!;
+      const { status, body } = await testClient(db, { now: () => now }).as(subject).send("POST", "/me/close", pointsLost === undefined ? undefined : { pointsLost });
+      return status === 204 ? status : [body.code, body.points];
+    };
+    const moved = async (customerId: string) => (await entries(customerId)).map(({ kind, pending, available }) => [kind, pending, available]);
+    const looks = () => database.db.query("select 1 from rewards.looks");
+    /** Runs the jobs often enough for anything they would take again, and expects that they find nothing to do. */
+    const expectQuiet = async (customerId: string) => {
+      const [before, judged] = [await moved(customerId), await awards()];
+      // A note of when the points were due is let go then.
+      now = new Date(Math.max(now.getTime(), Date.parse(due)));
+      await settlePoints(services);
+      expect([await dueAwards(), await looks()]).toEqual([[], []]);
+      for (const hours of [2, 26, 24 * 400]) {
+        now = new Date(now.getTime() + hours * 60 * minute);
+        await awardPoints(services);
+        // A booking that is taken leaves a note behind, or a new time.
+        const statements: string[] = [];
+        const counted: Db = { ...database.db, transaction: (work) => { statements.push("transaction"); return database.db.transaction(work); } };
+        await settlePoints({ ...services, db: counted });
+        expect(statements).toEqual([]);
+      }
+      expect([await moved(customerId), await awards(), failures()]).toEqual([before, judged, []]);
+    };
+
+    it.each(["Cancelled", "Completed"])("stay lost when a booking with pending points is later %s", async (status) => {
+      const { customerId, componentId } = await awarded();
+      expect(await close(customerId)).toEqual(["points_would_be_lost", 2_000]);
+      expect(await close(customerId, 2_000)).toBe(204);
+      await setStatus(componentId, status);
+      now = new Date(due);
+      await expectQuiet(customerId);
+      expect(await moved(customerId)).toEqual([["Pending", 2_000, 0], ["Forfeited", -2_000, 0]]);
+      expect(await balance(customerId)).toEqual(none);
+    });
+
+    it("leave no debt when some were paid out before and the booking is later cancelled", async () => {
+      const { customerId, componentId } = await awarded();
+      await settleAt(due);
+      expect(await take(customerId, -1_500)).toMatchObject({ ok: true });
+      // The booking still holds 2,000, and the customer has 500.
+      expect(await close(customerId)).toEqual(["points_would_be_lost", 500]);
+      expect(await close(customerId, 500)).toBe(204);
+      await setStatus(componentId, "Cancelled");
+      await expectQuiet(customerId);
+      expect(await balance(customerId)).toEqual(none);
+    });
+
+    it("keep a balance below zero as it is, whatever becomes of the booking", async () => {
+      const { customerId, componentId } = await awarded();
+      await settleAt(due);
+      expect(await adjust(services, "staff-1", { customerId, points: -2_300, reason: "Test", componentBookingId: null, mayGoBelowZero: true }, randomUUID())).toMatchObject({ ok: true });
+      expect(await close(customerId)).toBe(204);
+      await setStatus(componentId, "Cancelled");
+      await expectQuiet(customerId);
+      expect(await balance(customerId)).toEqual({ ...none, available: -300 });
+    });
+
+    it("are not given for a booking that was not judged yet", async () => {
+      const customerId = await addMember();
+      now = after(1);
+      await book(customerId);
+      expect(await close(customerId)).toBe(204);
+      now = after(12);
+      await awardPoints(services);
+      expect(await awards()).toEqual([]);
+      await expectQuiet(customerId);
+    });
+
+    it("are left alone when it was closed before they could be lost", async () => {
+      // As accounts were closed until migration 0030.
+      const [standing, stopped] = [await awarded(), await awarded()];
+      await setStatus(stopped.componentId, "Cancelled");
+      await database.db.run("update consumer.customers set status = 'Closed', closed_at = $2 where id = any($1)", [[standing.customerId, stopped.customerId], now]);
+      now = new Date(due);
+      await settlePoints(services);
+      for (const { customerId } of [standing, stopped]) {
+        await expectQuiet(customerId);
+        expect(await balance(customerId)).toEqual(waiting);
+      }
+    });
+
+    it("are judged, released or reversed before the closing, or not at all", async () => {
+      for (const job of ["award", "release", "reversal"] as const) {
+        for (const isClosingFirst of [true, false]) {
+          let customerId: string;
+          const isAward = job === "award";
+          if (isAward) {
+            now = after(1);
+            customerId = await addMember();
+            now = after(2);
+            await book(customerId);
+            now = after(13);
+          } else {
+            const found = await awarded();
+            customerId = found.customerId;
+            if (job === "reversal") await setStatus(found.componentId, "Cancelled");
+            else now = new Date(due);
+          }
+          const had = isAward ? 0 : 2_000;
+          const work = [() => close(customerId, had || undefined), () => (isAward ? awardPoints(services) : settlePoints(services))];
+          if (!isClosingFirst) work.reverse();
+          const all: Promise<unknown>[] = [];
+          await database.db.transaction(async (tx) => {
+            await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [customerId]);
+            for (const each of work) {
+              all.push(each());
+              await waitingOnLocks(tx, all.length);
+            }
+          });
+          const results = await Promise.all(all);
+          const [reason, answer] = [`${job}, closing first: ${isClosingFirst}`, results[isClosingFirst ? 0 : 1]];
+          // A release moves the points and does not change how many there are.
+          expect(answer, reason).toEqual(isAward && !isClosingFirst ? ["points_would_be_lost", 2_000] : 204);
+          if (answer !== 204) expect(await close(customerId, 2_000)).toBe(204);
+          expect(await balance(customerId), reason).toEqual(none);
+          const kinds = (await moved(customerId)).map(([kind]) => kind);
+          expect(kinds, reason).toEqual({
+            award: isClosingFirst ? [] : ["Pending", "Forfeited"], release: isClosingFirst ? ["Pending", "Forfeited"] : ["Pending", "Available", "Forfeited"],
+            reversal: isClosingFirst ? ["Pending", "Forfeited"] : ["Pending", "Reversed"],
+          }[job]);
+          await expectQuiet(customerId);
+          await database.db.run("truncate booking.checkout_sessions, rewards.full_looks, rewards.members cascade");
+        }
+      }
     });
   });
 

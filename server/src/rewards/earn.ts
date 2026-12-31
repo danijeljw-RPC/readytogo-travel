@@ -7,7 +7,7 @@ import type { Services } from "../lib/api.ts";
 import { causeOf, type Db } from "../lib/db.ts";
 import { parseBinding } from "../search/offers.ts";
 import { addEntry, awardOf } from "./ledger.ts";
-import { lockMember, wasMemberAt } from "./members.ts";
+import { isClosed, lockMember, wasMemberAt } from "./members.ts";
 import { pointsFor } from "./points.ts";
 import { isRunningAt, pointValueAt, ruleAt } from "./settings.ts";
 
@@ -40,6 +40,7 @@ export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Pr
         where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= $4 and p.created_at >= $5
           and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
           and c.status in ('Confirmed', 'Completed') and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id)
+          and not exists (select 1 from booking.checkout_sessions s join consumer.customers u on u.id = s.customer_id where s.id = c.checkout_session_id and u.status = 'Closed')
         group by c.id`, [new Date(at.getTime() - settledAfterMs), openedFrom]);
     await each(db, ids, "points could not be awarded", async (tx, id) => {
       await award(tx, now, id);
@@ -81,17 +82,20 @@ async function each(db: Db, componentIds: readonly string[], failure: string, wo
   }
 }
 
-/** Reads a booking once its customer's points are locked, so that it is as it stands now. */
-async function lockBooking(tx: Db, componentId: string): Promise<{ checkout: Checkout; component: Component }> {
+/** Reads a booking once its customer's points are locked, so that it is as it stands now. Null when the account is closed, and its points stay as they are. */
+async function lockBooking(tx: Db, componentId: string): Promise<{ checkout: Checkout; component: Component } | null> {
   const { customerId } = (await tx.one<{ customerId: string }>(
     `select s.customer_id as "customerId" from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1`, [componentId]))!;
   await lockMember(tx, customerId);
+  if (await isClosed(tx, customerId)) return null;
   const [checkout] = await loadCheckouts(tx, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1", [componentId]);
   return { checkout: checkout!, component: checkout!.components.find(({ id }) => id === componentId)! };
 }
 
 async function award(tx: Db, now: () => Date, componentId: string): Promise<void> {
-  const { checkout, component } = await lockBooking(tx, componentId);
+  const booking = await lockBooking(tx, componentId);
+  if (!booking) return;
+  const { checkout, component } = booking;
   const payment = checkout.payments.findLast((item) => isPaid(item) && item.isCollected);
   if (!payment || !isBooked(component.status)) return;
   const { customerId } = checkout;
@@ -133,6 +137,7 @@ export async function settlePoints({ db, now }: Pick<Services, "db" | "now">): P
   const at = now();
   const { ids: stopped } = await take(db, at, atOnce,
     `select c.id, a.created_at as since from booking.component_bookings c join rewards.awards a on a.component_booking_id = c.id
+       join consumer.customers u on u.id = a.customer_id and u.status <> 'Closed'
       where c.status in ('Cancelled', 'Failed', 'RefundRequired')
         and (exists (select 1 from rewards.due_awards d where d.award_id = a.id)
           or (select sum(e.pending) <> 0 or sum(e.available) <> 0 from rewards.entries e where e.award_id = a.id))`);
@@ -153,8 +158,13 @@ export async function settlePoints({ db, now }: Pick<Services, "db" | "now">): P
 const forget = (tx: Db, awardId: number) => tx.run("delete from rewards.due_awards where award_id = $1", [awardId]);
 
 async function makeAvailable(tx: Db, now: () => Date, componentId: string): Promise<void> {
-  const { checkout, component } = await lockBooking(tx, componentId);
+  const booking = await lockBooking(tx, componentId);
   const { id: awardId, pending } = (await awardOf(tx, componentId))!;
+  if (!booking) {
+    await forget(tx, awardId);
+    return;
+  }
+  const { checkout, component } = booking;
   const createdAt = now();
   const end = endOfTrip(checkout, componentId);
   const isOver = createdAt.getTime() >= availableAt(end);
@@ -174,8 +184,9 @@ async function makeAvailable(tx: Db, now: () => Date, componentId: string): Prom
 
 /** Takes back all the award holds, and again if staff gave it points since: a booking that comes back to life gets none by itself. */
 async function reverse(tx: Db, now: () => Date, componentId: string): Promise<void> {
-  const { checkout, component } = await lockBooking(tx, componentId);
-  if (!isStopped(component.status)) return;
+  const booking = await lockBooking(tx, componentId);
+  if (!booking || !isStopped(booking.component.status)) return;
+  const { checkout } = booking;
   const { id: awardId, pending, available, newestEntryId } = (await awardOf(tx, componentId))!;
   // Another run may have been first.
   if (pending !== 0 || available !== 0) {

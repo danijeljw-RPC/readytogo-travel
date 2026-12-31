@@ -85,8 +85,9 @@ export const enqueueCancellationRequested = (db: Db, now: Date, checkout: Checko
 export const enqueueCancellationDeclined = (db: Db, now: Date, checkout: Checkout, componentId: string, { acceptedAt }: AcceptedCancellation): Promise<number> =>
   enqueue(db, now, { ...about(checkout, componentId), occasion: acceptedAt, template: "cancellation-declined-v1" });
 
-export const enqueueAccountClosed = (db: Db, now: Date, customerId: string, locale: string): Promise<number> =>
-  enqueue(db, now, { customerId, template: "account-closed-v1", locale, timeZone: "Australia/Sydney" });
+export const enqueueAccountClosed = (db: Db, now: Date, customerId: string, locale: string, pointsLost: number): Promise<number> =>
+  enqueue(db, now, { customerId, template: "account-closed-v1", locale, timeZone: "Australia/Sydney", payload: (pointsLost > 0 ? { pointsLost } : {}) satisfies AccountClosedPayload });
+export interface AccountClosedPayload { pointsLost?: number }
 
 /** Names the payout alone. What the email says is read when it is sent. */
 export const enqueuePayoutMessage = (db: Db, now: Date, customerId: string, locale: string, payoutId: string, template: PayoutTemplate): Promise<number> =>

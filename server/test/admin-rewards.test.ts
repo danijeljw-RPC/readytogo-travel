@@ -10,7 +10,7 @@ import type { Db } from "../src/lib/db.ts";
 import { addEntry, adjust, balanceOf, exposure } from "../src/rewards/ledger.ts";
 import { join, leave } from "../src/rewards/members.ts";
 import { isRunningAt, publishRule, publishTerms, publishValue, ruleAt, type RuleInput, setRunning } from "../src/rewards/settings.ts";
-import { testServices, useDatabase } from "./harness.ts";
+import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
 /** Every way to write to the log. */
@@ -1054,6 +1054,24 @@ describe("the staff points pages", () => {
         expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "You cannot adjust your own points."]);
       }
       expect(await count("entries")).toBe(0);
+    });
+
+    it("is refused once the account is closed, and the entry that took the points is listed", async () => {
+      await launch();
+      const id = await addMember();
+      await add(id, "Available", { available: 800 });
+      await add(id, "Pending", { pending: 7 });
+      expect((await testClient(database.db, { now: () => now }).as(await subjectOf(id)).send("POST", "/me/close", { pointsLost: 807 })).status).toBe(204);
+      for (const change of [{}, { points: "-5", belowZero: "yes" }]) {
+        for (const path of ["/preview", ""]) {
+          const { status, html } = await site().post(`${members}/${id}/adjust${path}`, { ...goodwill, ...change, formId: randomUUID() });
+          expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "This account is closed."]);
+        }
+      }
+      const { html } = await site().get(`${members}/${id}`);
+      expect(rows(html, '<h2 id="entries">Entries</h2>')[0]).toMatchObject({ "Kind": "Forfeited", "Available": "−800", "Pending": "−7", "Reserved": "0", "Booking": "–", "Details": "Account closed", "By": "–" });
+      expect(["Available", "Pending", "Reserved"].map((name) => fact(html, name))).toEqual(["0 (AUD 0.00)", "0 (AUD 0.00)", "0 (AUD 0.00)"]);
+      expect(await count("entries")).toBe(3);
     });
 
     it("takes no more than the named booking holds", async () => {

@@ -13,8 +13,8 @@ import { audFor } from "./points.ts";
 import { textProblem } from "./settings.ts";
 
 export interface Balance { available: number; pending: number; reserved: number }
-/** Points a payout holds are `Reserved`, and then `Released` or `Redeemed`. */
-export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed";
+/** Points a payout holds are `Reserved`, and then `Released` or `Redeemed`. Those left when the account is closed are `Forfeited`. */
+export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed" | "Forfeited";
 export interface Entry {
   customerId: string;
   kind: EntryKind;
@@ -57,12 +57,13 @@ export const balanceOf = async (db: Db, customerId: string): Promise<Balance> =>
 
 /** Whether a booking's points go back: it has stopped, or the supplier has accepted its cancellation and not finished it. */
 export const isGoing = (status: ComponentStatus, request: CancellationRequest | null): boolean => isStopped(status) || isUnfinished(status, request);
-/** The available points that awards still hold and are about to lose, because their booking is going. */
+/** The available points that awards still hold and are about to lose, because their booking is going. None once the account is closed. */
 export const goingBack = async (db: Db, customerId: string): Promise<number> => {
   const held = await db.query<{ available: number; status: ComponentStatus; request: CancellationRequest | null }>(
     `select e.available, c.status, c.cancellation_request as request
        from (select award_id, sum(available) as available from rewards.entries where customer_id = $1 and award_id is not null group by award_id having sum(available) <> 0) e
-       join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id`, [customerId]);
+       join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id
+       join consumer.customers u on u.id = a.customer_id and u.status <> 'Closed'`, [customerId]);
   return held.filter(({ status, request }) => isGoing(status, request)).reduce((sum, { available }) => sum + available, 0);
 };
 
@@ -89,10 +90,27 @@ export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => 
     [customerId, kind, pending, available, reserved, awardId, payoutId, componentBookingId, reason, actorSubject, dedupeKey, createdAt]))?.id ?? null;
 };
 
+/**
+ * Takes all points for closing the account, once the customer has confirmed how many. At zero or below there are none to lose, and pending ones
+ * make up for what is missing. The caller has locked the customer and the member, ended any payout, and closes the account next.
+ */
+export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: number | undefined): Promise<{ isConfirmed: boolean; lost: number }> => {
+  const { available, pending } = await balanceOf(tx, customerId);
+  const total = available + pending;
+  const lost = Math.max(total, 0);
+  if (lost > 0 && lost !== confirmed) return { isConfirmed: false, lost };
+  if (lost > 0 || pending !== 0) {
+    await addEntry(tx, {
+      customerId, kind: "Forfeited", pending: -pending, available: Math.min(total, 0) - available, reason: "Account closed", dedupeKey: `closing:${customerId}:${at.toISOString()}`, createdAt: at,
+    });
+  }
+  return { isConfirmed: true, lost };
+};
+
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
 export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
-    `select e.number as id, e.kind, case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted') then e.pending + e.available else e.available end as points,
+    `select e.number as id, e.kind, case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as points,
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
        from rewards.entries e
        left join booking.component_bookings c on c.id = e.component_booking_id
@@ -133,10 +151,11 @@ export interface AdjustmentPlan { awardId: number | null; before: Balance; pendi
 export const planAdjustment = async (
   db: Db, staffSubject: string, { customerId, points, reason, componentBookingId, mayGoBelowZero = false }: Adjustment,
 ): Promise<{ ok: true; plan: AdjustmentPlan } | { ok: false; code: string }> => {
-  const member = isUuid(customerId) ? await db.one<{ subject: string }>(
-    "select c.subject from rewards.members m join consumer.customers c on c.id = m.customer_id where m.customer_id = $1", [customerId]) : undefined;
+  const member = isUuid(customerId) ? await db.one<{ subject: string; status: string }>(
+    "select c.subject, c.status from rewards.members m join consumer.customers c on c.id = m.customer_id where m.customer_id = $1", [customerId]) : undefined;
   if (!member) return refused("rewards_member_not_found");
   if (member.subject === staffSubject) return refused("rewards_own_points");
+  if (member.status === "Closed") return refused("rewards_account_closed");
   if (!Number.isInteger(points) || points === 0 || Math.abs(points) > greatestAdjustment) return refused("rewards_points_invalid");
   const problem = textProblem("reason", reason, 500);
   if (problem) return refused(problem);

@@ -9,6 +9,10 @@ const refused = <C extends string>(code: C) => ({ ok: false, code }) as const;
 export const lockMember = async (tx: Db, customerId: string): Promise<boolean> =>
   await tx.one("select 1 from rewards.members where customer_id = $1 for no key update", [customerId]) !== undefined;
 
+/** Once it is, nothing changes the points. Lock the member first to act on it. */
+export const isClosed = async (db: Db, customerId: string): Promise<boolean> =>
+  await db.one("select 1 from consumer.customers where id = $1 and status = 'Closed'", [customerId]) !== undefined;
+
 const newestEvent = (db: Db, customerId: string) => db.one<{ action: string; at: Date }>(
   "select action, created_at as at from rewards.membership_events where customer_id = $1 order by created_at desc limit 1", [customerId]);
 
