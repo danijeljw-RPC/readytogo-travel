@@ -333,6 +333,8 @@ describe("asking for a payout", () => {
     ["payout_points_too_many", 409, { points: 5001 }],
     ["payout_points_invalid", 400, { points: 0 }], ["payout_points_invalid", 400, { points: -1000 }],
     ["payout_recipient_invalid", 400, { recipient: { name: "Marlowe Pemberton", account: "@marlowep" } }],
+    // What a customer has seen is what is kept, so an untidy form is not put right here.
+    ["payout_recipient_invalid", 400, { recipient: { ...own, account: ` ${own.account}` } }], ["payout_recipient_invalid", 400, { recipient: { ...own, name: "Marlowe  Pemberton" } }],
     ["rewards_terms_changed", 409, { termsVersion: 2 }],
     ["payout_other_customer", 409, { customerId: randomUUID() }],
   ])("refuses %s, for a code and for the request", async (code, status, change) => {
@@ -636,9 +638,8 @@ describe("asking for a payout", () => {
       await terms();
       await value(200);
       await give(person.id, { kind: "Reversed", available: -9000 });
-      const spaced = { recipient: { name: " Marlowe  Pemberton ", account: ` ${own.account} ` } };
-      for (const [change, overrides] of [[{}, {}], [spaced, {}], [{}, { payoutsEnabled: false }]] as const) {
-        expect(await person.ask(code, change, key, overrides)).toMatchObject({ status: 201, body: first.body });
+      for (const overrides of [{}, { payoutsEnabled: false }]) {
+        expect(await person.ask(code, {}, key, overrides)).toMatchObject({ status: 201, body: first.body });
       }
       expect(await payoutsIn(person)).toHaveLength(1);
       expect((await person.balance()).reserved).toBe(1234);
@@ -650,7 +651,7 @@ describe("asking for a payout", () => {
       const code = await person.codeFor();
       await person.ask(code, {}, key);
       // The masked form of this name and of this account are the same as the first.
-      for (const change of [{ points: 1235 }, { termsVersion: 2 }, { channel: "Wise" }, { recipient: { ...own, name: "Morgan Peters" } }, { recipient: { ...own, account: "morgan@pemberton.example" } }, { recipient: { ...own, account: "x" } }]) {
+      for (const change of [{ points: 1235 }, { termsVersion: 2 }, { channel: "Wise" }, { recipient: { ...own, name: "Morgan Peters" } }, { recipient: { ...own, account: "morgan@pemberton.example" } }, { recipient: { ...own, account: "x" } }, { recipient: { ...own, account: ` ${own.account}` } }]) {
         expect(answer(await person.ask(code, change, key)), JSON.stringify(change)).toEqual([409, "idempotency_conflict"]);
       }
       expect(answer(await person.ask(code, { customerId: randomUUID() }, key))).toEqual([409, "payout_other_customer"]);
@@ -2379,21 +2380,40 @@ describe("asking for a payout", () => {
     };
 
     it.each([
-      ["PayPal", "marlowe@example.com", "m•••@example.com"], ["PayPal", " m@example.com ", "•••@example.com"], ["PayPal", "mp@example.com", "•••@example.com"], ["PayPal", "mpx@example.com", "m•••@example.com"], ["PayPal", "+mar@example.com", "+•••@example.com"],
-      ["Wise", "marlowe@example.com", "m•••@example.com"], ["Wise", "@MarloweP12", "@m•••"],
-      ["Revolut", "@marlowep", "@m•••"], ["Revolut", "+61 491 570 156", "+61•••156"], ["Revolut", "+1 (202) 555-0143", "+12•••143"],
+      ["PayPal", "marlowe@example.com", "m•••@example.com"], ["PayPal", "m@example.com", "•••@example.com"], ["PayPal", " m@example.com", null], ["PayPal", "m@example.com ", null], ["PayPal", "mp@example.com", "•••@example.com"], ["PayPal", "mpx@example.com", "m•••@example.com"], ["PayPal", "+mar@example.com", "+•••@example.com"],
+      ["Wise", "marlowe@example.com", "m•••@example.com"], ["Wise", "@marlowep12", "@m•••"], ["Wise", "@MarloweP12", null],
+      ["Revolut", "@marlowep", "@m•••"], ["Revolut", "+61491570156", "+61•••156"], ["Revolut", "+12025550143", "+12•••143"], ["Revolut", "+61 491 570 156", null], ["Revolut", "+1 (202) 555-0143", null],
       ["PayPal", "@marlowep", null], ["PayPal", "+61491570156", null], ["Wise", "+61491570156", null], ["Revolut", "marlowe@example.com", null],
       ["PayPal", "marlowe", null], ["PayPal", "", null], ["PayPal", "a@b.com,c@d.com", null], ["PayPal", `${"a".repeat(250)}@example.com`, null],
       ["Wise", "marlowep", null], ["Wise", "@4111111111111111", null], ["Revolut", "@4111111111111111", null], ["Wise", "@mar lowe", null], ["Revolut", "@ab", null],
       ["Revolut", `@${"a".repeat(17)}`, null], ["Revolut", "0491570156", null], ["Revolut", "+0491570156", null], ["Revolut", "+6149157", null], ["Revolut", `+${"1".repeat(16)}`, null],
       ["Wise", "@ab", null], ["Wise", "@abc", "@a•••"], ["Wise", `@${"a".repeat(30)}`, "@a•••"], ["Wise", `@${"a".repeat(31)}`, null],
       ["Revolut", "@abc", "@a•••"], ["Revolut", `@${"a".repeat(16)}`, "@a•••"],
-      ["Wise", "@GB33BUKB20201555555555", null], ["Wise", "@no9386011117947", null], ["Wise", "@no938601111794", "@n•••"], ["Wise", "@nor9386011117947", "@n•••"], ["Revolut", "@no9386011117947", null],
-      ["Revolut", "+61 (0) 491 570 156", null], ["Revolut", "+61(0)491570156", null], ["Revolut", "+61 ( 0 ) 491570156", null], ["Revolut", "+44 (020) 7946 0958", null], ["Revolut", "+61 ( 04) 91570156", null], ["Revolut", "+1 (202) 555-0100", "+12•••100"], ["Revolut", "+12345678", "+12•••678"], ["Revolut", "+1234567", null],
+      ["Wise", "@gb33bukb20201555555555", null], ["Wise", "@no9386011117947", null], ["Wise", "@no938601111794", "@n•••"], ["Wise", "@nor9386011117947", "@n•••"], ["Revolut", "@no9386011117947", null],
+      ["Revolut", "+61 (0) 491 570 156", null], ["Revolut", "+61(0)491570156", null], ["Revolut", "+61 ( 0 ) 491570156", null], ["Revolut", "+44 (020) 7946 0958", null], ["Revolut", "+61 ( 04) 91570156", null], ["Revolut", "+12345678", "+12•••678"], ["Revolut", "+1234567", null],
       ["Revolut", "+123456789012345", "+12•••345"],
       ["Wise", "GB33BUKB20201555555555", null], ["PayPal", "4111 1111 1111 1111", null], ["Wise", "marlowe@example.com\u202e", null],
     ] satisfies [Channel, string, string | null][])("of %s at %j is masked as %j", (channelName, account, shown) => {
       expect(masked(channelName, own.name, account)).toBe(shown);
+    });
+
+    // The app has the same table.
+    it("has a mobile number without the zero that is dialled only at home", () => {
+      const accountOf = (account: string) => checkRecipient("Revolut", { ...own, account })?.account ?? null;
+      // Australia, Germany, Austria, Switzerland, Spain, Mexico, Portugal, Brazil, Vietnam, China, Taiwan, the Emirates, Saudi Arabia, Egypt, New Zealand, the UK, France and the US.
+      for (const [country, mobile] of [
+        ["61", "491570156"], ["49", "15123456789"], ["43", "664123456"], ["41", "781234567"], ["34", "612345678"], ["52", "12221234567"], ["351", "912345678"], ["55", "11961234567"], ["84", "912345678"],
+        ["86", "13123456789"], ["886", "912345678"], ["971", "501234567"], ["966", "512345678"], ["20", "1001234567"], ["64", "211234567"], ["44", "7400123456"], ["33", "612345678"], ["1", "2015550123"],
+      ]) {
+        expect(accountOf(`+${country}${mobile}`)).toBe(`+${country}${mobile}`);
+        expect(accountOf(`+${country}0${mobile}`), country).toBeNull();
+      }
+      for (const number of [
+        // A zero further on belongs to the number.
+        "+61401234567", "+16505550123", "+447012345678", "+33601020304", "+34600123456", "+4366012345678", "+5510961234567", "+971501234567", "+85250123456", "+96170123456",
+        // Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan.
+        "+393123456789", "+390612345678", "+37866661212", "+3780549886377", "+2250123456789", "+22607921370", "+2290195123456", "+24106031234", "+242061234567", "+992099407972",
+      ]) expect(accountOf(number)).toBe(number);
     });
 
     it("has a name with the marks that names have", () => {
@@ -2408,10 +2428,10 @@ describe("asking for a payout", () => {
 
     it("has a name of letters", () => {
       const nameOf = (name: string) => { const found = checkRecipient("PayPal", { ...own, name }); return found && [found.name, maskRecipient(found).name]; };
-      expect(["  Marlowe   de Pemberton ", "王小明", "محمد علي", "Seán O’Brien-Smith", "J. R. Smith", "Zoe\u0308 X"].map(nameOf)).toEqual([
+      expect(["Marlowe de Pemberton", "王小明", "محمد علي", "Seán O’Brien-Smith", "J. R. Smith", "Zoe\u0308 X"].map(nameOf)).toEqual([
         ["Marlowe de Pemberton", "M••• P•••"], ["王小明", "王•••"], ["محمد علي", "م••• ع•••"], ["Seán O’Brien-Smith", "S••• O•••"], ["J. R. Smith", "••• S•••"], ["Zoë X", "Z••• •••"],
       ]);
-      for (const name of ["", " ", "4111 1111 1111 1111", "Marlowe 4111111111111111", "-", "a\0b", "Marlowe\u202e", "<b>", "x".repeat(101), "Marlowe & Co", "Marlowe 2", "''Marlowe", "'", "/Marlowe", "\u200dMarlowe", "Marlowe\u200d", "Marlowe \u200dP", "Mar\u200d\u200dlowe"]) expect(nameOf(name), JSON.stringify(name)).toBeNull();
+      for (const name of ["", " ", " Marlowe", "Marlowe ", "Marlowe  Pemberton", "Marlowe\tPemberton", "4111 1111 1111 1111", "Marlowe 4111111111111111", "-", "a\0b", "Marlowe\u202e", "<b>", "x".repeat(101), "Marlowe & Co", "Marlowe 2", "''Marlowe", "'", "/Marlowe", "\u200dMarlowe", "Marlowe\u200d", "Marlowe \u200dP", "Mar\u200d\u200dlowe"]) expect(nameOf(name), JSON.stringify(name)).toBeNull();
     });
   });
 });

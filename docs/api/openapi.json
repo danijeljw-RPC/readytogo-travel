@@ -970,7 +970,7 @@
             }
           },
           "400": {
-            "description": "`payout_recipient_invalid`: not somebody this channel can pay. `payout_points_invalid`: not a number of points that can be paid out. `payout_code_wrong`: try again. `idempotency_key_required`: send an `Idempotency-Key`.",
+            "description": "`payout_recipient_invalid`: not somebody this channel can pay, or not written as it is kept. `payout_points_invalid`: not a number of points that can be paid out. `payout_code_wrong`: try again. `idempotency_key_required`: send an `Idempotency-Key`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1067,7 +1067,7 @@
             }
           },
           "400": {
-            "description": "`payout_recipient_invalid`: not somebody this channel can pay. `payout_points_invalid`: not a number of points that can be paid out.",
+            "description": "`payout_recipient_invalid`: not somebody this channel can pay, or not written as it is kept. `payout_points_invalid`: not a number of points that can be paid out.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -9528,11 +9528,11 @@
         "properties": {
           "name": {
             "type": "string",
-            "description": "Letters only, up to 100."
+            "description": "Letters only, up to 100. Without spaces at either end, and with single spaces between words."
           },
           "account": {
             "type": "string",
-            "description": "PayPal: an email address. Wise: an email address, or a Wisetag that starts with `@`. Revolut: a Revtag that starts with `@`, or a mobile number that starts with `+`."
+            "description": "PayPal: an email address. Wise: an email address, or a Wisetag that starts with `@`. Revolut: a Revtag that starts with `@`, or a mobile number that starts with `+`. Send it exactly as it is kept, or it is refused: without spaces at either end, a tag in small letters, and a mobile number as `+` and digits only, without the zero that is dialled only at home."
           }
         },
         "additionalProperties": false
