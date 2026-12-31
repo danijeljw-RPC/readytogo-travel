@@ -91,6 +91,23 @@ class AmountRow extends StatelessWidget {
       );
 }
 
+/// What a booking comes to. With a coupon, also the price and what it takes off.
+class BookingAmounts extends StatelessWidget {
+  const BookingAmounts(this.booking, {super.key, required this.totalLabel});
+
+  final Booking booking;
+  final String totalLabel;
+
+  @override
+  Widget build(BuildContext context) => Column(spacing: 4, children: [
+        if (booking.discount case final discount?) ...[
+          AmountRow(context.texts.price, moneyText(context, booking.price)),
+          AmountRow(context.texts.discount, asWritten(context, '−${moneyText(context, discount)}')),
+        ],
+        AmountRow(totalLabel, moneyText(context, booking.total), isMain: true),
+      ]);
+}
+
 /// What happens to the money for a booking that did not go ahead. Null when there is nothing to say.
 Widget? _moneyBack(BuildContext context, Booking booking) {
   final texts = context.texts;
@@ -291,7 +308,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
 
   Future<void> _payNow() => send(() async {
         final session = context.session;
-        await session.openPage(await session.api.paymentPage(widget.booking.id));
+        await session.openPage((await session.api.paymentPage(widget.booking.id)).page);
       }, checksForm: false);
 
   Future<void> _cancel() async {
@@ -349,7 +366,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
-            AmountRow(texts.total, moneyText(context, booking.total), isMain: true),
+            BookingAmounts(booking, totalLabel: texts.total),
             if (booking.refund != null) ?_moneyBack(context, booking),
           ]),
         ),

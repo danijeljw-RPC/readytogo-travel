@@ -300,5 +300,22 @@
   "stayAndFlight": "Chỗ ở và chuyến bay",
   "stepOneOfTwo": "Bước 1/2: Chỗ ở",
   "stepTwoOfTwo": "Bước 2/2: Chuyến bay",
-  "restOfTrip": "Phần còn lại của chuyến đi"
+  "restOfTrip": "Phần còn lại của chuyến đi",
+  "couponCode": "Mã giảm giá",
+  "apply": "Áp dụng",
+  "price": "Giá",
+  "discount": "Giảm giá",
+  "coupons": "Phiếu giảm giá",
+  "couponAmount": "Giảm {amount}",
+  "couponPercentage": "Giảm {percent}, tối đa {amount}",
+  "couponMinimum": "Chi tiêu tối thiểu {amount}",
+  "couponLastDay": "Có hiệu lực đến {date}",
+  "couponLost": "Phiếu giảm giá không còn hiệu lực",
+  "errorCouponNotFound": "Không tìm thấy phiếu giảm giá này.",
+  "errorCouponExpired": "Phiếu giảm giá này đã hết hạn.",
+  "errorCouponUsedUp": "Phiếu giảm giá này đã hết lượt dùng.",
+  "errorCouponMinimum": "Giá chưa đạt mức chi tiêu tối thiểu của phiếu giảm giá này.",
+  "errorCouponBooking": "Phiếu giảm giá này không áp dụng cho đặt chỗ này.",
+  "errorCouponPrice": "Giá quá thấp để dùng phiếu giảm giá này.",
+  "errorCouponChange": "Không thể thay đổi phiếu giảm giá nữa."
 }

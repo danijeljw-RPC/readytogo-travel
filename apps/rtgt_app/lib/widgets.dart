@@ -47,7 +47,15 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'ticket_locked' => texts.errorRequestLocked,
       'search_supplier_unavailable' || 'search_capability_unavailable' || 'search_rejected_by_supplier' => texts.errorSearch,
       'checkout_offer_not_found' || 'checkout_offer_expired' || 'checkout_offer_unavailable' || 'booking_capability_unavailable' ||
-      'checkout_cannot_be_repriced' || 'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' => texts.errorOfferGone,
+      'checkout_cannot_be_repriced' || 'checkout_expired' => texts.errorOfferGone,
+      'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' when failure.booking?.state == BookingState.expired => texts.errorOfferGone,
+      'coupon_not_found' => texts.errorCouponNotFound,
+      'coupon_expired' => texts.errorCouponExpired,
+      'coupon_used_up' => texts.errorCouponUsedUp,
+      'coupon_minimum_not_met' => texts.errorCouponMinimum,
+      'coupon_not_for_this_booking' => texts.errorCouponBooking,
+      'coupon_exceeds_price' => texts.errorCouponPrice,
+      'coupon_change_not_allowed' => texts.errorCouponChange,
       'flight_search_already_used' => texts.errorSearchAgain,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
@@ -127,7 +135,7 @@ class _SunPainter extends CustomPainter {
 class LabelledField extends StatelessWidget {
   const LabelledField({
     super.key, required this.label, required this.controller, this.helper, this.validator, this.autofill, this.keyboard,
-    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false,
+    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false, this.isEnabled = true, this.textDirection,
   });
 
   final String label;
@@ -141,12 +149,14 @@ class LabelledField extends StatelessWidget {
   final bool autofocus;
   final int? maxLength;
   final bool capitalise;
+  final bool isEnabled;
+  final TextDirection? textDirection;
 
   @override
   Widget build(BuildContext context) => Labelled(
         label: label,
         child: TextFormField(
-          controller: controller, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
+          controller: controller, enabled: isEnabled, textDirection: textDirection, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
           autocorrect: false, enableSuggestions: false, textCapitalization: capitalise ? TextCapitalization.words : TextCapitalization.none,
           style: isCode ? context.font(24, weight: 750, spacing: 4) : null,
           decoration: InputDecoration(helperText: helper, counterText: ''),
@@ -542,11 +552,17 @@ String tripDates(BuildContext context, DateTime? start, DateTime? end) => switch
     };
 
 /// "AUD 1,234.50", with the customer's own separators. The code is spelled out because many currencies share a sign.
-String moneyText(BuildContext context, Money money) {
+///
+/// [isShort] leaves out cents that are zero, as in "AUD 20 off".
+String moneyText(BuildContext context, Money money, {bool isShort = false}) {
   final locale = Localizations.localeOf(context).toLanguageTag();
-  final digits = NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
+  final digits = isShort && money.amount == money.amount.roundToDouble() ? 0 : NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
   return '${money.currency} ${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: digits).format(money.amount)}';
 }
+
+/// "12.5%", as the customer's language writes it.
+String percentText(BuildContext context, double percentage) =>
+    (NumberFormat.percentPattern(Localizations.localeOf(context).toLanguageTag())..maximumFractionDigits = 2).format(percentage / 100);
 
 /// Scrolls what does not fit. Use this for every page and dialog, not a plain scroll view.
 ///

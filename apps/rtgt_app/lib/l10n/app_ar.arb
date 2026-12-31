@@ -300,5 +300,22 @@
   "stayAndFlight": "الإقامة والرحلة الجوية",
   "stepOneOfTwo": "الخطوة 1 من 2: الإقامة",
   "stepTwoOfTwo": "الخطوة 2 من 2: الرحلة الجوية",
-  "restOfTrip": "بقية رحلتك"
+  "restOfTrip": "بقية رحلتك",
+  "couponCode": "رمز القسيمة",
+  "apply": "تطبيق",
+  "price": "السعر",
+  "discount": "الخصم",
+  "coupons": "القسائم",
+  "couponAmount": "خصم {amount}",
+  "couponPercentage": "خصم {percent}، بحد أقصى {amount}",
+  "couponMinimum": "الحد الأدنى للإنفاق {amount}",
+  "couponLastDay": "صالحة حتى {date}",
+  "couponLost": "لم تعد القسيمة صالحة",
+  "errorCouponNotFound": "لا يمكننا العثور على هذه القسيمة.",
+  "errorCouponExpired": "انتهت صلاحية هذه القسيمة.",
+  "errorCouponUsedUp": "استُنفدت هذه القسيمة.",
+  "errorCouponMinimum": "السعر أقل من الحد الأدنى للإنفاق لهذه القسيمة.",
+  "errorCouponBooking": "لا تنطبق هذه القسيمة على هذا الحجز.",
+  "errorCouponPrice": "السعر منخفض جدًا لاستخدام هذه القسيمة.",
+  "errorCouponChange": "لم يعد من الممكن تغيير القسيمة."
 }

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api.dart';
+import '../booking.dart';
 import '../fields.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -41,7 +44,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
           ]),
         ),
       ),
-      const SizedBox(height: 16), const _ContactPanel(), const SizedBox(height: 16),
+      const SizedBox(height: 16), const _ContactPanel(), const _CouponsPanel(), const SizedBox(height: 16),
       Panel(
         color: session.hasTwoStep ? Brand.white : Brand.skyPale,
         child: SizedBox(
@@ -152,6 +155,83 @@ class _ContactPanelState extends State<_ContactPanel> with Sending {
   }
 }
 
+/// Takes no room unless the customer has coupons.
+class _CouponsPanel extends StatefulWidget {
+  const _CouponsPanel();
+
+  @override
+  State<_CouponsPanel> createState() => _CouponsPanelState();
+}
+
+class _CouponsPanelState extends State<_CouponsPanel> {
+  bool _isAsked = false;
+  List<Coupon> _coupons = const [];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_isAsked) unawaited(_find());
+    _isAsked = true;
+  }
+
+  /// The account stands without these, so a failure is not shown.
+  Future<void> _find() async {
+    try {
+      final found = await context.session.api.coupons();
+      if (mounted) setState(() => _coupons = found);
+    } on ApiFailure {
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _coupons.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: Panel(
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Heading(context.texts.coupons, style: context.type.titleLarge),
+                for (final (index, coupon) in _coupons.indexed) ...[
+                  if (index == 0) const SizedBox(height: 12) else const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
+                  _CouponView(coupon),
+                ],
+              ]),
+            ),
+          ),
+        );
+}
+
+class _CouponView extends StatelessWidget {
+  const _CouponView(this.coupon);
+
+  final Coupon coupon;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final Coupon(:code, :percentage, :most, :minimumSpend, :lastDay, :terms) = coupon;
+    final amount = moneyText(context, most, isShort: true);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(percentage == null ? texts.couponAmount(amount) : texts.couponPercentage(percentText(context, percentage), amount), style: context.type.titleMedium),
+      Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: [
+        SelectionArea(child: Text(code, textDirection: TextDirection.ltr, style: context.font(17, weight: 650))),
+        TextButton(onPressed: () => _copy(context, code), child: Text(texts.copy, semanticsLabel: '${texts.copy} $code')),
+      ]),
+      if (minimumSpend.amount > 0) Text(texts.couponMinimum(moneyText(context, minimumSpend, isShort: true))),
+      Text(texts.couponLastDay(dateText(context, lastDay))),
+      Text(ownDirection(context, terms), style: context.font(16, color: Brand.muted)),
+    ]);
+  }
+}
+
+Future<void> _copy(BuildContext context, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (context.mounted) context.say(context.texts.copied);
+}
+
 class _StopTwoStepDialog extends StatefulWidget {
   const _StopTwoStepDialog();
 
@@ -210,11 +290,6 @@ class _StartTwoStepDialogState extends State<_StartTwoStepDialog> with Sending {
     if (await send(() => context.session.finishTwoStep(_code.text.replaceAll(' ', ''))) && mounted) Navigator.pop(context);
   }
 
-  Future<void> _copy(String text) async {
-    await Clipboard.setData(ClipboardData(text: text));
-    if (mounted) context.say(context.texts.copied);
-  }
-
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
@@ -232,7 +307,7 @@ class _StartTwoStepDialogState extends State<_StartTwoStepDialog> with Sending {
                 Text(texts.setupKey, style: context.type.titleSmall),
                 Row(children: [
                   Expanded(child: SelectionArea(child: Text(setup.key, textDirection: TextDirection.ltr, style: context.font(16, weight: 650)))),
-                  TextButton(onPressed: () => _copy(setup.key), child: Text(texts.copy, semanticsLabel: '${texts.copy} ${texts.setupKey}')),
+                  TextButton(onPressed: () => _copy(context, setup.key), child: Text(texts.copy, semanticsLabel: '${texts.copy} ${texts.setupKey}')),
                 ]),
               ]),
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -242,7 +317,7 @@ class _StartTwoStepDialogState extends State<_StartTwoStepDialog> with Sending {
                   child: SizedBox(width: double.infinity, child: SelectionArea(child: Text(setup.backupCodes.join('\n'), textDirection: TextDirection.ltr, style: context.font(16, weight: 650)))),
                 ),
                 TextButton(
-                  onPressed: () => _copy(setup.backupCodes.join('\n')), child: Text(texts.copy, semanticsLabel: '${texts.copy} ${texts.backupCodes}')),
+                  onPressed: () => _copy(context, setup.backupCodes.join('\n')), child: Text(texts.copy, semanticsLabel: '${texts.copy} ${texts.backupCodes}')),
               ]),
               LabelledField(label: texts.authenticatorCode, controller: _code, isCode: true, keyboard: TextInputType.number,
                   autofill: const [AutofillHints.oneTimeCode], validator: notBlank, onSubmitted: _finish),

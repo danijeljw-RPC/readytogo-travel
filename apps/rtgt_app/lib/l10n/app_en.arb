@@ -572,5 +572,53 @@
   "stayAndFlight": "Stay and flight",
   "stepOneOfTwo": "Step 1 of 2: Stay",
   "stepTwoOfTwo": "Step 2 of 2: Flight",
-  "restOfTrip": "Rest of your trip"
+  "restOfTrip": "Rest of your trip",
+  "couponCode": "Coupon code",
+  "apply": "Apply",
+  "price": "Price",
+  "discount": "Discount",
+  "coupons": "Coupons",
+  "couponAmount": "{amount} off",
+  "@couponAmount": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "couponPercentage": "{percent} off, up to {amount}",
+  "@couponPercentage": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "couponMinimum": "Minimum spend {amount}",
+  "@couponMinimum": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "couponLastDay": "Valid until {date}",
+  "@couponLastDay": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "couponLost": "Coupon no longer valid",
+  "errorCouponNotFound": "We can't find that coupon.",
+  "errorCouponExpired": "This coupon has expired.",
+  "errorCouponUsedUp": "This coupon is used up.",
+  "errorCouponMinimum": "The price is below this coupon's minimum spend.",
+  "errorCouponBooking": "This coupon can't be used for this booking.",
+  "errorCouponPrice": "The price is too low for this coupon.",
+  "errorCouponChange": "The coupon can no longer be changed."
 }

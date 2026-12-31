@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -16,6 +17,7 @@ class FakeApi {
   bool isSignedIn;
   bool hasProfile;
   bool registrationOpen;
+  bool couponsEnabled = false;
   bool isOffline = false;
   bool isClosed = false;
   bool isVerified = true;
@@ -30,18 +32,34 @@ class FakeApi {
   final tickets = <Map<String, Object?>>[];
   List<Map<String, Object?>> stays = [stay(), stay(id: 'o2', name: 'Garden Inn', freeUntil: '2027-01-05T00:00:00Z')];
 
+  /// The code that every hotel booking takes, for AUD 20 off.
+  static const couponCode = 'RTGT-MJ6KER7NUK';
+  final coupons = <Map<String, Object?>>[];
+  static Map<String, Object?> coupon({String code = couponCode, String kind = 'fixed_amount', num value = 20, num? maximum, num minimum = 0, String terms = 'One stay booked with us.'}) => {
+        'code': code, 'kind': kind, 'value': value, 'maximumDiscount': maximum, 'currency': 'AUD', 'minimumSpend': minimum, 'endsOn': '2027-06-30', 'terms': terms,
+      };
+
+  /// The idempotency keys of the calls that had one.
+  final keys = <(String, String)>[];
+
+  /// Calls of this kind wait for these before they are answered.
+  final waits = <String, Completer<void>>{};
+
+  /// The next call of this kind takes effect, but its answer never arrives.
+  final lost = <String>{};
+
   /// The next call of this kind is refused with this answer.
   final refusals = <String, (int, Map<String, Object?>)>{};
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
   static Map<String, Object?> booking({
-    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, String? payment, Object? refund, bool isOld = false, Object? itinerary,
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, String? payment, Object? refund, bool isOld = false, Object? itinerary,
   }) => {
         'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
         'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary}],
         'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
         'currentRevision': {
-          'number': revision, 'currency': 'AUD', 'total': total, 'termsHash': 'hash$revision',
+          'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'total': total, 'termsHash': 'hash$revision',
           'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
             'flight': !isOld && product == 'Flight' ? details() : null,
             'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
@@ -137,12 +155,16 @@ class FakeApi {
     calls.add(call);
     asked.add(request.url);
     language = request.headers['accept-language'];
-    if (request.method == 'POST' && call.contains('v1/checkouts') && !request.headers.containsKey('idempotency-key')) throw StateError('No key: $call');
+    final key = request.headers['idempotency-key'];
+    if (request.method != 'GET' && call.contains('v1/checkouts') && key == null) throw StateError('No key: $call');
+    if (key != null) keys.add((call, key));
+    await waits[call]?.future;
     final upload = RegExp(r'^POST v1/support/tickets/h1/messages/(\w+)/attachments$').firstMatch(call);
     if (upload != null) return _upload(request, upload[1]!);
     final body = request.body.isEmpty ? const <String, dynamic>{} : jsonDecode(request.body) as Map<String, dynamic>;
     sent[call] = body;
     final (status, answer) = refusals.remove(call) ?? _answer(call, body);
+    if (lost.remove(call)) throw http.ClientException('lost');
     return http.Response.bytes(answer == null && status == 204 ? const [] : utf8.encode(jsonEncode(answer)), status);
   });
 
@@ -160,10 +182,11 @@ class FakeApi {
 
   (int, Object?) _answer(String call, Map<String, dynamic> body) {
     (int, Object?) refused(int status, String code) => (status, {'code': code});
+    (int, Object?) refusedWith(int status, String code) => (status, {'code': code, 'checkout': bookings.last});
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -202,6 +225,8 @@ class FakeApi {
       case 'PUT v1/me/contact':
         contact = body;
         return (200, contact);
+      case 'GET v1/me/coupons':
+        return (200, coupons);
       case 'GET v1/trips':
         return (200, trips);
       case 'POST v1/trips':
@@ -238,10 +263,19 @@ class FakeApi {
         bookings.add(booking(product: (body['offerIds'] as List).first == 'f1' ? 'Flight' : 'Hotel'));
         return (201, bookings.last);
       case ['POST v1', 'checkouts', _, 'acceptance']:
-        if (bookings.last['status'] != 'AwaitingAcceptance') return refused(409, 'checkout_not_awaiting_acceptance');
+        if (bookings.last['status'] != 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_awaiting_acceptance');
+        if (body['revisionNumber'] != (bookings.last['currentRevision']! as Map)['number']) return refusedWith(409, 'checkout_acceptance_mismatch');
         bookings.last['status'] = 'ReadyForPayment';
         return (200, bookings.last);
+      case ['PUT v1', 'checkouts', _, 'coupon']:
+        if (!const {'AwaitingAcceptance', 'ReadyForPayment'}.contains(bookings.last['status'])) return refusedWith(409, 'coupon_change_not_allowed');
+        final entered = (body['code'] as String?)?.trim().toUpperCase();
+        if (entered != null && entered != couponCode) return refusedWith(404, 'coupon_not_found');
+        final next = ((bookings.last['currentRevision']! as Map)['number'] as int) + 1;
+        bookings.last = entered == null ? booking(revision: next) : booking(total: 430.5, discount: 20, coupon: couponCode, revision: next);
+        return (200, bookings.last);
       case ['POST v1', 'checkouts', _, 'payment-session']:
+        if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
       case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:
         return hotel == null ? refused(404, 'hotel_details_not_found') : (200, hotel);

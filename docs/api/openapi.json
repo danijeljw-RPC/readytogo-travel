@@ -7167,7 +7167,8 @@
           "product",
           "shortcode",
           "apiVersion",
-          "registrationOpen"
+          "registrationOpen",
+          "couponsEnabled"
         ],
         "type": "object",
         "properties": {
@@ -7183,6 +7184,10 @@
           "registrationOpen": {
             "type": "boolean",
             "description": "Whether new customers can create an account at the address that was asked."
+          },
+          "couponsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can use coupons."
           }
         },
         "additionalProperties": false

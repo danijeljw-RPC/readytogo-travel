@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { testClient, useDatabase } from "./harness.ts";
 
@@ -7,7 +9,14 @@ describe("platform", () => {
   it("returns the product identity", async () => {
     const { status, body } = await testClient(database.db).send("GET", "/platform");
     expect(status).toBe(200);
-    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false });
+    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true });
+  });
+
+  it("says whether coupons are switched on", async () => {
+    expect((await testClient(database.db, { couponsEnabled: false }).send("GET", "/platform")).body.couponsEnabled).toBe(false);
+    const { components } = JSON.parse(readFileSync(join(import.meta.dirname, "../../docs/api/openapi.json"), "utf8"));
+    const { body } = await testClient(database.db).send("GET", "/platform");
+    expect(components.schemas.PlatformResponse.required.toSorted()).toEqual(Object.keys(body).sort());
   });
 
   it("echoes a caller's correlation id and replaces an invalid one", async () => {

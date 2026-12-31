@@ -39,6 +39,7 @@ class Api {
   /// For requests that must take effect only once, however often the network repeats them.
   Future<dynamic> postOnce(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{}, _newKey());
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
+  Future<dynamic> putOnce(String path, Object body) => _send('PUT', path, body, _newKey());
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
   /// Sends a file as it is. Big ones take a while on a phone.

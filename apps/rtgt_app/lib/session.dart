@@ -52,6 +52,7 @@ class Session extends ChangeNotifier {
   /// Kept in the account, to fill in the next booking.
   Contact contact = const Contact();
   bool registrationOpen = false;
+  bool couponsEnabled = false;
 
   /// Set when the person chose to leave, so whoever signs in next starts afresh.
   bool hasSignedOut = false;
@@ -65,6 +66,7 @@ class Session extends ChangeNotifier {
     try {
       final platform = await api.get('v1/platform') as Map<String, dynamic>;
       registrationOpen = platform['registrationOpen'] == true;
+      couponsEnabled = platform['couponsEnabled'] == true;
       await _load();
     } on ApiFailure {
       status = SessionStatus.unavailable;

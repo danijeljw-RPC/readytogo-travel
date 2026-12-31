@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'dart:convert';
@@ -5,7 +6,7 @@ import 'dart:io';
 
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, SystemChannels, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -243,6 +244,48 @@ void main() {
     expect(api.contact.values, everyElement(isNull));
     expect(tester.widget<TextField>(field('Given names')).controller!.text, isEmpty);
     expect(find.text('Clear'), findsNothing);
+  });
+
+  testWidgets('lists the coupons that the customer has', (tester) async {
+    final copies = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copies.add((call.arguments as Map)['text']);
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final api = FakeApi(isSignedIn: true)..coupons.addAll([
+      FakeApi.coupon(), FakeApi.coupon(code: 'RTGT-SECOND', kind: 'percentage', value: 12.5, maximum: 15.5, minimum: 1200, terms: 'Hotels only.'),
+    ]);
+    await open(tester, api, at: '/account');
+    for (final text in ['Coupons', FakeApi.couponCode, 'AUD 20 off', 'One stay booked with us.', 'RTGT-SECOND', '12.5% off, up to AUD 15.50', 'Minimum spend AUD 1,200', 'Hotels only.']) {
+      expect(find.text(text), findsOneWidget, reason: text);
+    }
+    expect(find.text('Valid until Wed 30 June 2027'), findsNWidgets(2));
+    expect(find.textContaining('Minimum spend'), findsOneWidget);
+    await press(tester, 'Copy');
+    expect(copies, ['RTGT-SECOND']);
+    expect(find.text('Copied'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    api.locale = 'ar';
+    await open(tester, api, at: '/account');
+    expect(find.text('خصم AUD 20'), findsOneWidget);
+    expect(find.text('\u2068Hotels only.\u2069'), findsOneWidget);
+    expect(tester.widget<Text>(find.text(FakeApi.couponCode)).textDirection, TextDirection.ltr);
+  });
+
+  testWidgets('keeps the account page as it is without coupons', (tester) async {
+    final api = FakeApi(isSignedIn: true);
+    await open(tester, api, at: '/account');
+    expect(api.calls, contains('GET v1/me/coupons'));
+    expect(find.text('Coupons'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    api.refusals['GET v1/me/coupons'] = (500, {'code': 'request_failed'});
+    await open(tester, api..coupons.add(FakeApi.coupon()), at: '/account');
+    expect(find.text('Coupons'), findsNothing);
+    expect(find.text('Two-step sign-in'), findsOneWidget);
+    expect(find.byType(EmptyScene), findsNothing);
+    expect(find.text('Something went wrong. Try again.'), findsNothing);
   });
 
   testWidgets('signs a closed account out', (tester) async {
@@ -837,8 +880,280 @@ void main() {
       expect(opened, hasLength(1));
     });
 
+    const accept = 'I accept this price and these conditions';
+    const coupon = 'PUT v1/checkouts/b1/coupon';
+    const payment = 'POST v1/checkouts/b1/payment-session';
+    bool isTicked(WidgetTester tester) => tester.widget<Checkbox>(find.byType(Checkbox)).value!;
+    bool isEnabled(WidgetTester tester, String label) =>
+        tester.widget<ButtonStyleButton>(find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton)).last).enabled;
+
+    /// As far as "Check and pay" for a hotel at AUD 450.50.
+    Future<FakeApi> toPay(WidgetTester tester, {Map<String, Object?>? platform, Size size = phone, String locale = 'en-AU'}) async {
+      final api = signedIn()..couponsEnabled = true..locale = locale;
+      if (platform != null) api.refusals['GET v1/platform'] = (200, platform);
+      await open(tester, api, at: '/trips/a/stays', size: size);
+      for (final index in [0, 1, 0]) {
+        await tester.ensureVisible(find.byType(SunButton).at(index));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(SunButton).at(index));
+        await tester.pumpAndSettle();
+      }
+      await tick(tester, 'Sam Taylor');
+      await tester.enterText(find.byType(TextField).last, '400000000');
+      await tester.ensureVisible(find.byType(SunButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SunButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookingDetails), findsOneWidget);
+      return api;
+    }
+
+    testWidgets('takes a coupon off the price, and puts it back', (tester) async {
+      final api = await toPay(tester);
+      expect(find.text('Price'), findsNothing);
+      expect(find.text('Discount'), findsNothing);
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': ' rtgt-mj6ker7nuk'});
+      await press(tester, 'Apply');
+      for (final text in ['Price', 'AUD 450.50', 'Discount', '−AUD 20.00', 'Total to pay now', 'AUD 430.50', FakeApi.couponCode]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Apply'), findsNothing);
+      expect(isTicked(tester), isFalse);
+      expect(isEnabled(tester, 'Continue to payment'), isFalse);
+
+      await tick(tester, accept);
+      await press(tester, 'Remove');
+      expect(api.sent[coupon], {'code': null});
+      expect(find.text('AUD 450.50'), findsOneWidget);
+      expect(find.text('Discount'), findsNothing);
+      expect(isTicked(tester), isFalse);
+      expect(tester.widget<TextField>(field('Coupon code')).controller!.text, isEmpty);
+
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final keys = [for (final (call, key) in api.keys) if (call == coupon) key];
+      expect(keys, hasLength(3));
+      expect(keys.toSet(), hasLength(3));
+
+      opened.clear();
+      await tick(tester, accept);
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/acceptance'], containsPair('acceptedTotal', 430.5));
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('says why a coupon was refused, and keeps what was typed', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': 'WINTER'});
+      for (final (code, message) in [
+        ('coupon_not_found', "We can't find that coupon."), ('coupon_expired', 'This coupon has expired.'), ('coupon_used_up', 'This coupon is used up.'),
+        ('coupon_minimum_not_met', "The price is below this coupon's minimum spend."), ('coupon_not_for_this_booking', "This coupon can't be used for this booking."),
+        ('coupon_exceeds_price', 'The price is too low for this coupon.'), ('coupon_change_not_allowed', 'The coupon can no longer be changed.'),
+      ]) {
+        api.refusals[coupon] = (code == 'coupon_not_found' ? 404 : 409, {'code': code, 'checkout': api.bookings.last});
+        await press(tester, 'Apply');
+        expect(find.text(message), findsOneWidget, reason: code);
+        expect(find.byType(ErrorNote).evaluate().where((note) => (note.widget as ErrorNote).message != null), hasLength(1));
+        expect(tester.widget<TextField>(field('Coupon code')).controller!.text, 'WINTER');
+      }
+      expect(isTicked(tester), isTrue, reason: 'the price is still the one that was accepted');
+      api.refusals[payment] = (502, {'code': 'supplier_unavailable', 'checkout': api.bookings.last});
+      await press(tester, 'Continue to payment');
+      expect(find.text('The coupon can no longer be changed.'), findsNothing);
+      expect(tester.getTopLeft(find.textContaining('did not answer')).dy, greaterThan(tester.getTopLeft(find.text(accept)).dy), reason: 'beside the button that failed');
+    });
+
+    testWidgets('does one thing at a time with a coupon and the payment', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      await press(tester, 'Apply');
+      await type(tester, {'Coupon code': '  '});
+      await press(tester, 'Apply');
+      expect(api.calls, isNot(contains(coupon)));
+
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      Future<void> whileRunning(String call, String label, List<String> buttons) async {
+        final wait = api.waits[call] = Completer<void>();
+        await tester.ensureVisible(find.text(label));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label));
+        await tester.tap(find.text(label));
+        await tester.pump();
+        for (final button in buttons) {
+          expect(isEnabled(tester, button), isFalse, reason: '$button during $call');
+        }
+        expect(api.calls.where((made) => made == call), hasLength(1));
+        wait.complete();
+        api.waits.remove(call);
+        await tester.pumpAndSettle();
+        api.calls.clear();
+      }
+
+      await whileRunning(coupon, 'Apply', ['Apply', 'Continue to payment', 'Back']);
+      await tick(tester, accept);
+      await whileRunning(payment, 'Continue to payment', ['Remove', 'Continue to payment', 'Back']);
+      api.bookings.last['status'] = 'ReadyForPayment';
+      await whileRunning(coupon, 'Remove', ['Remove', 'Continue to payment', 'Back']);
+    });
+
+    testWidgets('shows nothing about coupons while they are off', (tester) async {
+      for (final platform in [{'registrationOpen': true, 'couponsEnabled': false}, {'registrationOpen': true}, {'registrationOpen': true, 'couponsEnabled': 'yes'}]) {
+        await toPay(tester, platform: platform);
+        expect(find.text('Coupon code'), findsNothing, reason: '$platform');
+        expect(find.text('Apply'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+      await toPay(tester);
+      expect(find.text('Coupon code'), findsOneWidget);
+    });
+
+    testWidgets('says when a coupon stopped working during payment, and asks about the full price', (tester) async {
+      final api = await toPay(tester);
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      await press(tester, 'Apply');
+      await tick(tester, accept);
+      api.refusals[payment] = (409, {'code': 'price_acceptance_required', 'checkout': FakeApi.booking(revision: 3)});
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(api.refusals, isEmpty);
+      api.bookings.last = FakeApi.booking(revision: 3);
+      expect(find.textContaining('Coupon no longer valid'), findsOneWidget);
+      expect(find.text('AUD 450.50'), findsOneWidget);
+      expect(find.text('Discount'), findsNothing);
+      expect(isTicked(tester), isFalse);
+      expect(opened, isEmpty);
+      await tick(tester, accept);
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/acceptance'], containsPair('acceptedTotal', 450.5));
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('shows the total the API holds when the booking changed somewhere else', (tester) async {
+      final api = await toPay(tester);
+      Future<void> tryToPay() async {
+        await tick(tester, accept);
+        opened.clear();
+        await press(tester, 'Continue to payment');
+        expect(opened, isEmpty);
+        expect(isTicked(tester), isFalse);
+        expect(find.textContaining('no longer available'), findsNothing);
+      }
+
+      // A coupon put on in another window, before the price was accepted here.
+      api.bookings.last = FakeApi.booking(total: 430.5, discount: 20, coupon: FakeApi.couponCode, revision: 2);
+      await tryToPay();
+      expect(find.text('AUD 430.50'), findsOneWidget);
+      expect(find.textContaining('The price or conditions have changed'), findsOneWidget);
+      for (final (index, code) in ['checkout_not_ready_for_payment', 'checkout_not_awaiting_acceptance'].indexed) {
+        final latest = FakeApi.booking(total: 499 + index, revision: 3 + index);
+        api.refusals[payment] = (409, {'code': code, 'checkout': latest});
+        await tryToPay();
+        expect(api.refusals, isEmpty, reason: code);
+        api.bookings.last = latest;
+        expect(find.text('AUD ${499 + index}.00'), findsOneWidget);
+      }
+      // The same price, but not accepted as far as the API knows.
+      api.refusals[payment] = (409, {'code': 'checkout_not_ready_for_payment', 'checkout': api.bookings.last});
+      await tryToPay();
+      expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+    });
+
+    testWidgets('goes to the booking when its payment was opened somewhere else', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired');
+      await press(tester, 'Continue to payment');
+      expect(find.text('Waiting for payment'), findsOneWidget);
+      expect(find.text('Pay now'), findsOneWidget);
+    });
+
+    testWidgets('never opens a payment for another total than the one on screen', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      api.refusals[payment] = (502, {'code': 'supplier_unavailable', 'checkout': api.bookings.last});
+      await press(tester, 'Continue to payment');
+      expect(isTicked(tester), isTrue);
+      // Another window puts a coupon on and accepts that price.
+      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired', total: 430.5, discount: 20, coupon: FakeApi.couponCode, revision: 2);
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      expect(find.text('AUD 430.50'), findsOneWidget);
+      expect(find.text('Pay now'), findsOneWidget);
+    });
+
+    testWidgets('says that an offer is gone only when it is', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      for (final (code, status) in [('checkout_expired', 'AwaitingAcceptance'), ('checkout_not_awaiting_acceptance', 'Expired')]) {
+        api.refusals['POST v1/checkouts/b1/acceptance'] = (409, {'code': code, 'checkout': FakeApi.booking(status: status)});
+        await press(tester, 'Continue to payment');
+        expect(find.textContaining('This offer is no longer available'), findsOneWidget, reason: code);
+      }
+    });
+
+    testWidgets('finds out what became of a coupon when the answer is lost', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      api.lost.add(coupon);
+      await press(tester, 'Apply');
+      expect(find.text('AUD 430.50'), findsOneWidget);
+      expect(find.text('Remove'), findsOneWidget);
+      expect(find.textContaining('Check your connection'), findsNothing);
+      expect(isTicked(tester), isFalse);
+
+      // Nothing can be reached, so nobody knows whether the coupon is still on.
+      await tick(tester, accept);
+      api.isOffline = true;
+      await press(tester, 'Remove');
+      expect(find.textContaining('Check your connection'), findsOneWidget);
+      expect(isTicked(tester), isFalse);
+      expect(isEnabled(tester, 'Continue to payment'), isFalse);
+    });
+
+    testWidgets('fits a coupon on the smallest phone with large text, in both directions', (tester) async {
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final locale in ['de', 'ar']) {
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        final api = await toPay(tester, size: const Size(320, 640), locale: locale);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        await tester.pumpAndSettle();
+        api.refusals[coupon] = (409, {'code': 'coupon_minimum_not_met', 'checkout': api.bookings.last});
+        for (final _ in [1, 2]) {
+          await tester.enterText(find.byType(TextField), FakeApi.couponCode);
+          await tester.testTextInput.receiveAction(TextInputAction.done);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull, reason: locale);
+        }
+        final code = find.text(FakeApi.couponCode);
+        expect(Directionality.of(tester.element(code)), locale == 'ar' ? TextDirection.rtl : TextDirection.ltr);
+        expect(tester.widget<Text>(code).textDirection, TextDirection.ltr);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('shows what a coupon took off a booking', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed', total: 430.5, discount: 20, coupon: FakeApi.couponCode));
+      await open(tester, api, at: '/trips/a');
+      expect(find.text('AUD 430.50'), findsWidgets);
+      expect(find.text('AUD 450.50'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1');
+      for (final text in ['Price', 'AUD 450.50', 'Discount', '−AUD 20.00', 'Total', 'AUD 430.50']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api..bookings.last = FakeApi.booking(status: 'Completed'), at: '/bookings/b1');
+      expect(find.text('Price'), findsNothing);
+      expect(find.text('Discount'), findsNothing);
+    });
+
     testWidgets('finds a flight and sends what the airline needs', (tester) async {
-      final api = signedIn();
+      final api = signedIn()..couponsEnabled = true;
       await open(tester, api, at: '/trips/a/flights', size: desktop);
       await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
       await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
@@ -870,6 +1185,8 @@ void main() {
       await suggest(tester, field('Nationality'), 'ger', 'Germany');
       await type(tester, {'Mobile number': '400000000'});
       await press(tester, 'Continue');
+      expect(find.text('Total to pay now'), findsOneWidget);
+      expect(find.text('Coupon code'), findsNothing);
       await press(tester, 'Back');
       await press(tester, 'Continue');
       await tick(tester, 'I accept this price and these conditions');
@@ -1245,7 +1562,7 @@ void main() {
         for (final (path, isSignedIn) in [('/sign-in', false), ('/register', false), ('/reset-password', false), ('/trips', true), ('/trips/a', true),
           ('/travellers', true), ('/account', true), ('/trips/a/stays', true), ('/trips/a/flights', true), ('/bookings/b1', true), ('/bookings/b2', true), ('/help', true), ('/help/new', true),
           ('/help/h1', true)]) {
-          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.addAll([FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight')])..tickets.add(ticket), at: path, language: language, size: const Size(320, 640));
+          await open(tester, FakeApi(isSignedIn: isSignedIn, locale: language.code)..trips.add(trip)..bookings.addAll([FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight')])..tickets.add(ticket)..coupons.add(FakeApi.coupon(code: 'RTGT-${'W' * 35}', kind: 'percentage', value: 12.5, maximum: 1500, minimum: 1200)), at: path, language: language, size: const Size(320, 640));
           expect(tester.takeException(), isNull, reason: '$language $path');
           if (path == '/trips/a/flights') {
             for (final (index, city) in ['Sydney (SYD)', 'Hobart (HBA)'].indexed) {

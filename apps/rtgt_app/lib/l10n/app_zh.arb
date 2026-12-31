@@ -300,5 +300,22 @@
   "stayAndFlight": "住宿和航班",
   "stepOneOfTwo": "第 1 步，共 2 步：住宿",
   "stepTwoOfTwo": "第 2 步，共 2 步：航班",
-  "restOfTrip": "行程的其他预订"
+  "restOfTrip": "行程的其他预订",
+  "couponCode": "优惠码",
+  "apply": "使用",
+  "price": "价格",
+  "discount": "折扣",
+  "coupons": "优惠券",
+  "couponAmount": "立减 {amount}",
+  "couponPercentage": "减免 {percent}，最高 {amount}",
+  "couponMinimum": "最低消费 {amount}",
+  "couponLastDay": "有效期至 {date}",
+  "couponLost": "优惠券已失效",
+  "errorCouponNotFound": "找不到该优惠券。",
+  "errorCouponExpired": "该优惠券已过期。",
+  "errorCouponUsedUp": "该优惠券已用完。",
+  "errorCouponMinimum": "价格未达到该优惠券的最低消费。",
+  "errorCouponBooking": "该优惠券不适用于此预订。",
+  "errorCouponPrice": "价格过低，无法使用该优惠券。",
+  "errorCouponChange": "优惠券已无法更改。"
 }

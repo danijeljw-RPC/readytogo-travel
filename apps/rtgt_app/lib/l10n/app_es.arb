@@ -300,5 +300,22 @@
   "stayAndFlight": "Alojamiento y vuelo",
   "stepOneOfTwo": "Paso 1 de 2: Alojamiento",
   "stepTwoOfTwo": "Paso 2 de 2: Vuelo",
-  "restOfTrip": "Resto del viaje"
+  "restOfTrip": "Resto del viaje",
+  "couponCode": "Código de cupón",
+  "apply": "Aplicar",
+  "price": "Precio",
+  "discount": "Descuento",
+  "coupons": "Cupones",
+  "couponAmount": "{amount} de descuento",
+  "couponPercentage": "{percent} de descuento, hasta {amount}",
+  "couponMinimum": "Gasto mínimo: {amount}",
+  "couponLastDay": "Válido hasta el {date}",
+  "couponLost": "El cupón ya no es válido",
+  "errorCouponNotFound": "No encontramos ese cupón.",
+  "errorCouponExpired": "Este cupón ha caducado.",
+  "errorCouponUsedUp": "Este cupón está agotado.",
+  "errorCouponMinimum": "El precio no alcanza el gasto mínimo de este cupón.",
+  "errorCouponBooking": "Este cupón no es válido para esta reserva.",
+  "errorCouponPrice": "El precio es demasiado bajo para este cupón.",
+  "errorCouponChange": "El cupón ya no se puede cambiar."
 }
