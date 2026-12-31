@@ -9,15 +9,18 @@ import { lockMember } from "./members.ts";
 import { textProblem } from "./settings.ts";
 
 export interface Balance { available: number; pending: number; reserved: number }
-/** The rest of the kinds in the database are for payouts. */
-export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted";
+/** Points a payout holds are `Reserved`, and then `Released` or `Redeemed`. */
+export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed";
 export interface Entry {
   customerId: string;
   kind: EntryKind;
   /** What it adds to, or takes from, each part of the balance. */
   pending?: number;
   available?: number;
+  reserved?: number;
   awardId?: number;
+  /** For the kinds of a payout, and only those. */
+  payoutId?: string;
   componentBookingId?: string | null;
   reason?: string;
   actorSubject?: string;
@@ -44,16 +47,27 @@ export const balanceOf = async (db: Db, customerId: string): Promise<Balance> =>
   return balance;
 };
 
-/** Adds an entry in the caller's transaction and returns its ID, or null when it was there already. Whether the balance allows it is for the caller to say. */
+const payoutKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed"];
+
+/**
+ * Adds an entry in the caller's transaction and returns its ID, or null when it was there already. Whether the available balance allows it
+ * is for the caller to say. Held points never go below zero.
+ */
 export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => {
-  const { customerId, kind, pending = 0, available = 0, awardId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
-  if (!Number.isSafeInteger(pending) || !Number.isSafeInteger(available) || (pending === 0 && available === 0)) throw new RangeError("not a change in points");
+  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
+  const parts = [pending, available, reserved];
+  if (!parts.every(Number.isSafeInteger) || parts.every((part) => part === 0)) throw new RangeError("not a change in points");
+  if (payoutKinds.includes(kind) !== (payoutId !== null)) throw new Error(`a ${kind} entry ${payoutId ? "is not for" : "needs"} a payout`);
   if (!(await lockMember(tx, customerId))) throw new Error(`customer ${customerId} never joined the points programme`);
+  if (reserved < 0 && (await balanceOf(tx, customerId)).reserved + reserved < 0) {
+    if (await tx.one("select 1 from rewards.entries where dedupe_key = $1", [dedupeKey])) return null;
+    throw new RangeError("more points than are held");
+  }
   // The lock makes entries of one customer take turns, so no two get the same number.
   return (await tx.one<{ id: number }>(
-    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, component_booking_id, reason, actor_subject, dedupe_key, created_at)
-     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, 0, $5, $6, $7, $8, $9, $10) on conflict (dedupe_key) do nothing returning id`,
-    [customerId, kind, pending, available, awardId, componentBookingId, reason, actorSubject, dedupeKey, createdAt]))?.id ?? null;
+    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, component_booking_id, reason, actor_subject, dedupe_key, created_at)
+     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (dedupe_key) do nothing returning id`,
+    [customerId, kind, pending, available, reserved, awardId, payoutId, componentBookingId, reason, actorSubject, dedupeKey, createdAt]))?.id ?? null;
 };
 
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */

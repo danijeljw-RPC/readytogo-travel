@@ -12,6 +12,8 @@ export interface Words {
   date: (isoDate: string) => string;
   dateTime: (iso: string) => string;
   money: (currency: string, amount: number) => string;
+  /** A whole number. */
+  number: (value: number) => string;
 }
 
 export const keyOf = (parts: readonly string[]): string => parts.reduce((key, part, index) => `${key}{${index - 1}}${part}`);
@@ -20,7 +22,7 @@ const fill = (text: string, values: readonly (string | number)[]) => text.replac
 export function wordsIn(locale: string): Words {
   const column = languages.indexOf(locale);
   if (column < 0) {
-    return { locale: "en-AU", direction: "ltr", t: (parts, ...values) => fill(keyOf(parts), values), date: formatDate, dateTime: formatDateTime, money: displayMoney };
+    return { locale: "en-AU", direction: "ltr", t: (parts, ...values) => fill(keyOf(parts), values), date: formatDate, dateTime: formatDateTime, money: displayMoney, number: (value) => value.toLocaleString("en-AU") };
   }
   const days = new Intl.DateTimeFormat(`${locale}-u-nu-latn`, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const amounts = new Intl.NumberFormat(`${locale}-u-nu-latn`, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -32,7 +34,7 @@ export function wordsIn(locale: string): Words {
     locale, direction: isRtl ? "rtl" : "ltr", date: (isoDate) => apart(plainDate(isoDate)),
     t: (parts, ...values) => fill(translations[keyOf(parts)]?.[column] ?? keyOf(parts), values),
     dateTime: (iso) => apart(`${plainDate(iso)} ${iso.slice(11, 16)}`),
-    money: (currency, amount) => `${currency} ${amounts.format(amount)}`,
+    money: (currency, amount) => `${currency} ${amounts.format(amount)}`, number: (value) => value.toLocaleString(`${locale}-u-nu-latn`),
   };
 }
 export const english = wordsIn("en-AU");

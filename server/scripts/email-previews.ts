@@ -8,7 +8,7 @@ import {
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutRequestedEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import { languages } from "../src/lib/translations.ts";
 import { wordsIn } from "../src/lib/words.ts";
@@ -48,6 +48,7 @@ const support = (template: SupportTemplate, change: object = {}): Email => suppo
   dedupeKey: "k", recipientEmail: to, template,
   payload: { contactName: "Marlowe", ticketId: "t", category: "General", isGuest: false, isFromSupport: false, ...change },
 } as Parameters<typeof supportEmail>[0], "https://api.readytogo.travel");
+const payout = { channel: "PayPal" as const, points: 1234, fee: 1, amount: 11.34, recipient: { name: "M••• P•••", account: "m•••@example.com" } };
 const guest = { isGuest: true, guestToken: "example" };
 
 interface Sample { id: string; group: string; name: string; email: Email }
@@ -93,6 +94,10 @@ export const samples: Sample[] = [
     "Reset password": passwordCodeEmail(to, "48213907"),
     "Password changed": passwordChangedEmail(to),
     "Account closed": accountClosedEmail(to),
+  }),
+  ...group("Payouts", {
+    "Confirm a payout": payoutCodeEmail(to, "48213907", payout),
+    "Payout requested": payoutRequestedEmail(to, payout),
   }),
   ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to),
     "New for support": staffAlertEmail({

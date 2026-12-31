@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { type AppEnv, type Ctx, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
+import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
 import { isUuid } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import { wordsIn } from "../lib/words.ts";
@@ -30,12 +30,6 @@ const problem = ({ status, value, errorCode, retryAfterSeconds }: CheckoutResult
 const respond = (c: Ctx, result: CheckoutResult): Response => {
   if (result.errorCode !== null || !result.value) throw problem(result);
   return c.json(result.value, result.status as 200, result.status === 201 ? { location: `/api/v1/checkouts/${result.value.id}` } : {});
-};
-
-const idempotencyKey = (c: Ctx): string => {
-  const key = c.req.header("idempotency-key") ?? "";
-  if (!key.trim() || key.length > 255) throw new Problem(400, "idempotency_key_required", "Idempotency key required");
-  return key;
 };
 
 async function owned(c: Ctx): Promise<Checkout> {

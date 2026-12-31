@@ -11,9 +11,10 @@ import type { Severity, Trip } from "./versions.ts";
 // Everything we tell customers about their bookings and account waits here. Each message is saved
 // together with the change it reports, so it can be neither lost nor sent twice.
 
+export type PayoutTemplate = "payout-requested-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "account-closed-v1";
+  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "account-closed-v1" | PayoutTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -86,6 +87,11 @@ export const enqueueCancellationDeclined = (db: Db, now: Date, checkout: Checkou
 
 export const enqueueAccountClosed = (db: Db, now: Date, customerId: string, locale: string): Promise<number> =>
   enqueue(db, now, { customerId, template: "account-closed-v1", locale, timeZone: "Australia/Sydney" });
+
+/** Names the payout alone. What the email says is read when it is sent. */
+export const enqueuePayoutMessage = (db: Db, now: Date, customerId: string, locale: string, payoutId: string, template: PayoutTemplate): Promise<number> =>
+  enqueue(db, now, { customerId, occasion: payoutId, template, locale, timeZone: "Australia/Sydney", payload: { payoutId } satisfies PayoutPayload });
+export interface PayoutPayload { payoutId: string }
 
 export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, componentId: string): Promise<number> => {
   const { paidAmount: amount, currency } = refundOf(checkout, componentId)!;
@@ -161,6 +167,9 @@ const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
   "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload }: Item): Promise<boolean> {
+  if (template === "payout-requested-v1") {
+    return await db.one("select 1 from rewards.payouts where id = $1 and ended_at is null", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
+  }
   const statuses = requiredStatus[template];
   if (!statuses) return true;
   const found = await db.one<{ status: ComponentStatus; payment: string | null }>(

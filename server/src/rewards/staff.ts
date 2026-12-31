@@ -65,7 +65,7 @@ export const membershipHistory = async (db: Db, customerId: string, limit: numbe
 
 export interface StaffEntry {
   number: number;
-  kind: EntryKind | "Reserved" | "Released" | "Redeemed";
+  kind: EntryKind;
   pending: number;
   available: number;
   reserved: number;

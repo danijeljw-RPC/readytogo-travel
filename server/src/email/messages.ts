@@ -1,8 +1,9 @@
 import { words as plain } from "../admin/layout.ts";
+import type { PayoutReview, SendPayoutCode } from "../rewards/payouts.ts";
 import type { SendStaffAlert, StaffAlert } from "../support/alerts.ts";
 import { english, type Words, wordsIn } from "../lib/words.ts";
 import type { SendSupportMessage, SupportMessage, SupportTemplate } from "../support/notifications.ts";
-import { contact, type Email } from "./layout.ts";
+import { contact, type Email, type Fact } from "./layout.ts";
 import type { SendAnEmail } from "./send.ts";
 
 export const codeMinutes = 10;
@@ -39,6 +40,24 @@ export const backupCodeUsedEmail = (to: string, words = english): Email => write
   to, subject: t`A backup code was used`,
   paragraphs: [t`Someone signed in to your account with your password and one of your backup codes. That code no longer works.`,
     t`If this was not you, reset your password now and reply to this email.`],
+}));
+
+/** Where a payout goes, masked. The marks keep hidden parts in place when the text around them runs from right to left. */
+const recipientFact = ({ t, direction }: Words, { channel, recipient }: PayoutReview): Fact => ({
+  label: t`Recipient`, value: [channel, recipient.name, recipient.account].map((line) => (direction === "rtl" ? `\u2068${line}\u2069` : line)),
+});
+export const payoutCodeEmail = (to: string, code: string, review: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`Confirm your payout`, paragraphs: [t`Enter this code to have your points paid out as shown here.`],
+  facts: [{ label: t`Amount`, value: words.money("AUD", review.amount) }, recipientFact(words, review)], code,
+  closing: [t`It works for ${codeMinutes} minutes.`, t`If this was not you, reset your password now and reply to this email.`],
+}));
+export const payoutRequestedEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`We have your payout request`, paragraphs: [t`We will check it and email you again when it is decided.`],
+  facts: [
+    { label: t`Points`, value: words.number(payout.points) }, { label: t`Fee`, value: words.money("AUD", payout.fee) },
+    { label: t`Amount`, value: words.money("AUD", payout.amount) }, recipientFact(words, payout),
+  ],
+  closing: [t`If this was not you, reset your password now and reply to this email.`],
 }));
 
 export function supportEmail({ recipientEmail, template, payload, locale }: SupportMessage, siteUrl: string): Email {
@@ -78,6 +97,7 @@ function guestSupportEmail(to: string, template: SupportTemplate, isFromSupport:
         closing: ["Keep this email. Anyone with the link can read and answer your request, and it works for 30 days."] };
   }
 }
+export const payoutCodeSender = (send: SendAnEmail): SendPayoutCode => (to, code, review, locale) => send(payoutCodeEmail(to, code, review, wordsIn(locale)));
 const total = (items: { count: number }[]) => items.reduce((sum, { count }) => sum + count, 0);
 const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
 const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);

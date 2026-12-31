@@ -9,12 +9,14 @@ describe("platform", () => {
   it("returns the product identity", async () => {
     const { status, body } = await testClient(database.db).send("GET", "/platform");
     expect(status).toBe(200);
-    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true, rewardsEnabled: true });
+    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true, rewardsEnabled: true, payoutsEnabled: true });
   });
 
-  it("says whether coupons and points are switched on", async () => {
+  it("says whether coupons, points and payouts are switched on", async () => {
     expect((await testClient(database.db, { rewardsEnabled: false }).send("GET", "/platform")).body.rewardsEnabled).toBe(false);
     expect((await testClient(database.db, { couponsEnabled: false }).send("GET", "/platform")).body.couponsEnabled).toBe(false);
+    // Payouts need the points programme.
+    for (const off of [{ payoutsEnabled: false }, { rewardsEnabled: false }]) expect((await testClient(database.db, off).send("GET", "/platform")).body.payoutsEnabled).toBe(false);
     const { components } = JSON.parse(readFileSync(join(import.meta.dirname, "../../docs/api/openapi.json"), "utf8"));
     const { body } = await testClient(database.db).send("GET", "/platform");
     expect(components.schemas.PlatformResponse.required.toSorted()).toEqual(Object.keys(body).sort());

@@ -865,6 +865,363 @@
         ]
       }
     },
+    "/api/v1/me/rewards/payouts": {
+      "get": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Lists the customer's payouts, newest first, and the channels they can ask for one through.",
+        "operationId": "ListPayouts",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Asks for points as cash.",
+        "description": "Send the details that the code was sent for. The points are held until the payout ends. The same `Idempotency-Key` and details give the same payout as it is now.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestPayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "operationId": "RequestPayout",
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`payout_recipient_invalid`: not somebody this channel can pay. `payout_points_invalid`: not a number of points that can be paid out. `payout_code_wrong`: try again. `idempotency_key_required`: send an `Idempotency-Key`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Send JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off. `payouts_off`: payouts are switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`payout_other_customer`: somebody else is signed in. `payout_channel_closed`: this channel is not open. `rewards_terms_changed`: read the current terms and accept those. `payout_open`: the customer's last payout has not ended. `payout_points_too_few`: fewer than the channel's `minimumPoints`. `payout_points_too_many`: more than are available. `payout_amount_too_small`: nothing is left after the fee. `profile_required`: create a profile first. `payout_changed`: the points are worth something else now, or the fee has changed; ask for a new code to see the new amount. `payout_code_expired`: ask for a new code. `idempotency_conflict`: this `Idempotency-Key` was used for other details.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/rewards/payouts/code": {
+      "post": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Shows what a payout comes to, and emails the customer the code that confirms it.",
+        "description": "The code works once, for 10 minutes, and only for these details. It stops working after 5 wrong tries, or when another is sent.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "operationId": "SendPayoutCode",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutReviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`payout_recipient_invalid`: not somebody this channel can pay. `payout_points_invalid`: not a number of points that can be paid out.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Send JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off. `payouts_off`: payouts are switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`payout_other_customer`: somebody else is signed in. `payout_channel_closed`: this channel is not open. `rewards_terms_changed`: read the current terms and accept those. `payout_open`: the customer's last payout has not ended. `payout_points_too_few`: fewer than the channel's `minimumPoints`. `payout_points_too_many`: more than are available. `payout_amount_too_small`: nothing is left after the fee. `profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`payout_code_not_sent`: the email could not be sent. Try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/rewards/payouts/{payoutId}/cancel": {
+      "post": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Cancels a payout that nobody has approved yet, and gives its points back.",
+        "description": "Changes nothing when it is cancelled already.",
+        "parameters": [
+          {
+            "name": "payoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "operationId": "CancelPayout",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`payout_not_found`: the customer has no such payout. `rewards_off`: the points programme is switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`payout_not_cancellable`: it was approved, or has ended another way. `profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/close": {
       "post": {
         "tags": [
@@ -877,6 +1234,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`payout_being_paid`: a payout is being paid. Try again once it has ended.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7478,7 +7845,8 @@
           "apiVersion",
           "registrationOpen",
           "couponsEnabled",
-          "rewardsEnabled"
+          "rewardsEnabled",
+          "payoutsEnabled"
         ],
         "type": "object",
         "properties": {
@@ -7502,6 +7870,10 @@
           "rewardsEnabled": {
             "type": "boolean",
             "description": "Whether customers can see and join the points programme."
+          },
+          "payoutsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can ask for their points as cash."
           }
         },
         "additionalProperties": false
@@ -9099,14 +9471,18 @@
               "Pending",
               "Available",
               "Reversed",
-              "Adjusted"
+              "Adjusted",
+              "Reserved",
+              "Released",
+              "Redeemed"
             ],
-            "type": "string"
+            "type": "string",
+            "description": "`Reserved`: held for a payout. `Released`: given back because the payout was not paid. `Redeemed`: paid out."
           },
           "points": {
             "type": "integer",
             "format": "int64",
-            "description": "What the entry added, or took away when below 0."
+            "description": "What the entry added, or took away when below 0. For the points of a payout, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."
           },
           "createdAt": {
             "type": "string",
@@ -9139,6 +9515,288 @@
           "title": {
             "type": "string",
             "description": "The hotel, or the airline and route."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayoutRecipient": {
+        "required": [
+          "name",
+          "account"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Letters only, up to 100."
+          },
+          "account": {
+            "type": "string",
+            "description": "PayPal: an email address. Wise: an email address, or a Wisetag that starts with `@`. Revolut: a Revtag that starts with `@`, or a mobile number that starts with `+`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MaskedRecipient": {
+        "required": [
+          "name",
+          "account"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "With most characters hidden."
+      },
+      "PayoutChannel": {
+        "required": [
+          "channel",
+          "minimumPoints",
+          "fee"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PayPal",
+              "Wise",
+              "Revolut"
+            ]
+          },
+          "minimumPoints": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fee": {
+            "type": "number",
+            "format": "double",
+            "description": "In AUD."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayoutCodeRequest": {
+        "required": [
+          "customerId",
+          "channel",
+          "points",
+          "termsVersion",
+          "recipient"
+        ],
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `id` of the customer the app is showing."
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PayPal",
+              "Wise",
+              "Revolut"
+            ]
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "termsVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the terms the customer accepts."
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/PayoutRecipient"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestPayoutRequest": {
+        "required": [
+          "customerId",
+          "channel",
+          "points",
+          "termsVersion",
+          "recipient",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The `id` of the customer the app is showing."
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PayPal",
+              "Wise",
+              "Revolut"
+            ]
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "termsVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the terms the customer accepts."
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/PayoutRecipient"
+          },
+          "code": {
+            "type": "string",
+            "description": "From the email."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayoutReviewResponse": {
+        "required": [
+          "channel",
+          "points",
+          "fee",
+          "amount",
+          "recipient",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PayPal",
+              "Wise",
+              "Revolut"
+            ]
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fee": {
+            "type": "number",
+            "format": "double",
+            "description": "In AUD."
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "What the customer gets in AUD: the worth of the points in whole cents, rounded down, less the fee."
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/MaskedRecipient"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the code stops working."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayoutResponse": {
+        "required": [
+          "id",
+          "status",
+          "channel",
+          "points",
+          "fee",
+          "amount",
+          "recipient",
+          "requestedAt",
+          "endedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Requested",
+              "Approved",
+              "Paying",
+              "Paid",
+              "Cancelled",
+              "Rejected",
+              "Failed"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "PayPal",
+              "Wise",
+              "Revolut"
+            ]
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "fee": {
+            "type": "number",
+            "format": "double",
+            "description": "In AUD."
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "What the customer gets in AUD: the worth of the points in whole cents, rounded down, less the fee."
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/MaskedRecipient"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "Null until it is paid, cancelled, rejected or has failed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayoutsResponse": {
+        "required": [
+          "channels",
+          "payouts"
+        ],
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutChannel"
+            },
+            "description": "Empty when no payout can be asked for."
+          },
+          "payouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutResponse"
+            },
+            "description": "The newest 100."
           }
         },
         "additionalProperties": false

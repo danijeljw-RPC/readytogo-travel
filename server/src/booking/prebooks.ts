@@ -1,7 +1,7 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import type { DataKeys } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
+import { seal, unseal } from "../lib/protect.ts";
 import type { Product } from "./checkout.ts";
 import type { Party } from "./party.ts";
 
@@ -85,29 +85,11 @@ export const forgetOrder = (db: Db, id: string) => db.run("update booking.suppli
 export const markBooked = (db: Db, id: string, bookingReference: string) => db.run(
   "update booking.supplier_prebooks set status = 'Booked', booking_reference = $2, protected_details = null where id = $1", [id, bookingReference]);
 
-const keyFrom = (secret: string) => createHash("sha256").update(`prebook-details:${secret}`).digest();
+const purpose = "prebook-details";
 
-/** AES-256-GCM, tied to one payment so the text cannot be moved to another record. */
-export function protect(secret: string, paymentReference: string, details: PrebookDetails): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", keyFrom(secret), iv).setAAD(Buffer.from(paymentReference));
-  const body = Buffer.concat([cipher.update(JSON.stringify(details), "utf8"), cipher.final()]);
-  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64");
-}
+/** Encrypts the details for one payment. */
+export const protect = (secret: string, paymentReference: string, details: PrebookDetails): string => seal(secret, purpose, paymentReference, details);
 
-/** Opens the details with the current key, or with the one before it for a payment that began before a change. */
-export function readDetails([current, previous]: DataKeys, prebook: Prebook): PrebookDetails | null {
-  if (!prebook.protectedDetails) return null;
-  const data = Buffer.from(prebook.protectedDetails, "base64");
-  const open = (secret: string) => {
-    const decipher = createDecipheriv("aes-256-gcm", keyFrom(secret), data.subarray(0, 12))
-      .setAAD(Buffer.from(prebook.paymentReference)).setAuthTag(data.subarray(12, 28));
-    return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8")) as PrebookDetails;
-  };
-  if (!previous) return open(current);
-  try {
-    return open(current);
-  } catch {
-    return open(previous);
-  }
-}
+/** Opens the details, also for a payment that began before the key was changed. */
+export const readDetails = (keys: DataKeys, { protectedDetails, paymentReference }: Prebook): PrebookDetails | null =>
+  protectedDetails ? unseal<PrebookDetails>(keys, purpose, paymentReference, protectedDetails) : null;

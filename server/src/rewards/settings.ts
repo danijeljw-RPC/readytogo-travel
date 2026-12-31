@@ -70,7 +70,7 @@ export const termsProblem = ({ body, reason }: TermsInput): string | null => rea
 export const runningProblem = async (db: Db, { isRunning, reason }: RunningInput, now: Date): Promise<string | null> =>
   reasonProblem(reason) ?? (isRunning && (await missingAt(db, now)).length > 0 ? "rewards_not_ready" : null);
 
-export type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules";
+export type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules" | "payout_channels";
 /** When a change made now takes effect: always after the newest row, because this Worker's clock may be behind the one that added it. */
 export const nextTime = async (db: Db, table: SettingsTable, now: Date): Promise<Date> => {
   const { newest } = (await db.one<{ newest: Date | null }>(`select max(created_at) as newest from rewards.${table}`))!;
@@ -81,7 +81,7 @@ const isSame = (left: unknown, right: unknown): boolean =>
   left instanceof Date && right instanceof Date ? left.getTime() === right.getTime() : left === right;
 
 /** Adds one row per request ID, once `problem` finds nothing wrong. `values` are the row's own columns. */
-const publish = async (
+export const publish = async (
   { db, now }: RewardServices, table: SettingsTable, staffSubject: string, reason: string, requestId: string,
   problem: (tx: Db, at: Date) => string | null | Promise<string | null>, values: (at: Date) => Record<string, unknown>,
 ): Promise<PublishResult> => {

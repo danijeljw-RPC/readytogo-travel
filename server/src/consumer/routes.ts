@@ -6,6 +6,7 @@ import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import { leave } from "../rewards/members.ts";
+import { cancelForClosing } from "../rewards/payouts.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
 import { checkContact, checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
@@ -124,6 +125,8 @@ export const consumerRoutes = new Hono<AppEnv>()
            contact_given_name = null, contact_family_name = null, contact_phone_country_code = null, contact_phone_number = null
           where subject = $1 and status <> 'Closed' returning id, preferred_locale as locale`, [subject, at]);
       if (closed) {
+        // Thrown, so that nothing of the closing stays.
+        if (!(await cancelForClosing(tx, now(), closed.id))) throw new Problem(409, "payout_being_paid", "A payout is being paid");
         await leave({ db: tx, now }, closed.id);
         await enqueueAccountClosed(tx, at, closed.id, closed.locale);
       } else if (!(await tx.one("select id from consumer.customers where subject = $1", [subject]))) {

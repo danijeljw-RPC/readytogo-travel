@@ -12,3 +12,6 @@ export const pointsFor = (paid: number, percentage: number, pointsPerAud: number
 
 /** What points are worth in AUD, in whole cents, rounded down. */
 export const audFor = (points: number, pointsPerAud: number): number => fromCents(Number(BigInt(points) * 100n / BigInt(pointsPerAud)));
+
+/** What is paid out for points, in AUD: their worth in whole cents, less the fee. May be nothing or less. */
+export const payoutFor = (points: number, pointsPerAud: number, fee: number): number => fromCents(Number(BigInt(points) * 100n / BigInt(pointsPerAud)) - toCents(fee));

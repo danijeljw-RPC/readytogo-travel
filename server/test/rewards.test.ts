@@ -1,6 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join as joinPath } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry } from "../src/rewards/ledger.ts";
 import { join, joinedAtOf, leave, wasMemberAt } from "../src/rewards/members.ts";
@@ -14,6 +12,7 @@ import { LITEAPI } from "../src/suppliers/liteapi.ts";
 import { MemoryFiles } from "./files.ts";
 import { testClient, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
+import { described, expectSchema, sorted } from "./openapi.ts";
 
 describe("points for a booking", () => {
   it.each([
@@ -638,7 +637,7 @@ describe("points programme members", () => {
       const id = randomUUID();
       const result = await change(customer.toUpperCase(), { reason: " Goodwill " }, id.toUpperCase());
       expect(await entries(customer)).toEqual([{
-        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, component_booking_id: null,
+        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, payout_id: null, component_booking_id: null,
         number: 1, reason: "Goodwill", actor_subject: "staff-1", dedupe_key: `adjustment:${id}`, created_at: after(1000),
       }]);
       expect(result.ok).toBe(true);
@@ -972,30 +971,6 @@ describe("points programme members", () => {
     });
 
     describe("as docs/api/openapi.json describes it", () => {
-      interface Schema { $ref?: string; oneOf?: Schema[]; type?: string | string[]; required?: string[]; properties?: Record<string, Schema>; items?: Schema; enum?: unknown[]; format?: string }
-      type Described = Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }>; requestBody?: { content: Record<string, { schema: Schema }> } }>>;
-      const { paths, components } = JSON.parse(readFileSync(joinPath(import.meta.dirname, "../../docs/api/openapi.json"), "utf8")) as { paths: Described; components: { schemas: Record<string, Schema> } };
-      const described = (method: string, path: string) => paths[`/api/v1${path}`]![method.toLowerCase()]!;
-      const typeOf = (value: unknown) => value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
-      const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
-
-      /** Every type a schema allows must be among the samples, and no other: so null is seen wherever it is allowed. */
-      const expectSchema = (schema: Schema, samples: unknown[], at: string): void => {
-        const variants = (schema.oneOf ?? [schema]).map((variant) => variant.$ref ? components.schemas[variant.$ref.split("/").at(-1)!]! : variant);
-        const types = variants.flatMap(({ type }) => type ?? []);
-        expect(sorted(samples.map(typeOf).map((type) => (type === "integer" && types.includes("number") ? "number" : type))), at).toEqual(sorted(types));
-        for (const { properties, required, items, enum: allowed, format } of variants) {
-          const present = samples.filter((sample) => sample !== null);
-          if (properties) {
-            for (const sample of present) expect([sorted(Object.keys(sample as object)), sorted(required!)], at).toEqual([sorted(Object.keys(properties)), sorted(Object.keys(properties))]);
-            for (const [name, property] of Object.entries(properties)) expectSchema(property, present.map((sample) => (sample as Record<string, unknown>)[name]), `${at}.${name}`);
-          }
-          if (items) expectSchema(items, present.flat(), `${at}[]`);
-          if (allowed) expect(allowed, at).toEqual(expect.arrayContaining(present));
-          if (format === "date-time") for (const sample of present) expect(new Date(sample as string).toISOString(), at).toBe(sample);
-        }
-      };
-
       it("answers with the types it names", async () => {
         const journey = startJourney(database.db);
         const { componentId } = await journey.acceptOffer(true);

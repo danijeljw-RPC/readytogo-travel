@@ -38,10 +38,12 @@ export const testServices = (db: Db): Services => ({
   registrationOpen: false,
   couponsEnabled: true,
   rewardsEnabled: true,
+  payoutsEnabled: true,
   payments: testPayments,
   support: { linkKeys: ["test-only-link-key"], send: null },
   files: new MemoryFiles(),
   sendCustomerMessage: null,
+  sendPayoutCode: null,
   sendAlert: null,
   webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null },
 });
