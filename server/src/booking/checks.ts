@@ -2,6 +2,7 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
 import { parseBinding } from "../search/offers.ts";
+import { endOfTrip } from "../rewards/earn.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
@@ -143,9 +144,18 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout!, componentId, tripOf(state));
     if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
-    await finish(tx, "Succeeded", null, nextCheck(component, work.created_at, now));
+    const isNeverConfirmed = component.status === "BookingPending" && component.product === "Hotel" && hasLongEnded(state.hotel?.checkOut ?? endOfTrip(checkout!, componentId), now);
+    await finish(tx, "Succeeded", null, isNeverConfirmed ? null : nextCheck(component, work.created_at, now));
+    // Staff are told once, however often a customer or the supplier has it checked again.
+    if (isNeverConfirmed && !(await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and reason = $2", [componentId, neverConfirmed]))) {
+      await openCase(tx, now, { scope: "reconciliation", key: [componentId], componentId, category: "Reconciliation", reason: neverConfirmed });
+    }
   });
 }
+
+const neverConfirmed = "booking_never_confirmed";
+/** A supplier that still has not confirmed a stay a week after its check-out never will. */
+const hasLongEnded = (checkOut: string | null, now: Date): boolean => checkOut !== null && now.getTime() >= Date.parse(checkOut) + 7 * day;
 
 const isOver = (component: Component): boolean => ["Cancelled", "Failed", "Completed"].includes(component.status);
 
