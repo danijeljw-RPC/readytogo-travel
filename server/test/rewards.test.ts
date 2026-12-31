@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join as joinPath } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry } from "../src/rewards/ledger.ts";
+import { join, joinedAtOf, leave, wasMemberAt } from "../src/rewards/members.ts";
 import { pointsFor } from "../src/rewards/points.ts";
 import {
   currentTerms, isRunningAt, type Product, publishRule, publishTerms, publishValue, ruleAt, setRunning, valueAt,
 } from "../src/rewards/settings.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
-import { useDatabase } from "./harness.ts";
+import { testClient, useDatabase } from "./harness.ts";
+import { startJourney } from "./journey.ts";
 
 describe("points for a booking", () => {
   it.each([
@@ -38,7 +43,7 @@ describe("points programme settings", () => {
   const start = new Date("2027-01-10T00:00:00.000Z");
   /** Midnight, this many days after the start. */
   const day = (days: number) => new Date(start.getTime() + days * 86_400_000);
-  beforeEach(() => database.db.run("truncate rewards.programme_changes, rewards.point_values, rewards.terms, rewards.earning_rules"));
+  beforeEach(() => database.db.run("truncate rewards.programme_changes, rewards.point_values, rewards.terms, rewards.earning_rules cascade"));
 
   describe("the rule for a booking", () => {
     const save = async (provider: string | null, percentage: number | null, startsAt = start, { product = "Hotel" as Product, maximum = null as number | null } = {}) =>
@@ -404,5 +409,491 @@ describe("points programme settings", () => {
       expect(await run(false, "Pause")).toMatchObject({ ok: true });
       expect(await isRunningAt(database.db, start)).toBe(false);
     });
+  });
+});
+
+describe("points programme members", () => {
+  const database = useDatabase();
+  const start = new Date("2027-01-10T00:00:00.000Z");
+  const after = (ms: number) => new Date(start.getTime() + ms);
+  let now = start;
+  const services = (change: { rewardsEnabled?: boolean } = {}) => ({ db: database.db, now: () => now, rewardsEnabled: true, ...change });
+  const pause = (isRunning = false) => setRunning(services(), "staff-1", { isRunning, reason: "Test" }, randomUUID());
+  beforeEach(async () => {
+    now = start;
+    await database.db.run("truncate rewards.programme_changes, rewards.point_values, rewards.terms, rewards.earning_rules, rewards.members cascade");
+    await publishRule(services(), "staff-1", { product: "Hotel", provider: null, percentage: 2, maximumPoints: null, startsAt: null, reason: "Launch" }, randomUUID());
+    await publishValue(services(), "staff-1", { pointsPerAud: 100, reason: "Launch" }, randomUUID());
+    await publishTerms(services(), "staff-1", { body: "Terms", reason: "Launch" }, randomUUID());
+    expect(await pause(true)).toMatchObject({ ok: true });
+  });
+
+  const addCustomer = async (status = "Active", subject: string = randomUUID()) => {
+    const id = randomUUID();
+    await database.db.run(
+      `insert into consumer.customers (id, subject, status, preferred_locale, display_currency, adult_confirmed_at, adult_policy_version, created_at, updated_at)
+       values ($1, $2, $3, 'en-AU', 'AUD', $4, 'x', $4, $4)`, [id, subject, status, start]);
+    return id;
+  };
+  const events = (customer: string) => database.db.query<{ action: string; version: number | null; at: Date }>(
+    `select action, terms_version as version, created_at as at from rewards.membership_events where customer_id = $1 order by id`, [customer]);
+  const refused = (code: string) => ({ ok: false, code });
+  /** Runs `work` while these rows are locked, and lets go once this many others wait. */
+  const whileLocked = async (table: string, column: string, ids: string | string[], waiting: number, work: () => Promise<unknown>[], then: () => void = () => {}) => {
+    let all: Promise<unknown>[] = [];
+    await database.db.transaction(async (tx) => {
+      await tx.run(`select 1 from ${table} where ${column} = any($1) for no key update`, [[ids].flat()]);
+      all = work();
+      await vi.waitFor(async () => expect(await tx.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(waiting));
+      then();
+    });
+    return Promise.all(all);
+  };
+
+  describe("joining and leaving", () => {
+    it("starts with nobody, whatever account they have", async () => {
+      const customer = await addCustomer();
+      expect(await joinedAtOf(database.db, customer)).toBeNull();
+      expect(await wasMemberAt(database.db, customer, start)).toBe(false);
+    });
+
+    it("keeps when somebody was a member", async () => {
+      const customer = await addCustomer();
+      const other = await addCustomer();
+      now = after(1000);
+      expect(await join(services(), customer, 1)).toEqual({ ok: true });
+      now = after(2000);
+      await leave(services(), customer);
+      expect(await joinedAtOf(database.db, customer)).toBeNull();
+      now = after(3000);
+      expect(await join(services(), customer, 1)).toEqual({ ok: true });
+      expect(await joinedAtOf(database.db, customer)).toEqual(after(3000));
+      expect(await events(customer)).toEqual([
+        { action: "Joined", version: 1, at: after(1000) }, { action: "Left", version: null, at: after(2000) }, { action: "Joined", version: 1, at: after(3000) },
+      ]);
+      const was = await Promise.all([999, 1000, 1999, 2000, 2999, 3000].map((ms) => wasMemberAt(database.db, customer, after(ms))));
+      expect(was).toEqual([false, true, true, false, false, true]);
+      expect(await wasMemberAt(database.db, other, after(3000))).toBe(false);
+    });
+
+    it("changes nothing for a member who joins again, or somebody else who leaves", async () => {
+      const [customer, other] = [await addCustomer(), await addCustomer()];
+      await leave(services(), other);
+      await join(services(), customer, 1);
+      now = after(1000);
+      await publishTerms(services(), "staff-1", { body: "New", reason: "Test" }, randomUUID());
+      await pause();
+      now = after(2000);
+      for (const version of [1, 2, 99]) expect(await join(services(), customer, version)).toEqual({ ok: true });
+      expect(await events(customer)).toHaveLength(1);
+      await leave(services(), customer);
+      await leave(services(), customer);
+      expect(await events(customer)).toHaveLength(2);
+      expect(await events(other)).toEqual([]);
+    });
+
+    it("refuses to join while the programme is off, paused, or its terms are others", async () => {
+      const customer = await addCustomer();
+      expect(await join(services({ rewardsEnabled: false }), customer, 1)).toEqual(refused("rewards_off"));
+      now = after(1000);
+      await publishTerms(services(), "staff-1", { body: "New", reason: "Test" }, randomUUID());
+      for (const version of [1, 3]) expect(await join(services(), customer, version)).toEqual(refused("rewards_terms_changed"));
+      await pause();
+      now = after(2000);
+      expect(await join(services(), customer, 2)).toEqual(refused("rewards_not_running"));
+      for (const status of ["Closed", "Suspended"]) expect(await join(services(), await addCustomer(status), 2)).toEqual(refused("profile_required"));
+      expect(await database.db.query("select 1 from rewards.members")).toEqual([]);
+    });
+
+    it("can be left while it is paused", async () => {
+      const customer = await addCustomer();
+      await join(services(), customer, 1);
+      now = after(1000);
+      await pause();
+      await leave(services(), customer);
+      expect(await joinedAtOf(database.db, customer)).toBeNull();
+    });
+
+    it("joins once when asked several times at once", async () => {
+      const customer = await addCustomer();
+      const three = () => [1, 2, 3].map(() => join(services(), customer, 1));
+      expect(await whileLocked("consumer.customers", "id", customer, 3, three)).toEqual([{ ok: true }, { ok: true }, { ok: true }]);
+      expect(await events(customer)).toHaveLength(1);
+      const leaving = () => [1, 2, 3].map(() => leave(services(), customer));
+      await whileLocked("rewards.members", "customer_id", customer, 3, leaving);
+      expect(await events(customer)).toHaveLength(2);
+    });
+
+    it("never moves an event before the last one, though a clock is behind", async () => {
+      const customer = await addCustomer();
+      now = after(5000);
+      await join(services(), customer, 1);
+      now = start;
+      await leave(services(), customer);
+      await join(services(), customer, 1);
+      expect((await events(customer)).map(({ at }) => at)).toEqual([after(5000), after(5001), after(5002)]);
+    });
+
+    it("takes the time once it is its turn", async () => {
+      const customer = await addCustomer();
+      await join(services(), customer, 1);
+      await whileLocked("rewards.members", "customer_id", customer, 1, () => [leave(services(), customer)], () => { now = after(9000); });
+      expect((await events(customer))[1]!.at).toEqual(after(9000));
+    });
+  });
+
+  const addMember = async (subject?: string) => {
+    const customer = await addCustomer("Active", subject);
+    expect(await join(services(), customer, 1)).toEqual({ ok: true });
+    return customer;
+  };
+  const add = (customerId: string, change: Partial<Entry>) =>
+    database.db.transaction((tx) => addEntry(tx, { customerId, kind: "Pending", dedupeKey: randomUUID(), createdAt: now, ...change }));
+  const entries = (customer: string) => database.db.query<Record<string, unknown>>("select * from rewards.entries where customer_id = $1 order by id", [customer]);
+  const balance = (customer: string) => balanceOf(database.db, customer);
+  const none = { available: 0, pending: 0, reserved: 0 };
+
+  describe("the ledger", () => {
+    it("adds a customer's entries up, and nobody else's", async () => {
+      const [customer, other] = [await addMember(), await addMember()];
+      expect(await balance(customer)).toEqual(none);
+      await add(customer, { pending: 2000 });
+      await add(customer, { pending: 1_000_000_000_000 });
+      await add(customer, { kind: "Available", pending: -2000, available: 2000 });
+      await add(other, { pending: 7 });
+      expect(await balance(customer)).toEqual({ available: 2000, pending: 1_000_000_000_000, reserved: 0 });
+      expect(await balance(await addCustomer())).toEqual(none);
+      // A reversal may take more than there is.
+      await add(customer, { kind: "Reversed", available: -5000 });
+      expect(await balance(customer)).toEqual({ available: -3000, pending: 1_000_000_000_000, reserved: 0 });
+    });
+
+    it("records one thing once, also at once", async () => {
+      const customer = await addMember();
+      const twice = () => [1, 2].map(() => add(customer, { pending: 5, dedupeKey: "award:1" }));
+      const ids = await whileLocked("rewards.members", "customer_id", customer, 2, twice);
+      expect(ids.filter((id) => id !== null)).toHaveLength(1);
+      expect(await add(customer, { pending: 9, dedupeKey: "award:1" })).toBeNull();
+      expect(await balance(customer)).toEqual({ ...none, pending: 5 });
+    });
+
+    it("refuses an entry that changes nothing, is not whole, or has no member", async () => {
+      const customer = await addMember();
+      await expect(add(customer, {})).rejects.toThrow(RangeError);
+      await expect(add(customer, { pending: 1.5 })).rejects.toThrow(RangeError);
+      await expect(add(customer, { pending: 2 ** 53 })).rejects.toThrow(RangeError);
+      await expect(add(await addCustomer(), { pending: 5 })).rejects.toThrow("never joined");
+      expect(await entries(customer)).toEqual([]);
+    });
+  });
+
+  describe("adjusting", () => {
+    const change = (customerId: string, input: Partial<Adjustment> = {}, requestId: string = randomUUID(), staff = "staff-1") =>
+      adjust(services(), staff, { customerId, points: 100, reason: "Goodwill", componentBookingId: null, ...input }, requestId);
+
+    it("saves what changed, with who, when and why", async () => {
+      const customer = await addMember();
+      now = after(1000);
+      const id = randomUUID();
+      const result = await change(customer.toUpperCase(), { reason: " Goodwill " }, id.toUpperCase());
+      expect(await entries(customer)).toEqual([{
+        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, component_booking_id: null,
+        reason: "Goodwill", actor_subject: "staff-1", dedupe_key: `adjustment:${id}`, created_at: after(1000),
+      }]);
+      expect(result.ok).toBe(true);
+    });
+
+    it("changes points once for a request, one after the other or at once", async () => {
+      const customer = await addMember();
+      await change(customer);
+      const id = randomUUID();
+      // The debit takes everything, so a repeat judged afresh would be refused.
+      const [first, second] = await whileLocked("rewards.members", "customer_id", customer, 2, () => [1, 2].map(() => change(customer, { points: -100 }, id)));
+      expect(first).toMatchObject({ ok: true });
+      expect([second, await change(customer, { points: -100, reason: " Goodwill " }, id)]).toEqual([first, first]);
+      expect(await balance(customer)).toEqual(none);
+      expect(await entries(customer)).toHaveLength(2);
+    });
+
+    it("does not take a used request for something else", async () => {
+      const [customer, other] = [await addMember(), await addMember()];
+      const id = randomUUID();
+      await change(customer, {}, id);
+      const reused = refused("rewards_request_reused");
+      for (const input of [{ points: 101 }, { points: 0 }, { reason: "Other" }, { componentBookingId: randomUUID() }]) expect(await change(customer, input, id), JSON.stringify(input)).toEqual(reused);
+      expect(await change(customer, {}, id, "staff-2")).toEqual(reused);
+      for (const somebody of [other, await addCustomer()]) expect(await change(somebody, {}, id)).toEqual(reused);
+      expect(await balance(customer)).toEqual({ ...none, available: 100 });
+    });
+
+    it("gives one request to one of two customers at once", async () => {
+      const [customer, other] = [await addMember(), await addMember()];
+      const id = randomUUID();
+      const results = await whileLocked("rewards.members", "customer_id", [customer, other], 2, () => [customer, other].map((each) => change(each, {}, id))) as Awaited<ReturnType<typeof adjust>>[];
+      expect(results.filter((result) => result.ok)).toHaveLength(1);
+      expect(results.filter((result) => !result.ok)).toEqual([refused("rewards_request_reused")]);
+      expect((await entries(customer)).length + (await entries(other)).length).toBe(1);
+    });
+
+    it("never takes away more than there is, also at once", async () => {
+      const customer = await addMember();
+      await change(customer);
+      await add(customer, { pending: 500 });
+      expect(await change(customer, { points: -101 })).toEqual(refused("rewards_balance_too_low"));
+      const debits = () => [60, 70, 80].map((points) => change(customer, { points: -points }));
+      const results = await whileLocked("rewards.members", "customer_id", customer, 3, debits) as Awaited<ReturnType<typeof adjust>>[];
+      expect(results.filter(({ ok }) => ok)).toHaveLength(1);
+      expect(results.filter(({ ok }) => !ok)).toEqual([refused("rewards_balance_too_low"), refused("rewards_balance_too_low")]);
+      const { available } = await balance(customer);
+      expect([40, 30, 20]).toContain(available);
+      expect(await change(customer, { points: -available })).toMatchObject({ ok: true });
+      expect(await balance(customer)).toEqual({ ...none, pending: 500 });
+    });
+
+    it("gives points to somebody below zero", async () => {
+      const customer = await addMember();
+      await add(customer, { kind: "Reversed", available: -500 });
+      expect(await change(customer)).toMatchObject({ ok: true });
+      expect((await balance(customer)).available).toBe(-400);
+    });
+
+    it("works for somebody who left, not for somebody who never joined", async () => {
+      const customer = await addMember();
+      await leave(services(), customer);
+      expect(await change(customer)).toMatchObject({ ok: true });
+      for (const id of [await addCustomer(), randomUUID(), "not-a-uuid"]) expect(await change(id)).toEqual(refused("rewards_member_not_found"));
+    });
+
+    it.each([
+      ["rewards_points_invalid", { points: 0 }], ["rewards_points_invalid", { points: 1.5 }], ["rewards_points_invalid", { points: NaN }],
+      ["rewards_points_invalid", { points: 1_000_001 }], ["rewards_points_invalid", { points: -1_000_001 }], ["rewards_points_invalid", { points: "5" as unknown as number }],
+      ["rewards_reason_required", { reason: " " }], ["rewards_reason_too_long", { reason: "x".repeat(501) }], ["rewards_reason_invalid", { reason: "Good\0will" }],
+      ["rewards_booking_not_found", { componentBookingId: randomUUID() }], ["rewards_booking_not_found", { componentBookingId: "not-a-uuid" }],
+    ] satisfies [string, Partial<Adjustment>][])("refuses %s for %j", async (code, input) => {
+      const customer = await addMember();
+      expect(await change(customer, input)).toEqual(refused(code));
+      expect(await entries(customer)).toEqual([]);
+    });
+
+    it("takes the greatest and least, and a request must have an ID", async () => {
+      const customer = await addMember();
+      for (const points of [1_000_000, -1_000_000]) expect(await change(customer, { points, reason: "x".repeat(500) })).toMatchObject({ ok: true });
+      expect(await change(customer, {}, "not-a-uuid")).toEqual(refused("rewards_request_invalid"));
+    });
+  });
+
+  it("names a booking only for the customer who made it", async () => {
+    const [mine, theirs] = [startJourney(database.db), startJourney(database.db)];
+    const [booking, foreign] = [await mine.acceptOffer(true), await theirs.acceptOffer(true)];
+    const { id: customer } = (await database.db.one<{ id: string }>("select id from consumer.customers where subject = $1", [mine.subject]))!;
+    // Neither an account nor a booking makes anybody a member.
+    expect(await joinedAtOf(database.db, customer)).toBeNull();
+    await join(services(), customer, 1);
+    const name = (componentBookingId: string) => adjust(services(), "staff-1", { customerId: customer, points: 5, reason: "Late", componentBookingId }, randomUUID());
+    expect(await name(foreign.componentId)).toEqual(refused("rewards_booking_not_found"));
+    expect(await name(booking.componentId.toUpperCase())).toMatchObject({ ok: true });
+    await add(customer, { pending: 7, componentBookingId: foreign.componentId });
+    const listed = (await mine.get(booking)).currentRevision.components[0].title;
+    expect(listed).toEqual(expect.stringMatching(/./));
+    const { items } = await activityOf(database.db, customer, null, 20);
+    expect(items.map((item) => item.booking)).toEqual([null, { checkoutId: booking.id, title: listed }]);
+  });
+
+  describe("activity", () => {
+    it("shows what each entry changed, newest first, a page at a time", async () => {
+      const [customer, other] = [await addMember(), await addMember()];
+      await add(customer, { pending: 200 });
+      await add(other, { pending: 999 });
+      await add(customer, { kind: "Available", pending: -200, available: 200 });
+      await add(customer, { kind: "Reversed", available: -200 });
+      await add(customer, { kind: "Reversed", pending: -30 });
+      await adjust(services(), "staff-1", { customerId: customer, points: 50, reason: "Secret", componentBookingId: null }, randomUUID());
+      const first = await activityOf(database.db, customer, null, 3);
+      expect(first.items).toEqual([["Adjusted", 50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points]) =>
+        ({ id: expect.any(Number), kind, points, createdAt: start, booking: null })));
+      expect(first.next).toBe(first.items[2]!.id);
+      const second = await activityOf(database.db, customer, first.next, 2);
+      expect(second.items.map(({ kind, points }) => [kind, points])).toEqual([["Available", 200], ["Pending", 200]]);
+      expect(second.next).toBeNull();
+      expect(await activityOf(database.db, await addCustomer(), null, 3)).toEqual({ items: [], next: null });
+    });
+  });
+
+  describe("the API", () => {
+    const client = (subject: string | null, change: Parameters<typeof testClient>[1] = {}) => testClient(database.db, { now: () => now, ...change }).as(subject);
+    const routes = [["GET", "/me/rewards"], ["POST", "/me/rewards/membership"], ["DELETE", "/me/rewards/membership"], ["GET", "/me/rewards/activity"]] as const;
+    const someone = async () => {
+      const subject = `customer-${randomUUID()}`;
+      return { subject, id: await addCustomer("Active", subject), api: client(subject) };
+    };
+    const joined = async () => {
+      const person = await someone();
+      expect((await person.api.send("POST", "/me/rewards/membership", { termsVersion: 1 })).status).toBe(200);
+      return person;
+    };
+    const answers = async (api: ReturnType<typeof client>) => {
+      const replies = await Promise.all(routes.map(([method, path]) => api.send(method, path, method === "POST" ? { termsVersion: 1 } : undefined)));
+      return replies.map(({ status, body }) => [status, body.code]);
+    };
+    const four = <T>(answer: T) => routes.map(() => answer);
+
+    it("answers nobody who is signed out, and says when the programme is off", async () => {
+      expect(await answers(client(null))).toEqual(four([401, "request_failed"]));
+      const { subject } = await joined();
+      const off = { rewardsEnabled: false };
+      expect(await answers(client(subject, off))).toEqual(four([404, "rewards_off"]));
+      expect(await answers(client("no-profile", off))).toEqual(four([404, "rewards_off"]));
+      expect((await client(subject, off).send("POST", "/me/rewards/membership", {})).body.code).toBe("rewards_off");
+      expect(await answers(client(null, off))).toEqual(four([401, "request_failed"]));
+      expect(await answers(client(subject, { allow: async (limit) => limit !== "PUBLIC_API" }))).toEqual(four([429, "request_failed"]));
+    });
+
+    it("wants an active customer", async () => {
+      expect(await answers(client("no-profile"))).toEqual(four([409, "profile_required"]));
+      const { api } = await joined();
+      expect((await api.send("POST", "/me/close")).status).toBe(204);
+      expect(await answers(api)).toEqual(four([409, "profile_required"]));
+    });
+
+    it("shows the programme to somebody who never joined", async () => {
+      const { api } = await someone();
+      expect((await api.send("GET", "/me/rewards")).body).toEqual({
+        isMember: false, joinedAt: null, terms: { version: 1, body: "Terms" }, balance: none, pointsPerAud: 100, value: 0,
+      });
+      expect((await api.send("GET", "/me/rewards/activity")).body).toEqual({ items: [], next: null });
+      await database.db.run("truncate rewards.point_values, rewards.terms cascade");
+      expect((await api.send("GET", "/me/rewards")).body).toMatchObject({ terms: null, pointsPerAud: null, value: null });
+    });
+
+    it("joins, leaves and joins again, and keeps the points", async () => {
+      const { id, api } = await someone();
+      now = after(1000);
+      const reply = await api.send("POST", "/me/rewards/membership", { termsVersion: 1 });
+      expect(reply).toMatchObject({ status: 200, body: { isMember: true, joinedAt: after(1000).toISOString() } });
+      expect((await api.send("GET", "/me/rewards")).body).toEqual(reply.body);
+      await add(id, { kind: "Available", available: 1999 });
+      await add(id, { pending: 500 });
+      for (const _ of [1, 2]) expect((await api.send("DELETE", "/me/rewards/membership")).status).toBe(204);
+      const left = { isMember: false, joinedAt: null, balance: { available: 1999, pending: 500, reserved: 0 }, value: 19.99 };
+      expect((await api.send("GET", "/me/rewards")).body).toMatchObject(left);
+      expect((await api.send("GET", "/me/rewards/activity")).body.items).toHaveLength(2);
+      now = after(5000);
+      expect((await api.send("POST", "/me/rewards/membership", { termsVersion: 1 })).body).toMatchObject({ ...left, isMember: true, joinedAt: now.toISOString() });
+    });
+
+    it("says why somebody cannot join", async () => {
+      const { api } = await someone();
+      const attempt = async (termsVersion: unknown) => {
+        const { status, body } = await api.send("POST", "/me/rewards/membership", { termsVersion });
+        return [status, body.code];
+      };
+      expect(await attempt(2)).toEqual([409, "rewards_terms_changed"]);
+      for (const version of ["1", 1.5, null]) expect(await attempt(version)).toEqual([400, "request_failed"]);
+      now = after(1000);
+      await pause();
+      expect(await attempt(1)).toEqual([409, "rewards_not_running"]);
+    });
+
+    it.each([
+      [100, 1999, 19.99], [300, 1000, 3.33], [300, 2999, 9.99], [10_000, 99, 0], [7, 10_000_000_000_000, 1_428_571_428_571.42], [100, -500, 0],
+    ])("values points at %s to the dollar: %s are worth %s", async (pointsPerAud, available, value) => {
+      const { id, api } = await joined();
+      now = after(1000);
+      await publishValue(services(), "staff-1", { pointsPerAud, reason: "Test" }, randomUUID());
+      await add(id, { kind: "Reversed", available });
+      expect((await api.send("GET", "/me/rewards")).body).toMatchObject({ balance: { ...none, available }, pointsPerAud, value });
+    });
+
+    it("never shows one customer's points to another", async () => {
+      const [mine, theirs] = [await joined(), await joined()];
+      await add(theirs.id, { pending: 777 });
+      await add(theirs.id, { kind: "Available", available: 888 });
+      const newest = (await entries(theirs.id)).at(-1)!.id as number;
+      expect((await mine.api.send("GET", "/me/rewards")).body).toMatchObject({ balance: none, value: 0 });
+      for (const query of ["", `?before=${newest + 1}`]) expect((await mine.api.send("GET", `/me/rewards/activity${query}`)).body).toEqual({ items: [], next: null });
+      expect((await theirs.api.send("GET", "/me/rewards")).body.balance).toEqual({ available: 888, pending: 777, reserved: 0 });
+    });
+
+    it("lists activity 20 at a time, without who and why", async () => {
+      const { id, api } = await joined();
+      for (let index = 1; index <= 21; index++) await adjust(services(), "staff-name", { customerId: id, points: index, reason: "Private", componentBookingId: null }, randomUUID());
+      const first = await api.send("GET", "/me/rewards/activity");
+      expect(first.body.items.map((item: { points: number }) => item.points)).toEqual(Array.from({ length: 20 }, (_, index) => 21 - index));
+      expect(first.body.items[0]).toEqual({ id: expect.any(Number), kind: "Adjusted", points: 21, createdAt: start.toISOString(), booking: null });
+      expect((await api.send("GET", `/me/rewards/activity?before=${first.body.next}`)).body).toMatchObject({ items: [{ points: 1 }], next: null });
+      for (const before of ["", "x", "-1", "0", "1.5", "1e3", "99999999999999999999"]) expect((await api.send("GET", `/me/rewards/activity?before=${before}`)).status, before).toBe(400);
+    });
+
+    it("ends the membership with the account, also while the programme is off", async () => {
+      for (const rewardsEnabled of [true, false]) {
+        const { subject, id } = await joined();
+        await add(id, { pending: 5 });
+        now = after(1000);
+        for (const _ of [1, 2]) expect((await client(subject, { rewardsEnabled }).send("POST", "/me/close")).status).toBe(204);
+        expect((await events(id)).map(({ action }) => action)).toEqual(["Joined", "Left"]);
+        expect(await balance(id)).toEqual({ ...none, pending: 5 });
+        now = start;
+      }
+      const { id, api } = await someone();
+      expect((await api.send("POST", "/me/close")).status).toBe(204);
+      expect(await events(id)).toEqual([]);
+    });
+
+    it.each(["membership_events", "notification_outbox"])("closes nothing and ends nothing when writing to %s fails", async (table) => {
+      const { subject, id } = await joined();
+      const broken = { ...database.db, transaction: <T>(work: (tx: typeof database.db) => Promise<T>) => database.db.transaction((tx) => {
+        const failing: typeof tx = { ...tx, transaction: (inner) => inner(failing), run: (sql, values) => sql.includes(table) ? Promise.reject(new Error("down")) : tx.run(sql, values) };
+        return work(failing);
+      }) };
+      expect((await testClient(broken).as(subject).send("POST", "/me/close")).status).toBe(500);
+      expect(await database.db.one("select status from consumer.customers where id = $1", [id])).toEqual({ status: "Active" });
+      expect(await joinedAtOf(database.db, id)).toEqual(start);
+    });
+
+    it("closes an account while it joins, leaves and is adjusted", async () => {
+      // The one that waits for the customer sees that they have gone.
+      const { id, api } = await joined();
+      await leave(services(), id);
+      const [closed, refusal] = await whileLocked("rewards.members", "customer_id", id, 2, () => {
+        const closing = api.send("POST", "/me/close");
+        return [closing, vi.waitFor(async () => expect(await database.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1))
+          .then(() => join(services(), id, 1))];
+      });
+      expect(closed).toMatchObject({ status: 204 });
+      expect(refusal).toEqual(refused("profile_required"));
+
+      for (let round = 0; round < 10; round++) {
+        const person = await (round % 2 ? joined() : someone());
+        const request = { customerId: person.id, points: 5, reason: "Test", componentBookingId: null };
+        const [close, joining, , adjusted] = await Promise.all([
+          person.api.send("POST", "/me/close"), person.api.send("POST", "/me/rewards/membership", { termsVersion: 1 }),
+          person.api.send("DELETE", "/me/rewards/membership"), adjust(services(), "staff-1", request, randomUUID()),
+        ]);
+        expect(close.status).toBe(204);
+        expect([200, 409]).toContain(joining.status);
+        expect((await balance(person.id)).available).toBe(adjusted.ok ? 5 : 0);
+        expect(await joinedAtOf(database.db, person.id)).toBeNull();
+      }
+    });
+
+    it("answers what docs/api/openapi.json describes", async () => {
+      const { components } = JSON.parse(readFileSync(joinPath(import.meta.dirname, "../../docs/api/openapi.json"), "utf8"));
+      const { id, api } = await joined();
+      await add(id, { pending: 5 });
+      const rewards = (await api.send("GET", "/me/rewards")).body;
+      const activity = (await api.send("GET", "/me/rewards/activity")).body;
+      for (const [name, value] of Object.entries({
+        RewardsResponse: rewards, RewardsTerms: rewards.terms, PointsBalance: rewards.balance, PointsActivityResponse: activity, PointsEntry: activity.items[0],
+      })) {
+        expect(components.schemas[name]?.required.toSorted(), name).toEqual(Object.keys(value).sort());
+        expect(Object.keys(components.schemas[name].properties).sort(), name).toEqual(Object.keys(value).sort());
+      }
+    });
+  });
+
+  it.each(["members", "membership_events", "entries"])("never changes or deletes a row of %s", async (table) => {
+    await add(await addMember(), { pending: 5 });
+    await expect(database.db.run(`update rewards.${table} set created_at = now()`)).rejects.toThrow("append-only");
+    await expect(database.db.run(`delete from rewards.${table}`)).rejects.toThrow("append-only");
   });
 });

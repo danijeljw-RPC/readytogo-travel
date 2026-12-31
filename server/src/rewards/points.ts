@@ -1,4 +1,4 @@
-import { toCents } from "../lib/money.ts";
+import { fromCents, toCents } from "../lib/money.ts";
 
 /** The whole points a paid AUD amount earns, half up. The maximum is the most one booking can earn. */
 export const pointsFor = (paid: number, percentage: number, pointsPerAud: number, maximum: number | null): number => {
@@ -9,3 +9,6 @@ export const pointsFor = (paid: number, percentage: number, pointsPerAud: number
   if (!Number.isSafeInteger(points) || points < 0) throw new RangeError("not a whole number of points");
   return points;
 };
+
+/** What points are worth in AUD, in whole cents, rounded down. */
+export const audFor = (points: number, pointsPerAud: number): number => fromCents(Number(BigInt(points) * 100n / BigInt(pointsPerAud)));

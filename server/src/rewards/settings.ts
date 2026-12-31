@@ -47,7 +47,7 @@ export const currentTerms = async (db: Db): Promise<Terms | null> =>
 
 /** Postgres cannot keep a NUL, nor half of a surrogate pair. */
 const canBeKept = (value: string): boolean => !value.includes("\0") && value.isWellFormed();
-const textProblem = (name: "reason" | "terms", value: string, longest: number): string | null =>
+export const textProblem = (name: "reason" | "terms", value: string, longest: number): string | null =>
   !canBeKept(value) ? `rewards_${name}_invalid` : value.trim() === "" ? `rewards_${name}_required` : value.trim().length > longest ? `rewards_${name}_too_long` : null;
 
 const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt }: RuleInput, now: Date): string | null => {

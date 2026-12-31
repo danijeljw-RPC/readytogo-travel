@@ -5,6 +5,7 @@ import { type Coupon, couponsFor } from "../coupons/coupons.ts";
 import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
+import { leave } from "../rewards/members.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
 import { checkContact, checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
@@ -41,9 +42,11 @@ const accepted = <T>(outcome: Outcome<T>, title: string): T => {
   return outcome.value;
 };
 
-const activeCustomer = async (c: Ctx): Promise<ActiveCustomer> => {
+export const profileRequired = () => new Problem(409, "profile_required", "An active customer profile is required");
+
+export const activeCustomer = async (c: Ctx): Promise<ActiveCustomer> => {
   const customer = await findActiveCustomer(c.get("services").db, signedIn(c).subject);
-  if (!customer) throw new Problem(409, "profile_required", "An active customer profile is required");
+  if (!customer) throw profileRequired();
   return customer;
 };
 
@@ -120,9 +123,13 @@ export const consumerRoutes = new Hono<AppEnv>()
         `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2,
            contact_given_name = null, contact_family_name = null, contact_phone_country_code = null, contact_phone_number = null
           where subject = $1 and status <> 'Closed' returning id, preferred_locale as locale`, [subject, at]);
-      if (closed) await enqueueAccountClosed(tx, at, closed.id, closed.locale);
-      // Closing twice is fine and keeps the first closing time.
-      else if (!(await tx.one("select id from consumer.customers where subject = $1", [subject]))) throw profileNotFound();
+      if (closed) {
+        await leave({ db: tx, now }, closed.id);
+        await enqueueAccountClosed(tx, at, closed.id, closed.locale);
+      } else if (!(await tx.one("select id from consumer.customers where subject = $1", [subject]))) {
+        // Closing twice is fine and keeps the first closing time.
+        throw profileNotFound();
+      }
     });
     return c.body(null, 204);
   })

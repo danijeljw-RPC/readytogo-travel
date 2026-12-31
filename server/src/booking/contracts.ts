@@ -38,6 +38,15 @@ const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "F
   ways: facts.ways.map((way) => way.map((segment) => ({ ...segment, originName: segment.originName ?? null, destinationName: segment.destinationName ?? null }))),
 };
 
+/** The hotel, or the airline and route, as the booking stands now. */
+export const titleOf = (checkout: Checkout, componentId: string): string => {
+  const offerId = checkout.components.find(({ id }) => id === componentId)?.offerId;
+  const booked = currentRevision(checkout).components.find((component) => component.offerId === offerId);
+  const words = wordsIn(checkout.customerLocale);
+  const detail = booked?.productDetail ?? "";
+  return describe(words, changedFacts(checkout, componentId, booked?.facts) ?? booked?.facts, detail).title ?? localDetail(words, detail);
+};
+
 /** The checkout as customers see it. Supplier names, references and bindings are left out. */
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);

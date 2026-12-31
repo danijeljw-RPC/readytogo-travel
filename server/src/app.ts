@@ -6,6 +6,7 @@ import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.t
 import { uuidv7 } from "./lib/ids.ts";
 import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
 import { retentionRoutes } from "./retention/routes.ts";
+import { rewardsRoutes } from "./rewards/routes.ts";
 import { searchRoutes } from "./search/routes.ts";
 import { supportRoutes } from "./support/routes.ts";
 import { webhookRoutes } from "./webhooks/routes.ts";
@@ -60,8 +61,10 @@ export const createApp = (services: Services) => {
   });
   api.get("/platform", (c) => c.json({
     product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen, couponsEnabled: services.couponsEnabled,
+    rewardsEnabled: services.rewardsEnabled,
   }));
   api.route("/", consumerRoutes);
+  api.route("/me/rewards", rewardsRoutes);
   api.route("/search", searchRoutes);
   api.route("/checkouts", checkoutRoutes);
   api.route("/staff", staffBookingRoutes);

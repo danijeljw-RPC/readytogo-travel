@@ -556,6 +556,315 @@
         ]
       }
     },
+    "/api/v1/me/rewards": {
+      "get": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Returns the customer's membership of the points programme and their balance.",
+        "operationId": "GetRewards",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/rewards/membership": {
+      "post": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Joins the points programme.",
+        "description": "Changes nothing for a member.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRewardsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "operationId": "JoinRewards",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RewardsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Send JSON.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`rewards_terms_changed`: read the current terms and accept those. `rewards_not_running`: nobody can join now. `profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Leaves the points programme.",
+        "description": "The points stay. Changes nothing for somebody who is not a member.",
+        "operationId": "LeaveRewards",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/rewards/activity": {
+      "get": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Lists what changed the customer's points, newest first, 20 at a time.",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next` of the page before. Leave it out for the newest.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "operationId": "ListRewardsActivity",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointsActivityResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`rewards_off`: the points programme is switched off.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`: create a profile first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/close": {
       "post": {
         "tags": [
@@ -7168,7 +7477,8 @@
           "shortcode",
           "apiVersion",
           "registrationOpen",
-          "couponsEnabled"
+          "couponsEnabled",
+          "rewardsEnabled"
         ],
         "type": "object",
         "properties": {
@@ -7188,6 +7498,10 @@
           "couponsEnabled": {
             "type": "boolean",
             "description": "Whether customers can use coupons."
+          },
+          "rewardsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can see and join the points programme."
           }
         },
         "additionalProperties": false
@@ -8620,6 +8934,205 @@
             "items": {
               "$ref": "#/components/schemas/HotelReview"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RewardsResponse": {
+        "required": [
+          "isMember",
+          "joinedAt",
+          "terms",
+          "balance",
+          "pointsPerAud",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "isMember": {
+            "type": "boolean"
+          },
+          "joinedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "The latest time they joined. Null when not a member now."
+          },
+          "terms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RewardsTerms"
+              }
+            ],
+            "description": "The current terms. Null when none are published."
+          },
+          "balance": {
+            "$ref": "#/components/schemas/PointsBalance"
+          },
+          "pointsPerAud": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "How many points make A$1. Null when no value is published."
+          },
+          "value": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "What the available points are worth in AUD, rounded down to a cent and never below 0. Null when no value is published."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RewardsTerms": {
+        "required": [
+          "version",
+          "body"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PointsBalance": {
+        "required": [
+          "available",
+          "pending",
+          "reserved"
+        ],
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "May be below 0."
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Earned on trips that are not over yet."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Set aside for a payout."
+          }
+        },
+        "additionalProperties": false
+      },
+      "JoinRewardsRequest": {
+        "required": [
+          "termsVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "termsVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The version of the terms the customer accepts."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PointsActivityResponse": {
+        "required": [
+          "items",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PointsEntry"
+            }
+          },
+          "next": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "Send it as `before` for the next page. Null on the last one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PointsEntry": {
+        "required": [
+          "id",
+          "kind",
+          "points",
+          "createdAt",
+          "booking"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "enum": [
+              "Pending",
+              "Available",
+              "Reversed",
+              "Adjusted"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the entry added, or took away when below 0."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "booking": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PointsBooking"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PointsBooking": {
+        "required": [
+          "checkoutId",
+          "title"
+        ],
+        "type": "object",
+        "properties": {
+          "checkoutId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "description": "The hotel, or the airline and route."
           }
         },
         "additionalProperties": false
