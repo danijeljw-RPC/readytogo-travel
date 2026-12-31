@@ -871,7 +871,7 @@ describe("the staff points pages", () => {
       expect(JSON.stringify(found)).not.toContain(unseen.componentId);
     });
 
-    it("lists entries and bookings 50 at a time", async () => {
+    it("lists entries 50 at a time", async () => {
       await launch();
       const id = await addMember();
       for (let points = 1; points <= 51; points++) await add(id, "Available", { available: points });
@@ -881,8 +881,15 @@ describe("the staff points pages", () => {
       const two = (await site().get(`${path}?entries=2`)).html;
       expect(rows(two, '<h2 id="entries">Entries</h2>').map((row) => row["No."])).toEqual(["1"]);
       expect(two).not.toContain("entries=3");
+    });
+
+    it("lists bookings 50 at a time", async () => {
+      await launch();
+      const id = await addMember();
+      const path = `${members}/${id}`;
       const subject = await subjectOf(id);
-      for (let index = 0; index <= 50; index++) await addAward(id, subject, index === 0 ? "Earned" : "NoRule", index === 0 ? 1 : 0);
+      await addAward(id, subject, "Earned", 1);
+      await Promise.all(Array.from({ length: 50 }, () => addAward(id, subject, "NoRule", 0)));
       const bookings = (await site().get(path)).html;
       expect([rows(bookings, "<h2>Paid bookings</h2>").length, bookings.includes(`href="${path}?bookings=2"`)]).toEqual([50, true]);
       expect(rows((await site().get(`${path}?bookings=2`)).html, "<h2>Paid bookings</h2>").map((row) => row.Result)).toEqual(["Earned"]);
