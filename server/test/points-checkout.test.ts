@@ -803,12 +803,14 @@ describe("points at checkout", () => {
     });
 
     it("tells staff when a booking stands although its points went back", async () => {
-      const { cancel, checkout, moved } = await booked(478.52);
+      const { cancel, checkout, moved, quote } = await booked(478.52);
       await cancel(455.25);
       const again = (await loadCheckout(database.db, checkout.id))!;
       again.components[0]!.status = "Confirmed";
       await saveCheckout(database.db, again);
       expect(await database.db.query("select category, reason from booking.operational_cases where category = 'Points'")).toEqual([{ category: "Points", reason: "booked_after_points_went_back" }]);
+      // They cannot come back once more.
+      expect(await quote()).toMatchObject({ canCancel: true, refundAmount: 455.25, pointsReturned: 0 });
       expect(await moved()).toHaveLength(3);
     });
   });

@@ -22,5 +22,12 @@ end;
 $$;
 create trigger guard_settlement before insert on rewards.redemption_settlements for each row execute function rewards.guard_settlement();
 
--- For the monthly report of what the vouchers cost.
-create index redemptions_taken_at_idx on rewards.redemptions (taken_at, id) where taken_at is not null;
+create function rewards.keep_settlement() returns trigger language plpgsql as $$
+begin
+  if exists (select 1 from rewards.redemption_settlements t where t.redemption_id = new.id) then
+    raise exception 'staff have settled these points';
+  end if;
+  return new;
+end;
+$$;
+create trigger keep_settlement before update on rewards.redemptions for each row when (old.status = 'Taken' and new.status <> 'Taken') execute function rewards.keep_settlement();

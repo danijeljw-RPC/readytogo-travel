@@ -178,7 +178,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
   const [reduced, prices, redemptions, hotels] = await Promise.all([discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
-    listRedemptions(c.get("services").db, { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
+    listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}

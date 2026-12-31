@@ -194,9 +194,17 @@ export const loseAnswer = async (member: OpenMember) => {
   await member.complete();
   return member;
 };
-/** Booked, and then cancelled by the hotel, which does not say what it gives back. */
+/** Nobody has found the booking for as long as it is looked for, and staff have closed its case without an outcome. */
+export const giveUp = async (member: OpenMember) => {
+  await loseAnswer(member);
+  member.app.advance(12 * 60 + 1);
+  await member.closeCases();
+  return member;
+};
+/** Booked, and then cancelled by the hotel, which does not say what it gives back. Staff have closed the case about that. */
 export const cancelByHotel = async (member: OpenMember) => {
   await member.complete();
   await member.check({ status: "CANCELLED" });
+  await member.closeCases();
   return member;
 };

@@ -91,14 +91,14 @@ export interface StaffEntry {
   percentage: number | null;
   /** What the percentage was taken of. Null when it did not come to that. */
   counted: number | null;
-  /** The value of the points used at a checkout, where the entry is about those. */
+  /** What its points are worth by the price of the checkout, where the entry is about those. */
   usedAud: number | null;
 }
 /** Awards from before it was kept were taken of all that was paid. */
 const countedSql = (award: string) => `case when ${award}.price is null and ${award}.outcome = 'Earned' then ${award}.paid else ${award}.counted end`;
 export const memberEntries = (db: Db, customerId: string, offset: number, limit: number): Promise<StaffEntry[]> => db.query<StaffEntry>(
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
-          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, d.amount as "usedAud"
+          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, case e.kind when 'Returned' then round(d.amount * e.available / d.points, 2) else d.amount end as "usedAud"
      from rewards.entries e left join rewards.redemptions d on d.id = e.redemption_id left join auth."user" u on u.id = e.actor_subject
      left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
@@ -111,6 +111,8 @@ export interface JudgedBooking {
   taxes: number | null;
   fees: number | null;
   coupon: number | null;
+  /** The value of the points that paid for a part. */
+  pointsValue: number | null;
   paid: number | null;
   /** What the percentage was taken of. Null too when it did not come to that. */
   counted: number | null;
@@ -118,7 +120,7 @@ export interface JudgedBooking {
 /** The paid bookings of a customer and what each earned. What was paid while they were no member stays unread. Found through their checkouts, which have an index by customer. */
 export const judgedBookings = (db: Db, customerId: string, offset: number, limit: number): Promise<JudgedBooking[]> => db.query<JudgedBooking>(
   `select a.component_booking_id as "componentId", a.outcome, a.created_at as "createdAt", r.percentage,
-          m.price, m.taxes, m.fees, m.coupon, m.paid, ${countedSql("m")} as counted, m.points
+          m.price, m.taxes, m.fees, m.coupon, case when m.price is not null then coalesce(m.points_value, 0) end as "pointsValue", m.paid, ${countedSql("m")} as counted, m.points
      from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id join rewards.awards a on a.component_booking_id = c.id
      left join rewards.awards m on m.id = a.id and m.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = m.rule_id
     where s.customer_id = $1 order by a.id desc offset $2 limit $3`, [customerId, offset, limit]);

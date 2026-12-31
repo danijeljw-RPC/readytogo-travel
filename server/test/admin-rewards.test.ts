@@ -982,7 +982,7 @@ describe("the staff points pages", () => {
       const listed = rows(html, "<h2>Paid bookings</h2>");
       expect(listed.map((row) => row.Result)).toEqual(Object.values(outcomes).reverse());
       const { Time: _, ...before } = listed.find((row) => row.Result === "Not a member")!;
-      expect(before).toEqual({ "Booking": "–", "Booking ID": made.at(-2)!.componentId, "Price": "–", "Taxes": "–", "Fees": "–", "Coupon": "–", "Paid": "–", "Counted": "–", "Percentage": "–", "Points": "–", "Result": "Not a member" });
+      expect(before).toEqual({ "Booking": "–", "Booking ID": made.at(-2)!.componentId, "Price": "–", "Taxes": "–", "Fees": "–", "Coupon": "–", "Paid with points": "–", "Paid": "–", "Counted": "–", "Percentage": "–", "Points": "–", "Result": "Not a member" });
       expect(listed.filter((row) => row.Booking === "–")).toHaveLength(1);
       expect(listed.map((row) => row.Paid)).toEqual(listed.map((row) => (row.Result === "Not a member" ? "–" : row.Result === "Not in AUD" ? "NZD 1,000.00" : "AUD 1,000.00")));
       expect(listed.map((row) => row.Percentage)).toEqual(listed.map((row) => (["No points by rule", "Not a member"].includes(row.Result!) ? "–" : "2%")));
@@ -1002,7 +1002,7 @@ describe("the staff points pages", () => {
       await database.db.run("update rewards.awards set price = 734.81, taxes = 60.5, fees = 4.99, coupon = 0, paid = 734.81, counted = 669.32 where component_booking_id = $1", [componentId]);
       await database.db.run("alter table rewards.awards enable trigger reject_change");
       const found = (html: string) => rows(html, "<h2>Paid bookings</h2>")[0]!;
-      const amounts = { "Price": "AUD 734.81", "Taxes": "AUD 60.50", "Fees": "AUD 4.99", "Coupon": "AUD 0.00", "Paid": "AUD 734.81", "Counted": "AUD 669.32", "Percentage": "2%", "Points": "1,338.64" };
+      const amounts = { "Price": "AUD 734.81", "Taxes": "AUD 60.50", "Fees": "AUD 4.99", "Coupon": "AUD 0.00", "Paid with points": "AUD 0.00", "Paid": "AUD 734.81", "Counted": "AUD 669.32", "Percentage": "2%", "Points": "1,338.64" };
       expect(found((await site().get(`${members}/${id}`)).html)).toMatchObject(amounts);
       const booking = async () => {
         const { html } = await site(["support-agent"]).get(`/staff/bookings/${checkoutId}`);

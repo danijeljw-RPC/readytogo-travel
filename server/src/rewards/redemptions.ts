@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readCancellation } from "../booking/cancellations.ts";
 import { changeCase, openCase } from "../booking/cases.ts";
-import { chargedFor, type Checkout, type ComponentStatus, currentRevision, offersOf, refundOf } from "../booking/checkout.ts";
+import { chargedFor, type Checkout, type ComponentStatus, currentRevision, offersOf, type Refund, refundOf } from "../booking/checkout.ts";
 import { isBooked, isStopped } from "../booking/customer-messages.ts";
 import { detailRetentionMs, paymentWindowMs } from "../booking/prebooks.ts";
 import { StaleCheckout } from "../booking/stale.ts";
@@ -140,7 +140,7 @@ export const keepsPoints = async (db: Db, checkout: Checkout): Promise<boolean> 
 export const startReturning = (tx: Db, { id }: Redemption, pointsBack: number, at: Date) =>
   tx.run("update rewards.redemptions set status = 'Returning', points_back = $2, returning_at = $3 where id = $1", [id, pointsBack, at]);
 
-/** The booking is made, or counts as made: the points are used. */
+/** The booking is made, or staff say that points were used: they are. */
 export async function take(tx: Db, redemption: Redemption, at: Date): Promise<void> {
   await tx.run("update rewards.redemptions set status = 'Taken', taken_at = $2 where id = $1", [redemption.id, at]);
   await addEntry(tx, { ...entryOf(redemption, "redeemed", at), kind: "Redeemed", reserved: -redemption.points });
@@ -233,6 +233,8 @@ const slowAfterMs = 60 * 60_000;
 const atOnce = 50;
 const category = "Points";
 const slowReason = "points_not_given_back";
+/** Every booking that stands after its points went back has a case with this reason, open or not. The report finds it by that. */
+export const bookedAfterReason = "booked_after_points_went_back";
 const longHeldMs = 24 * 60 * 60_000;
 const heldReason = "points_held_for_long";
 /** Closes what staff were told, now that it is over. */
@@ -294,16 +296,28 @@ async function comingBack(db: Db, checkout: Checkout, { componentId, points }: R
   return request?.refundAmount === refund.amount && request.pointsReturned != null ? request.pointsReturned : pointsForRefund(points, toCents(refund.amount), charged);
 }
 
+/** How the bookings and refunds of a checkout stood when it was last saved, by booking ID. */
+export interface SavedState { statuses: ReadonlyMap<string, ComponentStatus>; refunds: ReadonlyMap<string, string | null> }
+/** What is refunded, or null while nobody knows. */
+export const knownRefund = ({ amount, paidAmount, currency }: Refund): string | null => (amount === null && paidAmount === null ? null : `${currency} ${amount ?? paidAmount}`);
+/** Whether staff have decided how many points of this checkout come back. */
+const isSettled = async (db: Db, checkoutId: string): Promise<boolean> => await db.one(
+  "select 1 from rewards.redemption_settlements t join rewards.redemptions d on d.id = t.redemption_id where d.checkout_session_id = $1", [checkoutId]) !== undefined;
+/** Whether points of this booking can still come back when it is cancelled. */
+export const canComeBack = async (db: Db, checkoutId: string): Promise<boolean> =>
+  await db.one("select 1 from rewards.redemptions where checkout_session_id = $1 and status = 'Taken'", [checkoutId]) !== undefined && !(await isSettled(db, checkoutId));
+
 /** Called with every save of a checkout that ever had points on it: they follow its booking. The save has locked the member and the checkout. */
-export async function followWithPoints(tx: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus> | undefined): Promise<void> {
+export async function followWithPoints(tx: Db, checkout: Checkout, last: SavedState | undefined): Promise<void> {
   // Points are for one booking alone.
   const { id: componentId, status } = checkout.components[0]!;
   const revision = currentRevision(checkout);
   const at = new Date(checkout.updatedAt);
   const redemption = await lockOpen(tx, checkout.id);
-  if (isBooked(status) && before?.get(componentId) !== status && revision.points !== null && (!redemption || redemption.status === "Returning")) {
+  const before = last?.statuses.get(componentId);
+  if (isBooked(status) && before !== status && revision.points !== null && (!redemption || redemption.status === "Returning")) {
     // It must not happen, since the voucher was off. Staff have to look at what was charged.
-    await openCase(tx, at, { scope: "redemption-booked", key: [checkout.id], componentId, category, reason: "booked_after_points_went_back" });
+    await openCase(tx, at, { scope: "redemption-booked", key: [checkout.id], componentId, category, reason: bookedAfterReason });
   }
   if (redemption?.status === "Held") {
     const hasEnded = status === "Failed" || status === "RefundRequired" || checkout.status === "Expired" || checkout.status === "Failed";
@@ -316,13 +330,18 @@ export async function followWithPoints(tx: Db, checkout: Checkout, before: Reado
     if (!isBooked(status) && status !== "Cancelled") return;
     await take(tx, redemption, at);
     await closeCases(tx, redemption, [heldReason], "The booking is made and the points are used.", at);
-  } else if (redemption?.status !== "Taken") return;
+  }
   if (!isStopped(status)) return;
-  if (await tx.one("select 1 from rewards.redemption_settlements where redemption_id = $1", [redemption.id])) {
-    // Staff have decided that none come back. They may want to look again when the booking stops only now.
-    if (before?.get(componentId) !== status) await openCase(tx, at, { scope: "redemption-settled", key: [checkout.id], componentId, category, reason: "stopped_after_points_were_settled" });
+  if (await isSettled(tx, checkout.id)) {
+    // Staff have decided how many come back. They may want to look again when more is known.
+    const refund = refundOf(checkout, componentId);
+    const known = refund ? knownRefund(refund) : null;
+    const reason = before !== status && redemption?.status === "Taken" ? "stopped_after_points_were_settled"
+      : known !== null && last && known !== (last.refunds.get(componentId) ?? null) ? "refund_after_points_were_settled" : null;
+    if (reason) await openCase(tx, at, { scope: "redemption-settled", key: [checkout.id], componentId, category, reason });
     return;
   }
+  if (!redemption || redemption.status === "Returning") return;
   const pointsBack = await comingBack(tx, checkout, redemption);
   if (pointsBack) await startReturning(tx, redemption, pointsBack, at);
 }

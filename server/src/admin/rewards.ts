@@ -705,18 +705,18 @@ const stateNames: Record<StaffRedemption["status"], [name: string, tone: string]
 const redemptionPill = ({ status }: StaffRedemption) => pill(...stateNames[status]);
 /** The points used at checkouts, with what became of them. Only staff see the voucher codes. Those who may settle points get a link to it. */
 export const redemptionTable = (c: Ctx, redemptions: StaffRedemption[], bookingOf?: (redemption: StaffRedemption) => Html | string) =>
-  table([...(bookingOf ? ["Booking"] : []), "Points", "AUD", "State", "Points back", "Voucher code", "Held", "Used", "Return started", "Returned", "Settled"], redemptions.map((redemption) => {
+  table([...(bookingOf ? ["Booking"] : []), "State", "Points", "AUD", "Points back", "Voucher code", "Times", "Settled"], redemptions.map((redemption) => {
     const { id, customerId, points, amount, pointsBack, voucherCode, heldAt, takenAt, returningAt, returnedAt, settlement, problem } = redemption;
-    const at = (moment: Date | null) => (moment ? time(moment) : none);
+    const times = ([["Held", heldAt], ["Used", takenAt], ["Return started", returningAt], ["Returned", returnedAt]] as const).flatMap(([step, at]) => (at ? [html`<div>${step} ${time(at)}</div>`] : []));
     const back = pointsBack ?? settlement?.points ?? null;
-    return [...(bookingOf ? [bookingOf(redemption)] : []), pointsText(points), aud(amount), redemptionPill(redemption), back === null ? none : pointsText(back), code(voucherCode), at(heldAt), at(takenAt), at(returningAt), at(returnedAt),
-      settlement ? html`${settlement.actor}, ${time(settlement.createdAt)} ${written(settlement.reason)}`
-        : problem === null && isRewardsManager(c) ? html`<a class="button" href="${area}/members/${customerId}/redemptions/${id}/settle">Settle</a>` : none];
+    const action = problem === null && isRewardsManager(c) ? html` <a class="button" href="${area}/members/${customerId}/redemptions/${id}/settle">Settle</a>` : "";
+    return [...(bookingOf ? [bookingOf(redemption)] : []), html`${redemptionPill(redemption)}${action}`, pointsText(points), aud(amount), back === null ? none : pointsText(back), code(voucherCode), html`${times}`,
+      settlement ? html`${settlement.actor}, ${time(settlement.createdAt)} ${written(settlement.reason)}` : none];
   }));
 
 /** The points in the address, of the member in the address. */
 const redemptionIn = async (c: Ctx): Promise<StaffRedemption> => {
-  const redemption = await findStaffRedemption(c.get("services").db, pathId(c, "redemptionId"));
+  const redemption = await findStaffRedemption(c.get("services").db, c.get("services").now(), pathId(c, "redemptionId"));
   if (redemption?.customerId !== pathId(c, "id")) throw requestFailed(404);
   return redemption;
 };
@@ -734,23 +734,23 @@ const settling: Change<Settlement> = {
 ${reasonField(form)}`,
   seen: { names: ["mark"], now: async (c) => {
     const { mark } = await redemptionIn(c);
-    const problem = await settlementProblem(c.get("services").db, signedIn(c).subject, { redemptionId: pathId(c, "redemptionId"), pointsBack: 0, reason: "", mark });
+    const problem = await settlementProblem(c.get("services").db, c.get("services").now(), signedIn(c).subject, { redemptionId: pathId(c, "redemptionId"), pointsBack: 0, reason: "", mark });
     return problem !== null && settleRefusals.has(problem) ? problem : { mark };
   } },
   read: (form, c) => settlementOf(c, form),
   isUsed: (c, requestId) => isSettled(c.get("services").db, requestId),
-  check: (c, input) => settlementProblem(c.get("services").db, signedIn(c).subject, input),
+  check: (c, input) => settlementProblem(c.get("services").db, c.get("services").now(), signedIn(c).subject, input),
   async preview(c, { pointsBack, reason }) {
     const { db } = c.get("services");
     const [{ email }, redemption] = await Promise.all([customerIn(c), redemptionIn(c)]);
     const { customerId, componentId, points, amount, voucherCode } = redemption;
     const [{ available }, names] = await Promise.all([balanceOf(db, customerId), bookingNames(db, customerId, [componentId])]);
-    const kept = addPoints(points, -pointsBack);
-    // By what they were worth at the checkout.
-    const withAmount = (some: number) => `${pointsText(some)} (${aud(fromCents(Math.round(toCents(amount) * some / points)))})`;
+    // By what they were worth at the checkout. What is kept is the rest, so that both add up to what was used.
+    const back = Math.round(toCents(amount) * pointsBack / points);
+    const withAmount = (some: number, cents: number) => `${pointsText(some)} (${aud(fromCents(cents))})`;
     return facts([
       ["Email", email ?? "None"], ["Customer ID", code(customerId)], ["Booking", names.get(componentId)?.title ?? none], ["Booking ID", code(componentId)], ["State", redemptionPill(redemption)],
-      ["Points used", withAmount(points)], ["Points back", withAmount(pointsBack)], ["Points kept", withAmount(kept)],
+      ["Points used", withAmount(points, toCents(amount))], ["Points back", withAmount(pointsBack, back)], ["Points kept", withAmount(addPoints(points, -pointsBack), toCents(amount) - back)],
       ["Available before", pointsText(available)], ["Available after", pointsText(addPoints(available, pointsBack))],
       ["Voucher code", code(voucherCode)], ["Voucher", pointsBack > 0 ? "Switched off" : "Unchanged"], ["Reason", lines(reason)],
     ]);
@@ -768,7 +768,7 @@ async function showMember(c: Ctx, shown = noticeIn(c, memberNotices), status: 20
   const [entriesPage, bookingsPage, redemptionsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1, numberIn(c, "redemptions") ?? 1];
   const [balance, reservedAud, pointsPerAud, { total, events }, entries, redemptions, bookings] = await Promise.all([
     balanceOf(db, id), reservedAudOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
-    listRedemptions(db, { customerId: id }, (redemptionsPage - 1) * pageSize, pageSize + 1),
+    listRedemptions(db, now(), { customerId: id }, (redemptionsPage - 1) * pageSize, pageSize + 1),
     // What somebody booked who never joined is no business of the programme.
     hasJoined ? judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1) : []]);
   const [shownEntries, shownRedemptions, shownBookings] = [entries.slice(0, pageSize), redemptions.slice(0, pageSize), bookings.slice(0, pageSize)];
@@ -801,10 +801,10 @@ ${!hasJoined ? "" : html`<h2 id="redemptions">Points used</h2>
 ${shownRedemptions.length === 0 ? html`<p>No points used.</p>` : redemptionTable(c, shownRedemptions, ({ componentId }) => bookingLink(componentId))}
 ${pageLinks((number) => `${path}?redemptions=${number}`, redemptionsPage, redemptions.length > pageSize)}
 <h2>Paid bookings</h2>
-${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking", "Booking ID", "Price", "Taxes", "Fees", "Coupon", "Paid", "Counted", "Percentage", "Points", "Result", "Time"], shownBookings.map(({ componentId, percentage, points, outcome, createdAt, ...amounts }) => {
+${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking", "Booking ID", "Price", "Taxes", "Fees", "Coupon", "Paid with points", "Paid", "Counted", "Percentage", "Points", "Result", "Time"], shownBookings.map(({ componentId, percentage, points, outcome, createdAt, ...amounts }) => {
     const name = names.get(componentId);
     const money = (amount: number | null) => (name && amount !== null ? displayMoney(name.currency, amount) : none);
-    return [name ? bookingLink(componentId) : none, code(componentId), money(amounts.price), money(amounts.taxes), money(amounts.fees), money(amounts.coupon), money(amounts.paid), money(amounts.counted),
+    return [name ? bookingLink(componentId) : none, code(componentId), money(amounts.price), money(amounts.taxes), money(amounts.fees), money(amounts.coupon), money(amounts.pointsValue), money(amounts.paid), money(amounts.counted),
       percentage === null ? none : `${percentage}%`, points === null ? none : pointsText(points), outcomes[outcome], time(createdAt)];
   }))}
 ${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.length > pageSize)}`}

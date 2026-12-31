@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
+import { checkBookings } from "../src/booking/checks.ts";
 import { payRefund } from "../src/booking/refunds.ts";
+import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import type { Db } from "../src/lib/db.ts";
 import { sweepRedemptions } from "../src/rewards/redemptions.ts";
 import { testServices, useDatabase } from "./harness.ts";
-import { cancelByHotel, emptyTables, loseAnswer, type MemberOptions, Nuitee, type OpenMember, openWithPoints, setUpProgramme } from "./points-at-checkout.ts";
+import { cancelByHotel, emptyTables, giveUp, loseAnswer, type MemberOptions, Nuitee, type OpenMember, openWithPoints, setUpProgramme } from "./points-at-checkout.ts";
 
 const origin = "https://admin.example.test";
 const area = "/staff/rewards";
@@ -64,8 +66,8 @@ describe("the staff pages about points at checkout", () => {
   const settlePath = (member: OpenMember) => `${memberPath(member)}/redemptions/${member.redemptionId}/settle`;
   const codeUsed = async ({ redemptions }: OpenMember) => (await redemptions()).at(-1)!.voucher_code as string;
   const unknown = async () => {
-    const member = await loseAnswer(await open());
-    await member.closeCases();
+    const member = await giveUp(await open());
+    now = member.app.services.now();
     return member;
   };
 
@@ -75,18 +77,18 @@ describe("the staff pages about points at checkout", () => {
       const code = await codeUsed(member);
       const pages = async () => [await site(both, { member }).get(`/staff/bookings/${member.checkout.id}`), await site(both, { member }).get(memberPath(member))].map(({ html }) => html);
       const states = async () => (await pages()).map((html) => rows(html, pointsUsed)[0]);
-      for (const row of await states()) expect(row).toMatchObject({ "Points": "2,000", "AUD": "AUD 20.00", "State": "Held", "Points back": "–", "Voucher code": code, "Used": "–", "Returned": "–", "Settled": "–" });
+      for (const row of await states()) expect(row).toMatchObject({ "Points": "2,000", "AUD": "AUD 20.00", "State": "Held", "Points back": "–", "Voucher code": code, "Times": expect.stringMatching(/^Held [^,]+, [\d:]+ Sydney$/), "Settled": "–" });
       await member.complete();
       for (const row of await states()) expect(row).toMatchObject({ State: "Used", "Points back": "–" });
-      expect((await states())[0]!.Used).toMatch(/ Sydney$/);
+      expect((await states())[0]!.Times).toMatch(/^Held .* Sydney Used .* Sydney$/);
       await member.check({ status: "CANCELLED" });
       nuitee.isDown = true;
       await payRefund(member.app.services, member.checkout.id, member.checkout.componentId, 100, "staff-1");
       const back = (await member.redemptions()).at(-1)!.points_back;
-      for (const row of await states()) expect(row).toMatchObject({ "State": "Returning", "Points back": String(back), "Returned": "–" });
+      for (const row of await states()) expect(row).toMatchObject({ "State": "Returning", "Points back": String(back), "Times": expect.stringMatching(/Return started .* Sydney$/) });
       nuitee.isDown = false;
       await sweepRedemptions(member.app.services);
-      for (const row of await states()) expect(row).toMatchObject({ "State": "Returned", "Points back": String(back) });
+      for (const row of await states()) expect(row).toMatchObject({ "State": "Returned", "Points back": String(back), "Times": expect.stringMatching(/ Returned .* Sydney$/) });
       const [booking, memberPage] = await pages() as [string, string];
       expect([fact(booking, "Points used"), fact(booking, "Price")]).toEqual(["2,000 (−AUD 20.00)", expect.stringMatching(/^AUD /)]);
       expect(rows(memberPage, pointsUsed)[0]!.Booking).not.toBe("–");
@@ -98,10 +100,20 @@ describe("the staff pages about points at checkout", () => {
       await payRefund(member.app.services, member.checkout.id, member.checkout.componentId, 100, "staff-1");
       await sweepRedemptions(member.app.services);
       const entries = rows((await site(manager).get(memberPath(member))).html, '<h2 id="entries">');
-      expect(entries.map(({ Kind, Details }) => [Kind, Details])).toEqual([["Returned", "Points at checkout, AUD 20.00"], ["Redeemed", "Points at checkout, AUD 20.00"], ["Reserved", "Points at checkout, AUD 20.00"], ["Adjusted", "Given"]]);
+      expect(entries.map(({ Kind, Details }) => [Kind, Details])).toEqual([["Returned", "Points at checkout, AUD 2.80"], ["Redeemed", "Points at checkout, AUD 20.00"], ["Reserved", "Points at checkout, AUD 20.00"], ["Adjusted", "Given"]]);
       for (const { Booking } of entries.slice(0, 3)) expect(Booking).toMatch(/[a-z]{3}/i);
       expect((await site(manager).get(memberPath(member))).html).not.toContain("/staff/bookings/");
       expect((await site(both).get(memberPath(member))).html).toContain(`<a href="/staff/bookings/${member.checkout.id}">`);
+    });
+
+    it("are beside what was paid by card, under the paid bookings", async () => {
+      const member = await open();
+      await member.complete();
+      await database.db.run(`insert into rewards.awards (component_booking_id, customer_id, outcome, price, taxes, fees, coupon, points_value, paid, counted, points, created_at)
+        values ($1, $2, 'NoRule', 734.81, 0, 0, 0, 20, 714.81, null, 0, now())`, [member.checkout.componentId, member.customerId]);
+      const [row] = rows((await site().get(memberPath(member))).html, "<h2>Paid bookings</h2>");
+      expect(row).toMatchObject({ "Price": "AUD 734.81", "Coupon": "AUD 0.00", "Paid with points": "AUD 20.00", "Paid": "AUD 714.81" });
+      expect(fact((await site(both, { member }).get(`/staff/bookings/${member.checkout.id}`)).html, "Points used")).toBe("2,000 (−AUD 20.00)");
     });
 
     it("are not on the pages of what used none", async () => {
@@ -144,7 +156,7 @@ describe("the staff pages about points at checkout", () => {
       const { html } = await staff.post(`${settlePath(member)}/preview`, sent);
       const facts = {
         "Customer ID": member.customerId, "Booking ID": member.checkout.componentId, "Voucher code": code, "State": "Held", "Points used": "2,000 (AUD 20.00)", "Points back": "750.5 (AUD 7.51)",
-        "Points kept": "1,249.5 (AUD 12.50)", "Available before": "3,000", "Available after": "3,750.5", "Voucher": "Switched off", "Reason": "Hotel <b>",
+        "Points kept": "1,249.5 (AUD 12.49)", "Available before": "3,000", "Available after": "3,750.5", "Voucher": "Switched off", "Reason": "Hotel <b>",
       };
       for (const [name, value] of Object.entries(facts)) expect(fact(html, name), name).toBe(value);
       expect(html).not.toContain("<b>");
@@ -321,6 +333,71 @@ describe("the staff pages about points at checkout", () => {
       expect(lines).toHaveLength(9);
       expect(["content-type", "content-disposition", "cache-control", "x-content-type-options", "content-security-policy"].map((name) => file.headers.get(name))).toEqual([
         "text/csv; charset=utf-8", 'attachment; filename="points-at-checkout-2027-05.csv"', "private, no-store", "nosniff", "default-src 'none'; sandbox"]);
+    });
+
+    it("counts what was settled in the month in which the points were held, and says so", async () => {
+      const lines = async (month: string) => rows((await site().get(`${report}/${month}`)).html, "<table>").map((row) => [row["Date (Sydney)"], row.State]);
+      const member = await loseAnswer(await open());
+      member.app.advance(40 * 24 * 60);
+      await member.closeCases();
+      const cancelled = await cancelByHotel(await open());
+      cancelled.app.advance(40 * 24 * 60);
+      now = member.app.services.now();
+      const heldOn = (await member.redemptions())[0]!.created_at.toISOString().slice(0, 7);
+      for (const [settled, points] of [[member, "0"], [cancelled, "5"]] as const) expect((await settleBy(settled, points)).status).toBe(303);
+      expect((await lines(heldOn)).map(([, state]) => state).toSorted()).toEqual(["Cancelled, points settled", "Outcome unknown, points settled"]);
+      expect((await site().get(`${report}/${now.toISOString().slice(0, 7)}`)).html).toContain("No points were used in this month.");
+      // Once the refund is known, that says more.
+      await payRefund(cancelled.app.services, cancelled.checkout.id, cancelled.checkout.componentId, 714.81, "staff-1");
+      expect((await lines(heldOn)).map(([, state]) => state).toSorted()).toEqual(["Cancelled in full", "Outcome unknown, points settled"]);
+    });
+
+    it("has a booking that stands although its points went back, also when it is cancelled later", async () => {
+      const member = await open();
+      member.app.supplier.answer("POST /v3.0/rates/book", async () => {
+        const { data } = await nuitee.book(member.app.supplier).json() as { data: { bookingId: string } };
+        member.app.supplier.fail(`GET /v3.0/bookings/${data.bookingId}`);
+        return Response.json({ data: { ...data, status: "PENDING" } });
+      });
+      await member.complete();
+      for (let look = 0; look < 8; look++) {
+        member.app.advance(24 * 60);
+        await checkBookings(member.app.services);
+      }
+      await member.closeCases();
+      now = member.app.services.now();
+      expect((await settleBy(member, "2000")).status).toBe(303);
+      const all = async () => csv((await site().get(`${report}/download`)).html).slice(1).filter((line) => !line.includes(",0,0,"));
+      expect(await all()).toEqual([]);
+      const month = (await member.redemptions())[0]!.created_at.toISOString().slice(0, 7);
+      const state = async () => rows((await site().get(`${report}/${month}`)).html, "<table>").map(({ State }) => State);
+      await member.check({ status: "CONFIRMED" });
+      expect(await all()).toEqual([`${month},1,2000,20.00,0,0.00`]);
+      expect(await state()).toEqual(["Booked, points returned"]);
+      // The voucher of an earlier payment, which was switched off, is not in it.
+      await database.db.transaction(async (tx) => {
+        await tx.run("set local session_replication_role = replica");
+        await tx.run(`insert into rewards.redemptions select (jsonb_populate_record(d, jsonb_build_object('id', gen_random_uuid(), 'voucher_code', 'earlier', 'supplier_voucher_id', 1, 'created_at', d.created_at - interval '1 minute'))).*
+          from rewards.redemptions d`);
+      });
+      expect(await state()).toEqual(["Booked, points returned"]);
+      await member.check({ status: "CANCELLED" });
+      expect(await state()).toEqual(["Cancelled, points settled"]);
+      await payRefund(member.app.services, member.checkout.id, member.checkout.componentId, 714.81, "staff-1");
+      expect([await state(), await all()]).toEqual([["Cancelled in full"], [`${month},1,2000,20.00,1,20.00`]]);
+    });
+
+    it("says so when a booking stands again after its points went back", async () => {
+      const member = await cancelByHotel(await open());
+      await payRefund(member.app.services, member.checkout.id, member.checkout.componentId, 714.81, "staff-1");
+      await sweepRedemptions(member.app.services);
+      now = member.app.services.now();
+      const again = (await loadCheckout(database.db, member.checkout.id))!;
+      again.components[0]!.status = "Confirmed";
+      await saveCheckout(database.db, again);
+      const month = (await member.redemptions())[0]!.taken_at.toISOString().slice(0, 7);
+      const [row] = rows((await site().get(`${report}/${month}`)).html, "<table>");
+      expect(row!.State).toBe("Booked, points returned");
     });
 
     it("keeps to our own records, and asks Nuitée nothing", async () => {

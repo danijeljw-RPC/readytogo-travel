@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listProblemCases } from "../src/booking/cases.ts";
+import { changeCase, listProblemCases, openCase } from "../src/booking/cases.ts";
 import { checkBookings } from "../src/booking/checks.ts";
+import { findLostOrders } from "../src/booking/lost-orders.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { enqueueCheck } from "../src/booking/store.ts";
@@ -10,7 +11,7 @@ import { sweepRedemptions } from "../src/rewards/redemptions.ts";
 import { findStaffRedemption, type Settlement, settle } from "../src/rewards/settlements.ts";
 import { lockWaits } from "./database.ts";
 import { useDatabase } from "./harness.ts";
-import { bookHotel, cancelByHotel, codeOf, emptyTables, loseAnswer, type MemberOptions, Nuitee, type OpenMember, openWithPoints, setUpProgramme } from "./points-at-checkout.ts";
+import { bookHotel, cancelByHotel, codeOf, emptyTables, giveUp, loseAnswer, type MemberOptions, Nuitee, type OpenMember, openWithPoints, setUpProgramme } from "./points-at-checkout.ts";
 
 describe("settling points that nothing else can decide", () => {
   const database = useDatabase();
@@ -34,9 +35,7 @@ describe("settling points that nothing else can decide", () => {
   const open = (options?: MemberOptions) => openWithPoints(database.db, nuitee, 2000, options);
   /** The booking's outcome is not known, and staff closed its case without one. */
   const unknown = async (options?: MemberOptions) => {
-    const member = await loseAnswer(await open(options));
-    await member.closeCases();
-    return member;
+    return giveUp(await open(options));
   };
   /** The supplier has the booking, but does not confirm it. */
   const pending = async () => {
@@ -63,11 +62,13 @@ describe("settling points that nothing else can decide", () => {
     await member.closeCases();
     return member;
   };
+  /** Staff open a case about the booking, or the system does. */
+  const problemCase = (member: OpenMember, reason = "test") => openCase(database.db, member.app.services.now(), { scope: "test", key: [member.redemptionId], componentId: member.checkout.componentId, category: "Test", reason });
   const undecided = async () => cancelByHotel(await open());
-  const seenOf = async ({ redemptionId }: OpenMember) => (await findStaffRedemption(database.db, redemptionId))!.mark;
+  const seenOf = async ({ redemptionId }: OpenMember) => (await findStaffRedemption(database.db, new Date(), redemptionId))!.mark;
   const send = async (member: OpenMember, pointsBack: number, change: Partial<Settlement> = {}, { by = "staff-1", requestId = randomUUID() as string } = {}) =>
     settle(member.app.services, by, { redemptionId: member.redemptionId, pointsBack, reason: "The hotel says so", mark: await seenOf(member), ...change }, requestId);
-  const problem = async ({ redemptionId }: OpenMember) => (await findStaffRedemption(database.db, redemptionId))!.problem;
+  const problem = async ({ app, redemptionId }: OpenMember) => (await findStaffRedemption(database.db, app.services.now(), redemptionId))!.problem;
   const refused = (code: string) => ({ ok: false, code });
   const settlements = () => database.db.query("select points_back, reason, created_by, created_at from rewards.redemption_settlements");
   const last = async ({ redemptions }: OpenMember) => (await redemptions()).at(-1)!;
@@ -98,10 +99,58 @@ describe("settling points that nothing else can decide", () => {
 
     it("is not possible while staff have its case open", async () => {
       const member = await loseAnswer(await open());
+      member.app.advance(12 * 60 + 1);
       expect(await send(member, 2000)).toEqual(refused("redemption_case_open"));
       expect(await member.moved()).toEqual([held]);
       await member.closeCases();
       expect(await send(member, 2000)).toEqual({ ok: true });
+    });
+
+    it("is not possible while the booking is still looked for, also with its case closed", async () => {
+      const member = await loseAnswer(await open());
+      await member.closeCases();
+      expect(await send(member, 2000)).toEqual(refused("redemption_under_way"));
+      member.app.advance(11 * 60 + 58);
+      expect(await send(member, 2000)).toEqual(refused("redemption_under_way"));
+      // It turns up, and staff are told.
+      const { data } = await nuitee.book(member.app.supplier).json() as { data: { bookingId: string } };
+      member.app.supplier.reply("GET /v3.0/bookings", { data: [{ bookingId: data.bookingId }] });
+      await findLostOrders(member.app.services);
+      expect(await cases(member)).toEqual([["LostOrder", "order_found_after_case_closed"]]);
+      expect(await send(member, 2000)).toEqual(refused("redemption_case_open"));
+      expect(await member.moved()).toEqual([held]);
+    });
+
+    it("is not possible until the case about points held for long is closed, which does not open again", async () => {
+      const member = await unknown();
+      member.app.advance(24 * 60);
+      await sweepRedemptions(member.app.services);
+      expect(await cases(member)).toEqual([["Points", "points_held_for_long"]]);
+      expect(await send(member, 0)).toEqual(refused("redemption_case_open"));
+      await member.closeCases();
+      await sweepRedemptions(member.app.services);
+      expect(await cases(member)).toEqual([]);
+      expect(await send(member, 0)).toEqual({ ok: true });
+    });
+
+    it("comes at last when the supplier says pending for good", async () => {
+      const member = await open();
+      member.app.supplier.answer(bookHotel, async () => {
+        const { data } = await nuitee.book(member.app.supplier).json() as { data: { bookingId: string } };
+        member.app.supplier.reply(`GET /v3.0/bookings/${data.bookingId}`, { data: { ...data, status: "PENDING" } });
+        return Response.json({ data: { ...data, status: "PENDING" } });
+      });
+      await member.complete();
+      await checkBookings(member.app.services);
+      expect(await send(member, 0)).toEqual(refused("redemption_under_way"));
+      member.app.advance((Date.parse("2027-02-20") - member.app.services.now().getTime()) / 60_000);
+      await checkBookings(member.app.services);
+      expect(await cases(member)).toEqual([["Reconciliation", "booking_never_confirmed"]]);
+      expect(await send(member, 0)).toEqual(refused("redemption_case_open"));
+      await member.closeCases();
+      expect(codeOf(await close(member, 3000))).toEqual([409, "points_in_use"]);
+      expect(await send(member, 0)).toEqual({ ok: true });
+      expect((await close(member, 3000)).status).toBe(204);
     });
 
     it("is not possible while the payment is open", async () => {
@@ -140,6 +189,7 @@ describe("settling points that nothing else can decide", () => {
         await payRefund(member.app.services, member.checkout.id, member.checkout.componentId, 714.81, "staff-1");
         await sweepRedemptions(member.app.services);
         expect(await member.moved()).toEqual(moved);
+        expect(await cases(member)).toContainEqual(["Points", "refund_after_points_were_settled"]);
         if (pointsBack === 0) expect(await cases(member)).toContainEqual(["Points", "stopped_after_points_were_settled"]);
       }
     });
@@ -156,7 +206,19 @@ describe("settling points that nothing else can decide", () => {
       await sweepRedemptions(member.app.services);
       expect(await member.moved()).toEqual(moved);
       expect((await member.balance()).available).toBe(available);
-      expect(await cases(member)).not.toContainEqual(["Points", "stopped_after_points_were_settled"]);
+      // Staff may want to compare the two, once.
+      expect(await cases(member)).toEqual([["Points", "refund_after_points_were_settled"]]);
+      await member.closeCases();
+      await member.check({ status: "CANCELLED", hotelConfirmationCode: "other" });
+      expect(await cases(member)).not.toContainEqual(["Points", "refund_after_points_were_settled"]);
+    });
+
+    it("is not possible while staff have a case of it open", async () => {
+      const member = await undecided();
+      await problemCase(member);
+      expect(await send(member, 0)).toEqual(refused("redemption_case_open"));
+      await member.closeCases();
+      expect(await send(member, 0)).toEqual({ ok: true });
     });
 
     it("is not possible for a booking that stands, or whose refund is known", async () => {
@@ -219,9 +281,23 @@ describe("settling points that nothing else can decide", () => {
       expect(await problem(member)).toBeNull();
       await member.check({ status: "CONFIRMED" });
       await member.check({ status: "CANCELLED" });
+      await member.closeCases();
       expect(await problem(member)).toBeNull();
       expect(await send(member, 2000, { mark })).toEqual(refused("redemption_changed"));
       expect(await send(member, 2000)).toEqual({ ok: true });
+    });
+    it("when a case was opened and closed since, or the refund has another amount", async () => {
+      const member = await undecided();
+      const first = await seenOf(member);
+      member.app.advance(1);
+      const id = await problemCase(member);
+      await changeCase(database.db, member.app.services.now(), id!, "staff-2", { action: "resolve", note: "Asked" });
+      expect(await send(member, 1, { mark: first })).toEqual(refused("redemption_changed"));
+      await database.db.run("update booking.refunds set amount = 5, currency = 'USD' where component_booking_id = $1", [member.checkout.componentId]);
+      const second = await seenOf(member);
+      await database.db.run("update booking.refunds set amount = 6 where component_booking_id = $1", [member.checkout.componentId]);
+      expect(await send(member, 1, { mark: second })).toEqual(refused("redemption_changed"));
+      expect(await send(member, 1)).toEqual({ ok: true });
     });
     it("for a closed account, unless none come back", async () => {
       const member = await undecided();
@@ -324,6 +400,22 @@ describe("settling points that nothing else can decide", () => {
     });
   });
 
+  it("leaves the customer no promise of points that will not come", async () => {
+    for (const pointsBack of [2000, 0]) {
+      const member = await abandoned();
+      expect(await send(member, pointsBack)).toEqual({ ok: true });
+      // All of the money would come back, so that all points would too.
+      await member.check({ status: "CONFIRMED", cancellationPolicies: { refundableTag: "RFN", cancelPolicyInfos: [] } });
+      const { reference } = (await database.db.one<{ reference: string }>("select provider_booking_reference as reference from booking.component_bookings where id = $1", [member.checkout.componentId]))!;
+      member.app.supplier.answer(`PUT /v3.0/bookings/${reference}`, async () => Response.json({ data: { status: "CANCELLED" } }));
+      const quote = await member.app.ok("GET", `/checkouts/${member.checkout.id}/components/${member.checkout.componentId}/cancellation-quote`);
+      expect(quote).toMatchObject({ canCancel: true, refundAmount: 714.81, pointsReturned: 0 });
+      const moved = await member.moved();
+      expect((await member.app.send("POST", `/checkouts/${member.checkout.id}/components/${member.checkout.componentId}/cancellation`, { acceptedRefundAmount: quote.refundAmount })).status).toBeLessThan(300);
+      expect(await member.moved()).toEqual(moved);
+    }
+  });
+
   describe("in the database", () => {
     const insert = (id: string, points: number, reason = "Test") => database.db.run(
       "insert into rewards.redemption_settlements (redemption_id, request_id, points_back, reason, created_by, created_at) values ($1, gen_random_uuid(), $2, $3, 'staff-1', now())", [id, points, reason]);
@@ -340,6 +432,9 @@ describe("settling points that nothing else can decide", () => {
       await expect(insert(member.redemptionId, 0, " ")).rejects.toThrow("written_text");
       expect(await send(member, 750)).toEqual({ ok: true });
       await expect(insert(member.redemptionId, 750)).rejects.toThrow();
+      const settled = await undecided();
+      expect(await send(settled, 0)).toEqual({ ok: true });
+      await expect(database.db.run("update rewards.redemptions set status = 'Returning', points_back = 5, returning_at = now() where id = $1", [settled.redemptionId])).rejects.toThrow("staff have settled these points");
       for (const change of ["update rewards.redemption_settlements set reason = 'x'", "delete from rewards.redemption_settlements"]) await expect(database.db.run(change)).rejects.toThrow();
     });
   });

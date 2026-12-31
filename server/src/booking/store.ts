@@ -2,17 +2,18 @@ import { followBooking } from "../coupons/apply.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { lockMember } from "../rewards/members.ts";
-import { followWithPoints } from "../rewards/redemptions.ts";
+import { followWithPoints, knownRefund, type SavedState } from "../rewards/redemptions.ts";
 import { changeCase, openCancellationCases } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, type Product, usesPoints } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
 import { oweRefunds } from "./refunds.ts";
 import { StaleCheckout } from "./stale.ts";
 
-/** When each loaded checkout was last saved, and how its bookings stood, so a save can tell what is new. */
-const saved = new WeakMap<Checkout, { at: string; statuses: ReadonlyMap<string, ComponentStatus> }>();
+/** When each loaded checkout was last saved, and how its bookings and refunds stood, so a save can tell what is new. */
+const saved = new WeakMap<Checkout, { at: string } & SavedState>();
 const remember = (checkout: Checkout) => saved.set(checkout, {
   at: checkout.updatedAt, statuses: new Map(checkout.components.map(({ id, status }) => [id, status])),
+  refunds: new Map(checkout.refunds.map((refund) => [refund.componentBookingId, knownRefund(refund)])),
 });
 
 /** Database times arrive in the server's own format; everything here compares ISO strings in UTC. */
@@ -115,7 +116,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
     await followBooking(tx, checkout);
-    if (usesPoints(checkout)) await followWithPoints(tx, checkout, last?.statuses);
+    if (usesPoints(checkout)) await followWithPoints(tx, checkout, last);
     if (last) {
       await enqueueProgress(tx, checkout, last.statuses);
       await closeCancellations(tx, checkout, last.statuses);

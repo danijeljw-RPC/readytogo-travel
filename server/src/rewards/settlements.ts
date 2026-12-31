@@ -1,4 +1,4 @@
-import type { Services } from "../lib/api.ts";
+import { isLookedForNow } from "../booking/lost-orders.ts";
 import { type Db, isUniqueViolation } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { lockMember } from "./members.ts";
@@ -21,32 +21,41 @@ export interface StaffRedemption {
   /** Tells whether things still are as somebody saw them. */
   mark: string;
 }
+const hasOpenCase = `(exists (select 1 from booking.booking_recovery_cases k where k.checkout_session_id = d.checkout_session_id and k.resolved_at is null)
+  or exists (select 1 from booking.operational_cases o where o.component_booking_id = d.component_booking_id and o.resolved_at is null))`;
 /**
- * Staff only decide once nothing else will: no payment or booking is under way, nobody works on its case, and no refund is known that the points would follow.
- * A booking the supplier never confirmed stays pending when its checks have given up, which opens a case.
+ * Staff only decide once nothing else will: no payment or booking is under way or looked for, nobody works on its case, and no refund is known that the points
+ * would follow. A booking the supplier never confirmed stays pending when its checks have given up, which opens a case.
  */
 const problemSql = `case
     when t.redemption_id is not null then 'redemption_settled'
     when d.status = 'Held' then case
       when not (s.status = 'RequiresSupport' or s.status = 'BookingPending' and exists (
           select 1 from booking.operational_cases o where o.component_booking_id = d.component_booking_id and o.category = 'Reconciliation'))
+        or ${isLookedForNow("$1::timestamptz")}
         or exists (select 1 from booking.reconciliation_work w where w.component_booking_id = d.component_booking_id and w.status <> 'Completed') then 'redemption_under_way'
-      when exists (select 1 from booking.booking_recovery_cases k where k.checkout_session_id = s.id and k.resolved_at is null)
-        or exists (select 1 from booking.operational_cases o where o.component_booking_id = d.component_booking_id and o.resolved_at is null) then 'redemption_case_open' end
+      when ${hasOpenCase} then 'redemption_case_open' end
     when d.status <> 'Taken' or c.status is null or c.status not in ('Cancelled', 'Failed', 'RefundRequired')
-      or exists (select 1 from booking.refunds r where r.component_booking_id = c.id and r.currency = 'AUD' and coalesce(r.amount, r.paid_amount) is not null) then 'redemption_decided' end`;
+      or r.currency = 'AUD' and coalesce(r.amount, r.paid_amount) is not null then 'redemption_decided'
+    when ${hasOpenCase} then 'redemption_case_open' end`;
+/** All that staff may have looked at, so that nothing of it changes unseen between the form and the decision. */
+const markSql = `md5(jsonb_build_array(d.status, s.status, c.status, r.amount, r.paid_amount, r.currency, (
+    select jsonb_build_array(count(*), max(k.id::text), max(k.created_at), max(k.resolved_at)) from (
+      select id, created_at, resolved_at from booking.booking_recovery_cases where checkout_session_id = d.checkout_session_id
+      union all select id, created_at, resolved_at from booking.operational_cases where component_booking_id = d.component_booking_id) k))::text)`;
 const redemptionsSql = `select d.id, d.customer_id as "customerId", d.checkout_session_id as "checkoutId", d.component_booking_id as "componentId", d.status, d.points, d.amount,
     d.points_back as "pointsBack", d.voucher_code as "voucherCode", d.created_at as "heldAt", d.taken_at as "takenAt", d.returning_at as "returningAt", d.returned_at as "returnedAt",
     case when t.redemption_id is not null then json_build_object('points', t.points_back, 'reason', t.reason, 'actor', ${actorSql("t.created_by")}, 'createdAt', t.created_at) end as settlement,
-    ${problemSql} as problem, concat_ws('-', d.status, c.status) as mark
+    ${problemSql} as problem, ${markSql} as mark
   from rewards.redemptions d
   left join booking.checkout_sessions s on s.id = d.checkout_session_id left join booking.component_bookings c on c.id = d.component_booking_id
+  left join booking.refunds r on r.component_booking_id = d.component_booking_id
   left join rewards.redemption_settlements t on t.redemption_id = d.id left join auth."user" u on u.id = t.created_by`;
-export const findStaffRedemption = (db: Db, id: string): Promise<StaffRedemption | undefined> => db.one<StaffRedemption>(`${redemptionsSql} where d.id = $1`, [id]);
+export const findStaffRedemption = (db: Db, now: Date, id: string): Promise<StaffRedemption | undefined> => db.one<StaffRedemption>(`${redemptionsSql} where d.id = $2`, [now, id]);
 /** The points used by a customer, or at a checkout, newest first. */
-export const listRedemptions = (db: Db, of: { customerId: string } | { checkoutId: string }, offset: number, limit: number): Promise<StaffRedemption[]> => db.query<StaffRedemption>(
-  `${redemptionsSql} where ${"customerId" in of ? "d.customer_id" : "d.checkout_session_id"} = $1 order by d.created_at desc, d.id desc offset $2 limit $3`,
-  ["customerId" in of ? of.customerId : of.checkoutId, offset, limit]);
+export const listRedemptions = (db: Db, now: Date, of: { customerId: string } | { checkoutId: string }, offset: number, limit: number): Promise<StaffRedemption[]> => db.query<StaffRedemption>(
+  `${redemptionsSql} where ${"customerId" in of ? "d.customer_id" : "d.checkout_session_id"} = $2 order by d.created_at desc, d.id desc offset $3 limit $4`,
+  [now, "customerId" in of ? of.customerId : of.checkoutId, offset, limit]);
 
 export interface OpenRedemptions { bookings: number; points: number; amount: number }
 /** The points of all members that are held for bookings, or that wait for their voucher to be switched off. */
@@ -70,8 +79,8 @@ export type SettleResult = { ok: true } | { ok: false; code: string };
 const refused = (code: string) => ({ ok: false, code }) as const;
 
 /** Why this cannot be settled as things stand, or null. The staff pages ask the same before a preview. */
-export async function settlementProblem(db: Db, staffSubject: string, { redemptionId, pointsBack, reason, mark }: Settlement): Promise<string | null> {
-  const found = await findStaffRedemption(db, redemptionId);
+export async function settlementProblem(db: Db, now: Date, staffSubject: string, { redemptionId, pointsBack, reason, mark }: Settlement): Promise<string | null> {
+  const found = await findStaffRedemption(db, now, redemptionId);
   if (!found) return "redemption_not_found";
   const owner = (await db.one<{ subject: string; status: string }>("select subject, status from consumer.customers where id = $1", [found.customerId]))!;
   if (owner.subject === staffSubject) return "rewards_own_points";
@@ -92,7 +101,7 @@ export async function settle(services: RedemptionServices, staffSubject: string,
   const { db, now } = services;
   const { redemptionId, pointsBack } = input;
   const reason = input.reason.trim();
-  const found = await findStaffRedemption(db, redemptionId);
+  const found = await findStaffRedemption(db, now(), redemptionId);
   if (!found) return refused("redemption_not_found");
   const result = await db.transaction(async (tx): Promise<SettleResult> => {
     // Every save of a checkout with points takes this lock first, so whoever comes second sees what the first one did.
@@ -102,7 +111,7 @@ export async function settle(services: RedemptionServices, staffSubject: string,
     if (earlier) {
       return earlier.redemptionId === redemptionId && earlier.pointsBack === pointsBack && earlier.reason === reason && earlier.by === staffSubject ? { ok: true } : refused("rewards_request_reused");
     }
-    const problem = await settlementProblem(tx, staffSubject, input);
+    const problem = await settlementProblem(tx, now(), staffSubject, input);
     if (problem) return refused(problem);
     // It is Held or Taken, and a checkout has only one such.
     const redemption = (await lockOpen(tx, found.checkoutId))!;
