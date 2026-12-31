@@ -12,9 +12,10 @@ import { areaViews, aud, none, numberIn, pageLinks, pageSize, pointsText } from 
 // What the vouchers behind points at checkout cost each month, for the accounts. It names no customer.
 
 const area = "/staff/rewards/report";
+const monthHeading = "Month (Sydney)";
 const sumHeadings = ["Bookings", "Points", "AUD", "Cancelled in full", "AUD cancelled in full"];
 const sumTexts = ({ bookings, points, amount, cancelled, cancelledAmount }: ReportMonth) => [pointsText(bookings), pointsText(points), aud(amount), pointsText(cancelled), aud(cancelledAmount)];
-const voucherHeadings = ["Date", "Booking ID", "Nuitée booking ID", "Voucher code", "Points", "AUD", "State"];
+const voucherHeadings = ["Date (Sydney)", "Booking ID", "Nuitée booking ID", "Voucher code", "Points", "AUD", "State"];
 
 const monthNames = new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", month: "long", year: "numeric" });
 const monthName = (month: string): string => monthNames.format(new Date(`${month}-01`));
@@ -31,7 +32,7 @@ async function showMonths(c: Ctx) {
   const months = await reportMonths(db, now(), (shown - 1) * pageSize, pageSize + 1);
   return page(c, "Points report", html`<div class="title"><h1>Points at checkout</h1>${months.length === 0 ? "" : downloadLink(area)}</div>
 ${areaViews("/report")}
-${months.length === 0 ? empty("No points were used yet.") : table(["Month", ...sumHeadings], months.slice(0, pageSize).map((sum) =>
+${months.length === 0 ? empty("No points were used yet.") : table([monthHeading, ...sumHeadings], months.slice(0, pageSize).map((sum) =>
     [html`<a href="${area}/${sum.month}">${monthName(sum.month)}</a>`, ...sumTexts(sum)]))}
 ${pageLinks((number) => `${area}?page=${number}`, shown, months.length > pageSize)}`);
 }
@@ -66,7 +67,7 @@ export const reportPages = new Hono<AppEnv>()
   .get("/", showMonths)
   .get("/download", async (c) => {
     const { db, now } = c.get("services");
-    return download(c, "points-at-checkout", csv(["Month", ...sumHeadings], (await reportMonths(db, now())).map(({ month, bookings, points, amount, cancelled, cancelledAmount }) =>
+    return download(c, "points-at-checkout", csv([monthHeading, ...sumHeadings], (await reportMonths(db, now())).map(({ month, bookings, points, amount, cancelled, cancelledAmount }) =>
       [month, bookings, points, formatMoney(amount), cancelled, formatMoney(cancelledAmount)])));
   })
   .get("/:month", showMonth)
