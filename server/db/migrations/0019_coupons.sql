@@ -4,8 +4,8 @@ create table booking.coupons (
   -- One per confirmed form, so sending it twice issues one coupon.
   request_id uuid not null unique,
   code varchar(40) not null unique,
-  -- Null when any customer may use it. A coupon goes with its customer: without one it would be open to everyone.
-  customer_id uuid references consumer.customers (id) on delete cascade,
+  -- Null when any customer may use it. Its history must not go with the customer, nor may it become open to everyone.
+  customer_id uuid references consumer.customers (id) on delete restrict,
   kind varchar(20) not null check (kind in ('fixed_amount', 'percentage')),
   value numeric(18,2) not null check (value > 0 and (kind <> 'percentage' or value <= 100)),
   maximum_discount numeric(18,2) check (maximum_discount > 0),

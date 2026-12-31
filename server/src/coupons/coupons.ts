@@ -152,24 +152,29 @@ const claim = async (db: Db, now: Date, coupon: Coupon): Promise<Date | null> =>
 const renew = async (db: Db, now: Date, coupon: Coupon, claimed: Date): Promise<Date | null> => (await db.run(
   "update booking.coupons set claimed_at = $3 where id = $1 and claimed_at = $2", [coupon.id, claimed, now])) ? now : null;
 
+/** Why a claim was refused or lost: the coupon has moved on, or someone is still busy with it. */
+const notOurs = async (db: Db, coupon: Coupon) => failed((await db.one(
+  "select 1 from booking.coupons where id = $1 and status <> $2 and claimed_at is null", [coupon.id, coupon.status]))
+  ? "coupon_changed" : "coupon_in_progress");
+
 const release = (db: Db, coupon: Coupon, claimed: Date) =>
   db.run("update booking.coupons set claimed_at = null where id = $1 and claimed_at = $2", [coupon.id, claimed]);
 
-/** Saves what came of a claim, with its event. Changes nothing when someone else took over. */
-const settle = async (db: Db, now: Date, staff: string, coupon: Coupon, claimed: Date, { reason, ...after }: Outcome): Promise<CouponResult> => {
-  if (after.status === coupon.status) await release(db, coupon, claimed);
-  else {
-    await db.transaction(async (tx) => {
-      const changed = await tx.run(
-        `update booking.coupons set status = $4, supplier_voucher_id = $5, claimed_at = null, updated_at = $6 where id = $1 and status = $2 and claimed_at = $3`,
-        [coupon.id, coupon.status, claimed, after.status, after.supplierVoucherId, now]);
-      if (changed === 0) return;
-      const before = { status: coupon.status, supplierVoucherId: coupon.supplierVoucherId };
-      await addEvent(tx, now, coupon.id, { action: actionFor[after.status], actor: staff, reason, before, after });
-    });
-  }
-  return { ok: true, coupon: (await findCoupon(db, coupon.id))! };
+/** Saves what came of a claim, with its event. Changes nothing and returns false when someone else took over. */
+const settle = async (db: Db, now: Date, staff: string, coupon: Coupon, claimed: Date, { reason, ...after }: Outcome): Promise<boolean> => {
+  const isSaved = after.status === coupon.status ? (await release(db, coupon, claimed)) > 0 : await db.transaction(async (tx) => {
+    const changed = await tx.run(
+      `update booking.coupons set status = $4, supplier_voucher_id = $5, claimed_at = null, updated_at = $6 where id = $1 and status = $2 and claimed_at = $3`,
+      [coupon.id, coupon.status, claimed, after.status, after.supplierVoucherId, now]);
+    if (changed === 0) return false;
+    const before = { status: coupon.status, supplierVoucherId: coupon.supplierVoucherId };
+    await addEvent(tx, now, coupon.id, { action: actionFor[after.status], actor: staff, reason, before, after });
+    return true;
+  });
+  if (!isSaved) console.error(JSON.stringify({ message: "coupon outcome dropped", couponId: coupon.id, outcome: after.status }));
+  return isSaved;
 };
+const asItStands = async (db: Db, id: string): Promise<CouponResult> => ({ ok: true, coupon: (await findCoupon(db, id))! });
 
 const report = (coupon: Coupon, error: unknown) =>
   console.error(JSON.stringify({ message: "coupon voucher call failed", couponId: coupon.id, error: String(error) }));
@@ -200,12 +205,20 @@ const create = async (client: LiteApiClient, coupon: Coupon): Promise<Outcome> =
   }
 };
 
+const findRequest = async (db: Db, requestId: string): Promise<CouponResult | null> => {
+  const found = await db.one<{ id: string }>("select id from booking.coupons where request_id = $1", [requestId]);
+  return found ? asItStands(db, found.id) : null;
+};
+
 /** Issues a coupon once per request ID. Its status says what Nuitée made of it. */
 export async function issueCoupon(services: CouponServices, staffSubject: string, input: CouponInput, requestId: string): Promise<CouponResult> {
   const { db, suppliers: { liteApi } } = services;
+  if (!isUuid(requestId)) return failed("coupon_request_invalid");
+  // First, so that asking again after a lost answer never hides a live coupon.
+  const earlier = await findRequest(db, requestId);
+  if (earlier) return earlier;
   if (!services.couponsEnabled) return failed("coupons_off");
   if (!liteApi) return failed("coupon_supplier_unavailable");
-  if (!isUuid(requestId)) return failed("coupon_request_invalid");
   const now = services.now();
   const problem = await problemWith(db, now, input);
   if (problem) return failed(problem);
@@ -230,12 +243,11 @@ export async function issueCoupon(services: CouponServices, staffSubject: string
     });
     return true;
   });
-  if (!isNew) {
-    const { id: first } = (await db.one<{ id: string }>("select id from booking.coupons where request_id = $1", [requestId]))!;
-    return { ok: true, coupon: (await findCoupon(db, first))! };
-  }
+  // The same request arrived twice at once.
+  if (!isNew) return (await findRequest(db, requestId))!;
   const coupon = (await findCoupon(db, id))!;
-  return settle(db, services.now(), staffSubject, coupon, now, await create(liteApi, coupon));
+  await settle(db, services.now(), staffSubject, coupon, now, await create(liteApi, coupon));
+  return asItStands(db, id);
 }
 
 /** Settles a coupon whose voucher may or may not exist: takes the voucher Nuitée has, or creates it with the same code. */
@@ -247,16 +259,17 @@ export async function reconcileCoupon(services: CouponServices, staffSubject: st
   if (!coupon) return failed("coupon_not_found");
   if (coupon.status !== "Unconfirmed" && coupon.status !== "Creating") return failed("coupon_status_conflict");
   let claimed = await claim(db, services.now(), coupon);
-  if (!claimed) return failed("coupon_in_progress");
+  if (!claimed) return notOurs(db, coupon);
 
   let outcome = await lookUp(liteApi, coupon);
   if (!outcome) {
     // Reading a long list can outlast the claim, and only its holder may create.
     claimed = await renew(db, services.now(), coupon, claimed);
-    if (!claimed) return failed("coupon_in_progress");
+    if (!claimed) return notOurs(db, coupon);
     outcome = await create(liteApi, coupon);
   }
-  return settle(db, services.now(), staffSubject, coupon, claimed, outcome);
+  await settle(db, services.now(), staffSubject, coupon, claimed, outcome);
+  return asItStands(db, id);
 }
 
 /** Switches a coupon on or off, at Nuitée first. Switching off works even while coupons are off. */
@@ -272,15 +285,19 @@ export async function setCouponStatus(
   if (!coupon) return failed("coupon_not_found");
   if (coupon.status !== (status === "Active" ? "Inactive" : "Active")) return failed("coupon_status_conflict");
   const claimed = await claim(db, services.now(), coupon);
-  if (!claimed) return failed("coupon_in_progress");
+  if (!claimed) return notOurs(db, coupon);
 
   const { supplierVoucherId } = coupon;
   try {
     await setVoucherStatus(liteApi, supplierVoucherId!, status === "Active" ? "active" : "inactive");
   } catch (error) {
     report(coupon, error);
-    await release(db, coupon, claimed);
-    return failed("coupon_supplier_failed");
+    // A voucher that is gone is as good as switched off.
+    if (status === "Active" || !(error instanceof SupplierError) || error.kind !== "NotFound") {
+      await release(db, coupon, claimed);
+      return failed("coupon_supplier_failed");
+    }
   }
-  return settle(db, services.now(), staffSubject, coupon, claimed, { status, supplierVoucherId, reason: reason.trim() });
+  const isSaved = await settle(db, services.now(), staffSubject, coupon, claimed, { status, supplierVoucherId, reason: reason.trim() });
+  return isSaved ? asItStands(db, id) : notOurs(db, coupon);
 }

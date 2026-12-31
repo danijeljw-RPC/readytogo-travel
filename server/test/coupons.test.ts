@@ -257,10 +257,34 @@ describe("coupons", () => {
       expect(await actions(first.id)).toEqual(["Created", "Activated"]);
     });
 
+    it("answers a repeated request with its coupon, whatever has changed since", async () => {
+      const requestId = randomUUID();
+      const first = await issue({}, requestId);
+      const again = async (change: Partial<Services>, value = input()) => issueCoupon(services(change), "staff-1", value, requestId);
+      expect(await again({ couponsEnabled: false })).toEqual({ ok: true, coupon: first });
+      expect(await again({ suppliers: connectSuppliers({}) })).toEqual({ ok: true, coupon: first });
+      expect(await again({}, input({ endsOn: "2026-12-31", startsOn: "2026-12-01" }))).toEqual({ ok: true, coupon: first });
+      expect(stub.count(create)).toBe(1);
+    });
+
     it("makes one voucher for a request sent twice at once", async () => {
       const requestId = randomUUID();
       const coupons = await Promise.all([issue({}, requestId), issue({}, requestId), issue({}, requestId)]);
       expect(new Set(coupons.map((coupon) => coupon.id)).size).toBe(1);
+      expect([stub.count(create), await rows()]).toEqual([1, 1]);
+    });
+
+    it("makes one voucher when the same request is saved just before", async () => {
+      const requestId = randomUUID();
+      let first: Coupon | undefined;
+      const db: Services["db"] = {
+        ...database.db,
+        transaction: async (work) => {
+          first ??= await issue({}, requestId);
+          return database.db.transaction(work);
+        },
+      };
+      expect(await issueCoupon(services({ db }), "staff-1", input(), requestId)).toEqual({ ok: true, coupon: first });
       expect([stub.count(create), await rows()]).toEqual([1, 1]);
     });
 
@@ -397,7 +421,7 @@ describe("coupons", () => {
         }
         return stub.fetch(url, init);
       });
-      expect(await reconcile(coupon.id, { suppliers })).toEqual({ ok: false, code: "coupon_in_progress" });
+      expect(await reconcile(coupon.id, { suppliers })).toEqual({ ok: false, code: "coupon_changed" });
       expect(stub.count(create)).toBe(1);
       expect(await actions(coupon.id)).toEqual(["Created", "Unconfirmed", "Activated"]);
     });
@@ -411,6 +435,17 @@ describe("coupons", () => {
       pass(2);
       expect(taken(await reconcile(coupon.id)).status).toBe("Active");
       expect(stub.count(create)).toBe(1);
+    });
+
+    it("creates the voucher when a crash came before the call", async () => {
+      const coupon = await issue();
+      await database.db.run("update booking.coupons set status = 'Creating', supplier_voucher_id = null, claimed_at = created_at");
+      stub.calls.length = 0;
+      stub.reply(list, page(1, 1));
+      pass(6);
+      expect(taken(await reconcile(coupon.id))).toMatchObject({ status: "Active", code: coupon.code, supplierVoucherId: 115904 });
+      expect(stub.count(create)).toBe(1);
+      expect(stub.last(create).body.voucher_code).toBe(coupon.code);
     });
 
     it("leaves settled and unknown coupons alone", async () => {
@@ -461,6 +496,52 @@ describe("coupons", () => {
       const results = await Promise.all([set(coupon.id, "Inactive"), set(coupon.id, "Inactive")]);
       expect(results.filter((result) => result.ok)).toHaveLength(1);
       expect([stub.count(status), await actions(coupon.id)]).toEqual([1, ["Created", "Activated", "Deactivated"]]);
+    });
+
+    it("deactivates a coupon whose voucher is gone, but does not reactivate it", async () => {
+      const coupon = await issue();
+      stub.reply(status, { message: "Voucher not found" }, 404);
+      expect(await set(coupon.id, "Inactive")).toMatchObject({ ok: true, coupon: { status: "Inactive", supplierVoucherId: 115904 } });
+      expect((await couponEvents(database.db, coupon.id)).at(-1)).toMatchObject({ action: "Deactivated", actor: "staff-2", reason: "Sent by mistake" });
+      expect(await set(coupon.id, "Active")).toEqual({ ok: false, code: "coupon_supplier_failed" });
+      expect((await findCoupon(database.db, coupon.id))!.status).toBe("Inactive");
+      expect(await actions(coupon.id)).toEqual(["Created", "Activated", "Deactivated"]);
+    });
+
+    it("does not claim a change that someone else made after taking over", async () => {
+      const coupon = await issue();
+      stub.reply(status, {});
+      let isFirst = true;
+      const suppliers = connectSuppliers({ liteApi: "sand_test" }, new Map(), async (url, init) => {
+        if (isFirst) {
+          isFirst = false;
+          pass(6);
+          expect(taken(await set(coupon.id, "Inactive", "Theirs")).status).toBe("Inactive");
+        }
+        return stub.fetch(url, init);
+      });
+      expect(await set(coupon.id, "Inactive", "Mine", { suppliers })).toEqual({ ok: false, code: "coupon_changed" });
+      expect(vi.mocked(console.error).mock.calls.map(([line]) => JSON.parse(line)))
+        .toEqual([{ message: "coupon outcome dropped", couponId: coupon.id, outcome: "Inactive" }]);
+      expect((await couponEvents(database.db, coupon.id)).map((event) => event.reason)).toEqual(["Late check-in", "voucher_created", "Theirs"]);
+    });
+
+    it("says so when the coupon changed just before", async () => {
+      const coupon = await issue();
+      stub.reply(status, {});
+      let isFirst = true;
+      const db: Services["db"] = {
+        ...database.db,
+        run: async (sql, values) => {
+          if (isFirst) {
+            isFirst = false;
+            taken(await set(coupon.id, "Inactive", "Theirs"));
+          }
+          return database.db.run(sql, values);
+        },
+      };
+      expect(await set(coupon.id, "Inactive", "Mine", { db })).toEqual({ ok: false, code: "coupon_changed" });
+      expect(stub.count(status)).toBe(1);
     });
 
     it("needs a reason, a coupon and a change", async () => {
@@ -543,6 +624,13 @@ describe("coupons", () => {
       expect(await mine("2027-01-01T13:00:00Z")).toEqual([[later.id, 2], [halfUsed.id, 1]]);
       expect((await findCoupon(database.db, usedUp.id))!.usesLeft).toBe(0);
     });
+  });
+
+  it("keeps its customer from being deleted", async () => {
+    const coupon = await issue();
+    const deleted = await database.db.run("delete from consumer.customers where id = $1", [customerId]).catch((error: { code: string }) => error.code);
+    expect(deleted).toBe("23001");
+    expect(await findCoupon(database.db, coupon.id)).toEqual(coupon);
   });
 
   it("outlives the checkout and the request it was given for", async () => {
