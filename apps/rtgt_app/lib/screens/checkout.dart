@@ -134,6 +134,16 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   /// Counts these questions, because an earlier answer may be in another language.
   int _readings = 0;
 
+  /// An answer to what was sent before another language was chosen is in the earlier one.
+  @override
+  Future<bool> send(Future<void> Function() work, {bool checksForm = true}) async {
+    final session = context.session;
+    final language = session.language;
+    final isDone = await super.send(work, checksForm: checksForm);
+    if (mounted && session.language != language) readAgain();
+    return isDone;
+  }
+
   /// The same price in other words stays accepted.
   @override
   void readAgain() => unawaited(_readBooking());
@@ -148,6 +158,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     } on ApiFailure {
       return;
     }
+    // What changed it meanwhile reads it again if it has to.
     if (!mounted || reading != _readings || !identical(shown, _booking)) return;
     if (latest.number == shown.number) return setState(() => _booking = latest);
     // What is being sent finds out by itself.

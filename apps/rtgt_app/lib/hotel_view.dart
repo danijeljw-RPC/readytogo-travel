@@ -89,36 +89,44 @@ String? boardText(BuildContext context, StayOffer offer) => switch (offer.board.
       'breakfast included' => null, 'room only' => context.texts.roomOnly, _ => ownDirection(context, offer.board),
     };
 
+/// What a cancellation costs, and until when it is free. Rates of one room can differ by only the hour, which [withTime] adds.
+String cancellationText(BuildContext context, StayOffer offer, {bool withTime = false}) {
+  final texts = context.texts;
+  if (!offer.isRefundable) return texts.nonRefundable;
+  final until = offer.freeUntil;
+  if (until == null) return texts.refundable;
+  // On the hotel's clock, or else named as UTC.
+  final local = offer.freeUntilLocal;
+  final shown = local ?? until.toUtc();
+  final text = [dateText(context, shown), if (withTime) clockText(context, shown)].join(', ');
+  return texts.freeCancellationUntil(local == null ? '$text UTC' : text);
+}
+
+/// What is paid on arrival. Null when that is nothing.
+String? payAtPropertyText(BuildContext context, StayOffer offer) =>
+    offer.payAtProperty > 0 ? context.texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))) : null;
+
 /// What matters about a stay's conditions, and what is paid on arrival.
 class StayTags extends StatelessWidget {
   const StayTags(this.offer, {super.key, this.withTime = false});
 
   final StayOffer offer;
 
-  /// Rates of one room can differ by only the hour.
   final bool withTime;
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
+    final cancellation = cancellationText(context, offer, withTime: withTime);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
       Wrap(spacing: 8, runSpacing: 8, children: [
         if (offer.hasBreakfast) Tag.good(texts.breakfastIncluded, icon: Icons.free_breakfast_outlined),
-        if (!offer.isRefundable) Tag.caution(texts.nonRefundable, icon: Icons.money_off)
-        else if (offer.freeUntil case final until?)
-          Tag.good(texts.freeCancellationUntil(_deadlineText(context, until)), icon: Icons.event_available)
-        else Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
+        if (!offer.isRefundable) Tag.caution(cancellation, icon: Icons.money_off)
+        else if (offer.freeUntil != null) Tag.good(cancellation, icon: Icons.event_available)
+        else Tag(cancellation, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
       ]),
-      if (offer.payAtProperty > 0) Text(texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))), style: context.font(16, color: Brand.muted)),
+      if (payAtPropertyText(context, offer) case final arrival?) Text(arrival, style: context.font(16, color: Brand.muted)),
     ]);
-  }
-
-  /// On the hotel's clock, or else named as UTC.
-  String _deadlineText(BuildContext context, DateTime until) {
-    final local = offer.freeUntilLocal;
-    final shown = local ?? until.toUtc();
-    final text = [dateText(context, shown), if (withTime) clockText(context, shown)].join(', ');
-    return local == null ? '$text UTC' : text;
   }
 }
 

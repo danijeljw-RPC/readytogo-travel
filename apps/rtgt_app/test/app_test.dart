@@ -2416,6 +2416,88 @@ void main() {
       }
     });
 
+    testWidgets('names each offer of a room by what tells it apart', (tester) async {
+      const until = '2027-01-05T00:00:00Z';
+      final offers = {
+        'Queen room, Breakfast included, Non-refundable, AUD 450.50': FakeApi.stay(id: 'r1'),
+        'Queen room, Room only, Non-refundable, AUD 450.50': FakeApi.stay(id: 'r2', hasBreakfast: false),
+        'Queen room, Breakfast included, Non-refundable, AUD 480.00': FakeApi.stay(id: 'r3', price: 480),
+        'Queen room, Breakfast included, Free cancellation until Tue 5 Jan 2027, 11:00 am, AUD 450.50': FakeApi.stay(id: 'r4', freeUntil: until, freeUntilLocal: '2027-01-05T11:00:00'),
+        'Queen room, Breakfast included, Free cancellation until Tue 5 Jan 2027, 12:00 pm, AUD 450.50': FakeApi.stay(id: 'r5', freeUntil: until, freeUntilLocal: '2027-01-05T12:00:00'),
+        'Queen room, Breakfast included, Refundable, fees may apply, AUD 450.50': {...FakeApi.stay(id: 'r6'), 'refundable': true},
+        'Queen room, Breakfast included, Non-refundable, AUD 30.00 of this is paid at the property, AUD 450.50': {...FakeApi.stay(id: 'r7'), 'payAtProperty': 30},
+      };
+      final api = signedIn()..hotelPage = FakeApi.hotelWith([FakeApi.room(offers.values.toList())]);
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      for (final button in ['Search', 'See rooms']) {
+        await press(tester, button);
+      }
+      String plain(String? label) => (label ?? '').replaceAll('\u202f', ' ');
+      for (final name in offers.keys) {
+        final named = find.byWidgetPredicate((widget) => widget is Semantics && plain(widget.properties.label) == name);
+        expect(named, findsOneWidget, reason: name);
+        await tester.ensureVisible(named);
+        await tester.pumpAndSettle();
+        expect(plain(tester.getSemantics(named).getSemanticsData().label), '$name\nChoose');
+      }
+    });
+
+    testWidgets('follow a language chosen while a checkout is being changed', (tester) async {
+      const reading = 'GET v1/checkouts/b1';
+      Map<String, Object?> german(Map<String, Object?> booking) => jsonDecode(jsonEncode(booking).replaceAll('Check-in', 'Anreise')) as Map<String, Object?>;
+      for (final isCoupon in [true, false]) {
+        for (final isChangeFirst in [true, false]) {
+          final reason = 'coupon: $isCoupon, change first: $isChangeFirst';
+          final api = await toPay(tester, prepare: (api) => api.pointsAtCheckoutEnabled = api.rewardsEnabled = true);
+          final session = SessionScope.of(tester.element(find.byType(CheckoutPage)));
+          final call = isCoupon ? 'PUT v1/checkouts/b1/coupon' : 'PUT v1/checkouts/b1/points';
+          final changed = isCoupon ? FakeApi.booking(total: 430.5, discount: 20, coupon: FakeApi.couponCode, revision: 2) : FakeApi.booking(total: 445.5, discount: 5, points: 500, revision: 2);
+          final before = api.bookings.last;
+          final change = api.waits[call] = Completer<void>();
+          if (isCoupon) {
+            await type(tester, {'Coupon code': FakeApi.couponCode});
+            await press(tester, 'Apply');
+          } else {
+            await press(tester, 'Use points');
+            final sheet = find.byType(Dialog);
+            await tester.enterText(find.descendant(of: sheet, matching: find.byType(TextField)), '500');
+            await press(tester, 'Apply');
+          }
+          expect(api.calls, contains(call), reason: reason);
+          final read = api.waits[reading] = Completer<void>();
+          await session.setLanguage(Language.german);
+          await tester.pump();
+          await tester.pump();
+          expect(api.calls.last, reading, reason: reason);
+          // The API began the change in English.
+          void answerChange() {
+            api.refusals[call] = (200, changed);
+            api.bookings.last = german(changed);
+            change.complete();
+          }
+
+          if (isChangeFirst) {
+            answerChange();
+            await tester.pump(const Duration(milliseconds: 100));
+            api.waits.clear();
+            read.complete();
+          } else {
+            api.waits.clear();
+            api.bookings.last = german(before);
+            read.complete();
+            await tester.pump(const Duration(milliseconds: 100));
+            answerChange();
+          }
+          await tester.pumpAndSettle();
+          expect(find.text('Anreise'), findsOneWidget, reason: reason);
+          expect(find.text('Check-in'), findsNothing, reason: reason);
+          expect(find.text(isCoupon ? 'AUD 430,50' : 'AUD 445,50'), findsOneWidget, reason: reason);
+          expect(isTicked(tester), isFalse);
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
+    });
+
     testWidgets('names each flight by what tells it apart', (tester) async {
       const base = 'Duffel Airways, ZZ12, SYD – HBA, 09:05, ZZ12, HBA – SYD, 18:00, Basic, AUD 210.00';
       final offers = {
