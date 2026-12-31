@@ -1393,12 +1393,12 @@ describe("points for bookings", () => {
       expect([await dueAwards(), await looks()]).toEqual([[], []]);
       for (const hours of [2, 26, 24 * 400]) {
         now = new Date(now.getTime() + hours * 60 * minute);
-        await awardPoints(services);
-        // A booking that is taken leaves a note behind, or a new time.
-        const statements: string[] = [];
-        const counted: Db = { ...database.db, transaction: (work) => { statements.push("transaction"); return database.db.transaction(work); } };
-        await settlePoints({ ...services, db: counted });
-        expect(statements).toEqual([]);
+        // Each booking that is taken gets a transaction.
+        let taken = 0;
+        const counted = { ...services, db: { ...database.db, transaction: (work) => { taken++; return database.db.transaction(work); } } satisfies Db };
+        await awardPoints(counted);
+        await settlePoints(counted);
+        expect(taken).toBe(0);
       }
       expect([await moved(customerId), await awards(), failures()]).toEqual([before, judged, []]);
     };
