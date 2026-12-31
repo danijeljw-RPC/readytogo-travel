@@ -23,6 +23,7 @@ import { findStaffPayout } from "../src/rewards/staff.ts";
 import { join, joinedAtOf, leave } from "../src/rewards/members.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
 import { alertStaff } from "../src/support/alerts.ts";
+import { lockWaits } from "./database.ts";
 import { MemoryFiles } from "./files.ts";
 import { testClient, testPayments, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
@@ -350,6 +351,15 @@ describe("asking for a payout", () => {
 
   it("takes the smallest number of points, and all there are", async () => {
     expect((await (await someone(1000)).request({ points: 1000 })).status).toBe(201);
+  });
+
+  it("takes whole points, and leaves the rest", async () => {
+    const person = await someone(5000.9);
+    await expect(give(person.id, { kind: "Reserved", available: -5001, reserved: 5001 })).rejects.toThrow();
+    expect(answer(await person.askCode({ points: 5001 }))).toEqual([409, "payout_points_too_many"]);
+    expect(answer(await person.askCode({ points: 4999.9 }))).toEqual([400, "request_failed"]);
+    expect((await person.request({ points: 5000 })).status).toBe(201);
+    expect(await person.balance()).toEqual({ available: 0.9, pending: 0, reserved: 5000 });
   });
 
   it("does not count pending points", async () => {
@@ -792,7 +802,7 @@ describe("asking for a payout", () => {
   const waiting = (tx: typeof database.db, count: number) => vi.waitFor(async () => {
     // Without this, connections opened since the first look stay unseen until the transaction ends.
     await tx.run("select pg_stat_clear_snapshot()");
-    expect(await tx.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(count);
+    expect(await lockWaits(tx)).toHaveLength(count);
   });
   /** Starts these in turn while the customer's rows are locked, each once the one before it waits, and then lets them all go. */
   const together = async <T>(person: Person, work: (() => Promise<T>)[], table = "rewards.members", column = "customer_id") => {
@@ -1931,19 +1941,19 @@ describe("asking for a payout", () => {
     });
 
     it("gives no sum that is not exact", async () => {
-      const most = Number.MAX_SAFE_INTEGER;
+      const [most, great] = [1_000_000_000_000, Number.MAX_SAFE_INTEGER];
       const none = { members: 1, available: 0, pending: 0, reserved: 0, reservedAud: 0, belowZero: 0, pointsPerAud: 100 };
       const answering = (row: object): typeof database.db => ({ ...database.db, one: async () => row as never, query: async () => [row] as never });
       const owed = (change: object) => exposure(answering({ ...none, ...change }), now);
       const line = { channel: "PayPal", status: "Paying", count: 1, points: 0, fee: 0, amount: 0 };
       const reported = (change: object) => payoutReport(answering({ ...line, ...change }), { channel: null, status: null, from: null, to: null });
-      const tooMuch = (most + 1) / 100 + 1;
+      const tooMuch = (great + 1) / 100 + 1;
       for (const change of [{ available: most }, { pending: most }, { reserved: most }, { belowZero: most }]) expect(await owed(change)).toMatchObject(change);
       for (const change of [{ available: most + 1 }, { pending: most + 1 }, { reserved: most + 1 }, { belowZero: most + 1 }, { available: most + 1, pending: -1 }, { available: -1, pending: most + 1 }, { available: -1, reserved: most + 1 }, { available: most, pending: 1 }, { reservedAud: tooMuch }]) {
-        await expect(owed(change), JSON.stringify(change)).rejects.toThrow("not a whole number of points");
+        await expect(owed(change), JSON.stringify(change)).rejects.toThrow("not an exact");
       }
-      expect((await reported({ points: most })).held).toMatchObject({ points: most });
-      for (const change of [{ points: most + 1 }, { fee: tooMuch }, { amount: tooMuch }]) await expect(reported(change), JSON.stringify(change)).rejects.toThrow("not an exact sum");
+      expect((await reported({ points: great })).held).toMatchObject({ points: great });
+      for (const change of [{ points: great + 1 }, { fee: tooMuch }, { amount: tooMuch }]) await expect(reported(change), JSON.stringify(change)).rejects.toThrow("not an exact sum");
     });
 
     describe("a correction below zero", () => {
@@ -2279,7 +2289,7 @@ describe("asking for a payout", () => {
       await person.request();
       expectSchema(answerOf("GET", "/me/rewards/payouts", "200"), [(await person.send("GET", "")).body], "payouts");
       expectSchema(answerOf("GET", "/me/rewards/activity", "200"),
-        [(await testClient(database.db, base()).as(person.subject).send("GET", "/me/rewards/activity")).body, { items: [{ id: 1, kind: "Redeemed", points: 0, createdAt: start.toISOString(), booking: { checkoutId: "x", title: "x" } }], next: 1 }], "activity");
+        [(await testClient(database.db, base()).as(person.subject).send("GET", "/me/rewards/activity")).body, { items: [{ id: 1, kind: "Redeemed", points: 0, exactPoints: 0, createdAt: start.toISOString(), booking: { checkoutId: "x", title: "x" } }], next: 1 }], "activity");
     });
 
     it("describes closing an account, and what its points come to", async () => {

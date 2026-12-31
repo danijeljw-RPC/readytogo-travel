@@ -8,6 +8,7 @@ import { isUuid, secretsMatch, uuidv7 } from "../lib/ids.ts";
 import { fromCents, hasCents, toCents } from "../lib/money.ts";
 import { keyedHash, seal, unseal } from "../lib/protect.ts";
 import type { SendResult } from "../lib/queue.ts";
+import { addPoints } from "./exact.ts";
 import { addEntry, balanceOf, goingBack } from "./ledger.ts";
 import { isClosed, lockMember } from "./members.ts";
 import { checkRecipient, type MaskedRecipient, maskRecipient, type Recipient } from "./payout-recipient.ts";
@@ -373,7 +374,7 @@ const take = async ({ db, now }: StaffServices, staffSubject: string, payoutId: 
 
 /** Points that are about to go back count as gone, because a payout cannot be undone. */
 const belowZero = async (tx: Db, { customerId }: Held) =>
-  ((await balanceOf(tx, customerId)).available - await goingBack(tx, customerId) < 0 ? "payout_balance_below_zero" : null);
+  (addPoints((await balanceOf(tx, customerId)).available, -await goingBack(tx, customerId)) < 0 ? "payout_balance_below_zero" : null);
 const tell = (tx: Db, { id, customerId, locale }: Held, at: Date, template: PayoutTemplate) => enqueuePayoutMessage(tx, at, customerId, locale, id, template);
 
 export const approve = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string, version?: number): Promise<StaffResult> =>

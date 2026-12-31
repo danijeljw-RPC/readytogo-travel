@@ -146,7 +146,7 @@ describe("a coupon at checkout", () => {
     ] as [string, Partial<CouponInput> & { price?: number }][])("refuses with %s: %j", async (refusal, { price, ...change }) => {
       const app = start();
       const checkout = await app.acceptOffer(true);
-      if (price) await database.db.run("update booking.checkout_revision_components set minimum_total = $1", [price]);
+      if (price) await database.db.run("update booking.checkout_revision_components set minimum_total = $1, breakdown = null", [price]);
       expect(codeOf(await put(app, checkout, (await issue(app, change)).code))).toEqual([409, refusal]);
       expect((await app.get(checkout)).currentRevision.number).toBe(1);
     });

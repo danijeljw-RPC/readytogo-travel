@@ -6,6 +6,7 @@ import { loadCheckouts } from "../booking/store.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import type { AwardOutcome } from "./earn.ts";
+import type { Basis, EarningChoices, Rounding } from "./earning-settings.ts";
 import { type EntryKind, isGoing } from "./ledger.ts";
 import type { MaskedRecipient } from "./payout-recipient.ts";
 import type { Channel } from "./payout-settings.ts";
@@ -27,7 +28,7 @@ export const listRules = (db: Db, now: Date): Promise<ListedRule[]> => db.query<
      select * from (select distinct on (product, provider) * from rewards.earning_rules where starts_at <= $1 order by product, provider, starts_at desc, id desc) newest
       where percentage is not null
      union all
-     select distinct on (product, provider, starts_at) * from rewards.earning_rules where starts_at > $1 order by product, provider, starts_at, id desc
+     select * from (select distinct on (product, provider, starts_at) * from rewards.earning_rules where starts_at > $1 order by product, provider, starts_at, id desc) scheduled
    ) r order by product desc, provider nulls first, starts_at`, [now]);
 
 export type SettingsChange = { reason: string; actor: string; createdAt: Date } & (
@@ -35,6 +36,7 @@ export type SettingsChange = { reason: string; actor: string; createdAt: Date } 
   | { kind: "Point value"; values: { points_per_aud: number } }
   | { kind: "Terms"; values: { version: number; body: string } }
   | { kind: "Rule"; values: { product: Product; provider: string | null; percentage: number | null; maximum_points: number | null; starts_at: string } }
+  | { kind: "Earning"; values: { product: Product | null; provider: string | null; basis: Basis | null; rounding: Rounding; without_breakdown: EarningChoices["withoutBreakdown"]; starts_at: string } }
   | { kind: "Payout channel"; values: { channel: Channel; minimum_points: number | null; fee: number | null } });
 /** Who signed a change, as staff know them. */
 const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
@@ -44,6 +46,7 @@ export const settingsHistory = (db: Db, offset: number, limit: number): Promise<
      union all select 'Point value', id, to_jsonb(v), reason, created_by, created_at from rewards.point_values v
      union all select 'Terms', id, to_jsonb(t), reason, created_by, created_at from rewards.terms t
      union all select 'Rule', id, to_jsonb(r), reason, created_by, created_at from rewards.earning_rules r
+     union all select 'Earning', id, to_jsonb(s), reason, created_by, created_at from rewards.earning_settings s
      union all select 'Payout channel', id, to_jsonb(c), reason, created_by, created_at from rewards.payout_channels c
    ) h left join auth."user" u on u.id = h.created_by order by h.created_at desc, h.kind, h.id desc offset $1 limit $2`, [offset, limit]);
 
@@ -83,23 +86,49 @@ export interface StaffEntry {
   createdAt: Date;
   /** Of the award it belongs to. What was paid while they were no member stays unread. */
   percentage: number | null;
-  paid: number | null;
+  /** What the percentage was taken of. Null when it did not come to that. */
+  counted: number | null;
 }
+/** Awards from before it was kept were taken of all that was paid. */
+const countedSql = (award: string) => `case when ${award}.price is null and ${award}.outcome = 'Earned' then ${award}.paid else ${award}.counted end`;
 export const memberEntries = (db: Db, customerId: string, offset: number, limit: number): Promise<StaffEntry[]> => db.query<StaffEntry>(
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
-          e.created_at as "createdAt", r.percentage, a.paid
+          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted
      from rewards.entries e left join auth."user" u on u.id = e.actor_subject
      left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
 
-export interface JudgedBooking { componentId: string; outcome: AwardOutcome; percentage: number | null; paid: number | null; points: number | null; createdAt: Date }
+export interface JudgedBooking {
+  componentId: string; outcome: AwardOutcome; percentage: number | null; points: number | null; createdAt: Date;
+  /** Null for awards from before it was kept, as are the others below, but for what was paid. */
+  price: number | null;
+  /** Null too when the supplier gave no breakdown. */
+  taxes: number | null;
+  fees: number | null;
+  coupon: number | null;
+  paid: number | null;
+  /** What the percentage was taken of. Null too when it did not come to that. */
+  counted: number | null;
+}
 /** The paid bookings of a customer and what each earned. What was paid while they were no member stays unread. Found through their checkouts, which have an index by customer. */
 export const judgedBookings = (db: Db, customerId: string, offset: number, limit: number): Promise<JudgedBooking[]> => db.query<JudgedBooking>(
-  `select a.component_booking_id as "componentId", a.outcome, r.percentage, a.created_at as "createdAt",
-          case when a.outcome <> 'NotMember' then a.paid end as paid, case when a.outcome <> 'NotMember' then a.points end as points
+  `select a.component_booking_id as "componentId", a.outcome, a.created_at as "createdAt", r.percentage,
+          m.price, m.taxes, m.fees, m.coupon, m.paid, ${countedSql("m")} as counted, m.points
      from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id join rewards.awards a on a.component_booking_id = c.id
-     left join rewards.earning_rules r on r.id = a.rule_id and a.outcome <> 'NotMember'
+     left join rewards.awards m on m.id = a.id and m.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = m.rule_id
     where s.customer_id = $1 order by a.id desc offset $2 limit $3`, [customerId, offset, limit]);
+
+export interface BookedPrice { componentId: string; price: number; taxes: number | null; fees: number | null; counted: number | null; points: number | null }
+/** What each booking of a checkout costs, and what it earned, with nothing of that before it is judged or while its customer was no member. */
+export const bookedPrices = (db: Db, checkoutId: string): Promise<BookedPrice[]> => db.query<BookedPrice>(
+  `select c.id as "componentId", r.minimum_total as price, (r.breakdown ->> 'taxes')::numeric as taxes, (r.breakdown ->> 'fees')::numeric as fees,
+          ${countedSql("a")} as counted, a.points
+     from booking.component_bookings c
+     join booking.checkout_revisions v on v.checkout_session_id = c.checkout_session_id
+      and v.number = (select max(number) from booking.checkout_revisions where checkout_session_id = c.checkout_session_id)
+     join booking.checkout_revision_components r on r.checkout_revision_id = v.id and r.offer_id = c.offer_id
+     left join rewards.awards a on a.component_booking_id = c.id and a.outcome <> 'NotMember'
+    where c.checkout_session_id = $1`, [checkoutId]);
 
 export interface BookingName { checkoutId: string; title: string; currency: string }
 /**

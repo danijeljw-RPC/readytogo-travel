@@ -615,9 +615,9 @@ String moneyText(BuildContext context, Money money, {bool isShort = false}) {
   return '${money.currency} ${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: digits).format(money.amount)}';
 }
 
-/// "1,234 points", with a sign below zero. [isChange] puts one before what was added, too.
+/// "1,234 points", or up to three decimals when they are not whole, with a sign below zero. [isChange] puts one before what was added, too.
 /// The sign is also handed over by itself, for a language that says "two points" in one word.
-String pointsText(BuildContext context, int points, {bool isChange = false}) {
+String pointsText(BuildContext context, num points, {bool isChange = false}) {
   final digits = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(points.abs());
   final sign = points < 0 ? '−' : isChange && points > 0 ? '+' : '';
   return context.texts.pointsCount(points.abs(), sign, sign.isEmpty ? digits : asWritten(context, '$sign$digits'));

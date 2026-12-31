@@ -5,6 +5,7 @@ import { formatDate, isDate, time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
+import { addPoints } from "../rewards/exact.ts";
 import { type Balance, balanceOf, goingBack } from "../rewards/ledger.ts";
 import type { Recipient } from "../rewards/payout-recipient.ts";
 import { channels } from "../rewards/payout-settings.ts";
@@ -113,7 +114,7 @@ const find = async (c: Ctx): Promise<Found> => {
 };
 /** What a request found, read once for all the parts of its form. */
 const foundFor = new WeakMap<Ctx, Found>();
-const isBelowZero = ({ balance, going }: Found): boolean => balance.available - going < 0;
+const isBelowZero = ({ balance, going }: Found): boolean => addPoints(balance.available, -going) < 0;
 /** Why this person cannot take a step as things stand, by the rules of the payout functions, or null when they can. */
 const whyNot = (step: Step, found: Found, me: string): string | null => {
   const { subject, status, claimedBy, unclearAt } = found.payout;
@@ -137,7 +138,7 @@ ${events.map(({ action, actor, reason, createdAt }) => html`<article><p class="m
 </section>`;
 
 const balanceFacts = ({ balance, going }: Found): Facts => [
-  ["Available", pointsText(balance.available)], ...(going === 0 ? [] : [["Cancelled bookings", signedText(-going)], ["Available after cancelled bookings", pointsText(balance.available - going)]] as Facts),
+  ["Available", pointsText(balance.available)], ...(going === 0 ? [] : [["Cancelled bookings", signedText(-going)], ["Available after cancelled bookings", pointsText(addPoints(balance.available, -going))]] as Facts),
   ["Pending", pointsText(balance.pending)], ["Reserved", pointsText(balance.reserved)],
 ];
 /** For how long an open page shows a recipient. */

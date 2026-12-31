@@ -11,32 +11,73 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
 - Staff need the `rewards-manager` role.
 - Run migrations 0023 to 0026 before deploying the code. Closing an account reads their tables even while points are off, and fails without them. Run 0025 at a quiet time, with a short lock timeout: new bookings wait while it runs.
 - Run migrations 0030 and 0031 right before deploying the code that comes with them, at a quiet time and with a short lock timeout. 0030 waits for every open transaction that has read the ledger, and everything that reads or changes points waits behind it: about 0.7 seconds with 2 million entries, and longer while a slow reader is still going. If the timeout stops it, nothing has changed, and it can be run again. 0031 looks at no entries, so it is done at once, but it waits for open transactions that have changed the ledger, and other changes wait behind it. Without 0030, closing an account that has points fails. With it and older code, closing one that has a payout under way fails, and other points of a closed account stay owed.
+- Run migrations 0032 to 0034 right before deploying the code that comes with them, at a quiet time and with a short lock timeout. That code fails without them, also when somebody books. In a local test with 2 million entries, 1 million judged bookings and 1 million booked prices:
+  - 0032 rewrites the ledger and the judged bookings. Everything that reads or changes points waits for it, also the staff pages and closing an account: about 12 seconds.
+  - 0033 locks the booked prices. Checkouts and booking pages wait for about 0.2 seconds.
+  - 0034 locks the judged bookings for about 0.5 seconds.
+- The app can be released before or after. Older apps go on working, and show whole points in the activity, rounded toward zero: an entry of 0.4 points shows as 0.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
 
-To roll back, set `PAYOUTS_ENABLED` and `REWARDS_ENABLED` to `false` first, and finish every open payout before deploying code from before payouts, as in [Points Payouts](payouts.md). Then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
+Do not go back to code from before migrations 0032 to 0034 once an entry has a fraction: it stops with an error for that customer, also when they close the account, and for all totals. Fix the new code instead. To keep that way back open at first, publish earning settings with **To the nearest whole point** before the first booking earns. The migrations stay in any case.
+
+To roll back to the code from before points, set `PAYOUTS_ENABLED` and `REWARDS_ENABLED` to `false` first, and finish every open payout before deploying code from before payouts, as in [Points Payouts](payouts.md). Then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
 
 ## What Earns Points
 
 - Hotels and flights booked with Nuitée, by the rule for the product or the provider's own rule. Duffel collects no payment from customers, so its flights earn nothing and it takes no rules.
 - Only what was paid in AUD.
-- Points are rounded once for each booking, to the nearest whole point. Exactly half goes up.
+- Only the travel itself, unless the earning settings say otherwise. Taxes and fees that the supplier lists apart earn nothing, a coupon comes off what counts, in full, and charges paid at the hotel never count.
+- Points are kept to a thousandth. Customers see whole points as their balance, rounded down, and only whole points can be paid out. The rest stays and adds up.
+
+### Earning Settings
+
+Under **Points**, **Settings**, **Earning**. Until something is published there, the proposed settings apply.
+
+| Setting | Choices | Proposed |
+| --- | --- | --- |
+| Earns points | Whole price, without taxes, or without taxes and fees | Without taxes and fees |
+| Rounding | Down to whole points, to the nearest whole point, or fractions of a point | Fractions of a point |
+| Without a breakdown | Whole price, or no points | Whole price |
+
+- They can be for all products, one product, or one provider of a product. The most exact ones count as a whole, and are not mixed with the others.
+- They count for payments opened after they start. Bookings already judged keep their points.
+- Each booking is rounded once. Half goes up, except with **Down to whole points**.
+- The percentage and the point value are not part of them.
+
+For AUD 220.00 with AUD 22.00 taxes and AUD 12.76 fees, at 1% and 10 points for AUD 1:
+
+| Earns points | Amount | Points |
+| --- | --- | --- |
+| Whole price | AUD 254.76 | 25.476 |
+| Without taxes | AUD 232.76 | 23.276 |
+| Without taxes and fees | AUD 220.00 | 22 |
+
+### Where The Breakdown Comes From
+
+Only the supplier's own list is used, and nothing is estimated. It is saved with the price that the customer accepts, and again from the final price check when that has one. If the price changes there and no new list comes with it, the booking has no breakdown.
+
+- Hotels: a charge named as a service charge or service fee, a surcharge, a charge for an extra person or child, or a resort, property, facilities, destination, amenity, maintenance, crib, rollaway, cleaning, booking or processing fee, is a fee. Every other charge is a tax, also one without a name, and a fee of a city or a tourism board.
+- Flights: the supplier gives taxes and fees as two amounts. They count only in the currency that is charged.
+- There is none when a room has no list, a charge has no amount or another currency, or the list comes to more than the price. A booking accepted before migration 0033 has none either, unless its payment was opened after it and the final price check had one.
+
+**Price**, **Taxes**, **Fees** and what counted are shown with the booking, and under **Paid bookings** on the member's page.
 
 ## How Points Move
 
 | Step | When |
 | --- | --- |
-| Earned, pending | About ten minutes after payment, if the booking is confirmed, and the customer was a member and the programme was running when the payment was opened. Counted on what the customer paid in AUD, after any coupon. |
+| Earned, pending | About ten minutes after payment, if the booking is confirmed, and the customer was a member and the programme was running when the payment was opened. Counted as described above. |
 | Available | 12:00 UTC two days after check-out or the last arrival. |
 | Reversed | The booking was cancelled or failed. All its points go, whatever fee was kept, even when the balance falls below zero. |
 | Adjusted | Staff corrected the points, with a reason. |
 | Held, then paid out or given back | The customer asked for a payout. |
 | Forfeited | The customer closed the account. |
 
-Rules, point values and terms are never edited: publish a new one. A new rule counts for payments opened after it starts. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
+Rules, earning settings, point values and terms are never edited: publish a new one. A new rule, or new earning settings, count for payments opened after they start. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
 
 ## Closing An Account
 
-Closing an account takes all its points, also while points are switched off. The customer is first shown how many they lose and what those are worth, and has to confirm that number. If it changed meanwhile, they are asked again. An app from before this cannot close an account that has points.
+Closing an account takes all its points, also while points are switched off. The customer is first shown how many they lose and what those are worth, and has to confirm that number. It is in whole points, rounded down. Less than one point is taken without a question. If it changed meanwhile, they are asked again. An app from before this cannot close an account that has points.
 
 - A payout that is not being paid yet is cancelled, and its points are lost too. While one is being paid, the account cannot be closed.
 - A balance below zero stays as it is, and needs no confirmation. Pending points first make up for what is missing.

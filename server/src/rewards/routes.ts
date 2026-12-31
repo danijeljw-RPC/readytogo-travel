@@ -3,6 +3,7 @@ import { z } from "zod";
 import { activeCustomer, profileRequired } from "../consumer/routes.ts";
 import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
+import { wholePoints } from "./exact.ts";
 import { activityOf, balanceOf } from "./ledger.ts";
 import { join, type JoinResult, joinedAtOf, leave, openingAt } from "./members.ts";
 import { channels } from "./payout-settings.ts";
@@ -57,11 +58,12 @@ const accepted = <T extends { ok: true }>(result: T | { ok: false; code: PayoutR
 const rewardsOf = async (c: Ctx, customerId: string) => {
   const { db, now } = c.get("services");
   const at = now();
-  const [{ isOpen, terms }, joinedAt, balance, pointsPerAud] = await Promise.all([
+  const [{ isOpen, terms }, joinedAt, { available, pending, reserved }, pointsPerAud] = await Promise.all([
     openingAt(db, at), joinedAtOf(db, customerId), balanceOf(db, customerId), valueAt(db, at)]);
   return {
-    isOpen, isMember: joinedAt !== null, joinedAt, terms, balance, pointsPerAud,
-    value: pointsPerAud === null ? null : audFor(Math.max(balance.available, 0), pointsPerAud),
+    isOpen, isMember: joinedAt !== null, joinedAt, terms, pointsPerAud,
+    balance: { available: wholePoints(available), pending: wholePoints(pending), reserved: wholePoints(reserved) },
+    value: pointsPerAud === null ? null : audFor(Math.max(available, 0), pointsPerAud),
   };
 };
 

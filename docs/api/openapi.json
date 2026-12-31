@@ -9424,7 +9424,7 @@
           "available": {
             "type": "integer",
             "format": "int64",
-            "description": "May be below 0."
+            "description": "Whole points, rounded down. May be below 0."
           },
           "pending": {
             "type": "integer",
@@ -9482,6 +9482,7 @@
           "id",
           "kind",
           "points",
+          "exactPoints",
           "createdAt",
           "booking"
         ],
@@ -9508,7 +9509,12 @@
           "points": {
             "type": "integer",
             "format": "int64",
-            "description": "What the entry added, or took away when below 0. For the points of a payout, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."
+            "description": "The whole points of `exactPoints`, rounded toward zero."
+          },
+          "exactPoints": {
+            "type": "number",
+            "format": "double",
+            "description": "What the entry added, or took away when below 0, to three decimals. For the points of a payout, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."
           },
           "createdAt": {
             "type": "string",
@@ -9860,7 +9866,7 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1,
-            "description": "Everything that would be lost: available, pending and held for a payout."
+            "description": "Everything that would be lost, in whole points rounded down: available, pending and held for a payout."
           },
           "value": {
             "type": [

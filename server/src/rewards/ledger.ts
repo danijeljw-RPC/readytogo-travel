@@ -8,10 +8,12 @@ import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
+import { addPoints, exactPoints, wholePoints } from "./exact.ts";
 import { lockMember } from "./members.ts";
 import { audFor } from "./points.ts";
 import { textProblem } from "./settings.ts";
 
+/** Exact, to three decimals. Customers see and spend `wholePoints` of it. */
 export interface Balance { available: number; pending: number; reserved: number }
 /** Points a payout holds are `Reserved`, and then `Released` or `Redeemed`. Those left when the account is closed are `Forfeited`. */
 export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed" | "Forfeited";
@@ -36,7 +38,9 @@ export interface Activity {
   /** The entry's number among the customer's own, not its ID. */
   id: number;
   kind: EntryKind;
+  /** The whole ones, toward zero. Older apps cannot read a fraction. */
   points: number;
+  exactPoints: number;
   createdAt: Date;
   booking: { checkoutId: string; title: string } | null;
 }
@@ -51,7 +55,7 @@ export const balanceOf = async (db: Db, customerId: string): Promise<Balance> =>
   const balance = (await db.one<Balance>(
     `select coalesce(sum(available), 0) as available, coalesce(sum(pending), 0) as pending, coalesce(sum(reserved), 0) as reserved
        from rewards.entries where customer_id = $1`, [customerId]))!;
-  if (!Object.values(balance).every(Number.isSafeInteger)) throw new RangeError("not a whole number of points");
+  Object.values(balance).forEach(exactPoints);
   return balance;
 };
 
@@ -64,7 +68,7 @@ export const goingBack = async (db: Db, customerId: string): Promise<number> => 
        from (select award_id, sum(available) as available from rewards.entries where customer_id = $1 and award_id is not null group by award_id having sum(available) <> 0) e
        join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id
        join consumer.customers u on u.id = a.customer_id and u.status <> 'Closed'`, [customerId]);
-  return held.filter(({ status, request }) => isGoing(status, request)).reduce((sum, { available }) => sum + available, 0);
+  return addPoints(...held.filter(({ status, request }) => isGoing(status, request)).map(({ available }) => available));
 };
 
 const payoutKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed"];
@@ -76,10 +80,10 @@ const payoutKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed"];
 export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => {
   const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
   const parts = [pending, available, reserved];
-  if (!parts.every(Number.isSafeInteger) || parts.every((part) => part === 0)) throw new RangeError("not a change in points");
+  if (parts.map(exactPoints).every((part) => part === 0)) throw new RangeError("not a change in points");
   if (payoutKinds.includes(kind) !== (payoutId !== null)) throw new Error(`a ${kind} entry ${payoutId ? "is not for" : "needs"} a payout`);
   if (!(await lockMember(tx, customerId))) throw new Error(`customer ${customerId} never joined the points programme`);
-  if (reserved < 0 && (await balanceOf(tx, customerId)).reserved + reserved < 0) {
+  if (reserved < 0 && addPoints((await balanceOf(tx, customerId)).reserved, reserved) < 0) {
     if (await tx.one("select 1 from rewards.entries where dedupe_key = $1", [dedupeKey])) return null;
     throw new RangeError("more points than are held");
   }
@@ -91,17 +95,17 @@ export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => 
 };
 
 /**
- * Takes all points for closing the account, once the customer has confirmed how many. At zero or below there are none to lose, and pending ones
+ * Takes all points for closing the account, once the customer has confirmed how many whole ones. Below one there are none to lose, and pending ones
  * make up for what is missing. The caller has locked the customer and the member, ended any payout, and closes the account next.
  */
 export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: number | undefined): Promise<{ isConfirmed: boolean; lost: number }> => {
   const { available, pending } = await balanceOf(tx, customerId);
-  const total = available + pending;
-  const lost = Math.max(total, 0);
+  const total = addPoints(available, pending);
+  const lost = Math.max(wholePoints(total), 0);
   if (lost > 0 && lost !== confirmed) return { isConfirmed: false, lost };
-  if (lost > 0 || pending !== 0) {
+  if (total > 0 || pending !== 0) {
     await addEntry(tx, {
-      customerId, kind: "Forfeited", pending: -pending, available: Math.min(total, 0) - available, reason: "Account closed", dedupeKey: `closing:${customerId}:${at.toISOString()}`, createdAt: at,
+      customerId, kind: "Forfeited", pending: -pending, available: addPoints(Math.min(total, 0), -available), reason: "Account closed", dedupeKey: `closing:${customerId}:${at.toISOString()}`, createdAt: at,
     });
   }
   return { isConfirmed: true, lost };
@@ -110,9 +114,10 @@ export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: n
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
 export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
-    `select e.number as id, e.kind, case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as points,
+    `select e.number as id, e.kind, trunc(change) as points, change as "exactPoints",
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
        from rewards.entries e
+       cross join lateral (select case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as change) changed
        left join booking.component_bookings c on c.id = e.component_booking_id
        left join booking.checkout_sessions s on s.id = c.checkout_session_id and s.customer_id = e.customer_id
       where e.customer_id = $1 and ($2::bigint is null or e.number < $2) order by e.number desc limit $3`, [customerId, before, limit + 1]);
@@ -163,11 +168,11 @@ export const planAdjustment = async (
   if (status === undefined) return refused("rewards_booking_not_found");
   const award = componentBookingId === null ? null : await awardOf(db, componentBookingId);
   if (award === undefined || (status !== null && isStopped(status))) return refused("rewards_booking_not_adjustable");
-  if (award && award.pending + award.available + points < 0) return refused("rewards_booking_points_too_low");
+  if (award && addPoints(award.pending, award.available, points) < 0) return refused("rewards_booking_points_too_low");
   const pending = award?.isWaiting ? Math.max(points, -award.pending) : 0;
-  const available = points - pending;
+  const available = addPoints(points, -pending);
   const before = await balanceOf(db, customerId);
-  if (!mayGoBelowZero && available < 0 && before.available + available < 0) return refused("rewards_balance_too_low");
+  if (!mayGoBelowZero && available < 0 && addPoints(before.available, available) < 0) return refused("rewards_balance_too_low");
   return { ok: true, plan: { awardId: award?.id ?? null, before, pending, available } };
 };
 const refused = (code: string) => ({ ok: false, code }) as const;
@@ -254,7 +259,9 @@ export const exposure = async (db: Db, now: Date): Promise<Exposure> => exact({ 
 
 const exact = (found: Exposure): Exposure => {
   const { available, pending, reserved, reservedAud, belowZero } = found;
-  if (![available, pending, reserved, belowZero, available + pending + reserved, toCents(reservedAud)].every(Number.isSafeInteger)) throw new RangeError("not a whole number of points");
+  for (const points of [available, pending, reserved, belowZero]) exactPoints(points);
+  addPoints(available, pending, reserved);
+  if (!Number.isSafeInteger(toCents(reservedAud))) throw new RangeError("not an exact amount");
   return found;
 };
 
@@ -267,7 +274,7 @@ type Worth = Record<Exclude<Figure, "members">, number | null>;
 export const worthOf = ({ available, pending, reservedAud, belowZero }: Pick<Exposure, "available" | "pending" | "reservedAud" | "belowZero">, pointsPerAud: number | null): Worth => {
   if (pointsPerAud === null) return { available: null, pending: null, reserved: null, owed: null, belowZero: null };
   const parts = { available: audFor(available, pointsPerAud), pending: audFor(pending, pointsPerAud), reserved: reservedAud };
-  return { ...parts, owed: fromCents(Object.values(parts).reduce((sum, part) => sum + toCents(part), 0)), belowZero: audFor(belowZero, pointsPerAud) };
+  return { ...parts, owed: fromCents(Object.values(parts).reduce((sum, part) => sum + toCents(part), 0)), belowZero: Math.abs(audFor(-belowZero, pointsPerAud)) };
 };
 
 /** What each member adds to a figure. */

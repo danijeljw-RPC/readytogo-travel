@@ -4,6 +4,7 @@ import { sha256Hex } from "../lib/ids.ts";
 import { formatMoney } from "../lib/money.ts";
 import type { OfferFacts } from "./facts.ts";
 import { canBook, type Capability, type Environment } from "./capabilities.ts";
+import type { Breakdown } from "./price.ts";
 
 /** The party the offer was priced for. Checkout must supply exactly these people. */
 export interface OfferParty {
@@ -30,6 +31,8 @@ export interface IssuedOffer {
   facts?: OfferFacts;
   total: number;
   currency: string;
+  /** Of the total. Null when the supplier gave none, and missing on offers saved before it was kept. */
+  breakdown?: Breakdown | null;
   terms: string;
   carrierCode: string | null;
   party: OfferParty;
@@ -71,6 +74,11 @@ export async function findOffer(db: Db, offerId: string): Promise<IssuedOffer | 
 
 export const replaceOffer = (db: Db, offer: IssuedOffer): Promise<number> =>
   db.run("update booking.supplier_offers set payload = $2 where offer_id = $1", [offer.offerId, JSON.stringify(offer)]);
+/** Gives the offer another breakdown of the same price. Nothing changes if another checkout has given it a new price meanwhile. */
+export const replaceBreakdown = (db: Db, { offerId, total, currency }: IssuedOffer, breakdown: Breakdown | null): Promise<number> =>
+  db.run(
+    `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{breakdown}', $4::text::jsonb)::text
+      where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, JSON.stringify(breakdown)]);
 
 export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unavailable" | "checkout_offer_expired";
 

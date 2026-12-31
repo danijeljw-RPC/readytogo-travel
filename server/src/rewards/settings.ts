@@ -52,16 +52,17 @@ export const textProblem = (name: "reason" | "terms", value: string, longest: nu
   !canBeKept(value) ? `rewards_${name}_invalid` : value.trim() === "" ? `rewards_${name}_required` : value.trim().length > longest ? `rewards_${name}_too_long` : null;
 
 // What is wrong with a change that takes effect at that moment. The staff pages ask the same before a preview.
-const reasonProblem = (reason: string) => textProblem("reason", reason, 500);
+export const reasonProblem = (reason: string) => textProblem("reason", reason, 500);
+export const sellerProblem = (product: Product, provider: string | null): string | null =>
+  product !== "Hotel" && product !== "Flight" ? "rewards_product_unknown" : provider !== null && !paidSellersOf(product).includes(provider) ? "rewards_provider_unknown" : null;
+export const startProblem = (startsAt: Date | null, now: Date): string | null =>
+  startsAt === null ? null : Number.isNaN(startsAt.getTime()) ? "rewards_start_invalid" : startsAt < now ? "rewards_start_in_past" : null;
 export const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt, reason }: RuleInput, now: Date): string | null => {
-  const problem = reasonProblem(reason);
+  const problem = reasonProblem(reason) ?? sellerProblem(product, provider);
   if (problem) return problem;
-  if (product !== "Hotel" && product !== "Flight") return "rewards_product_unknown";
-  if (provider !== null && !paidSellersOf(product).includes(provider)) return "rewards_provider_unknown";
   if (percentage !== null && !(hasCents(percentage) && percentage >= 0 && percentage <= 100)) return "rewards_percentage_invalid";
   if (maximumPoints !== null && (percentage === null || !Number.isSafeInteger(maximumPoints) || maximumPoints < 1)) return "rewards_maximum_invalid";
-  if (startsAt === null) return null;
-  return Number.isNaN(startsAt.getTime()) ? "rewards_start_invalid" : startsAt < now ? "rewards_start_in_past" : null;
+  return startProblem(startsAt, now);
 };
 
 export const valueProblem = ({ pointsPerAud, reason }: ValueInput): string | null =>
@@ -70,7 +71,7 @@ export const termsProblem = ({ body, reason }: TermsInput): string | null => rea
 export const runningProblem = async (db: Db, { isRunning, reason }: RunningInput, now: Date): Promise<string | null> =>
   reasonProblem(reason) ?? (isRunning && (await missingAt(db, now)).length > 0 ? "rewards_not_ready" : null);
 
-export type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules" | "payout_channels";
+export type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules" | "earning_settings" | "payout_channels";
 /** When a change made now takes effect: always after the newest row, because this Worker's clock may be behind the one that added it. */
 export const nextTime = async (db: Db, table: SettingsTable, now: Date): Promise<Date> => {
   const { newest } = (await db.one<{ newest: Date | null }>(`select max(created_at) as newest from rewards.${table}`))!;

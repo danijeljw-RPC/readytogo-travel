@@ -5,7 +5,9 @@ import { loadCheckouts } from "../booking/store.ts";
 import { isUnfinished } from "../booking/unfinished-cancellations.ts";
 import type { Services } from "../lib/api.ts";
 import { causeOf, type Db } from "../lib/db.ts";
+import { fromCents, toCents } from "../lib/money.ts";
 import { parseBinding } from "../search/offers.ts";
+import { countedOf, earningSettingsAt } from "./earning-settings.ts";
 import { addEntry, awardOf } from "./ledger.ts";
 import { isClosed, lockMember, wasMemberAt } from "./members.ts";
 import { pointsFor } from "./points.ts";
@@ -28,7 +30,7 @@ const fullLookEveryMs = hour;
 const oldNoteMs = 3 * day;
 
 type EarnServices = Pick<Services, "db" | "now" | "rewardsEnabled">;
-export type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall";
+export type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall" | "NoBreakdown";
 
 /** Judges each paid booking once: what it earns goes by the moment its payment was opened. */
 export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Promise<void> {
@@ -100,10 +102,15 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   if (!payment || !isBooked(component.status)) return;
   const { customerId } = checkout;
   const at = new Date(payment.createdAt);
-  const rule = await ruleAt(tx, component.product, parseBinding(component.providerBinding)?.provider ?? "", at);
+  const provider = parseBinding(component.providerBinding)?.provider ?? "";
+  const rule = await ruleAt(tx, component.product, provider, at);
+  const settings = await earningSettingsAt(tx, component.product, provider, at);
   const value = await pointValueAt(tx, at);
   const paid = chargedFor(checkout, componentId);
+  const { minimumTotal: price, breakdown = null } = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)!;
+  const coupon = fromCents(toCents(price) - toCents(paid));
   let points = 0;
+  let counted: number | null = null;
   let outcome: AwardOutcome;
   if (!(await wasMemberAt(tx, customerId, at))) outcome = "NotMember";
   else if (!(await isRunningAt(tx, at))) outcome = "NotRunning";
@@ -111,14 +118,15 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   else if (!value) outcome = "NoValue";
   else if (payment.currency !== "AUD") outcome = "NotAud";
   else {
-    points = pointsFor(paid, rule.percentage, value.pointsPerAud, rule.maximumPoints);
-    outcome = points > 0 ? "Earned" : "TooSmall";
+    counted = countedOf(settings, price, breakdown, coupon);
+    points = pointsFor(counted ?? 0, rule.percentage, value.pointsPerAud, rule.maximumPoints, settings.rounding);
+    outcome = counted === null ? "NoBreakdown" : points > 0 ? "Earned" : "TooSmall";
   }
   const createdAt = now();
   const saved = await tx.one<{ id: number }>(
-    `insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, paid, points, created_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (component_booking_id) do nothing returning id`,
-    [componentId, customerId, outcome, rule?.id ?? null, value?.id ?? null, paid, points, createdAt]);
+    `insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, settings_id, price, taxes, fees, coupon, paid, counted, points, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (component_booking_id) do nothing returning id`,
+    [componentId, customerId, outcome, rule?.id ?? null, value?.id ?? null, settings.id, price, breakdown?.taxes ?? null, breakdown?.fees ?? null, coupon, paid, counted, points, createdAt]);
   if (!saved || points === 0) return;
   await addEntry(tx, { customerId, kind: "Pending", pending: points, awardId: saved.id, componentBookingId: componentId, dedupeKey: `award:${saved.id}`, createdAt });
   await tx.run("insert into rewards.due_awards (award_id, due_at) values ($1, $2)", [saved.id, nextLook(endOfTrip(checkout, componentId), createdAt)]);

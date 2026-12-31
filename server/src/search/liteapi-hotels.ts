@@ -1,12 +1,12 @@
 import findTimeZone from "@photostructure/tz-lookup";
 import { formatDate, wholeSecond } from "../lib/dates.ts";
 import { fromCents, toCents } from "../lib/money.ts";
-import { flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
+import { at, flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import type { SearchContext } from "./flights.ts";
 import { type IssuedOffer, limitDetail, newOfferId } from "./offers.ts";
 import { findDestinations } from "./places.ts";
-import { type OfferPrice, supplierPrice } from "./price.ts";
+import { breakdownOf, type OfferPrice, type StatedCharges, supplierPrice } from "./price.ts";
 import type { HotelSearch } from "./requests.ts";
 import { hotelTerms } from "./terms.ts";
 
@@ -68,6 +68,23 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
   });
 }
 
+/**
+ * The names of charges that are not taxes, from the supplier's examples and its list of categories. A name that says neither, or
+ * nothing, is a tax, and so are the fees of cities and tourism boards.
+ */
+const feeName = /\bservice (charge|fee)|\bextra (person|child) charge|^(total )?surcharges?$|\b(resort|property|facility|facilities|destination|amenity|maintenance|crib|rollaway|cleaning|booking|processing) fee/i;
+
+/** What the rates list as part of their price. Null when any of them has no list, or one that cannot be added up. */
+function listedCharges(rates: readonly Json[], currency: string): StatedCharges | null {
+  const lists = rates.map((rate) => at(rate, "retailRate", "taxesAndFees"));
+  if (lists.length === 0 || !lists.every(Array.isArray)) return null;
+  const charges = lists.flat().filter((charge) => flag(charge, "included") !== false);
+  if (charges.some((charge) => number(charge, "amount") === null || text(charge, "currency") !== currency)) return null;
+  const sum = (isFee: boolean) => fromCents(charges.filter((charge) => feeName.test(text(charge, "description") ?? "") === isFee)
+    .reduce<number>((cents, charge) => cents + toCents(number(charge, "amount")!), 0));
+  return { taxes: sum(false), fees: sum(true) };
+}
+
 /** What a set of room rates costs and promises. Shared with the final price check. */
 export function readRates(rates: readonly Json[], currency: string) {
   const charges = rates.flatMap((rate) => items(rate, "retailRate", "taxesAndFees"));
@@ -82,6 +99,7 @@ export function readRates(rates: readonly Json[], currency: string) {
     /** Charges collected on arrival in another currency cannot be added to the total. */
     mixedCurrency: charges.some((charge) => flag(charge, "included") === false && text(charge, "currency") !== currency),
     includedCents: cents(true),
+    stated: listedCharges(rates, currency),
     payAtProperty: fromCents(cents(false)),
     refundable,
     freeUntil: deadlines.length ? new Date(Math.min(...deadlines.map(Number))) : null,
@@ -111,7 +129,7 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   const charged = number(room, "offerRetailRate", "amount");
   const currency = text(room, "offerRetailRate", "currency");
   if (rates.length === 0 || !supplierOfferId || charged === null || !currency) return null;
-  const { mixedCurrency, includedCents, payAtProperty, refundable, freeUntil, board } = readRates(rates, currency);
+  const { mixedCurrency, includedCents, stated, payAtProperty, refundable, freeUntil, board } = readRates(rates, currency);
   if (mixedCurrency) return null;
   // Charges the property collects on arrival are part of what the customer really pays.
   const taxes = Math.min(fromCents(includedCents), charged);
@@ -142,7 +160,7 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       product: "Hotel", supplierOfferId, hotelId: text(hotel, "id"),
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),
       // Only the amount charged at checkout; the rest is paid at the property.
-      total: fromCents(toCents(charged)), currency, terms, carrierCode: null,
+      total: fromCents(toCents(charged)), currency, breakdown: breakdownOf(charged, stated), terms, carrierCode: null,
       party: { adults: search.adults, childAges: search.childAges, infants: 0, rooms: search.rooms },
       timeZone, travelDate: search.checkIn, issuedAt: context.searchedAt.toISOString(), expiresAt: expiresAt.toISOString(),
     },

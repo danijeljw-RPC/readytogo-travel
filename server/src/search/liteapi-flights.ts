@@ -3,7 +3,7 @@ import { at, flag, instant, items, type Json, localTime, number, text } from "..
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext, splitLegs } from "./flights.ts";
 import { type AirportCache, getAirport } from "./places.ts";
-import { supplierPrice } from "./price.ts";
+import { type StatedCharges, supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
 import { type Bag, fareRule, listBags } from "./terms.ts";
 
@@ -58,7 +58,7 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
   });
   if (!price) return null;
   return issueFlight(search, context, {
-    provider: LITEAPI, supplierOfferId, price, ways: splitLegs(segments, search.legs),
+    provider: LITEAPI, supplierOfferId, price, stated: flightCharges(supplierOffer, currency), ways: splitLegs(segments, search.legs),
     carrierName: text(found[0], "carrier", "marketingName"),
     fare: {
       name: text(supplierOffer, "fare", "family") ?? "Standard", bags: bagsOf(supplierOffer),
@@ -67,6 +67,12 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
     expiresAt: instant(supplierOffer, "expiration") ?? new Date(context.searchedAt.getTime() + defaultOfferLifeMs),
   });
 }
+
+/** What an offer, or the journey of a final price check, lists as part of its price. Null when that is in another currency than the one charged. */
+export const flightCharges = (priced: Json, currency: string): StatedCharges | null => {
+  const display = at(priced, "pricing", "display");
+  return text(display, "currency") !== currency ? null : { taxes: number(display, "taxes"), fees: number(display, "fees") };
+};
 
 export function liteApiSegment(segment: Json, zones: Map<string, string | null>): FlightSegment | null {
   const origin = text(segment, "originCode");

@@ -33,7 +33,7 @@ const loadSql = `
         'id', r.id, 'number', r.number, 'total', r.total, 'couponId', r.coupon_id,
         'couponCode', (select k.code from booking.coupons k where k.id = r.coupon_id), 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
-        'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal providerRevision termsHash expiresAt resolvedAt",
+        'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal breakdown providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
       ) order by r.number) from booking.checkout_revisions r where r.checkout_session_id = s.id),
     'acceptance', (select json_build_object('revisionNumber', a.revision_number, 'acceptedTotal', a.accepted_total, 'currency', a.currency,
@@ -89,7 +89,8 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     const owned = <T extends object>(items: readonly T[]) => items.map((item) => ({ ...item, checkoutSessionId }));
     await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, couponCode: __, ...revision }) => revision)));
     await upsert(tx, "checkout_revision_components",
-      checkout.revisions.flatMap((revision) => revision.components.map((component) => ({ ...component, checkoutRevisionId: revision.id }))));
+      checkout.revisions.flatMap((revision) => revision.components.map((component) => ({ ...component, checkoutRevisionId: revision.id }))),
+      "id", ["breakdown"]);
     if (!version) await upsert(tx, "traveller_snapshots", owned(checkout.travellers));
     if (checkout.acceptance) {
       await upsert(tx, "checkout_acceptances", owned([checkout.acceptance]), "checkout_session_id",

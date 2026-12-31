@@ -1,5 +1,6 @@
 import { formatMoney, toCents } from "../lib/money.ts";
-import { duffelSegment } from "../search/duffel-flights.ts";
+import { duffelCharges, duffelSegment } from "../search/duffel-flights.ts";
+import { breakdownOf } from "../search/price.ts";
 import { DUFFEL, type DuffelClient } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
@@ -29,7 +30,7 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
       const total = number(current, "total_amount");
       if (total === null) throw incomplete(DUFFEL, "offer check");
       return {
-        prebookId: null, transactionId: null, paymentSecret: null, total, charged: total,
+        prebookId: null, transactionId: null, paymentSecret: null, total, breakdown: breakdownOf(total, duffelCharges(current)), charged: total,
         currency: text(current, "total_currency") ?? offer.currency, terms: offer.terms,
       };
     },
