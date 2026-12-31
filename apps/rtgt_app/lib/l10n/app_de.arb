@@ -355,7 +355,7 @@
   "accountPayPal": "PayPal-E-Mail",
   "accountWise": "Wise-E-Mail oder Wisetag",
   "accountRevolut": "Revtag oder Handynummer",
-  "recipientTag": "Tag",
+  "recipientTag": "Nutzername",
   "reviewPayout": "Auszahlung prüfen",
   "termsVersion": "Version {number}",
   "confirmPayout": "Auszahlung bestätigen",

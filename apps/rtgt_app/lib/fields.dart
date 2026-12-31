@@ -136,7 +136,7 @@ class PickField<T extends Object> extends StatelessWidget {
 }
 
 class ChoiceField<T extends Object> extends StatelessWidget {
-  const ChoiceField({super.key, required this.label, required this.options, required this.value, required this.onChanged, this.focus, this.error});
+  const ChoiceField({super.key, required this.label, required this.options, required this.value, required this.onChanged, this.focus, this.error, this.isEnabled = true});
 
   final String label;
   final Map<T, String> options;
@@ -146,6 +146,7 @@ class ChoiceField<T extends Object> extends StatelessWidget {
 
   /// Why there is no value, when it is not that nobody chose one yet.
   final String? error;
+  final bool isEnabled;
 
   @override
   Widget build(BuildContext context) => Labelled(
@@ -157,7 +158,7 @@ class ChoiceField<T extends Object> extends StatelessWidget {
             for (final name in options.values) FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(name)),
           ],
           items: [for (final MapEntry(:key, value: name) in options.entries) DropdownMenuItem(value: key, child: Text(name, overflow: TextOverflow.ellipsis))],
-          onChanged: (next) => next == null ? null : onChanged(next),
+          onChanged: isEnabled ? (next) => next == null ? null : onChanged(next) : null,
           validator: (chosen) => chosen == null ? error ?? context.texts.errorRequired : null,
         ),
       );

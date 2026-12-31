@@ -109,7 +109,8 @@ class _PayoutState extends State<_Payout> with Sending {
         if (node.context case final context?) Scrollable.ensureVisible(context);
       });
 
-  PayoutChannel? get _open => _channels.where((open) => open.name == _channel).firstOrNull;
+  PayoutChannel? _find(String? name) => _channels.where((open) => open.name == name).firstOrNull;
+  PayoutChannel? get _open => _find(_channel);
 
   String? _refusalOf(FocusNode box) => _refusal?.box == box ? _refusal!.message : null;
 
@@ -120,12 +121,15 @@ class _PayoutState extends State<_Payout> with Sending {
     if (text.trim().isEmpty) return texts.errorRequired;
     final points = readPoints(text);
     if (points == null) return texts.errorWholeNumber;
-    if (_open case final open?) {
-      if (points < open.minimum) return texts.errorPayoutFewest(pointsText(context, open.minimum));
-      if (points > _rewards.available) return texts.errorPayoutMost;
-      if (PayoutSums.of(points, _rewards.pointsPerAud!, open.fee).amount.amount <= 0) return texts.errorPayoutAmount;
-    }
-    return _refusalOf(_pointsFocus);
+    return (_open == null ? null : _misfit(points, _open!)) ?? _refusalOf(_pointsFocus);
+  }
+
+  /// Why these points cannot be paid out this way, by the figures as they are now.
+  String? _misfit(int points, PayoutChannel open) {
+    final texts = context.texts;
+    if (points < open.minimum) return texts.errorPayoutFewest(pointsText(context, open.minimum));
+    if (points > _rewards.available) return texts.errorPayoutMost;
+    return PayoutSums.of(points, _rewards.pointsPerAud!, open.fee).amount.amount <= 0 ? texts.errorPayoutAmount : null;
   }
 
   String? _nameProblem(String text) => notBlank(text) ?? (readRecipientName(text) == null ? context.texts.errorName : null);
@@ -249,19 +253,20 @@ class _PayoutState extends State<_Payout> with Sending {
         _focus(_heading);
         await _readAgain();
         if (!mounted || _payout != null || !_canAsk) return;
-        final open = _open;
-        if (open == null) {
-          setState(_leaveChannel);
-        } else if (_pointsProblem(_points.text) != null) {
-          setState(() => _step = _Step.details);
-        } else {
-          setState(() { _show((
-            customerId: _details!.customerId, channel: open.name, points: _details!.points, termsVersion: _rewards.terms!.version,
-            name: _details!.name, account: _details!.account,
-          ), open); _notice = message; });
-          return;
+        // By what was reviewed, and not by what the boxes hold.
+        final details = _details!;
+        final open = _find(details.channel);
+        if (open == null) return setState(_leaveChannel);
+        if (_misfit(details.points, open) case final problem?) {
+          setState(() { _step = _Step.details; _refuse(_pointsFocus, problem); });
+          return _pointOut();
         }
-        _pointOut();
+        setState(() {
+          _show((
+            customerId: details.customerId, channel: details.channel, points: details.points, termsVersion: _rewards.terms!.version, name: details.name, account: details.account,
+          ), open);
+          _notice = message;
+        });
       case 'payout_channel_closed':
         setState(_leaveChannel);
         await _returnTo(_channelFocus, message);
@@ -293,6 +298,7 @@ class _PayoutState extends State<_Payout> with Sending {
     _account.clear();
     _step = _Step.details;
     _refuse(_channelFocus, context.texts.errorPayoutChannel);
+    _pointOut();
   }
 
   void _pointOut() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -322,6 +328,8 @@ class _PayoutState extends State<_Payout> with Sending {
       } else if (!_canAsk) {
         _forget();
         _focus(_heading);
+      } else if (_channel != null && _open == null) {
+        _leaveChannel();
       }
     });
   }
@@ -352,17 +360,17 @@ class _PayoutState extends State<_Payout> with Sending {
   Widget _form(BuildContext context) {
     final texts = context.texts;
     final open = _open;
-    final points = LabelledField(label: texts.points, controller: _points, focus: _pointsFocus, isPrivate: true, validator: _pointsProblem, keyboard: TextInputType.number, textDirection: TextDirection.ltr);
+    final points = LabelledField(label: texts.points, controller: _points, focus: _pointsFocus, isPrivate: true, isEnabled: !isBusy, validator: _pointsProblem, keyboard: TextInputType.number, textDirection: TextDirection.ltr);
     final all = OutlinedButton(
       style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)),
-      onPressed: _rewards.available < 1 ? null : () => _points.text = '${_rewards.available}',
+      onPressed: isBusy || _rewards.available < 1 ? null : () => _points.text = '${_rewards.available}',
       child: Text(texts.allPoints, semanticsLabel: '${texts.allPoints}, ${pointsText(context, _rewards.available)}'));
     return Form(
       key: form,
       child: _Page([
         Landing(_heading, child: AmountRow(texts.pointsAvailable, pointsText(context, _rewards.available), isMain: true)),
         ChoiceField<String>(
-          label: texts.payoutChannel, value: _channel, options: {for (final channel in _channels) channel.name: channel.name}, focus: _channelFocus, error: _refusalOf(_channelFocus),
+          label: texts.payoutChannel, value: _channel, options: {for (final channel in _channels) channel.name: channel.name}, focus: _channelFocus, error: _refusalOf(_channelFocus), isEnabled: !isBusy,
           onChanged: (value) => setState(() {
                 // An account belongs to its channel.
                 if (_channel != null && _channel != value) _account.clear();
@@ -373,10 +381,10 @@ class _PayoutState extends State<_Payout> with Sending {
             AmountRow(texts.payoutMinimum, pointsText(context, open.minimum)), AmountRow(texts.payoutFee, moneyText(context, open.fee)),
           ]),
         Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: points), all]),
-        LabelledField(label: texts.recipientName, controller: _name, focus: _nameFocus, isPrivate: true, validator: _nameProblem, capitalise: true),
+        LabelledField(label: texts.recipientName, controller: _name, focus: _nameFocus, isPrivate: true, isEnabled: !isBusy, validator: _nameProblem, capitalise: true),
         LabelledField(
           label: switch (_channel) { 'Wise' => texts.accountWise, 'Revolut' => texts.accountRevolut, _ => texts.accountPayPal },
-          controller: _account, focus: _accountFocus, isPrivate: true, validator: _accountProblem, textDirection: TextDirection.ltr,
+          controller: _account, focus: _accountFocus, isPrivate: true, isEnabled: !isBusy, validator: _accountProblem, textDirection: TextDirection.ltr,
           keyboard: _channel == 'Revolut' ? TextInputType.text : TextInputType.emailAddress, onSubmitted: _review),
         if (error != null) ErrorNote(error),
         SunButton(label: texts.continueLabel, onPressed: _review, isBusy: isBusy),
