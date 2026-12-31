@@ -2043,6 +2043,133 @@
         ]
       }
     },
+    "/api/v1/checkouts/{checkoutId}/coupon": {
+      "put": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "Puts a coupon on a checkout, or takes it off.",
+        "description": "Works until payment opens. A changed total is a new revision that must be accepted again.",
+        "operationId": "ChangeCheckoutCoupon",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutCouponRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found, or coupon_not_found for any code this customer cannot use.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "coupon_expired, coupon_used_up, coupon_minimum_not_met, coupon_not_for_this_booking, coupon_exceeds_price, coupon_change_not_allowed or idempotency_conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/payment-session": {
       "post": {
         "tags": [
@@ -5734,6 +5861,22 @@
         },
         "additionalProperties": false
       },
+      "CheckoutCouponRequest": {
+        "required": [
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The coupon's code, in any letter case. Null takes the coupon off."
+          }
+        },
+        "additionalProperties": false
+      },
       "CheckoutPaymentResponse": {
         "required": [
           "id",
@@ -5954,6 +6097,8 @@
       "CheckoutRevisionResponse": {
         "required": [
           "number",
+          "price",
+          "discount",
           "total",
           "currency",
           "termsHash",
@@ -5966,9 +6111,20 @@
             "type": "integer",
             "format": "int32"
           },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "description": "The price before the discount."
+          },
+          "discount": {
+            "type": "number",
+            "format": "double",
+            "description": "What a coupon takes off. Zero without one."
+          },
           "total": {
             "type": "number",
-            "format": "double"
+            "format": "double",
+            "description": "What the customer pays: the price less the discount."
           },
           "currency": {
             "type": "string"

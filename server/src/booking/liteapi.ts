@@ -15,6 +15,10 @@ import {
 
 const paymentNotCompleted = "2014";
 const duplicateReference = "4005";
+const refusedOffer = "4002";
+/** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
+export const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
+  status === 400 && supplierCode === refusedOffer && /voucher/i.test(supplierDescription ?? "");
 const need = <T>(value: T | null | undefined, operation: string): T => {
   if (value === null || value === undefined) throw incomplete(LITEAPI, operation);
   return value;
@@ -84,17 +88,19 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
   };
 
   return {
-    async hold(offer, party) {
+    async hold(offer, party, voucherCode) {
       if (offer.product === "Hotel") {
         const operation = "hotel prebook";
         const data = need(at(await client.postBooking("rates/prebook",
-          { offerId: offer.supplierOfferId, usePaymentSdk: true }, operation), "data"), operation);
+          { offerId: offer.supplierOfferId, usePaymentSdk: true, ...(voucherCode === null ? {} : { voucherCode }) }, operation), "data"), operation);
         const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
         const currency = text(data, "currency") ?? offer.currency;
         const { refundable, freeUntil, board, payAtProperty } = readRates(rates, currency);
+        const total = need(number(data, "price"), operation);
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-          paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation), currency,
+          paymentSecret: need(text(data, "secretKey"), operation), total,
+          charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
           terms: hotelTerms(rates.length > 0 && refundable, freeUntil, offer.timeZone ?? null, board, payAtProperty, currency),
         };
       }
@@ -113,9 +119,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           gender: passenger.gender, nationality: passenger.nationality,
         })),
       }, operation), "data"), operation);
+      const total = need(number(data, "price"), operation);
       return {
         prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-        paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation),
+        paymentSecret: need(text(data, "secretKey"), operation), total, charged: total,
         // Fare wording is only published on the search offer, so a changed fare shows up as price.
         currency: text(data, "currency") ?? offer.currency, terms: offer.terms,
       };

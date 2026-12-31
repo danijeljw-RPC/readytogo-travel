@@ -16,7 +16,10 @@ export interface Hold {
   transactionId: string | null;
   /** Null when the supplier has no payment form of its own. */
   paymentSecret: string | null;
+  /** The supplier's price, before any voucher. */
   total: number;
+  /** What the customer's card is charged. */
+  charged: number;
   currency: string;
   terms: string;
 }
@@ -64,7 +67,8 @@ export interface BookingRequest {
 }
 
 export interface SupplierCheckout {
-  hold(offer: IssuedOffer, party: Party): Promise<Hold>;
+  /** The voucher, if any, pays for part of the price. */
+  hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold>;
   book(request: BookingRequest): Promise<Execution>;
   /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one. */
   findOrder?(request: Pick<BookingRequest, "offer" | "reference">): Promise<Execution | null>;

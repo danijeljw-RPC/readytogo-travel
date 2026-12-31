@@ -33,7 +33,7 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
       const total = number(current, "total_amount");
       if (total === null) throw incomplete(DUFFEL, "offer check");
       return {
-        prebookId: null, transactionId: null, paymentSecret: null, total,
+        prebookId: null, transactionId: null, paymentSecret: null, total, charged: total,
         currency: text(current, "total_currency") ?? offer.currency, terms: offer.terms,
       };
     },

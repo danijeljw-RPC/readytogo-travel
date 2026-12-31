@@ -30,10 +30,16 @@ export interface CheckoutOffer {
   expiresAt: string;
 }
 export type RevisionComponent = Omit<CheckoutOffer, "currency"> & { id: string; resolvedAt: string };
+/** A coupon and what it takes off one price. */
+export interface Discount { couponId: string; amount: number }
 export interface Revision {
   id: string;
   number: number;
+  /** What the customer pays: the price less the discount. */
   total: number;
+  couponId: string | null;
+  /** Zero without a coupon. */
+  discount: number;
   transactionCurrency: string;
   termsHash: string;
   expiresAt: string;
@@ -153,6 +159,13 @@ const productOrder: Product[] = ["Hotel", "Flight"];
 const byProduct = (a: { product: Product }, b: { product: Product }) => productOrder.indexOf(a.product) - productOrder.indexOf(b.product);
 
 export const currentRevision = (checkout: Checkout): Revision => checkout.revisions.reduce((a, b) => (b.number > a.number ? b : a));
+/** The price before any discount. */
+export const priceOf = ({ total, discount }: Revision): number => fromCents(toCents(total) + toCents(discount));
+/** The offers behind a revision, as they were accepted. */
+export const offersOf = ({ components, transactionCurrency }: Revision): CheckoutOffer[] =>
+  components.map(({ id: _, resolvedAt: __, ...offer }) => ({ ...offer, currency: transactionCurrency }));
+/** Whether its price, or its coupon, may still change. */
+export const isOpenToChange = ({ status }: Checkout): boolean => status === "AwaitingAcceptance" || status === "ReadyForPayment";
 export const lastPayment = (checkout: Checkout): Payment | undefined => checkout.payments.at(-1);
 export const isPaid = (payment: Payment | undefined): boolean => payment?.status === "Authorised" || payment?.status === "Captured";
 /** Whether we hold the customer's money, including any we have to give back. */
@@ -170,7 +183,7 @@ export function createCheckout(
     : offers.some((offer) => offer.expiresAt <= at) ? "checkout_offer_expired"
     : moneyError(offers);
   if (code) return { ok: false, code };
-  const revision = createRevision(1, offers, now);
+  const revision = createRevision(1, offers, null, now);
   return {
     ok: true,
     checkout: {
@@ -188,20 +201,31 @@ export function createCheckout(
   };
 }
 
-/** Any change to what the customer accepted makes a new revision that must be accepted again. */
-export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOffer[], now: Date): string | null {
-  if (checkout.status !== "AwaitingAcceptance" && checkout.status !== "ReadyForPayment") return "checkout_cannot_be_repriced";
+/** Any change to what the customer accepted makes a new revision that must be accepted again. Without a discount, a coupon is dropped. */
+export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOffer[], now: Date, discount: Discount | null = null): string | null {
+  if (!isOpenToChange(checkout)) return "checkout_cannot_be_repriced";
   const code = validComposition(offers) ? moneyError(offers) : "invalid_checkout_composition";
   if (code) return code;
   if (offers.some((offer) => offer.expiresAt <= now.toISOString())) return "checkout_offer_expired";
+  revise(checkout, offers, discount, now);
+  return null;
+}
+
+/** Puts a coupon on the price as it stands, or takes it off with null. */
+export function changeDiscount(checkout: Checkout, discount: Discount | null, now: Date): string | null {
+  if (!isOpenToChange(checkout)) return "coupon_change_not_allowed";
+  revise(checkout, offersOf(currentRevision(checkout)), discount, now);
+  return null;
+}
+
+function revise(checkout: Checkout, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): void {
   const current = currentRevision(checkout);
-  const candidate = createRevision(current.number + 1, offers, now);
-  if (essence(candidate) === essence(current)) return null;
+  const candidate = createRevision(current.number + 1, offers, discount, now);
+  if (essence(candidate) === essence(current)) return;
   checkout.revisions.push(candidate);
   checkout.expiresAt = candidate.expiresAt;
   checkout.acceptance = null;
   move(checkout, "AwaitingAcceptance", now);
-  return null;
 }
 
 export type AcceptanceRequest = Omit<Acceptance, "acceptedAt">;
@@ -440,12 +464,13 @@ const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
   return exact && cents.reduce((a, b) => a + b, 0) <= maximumCents ? null : "checkout_price_invalid";
 };
 
-function createRevision(number: number, offers: readonly CheckoutOffer[], now: Date): Revision {
+function createRevision(number: number, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): Revision {
   const resolvedAt = now.toISOString();
   const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, resolvedAt }));
   return {
     id: uuidv7(now), number, components, resolvedAt,
-    total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0)),
+    total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0) - toCents(discount?.amount ?? 0)),
+    couponId: discount?.couponId ?? null, discount: discount?.amount ?? 0,
     transactionCurrency: offers[0]!.currency,
     termsHash: sha256Hex(components.map((component) => component.termsHash).join("|")).toUpperCase(),
     expiresAt: components.map((component) => component.expiresAt).sort()[0]!,
@@ -454,7 +479,7 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], now: D
 
 /** Everything the customer agreed to, for comparing two revisions. */
 const essence = (revision: Revision): string => JSON.stringify([
-  revision.total, revision.transactionCurrency,
+  revision.total, revision.transactionCurrency, revision.couponId, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
     component.providerRevision, component.termsHash, component.expiresAt,

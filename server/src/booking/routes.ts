@@ -5,7 +5,7 @@ import { Problem } from "../lib/problem.ts";
 import { wordsIn } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { Checkout, Component } from "./checkout.ts";
-import { acceptanceBody, cancellationBody, type CheckoutResult, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
@@ -15,6 +15,7 @@ import { findBookings, getBooking, getHistory } from "./views.ts";
 
 const titles: Record<string, string> = {
   checkout_not_found: "Checkout not found",
+  coupon_not_found: "Coupon not found",
   booking_capability_unavailable: "Booking capability unavailable",
   price_acceptance_required: "Price acceptance required",
   idempotency_conflict: "Idempotency conflict",
@@ -67,6 +68,10 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .post("/:checkoutId/acceptance", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, acceptanceBody)];
     return respond(c, await service.accept(c.get("services"), await owned(c), body, key));
+  })
+  .put("/:checkoutId/coupon", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, couponBody)];
+    return respond(c, await service.changeCoupon(c.get("services"), await owned(c), body.code, key));
   })
   .post("/:checkoutId/payment-session", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, paymentBody)];

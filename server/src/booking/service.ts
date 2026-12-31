@@ -1,5 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
+import { checkCoupon, discountFor, findByEnteredCode, releaseUse, reserveUse } from "../coupons/apply.ts";
 import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -8,8 +9,8 @@ import { findOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer
 import { SupplierError } from "../suppliers/http.ts";
 import { type CancellationRequest, readCancellation, saveCancellation } from "./cancellations.ts";
 import {
-  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, type Checkout, type CheckoutOffer, type Component,
-  confirmPaymentCaptured, createCheckout, currentRevision, isPaid, isSameAcceptance, lastPayment, openRecoveryCase, recordBooking,
+  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, type Checkout, type CheckoutOffer, type Component,
+  confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, recordBooking,
   dropPayment, isDropped, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
 import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
@@ -144,6 +145,37 @@ export async function accept(services: BookingServices, checkout: Checkout, requ
   }));
 }
 
+/** Puts a coupon on a checkout, or takes it off with null. Either way the customer accepts the new total. */
+export async function changeCoupon(services: BookingServices, checkout: Checkout, code: string | null, key: string): Promise<CheckoutResult> {
+  const { db, now } = services;
+  return resultOf(await once<Stored>(db, {
+    customerId: checkout.customerId, operation: `checkout-coupon:${compact(checkout.id)}`, key, fingerprint: fingerprint({ code }),
+    now, pending: { status: 202, value: waitingValue(checkout) }, leaseMs: 0,
+  }, async () => {
+    for (let current = checkout, attempt = 1; ; attempt++) {
+      if (!isOpenToChange(current)) return completed(409, current, "coupon_change_not_allowed");
+      const revision = currentRevision(current);
+      let discount: Discount | null = null;
+      if (code !== null) {
+        const coupon = await findByEnteredCode(db, code);
+        if (coupon && coupon.id === revision.couponId) return completed(200, current);
+        const checked = await checkCoupon(services, current, offersOf(revision), coupon);
+        if (!checked.ok) return completed(checked.code === "coupon_not_found" ? 404 : 409, current, checked.code);
+        discount = checked.discount;
+      }
+      changeDiscount(current, discount, now());
+      if (currentRevision(current) === revision) return completed(200, current);
+      try {
+        await saveCheckout(db, current);
+        return completed(200, current);
+      } catch (error) {
+        if (!(error instanceof StaleCheckout) || attempt === 5) throw error;
+        current = (await loadCheckout(db, checkout.id))!;
+      }
+    }
+  }));
+}
+
 /** Holds the accepted price with the supplier and opens the payment page. */
 export async function openPayment(services: BookingServices, checkout: Checkout, request: PaymentRequest, key: string): Promise<CheckoutResult> {
   const { db, now, payments } = services;
@@ -170,7 +202,17 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
     return once<Stored>(db, {
       customerId, operation: `provider-payment-session:${compact(checkout.id)}:${number}`, key: "single-operation", now, pending,
       fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: holdLeaseMs,
-    }, () => holdAndPay(services, checkout, party, request.returnTo ?? ""));
+    }, async () => {
+      try {
+        return await holdAndPay(services, checkout, party, request.returnTo ?? "");
+      } catch (error) {
+        if (!(error instanceof StaleCheckout)) throw error;
+        // The price or the coupon changed meanwhile, so what was held is not what the customer wants now.
+        const winner = (await loadCheckout(db, checkout.id))!;
+        if (!isOpenToChange(winner)) throw error;
+        return released(409, winner, "price_acceptance_required");
+      }
+    });
   }));
 }
 
@@ -182,33 +224,54 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   const reprice = async (): Promise<Reply | null> => {
     const resolved = await resolveCheckoutOffer(services, component.offerId);
     if (!resolved.ok) return completed(resolved.status, null, resolved.code);
-    const code = repriceCheckout(checkout, [resolved.offer], now());
+    const code = repriceCheckout(checkout, [resolved.offer], now(), await discountFor(services, checkout, [resolved.offer]));
     if (code) return completed(409, checkout, code);
-    if (checkout.acceptance) return null;
+    return checkout.acceptance ? null : askAgain();
+  };
+  const askAgain = async (): Promise<Reply> => {
     await saveCheckout(db, checkout);
     return completed(409, checkout, "price_acceptance_required");
   };
+  /** The customer decides about the full price. It is never charged by itself. */
+  const dropCoupon = (): Promise<Reply> => {
+    changeDiscount(checkout, null, now());
+    return askAgain();
+  };
+  const open = async (voucherCode: string | null): Promise<Reply> => {
+    let session: PaymentSession | Exclude<Awaited<ReturnType<typeof preparePayment>>, PaymentSession>;
+    try {
+      session = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`,
+        { voucherCode, total: accepted.total });
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      // Holding an offer takes no money, so the customer may correct and retry.
+      if (error.kind === "Rejected") return released(400, checkout, "supplier_rejected_details");
+      return error.kind === "NotFound" || error.kind === "Conflict"
+        ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
+    }
+    if (session === "search_used") return released(409, checkout, "flight_search_already_used");
+    if (session === "voucher_refused") return dropCoupon();
+    if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
+    const prebook = await findPrebookByPayment(db, session.paymentReference);
+    const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
+    const code = beginPayment(checkout, session.paymentReference, isCollected, now());
+    if (code) return completed(409, checkout, code);
+    await saveCheckout(db, checkout);
+    return completed(200, checkout, null, session);
+  };
+
   const changed = await reprice();
   if (changed) return changed;
-
-  let session: PaymentSession | "offer_changed" | "search_used";
+  if (accepted.couponId === null) return open(null);
+  const use = await reserveUse(services, checkout);
+  if (!use) return dropCoupon();
   try {
-    session = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`);
-  } catch (error) {
-    if (!(error instanceof SupplierError)) throw error;
-    // Holding an offer takes no money, so the customer may correct and retry.
-    if (error.kind === "Rejected") return released(400, checkout, "supplier_rejected_details");
-    return error.kind === "NotFound" || error.kind === "Conflict"
-      ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
+    return await open(use.voucherCode);
+  } finally {
+    // Whatever stopped it. Once payment is open this changes nothing, and if it fails the sweep frees the use.
+    await releaseUse(db, now(), checkout.id, use.at).catch((error: unknown) =>
+      console.error(JSON.stringify({ message: "coupon use could not be released", checkoutId: checkout.id, error: String(error) })));
   }
-  if (session === "search_used") return released(409, checkout, "flight_search_already_used");
-  if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
-  const prebook = await findPrebookByPayment(db, session.paymentReference);
-  const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
-  const code = beginPayment(checkout, session.paymentReference, isCollected, now());
-  if (code) return completed(409, checkout, code);
-  await saveCheckout(db, checkout);
-  return completed(200, checkout, null, session);
 }
 
 /** Records how the customer's payment ended. */

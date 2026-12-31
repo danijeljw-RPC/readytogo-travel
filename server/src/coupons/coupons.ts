@@ -68,6 +68,11 @@ export const findCoupon = async (db: Db, id: string): Promise<Coupon | undefined
   return row && toCoupon(row);
 };
 
+export const findCouponByCode = async (db: Db, code: string): Promise<Coupon | undefined> => {
+  const row = await db.one<Row>(`${couponsSql} where c.code = $1`, [code]);
+  return row && toCoupon(row);
+};
+
 /** The newest coupons, by part of a code or a whole customer ID. */
 export const findCoupons = async (db: Db, query: string): Promise<Coupon[]> => {
   const wanted = query.trim();
@@ -76,7 +81,7 @@ export const findCoupons = async (db: Db, query: string): Promise<Coupon[]> => {
 };
 
 /** Coupon dates are days in Sydney. */
-const today = (now: Date): string => localTime(now, "Australia/Sydney")!.slice(0, 10);
+export const today = (now: Date): string => localTime(now, "Australia/Sydney")!.slice(0, 10);
 
 /** What a customer can use today. Coupons for anyone are left out: those are given out by code. */
 export const couponsFor = async (db: Db, customerId: string, now: Date): Promise<Coupon[]> => (await db.query<Row>(

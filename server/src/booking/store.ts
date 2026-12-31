@@ -1,3 +1,4 @@
+import { followBooking } from "../coupons/apply.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
@@ -30,7 +31,7 @@ const loadSql = `
     'id', s.id, 'customerId', s.customer_id, 'tripId', s.trip_id, 'status', s.status, 'customerLocale', s.customer_locale,
     'notificationTimeZoneId', s.notification_time_zone_id, 'createdAt', s.created_at, 'updatedAt', s.updated_at, 'expiresAt', s.expires_at,
     'revisions', (select json_agg(json_build_object(
-        'id', r.id, 'number', r.number, 'total', r.total, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
+        'id', r.id, 'number', r.number, 'total', r.total, 'couponId', r.coupon_id, 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
         'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
@@ -105,6 +106,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     if (last) await oweRefunds(tx, checkout, last.statuses);
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
+    await followBooking(tx, checkout);
     if (last) await enqueueProgress(tx, checkout, last.statuses);
   });
   remember(checkout);

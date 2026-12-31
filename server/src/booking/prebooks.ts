@@ -22,6 +22,7 @@ export interface Prebook {
   protectedDetails: string | null;
   browserTokenHash: string;
   returnTo: string;
+  /** What the customer pays: the supplier's price less any voucher. */
   amount: number;
   currency: string;
   status: "AwaitingPayment" | "Booked";
