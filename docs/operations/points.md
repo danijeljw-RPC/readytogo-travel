@@ -23,7 +23,7 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
   | 0036 | Everything that reads or changes points | 0.7 seconds |
   | 0037 | Checkouts and booking pages | 0.15 seconds |
   | 0038 | Everything that reads or changes judged bookings | 0.2 seconds |
-  | 0039 | Changes of points used at checkout. There are none yet when it runs with the others | 0.05 seconds with 200,000 of them |
+  | 0039 | Changes of points used at checkout. There are none yet when it runs with the others | Under 0.01 seconds with 200,000 of them |
 
 - The app can be released before or after. Older apps go on working, and show whole points in the activity, rounded toward zero: an entry of 0.4 points shows as 0.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
@@ -119,7 +119,7 @@ A member can pay part of one Nuitée hotel in AUD with points. The points become
 | State | What it means |
 | --- | --- |
 | Held | The payment or the booking is under way, or its outcome is unknown. |
-| Used | The booking is confirmed, or staff settled that none come back. The voucher counts in the report. |
+| Used | The booking is confirmed or was cancelled, or staff settled that none come back. |
 | Returning | Points go back once Nuitée has switched the voucher off. This is tried again every minute. |
 | Returned | They are back, all or some. |
 
@@ -129,24 +129,34 @@ A member can pay part of one Nuitée hotel in AUD with points. The points become
 
 ### Settling Points
 
-Points can wait for good when nobody finds out what became of a booking, or what the hotel refunded. A rewards manager then decides how many come back, from none to all: **Settle**, beside the points on the member's page. It is there only when:
+Points can wait for good when nobody finds out what became of a booking, or what the hotel refunded. After 24 hours a problem case, **Points held for long**, opens once. Try these in order, and stop at the first that applies.
 
-- the outcome of the booking is unknown, nothing checks it any more, and its problem cases are closed; or
-- the booking is cancelled, and its refund is unknown or in another currency.
+1. **The outcome of the booking is unknown.** Ask Nuitée or the hotel. Then open the booking's problem case and record the outcome: **Booked** with the reference, which Nuitée has to confirm, or **Not booked**. The points follow by themselves. Nobody can do this for their own booking.
+2. **The booking is cancelled, and its refund is unknown.** Ask Nuitée. Then record the refund on the booking's page. It can be 0 only while the amount owed is unknown or an estimate. The points follow by themselves, and with 0 none come back.
+3. **Nobody can find out, or the refund is in another currency.** Resolve all open cases of the booking, also **Points held for long**. A rewards manager then decides how many points come back, from none to all: **Settle**, beside the points on the member's page.
 
-Find out first, from Nuitée or the hotel, whether the booking stands. If the refund is known, record it with the booking instead, and the points follow it. If the hotel refunds nothing, settle with 0.
+**Settle** is not there yet while something may still decide it:
 
-- Settling is final. A refund recorded later does not change the points. Correct them under **Members** if it was wrong.
+- A booking whose answer was lost is looked for during 12 hours.
+- A booking that Nuitée calls pending is asked about until 7 days after check-out. Then a case, **Booking never confirmed**, opens. Its outcome cannot be recorded, so ask Nuitée, resolve the case and settle.
+- If a case, an outcome or a refund changed after the form was opened, open it again.
+
+What settling does:
+
+- It is final. A refund recorded later does not change the points, but opens a case.
 - When points come back, the voucher is switched off first. If Nuitée does not answer, they stay **Returning** until it does.
+- If the booking stands after all and is cancelled later, no more points come back, and the customer is told so before they cancel.
 - Nobody can settle their own points. Points cannot go back to a closed account.
 
 ### The Monthly Report
 
 **Points**, **Report** shows for each month the bookings, the points and the AUD of the vouchers used, and which of these were cancelled in full. Choose a month for its bookings. **Download CSV** gives all rows of the page's table. It names no customers, but it has voucher codes: send it only to those who do the accounts.
 
-- A month is a month in Sydney. A booking counts in the month in which its points were used, also when it is cancelled later.
-- An earlier month can therefore still change: a later cancellation adds to **Cancelled in full**. Its bookings, points and AUD stay as they are.
-- **Cancelled in full** means that the customer gets back all that they paid by card. A booking whose refund is unknown is not in it.
+- A month is a month in Sydney. A booking counts in the month in which its points were used, also when it is cancelled later. If staff settled points that were still held, it counts in the month in which they were held.
+- An earlier month can therefore still change: a later cancellation adds to **Cancelled in full**, and a booking of which staff settled the points, or that turned out to stand after its points went back, is added to the month in which they were held. Download a month again before you close its accounts.
+- **Cancelled in full** means that the customer gets back all that they paid by card. A booking whose refund is unknown is not in it, also when its points were settled.
+- **Points settled** in the state means that staff decided about the points, and that the outcome or the refund is still unknown. **Booked, points returned** is a booking that stands although the customer has the points back: its voucher was used.
+- Points that all came back, for a booking that is not known to stand, are in no month.
 - All of it is from our own records.
 
 ### Comparing With Nuitée
@@ -156,7 +166,7 @@ Compare each month with what Nuitée charged to our card:
 1. Download the month and its bookings.
 2. Find each charge by Nuitée's booking ID or the voucher code. The amount is the AUD of that row.
 3. Look for a credit for each booking that is **Cancelled in full** or **Cancelled in part**. Whether Nuitée gives any is not known. Write down what you find.
-4. Ask Nuitée about a charge that is in no month, and look at the booking of a row without a charge.
+4. Ask Nuitée about a charge that is in no month. It can be of a booking that was made although its points went back. Look at the booking of a row without a charge.
 
 Goodwill coupons are charged to the same card, and are not in this report.
 
@@ -169,7 +179,7 @@ Do not use Nuitée's voucher history as the record: a booking disappears from it
 Code from before migration 0036 cannot finish points held for a booking.
 
 1. Set `POINTS_AT_CHECKOUT_ENABLED` to `false`.
-2. Wait until **Points for bookings** shows no booking as **Held** or **Returning**. Settle those that nothing else can decide.
+2. Wait until **Points for bookings** shows no booking as **Held** or **Returning**. End those that wait for good, as under [Settling Points](#settling-points).
 3. Deploy the older code. Leave the migrations and their tables in place.
 
 Until the new code is back, a cancellation gives back no points and leaves the voucher on. Write down the bookings with points that are cancelled meanwhile, switch their vouchers off at Nuitée, and correct the points by hand.
@@ -196,8 +206,9 @@ Leave the booking out for goodwill. The points are available at once, and stay w
 | A cancelled booking was reinstated | Its points do not come back by themselves. | Adjust the points and name the booking. They go back if it is cancelled again. |
 | A problem case **Points not given back** | Nuitée has not switched a voucher off for an hour. | Check that Nuitée works. The points go back and the case closes by themselves. |
 | A problem case **Booked after points went back** | The hotel is booked, but the customer has their points again. | Look at what the customer paid. Correct the points, or leave them as goodwill. Then close the case. |
-| A problem case **Stopped after points were settled** | Staff settled that no points come back, and the booking was cancelled later. | Look at the refund. Give back the points by an adjustment if the customer should have them. Then close the case. |
-| Points stay **Held**, and there is no **Settle** | The payment or booking is still under way, or its problem case is open. | Resolve the case with what you found out. If the points are still held then, settle them. |
+| A problem case **Stopped after points were settled** | Staff settled that no points come back, and the booking was cancelled later. | Look at the refund. Give back the points by an adjustment without the booking, if the customer should have them. Then close the case. |
+| A problem case **Points held for long**, or points that stay **Held** | The payment or the booking has been under way for a day, or its outcome is unknown. | Follow the steps under [Settling Points](#settling-points). The case closes by itself once the booking is made or the points are back. To settle, close it yourself. |
+| A problem case **Refund after points were settled** | Staff settled the points, and a refund became known later. | Compare the refund with the points that went back. Give points by an adjustment without the booking, if the customer should have more. Then close the case. |
 | A form was already saved | One form makes one change. | Check the entries first, then open a new form. |
 
 Never write personal details in a reason. Customers see an adjustment, but not its reason or who made it.
