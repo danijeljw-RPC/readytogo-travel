@@ -119,7 +119,7 @@ describe("search API", () => {
     expect(body.offers[0]).toMatchObject({
       propertyName: "Novotel Melbourne South Wharf", roomName: "Superior Room with 1 King Bed", rateName: "Room Only", refundable: false,
       price: { minimumTotal: 734.81, includedTaxes: 65.49, baseAmount: 669.32 }, expiresAt: "2026-12-28T08:30:00.000Z",
-      requiresRevalidation: true, starRating: 4, payAtProperty: 0, freeCancellationUntil: null,
+      requiresRevalidation: true, starRating: 4, payAtProperty: 0, freeCancellationUntil: null, freeCancellationUntilLocal: null,
     });
     expect(JSON.stringify(body)).not.toContain("supplier-hotel-offer");
     expect(supplier.last("POST /v3.0/hotels/rates").headers.get("x-api-key")).toBe("sand_test");
@@ -214,9 +214,11 @@ describe("search API", () => {
       const { reply: { body } } = await open((supplier) => {
         const rates = JSON.parse(recording("hotel-rates"));
         rates.data[0].roomTypes = [until("2027-02-09 00:00:00", 100), until("2027-02-09 23:00:00", 110), until("2027-02-09 23:00:00", 120)];
+        Object.assign(rates.hotels[0], { latitude: -37.8245, longitude: 144.9529 });
         supplier.reply("POST /v3.0/hotels/rates", rates);
       });
       expect(body.rooms[0].offers.map((offer: any) => offer.price.minimumTotal)).toEqual([100, 110]);
+      expect(body.rooms[0].offers.map((offer: any) => offer.freeCancellationUntilLocal)).toEqual(["2027-02-09T11:00", "2027-02-10T10:00"]);
     });
 
     it("says when the hotel is full, unknown or out of reach", async () => {
@@ -314,6 +316,29 @@ describe("search API", () => {
     const [offer] = (await client.send("POST", "/search/hotels", hotels)).body.offers;
     expect(offer.freeCancellationUntil).toBe("2027-02-09T13:00:00.000Z");
     expect((await findOffer(database.db, offer.offerId))!.productDetail).toContain(`Free cancellation until ${expected}.`);
+  });
+
+  const melbourne = { latitude: -37.8245, longitude: 144.9529 };
+  const london = { latitude: 51.5074, longitude: -0.1278 };
+  it.each([
+    ["Melbourne in summer", melbourne, "2027-02-15 22:59:00", "2027-02-16T09:59"],
+    ["Melbourne in winter", melbourne, "2027-07-15 23:59:00", "2027-07-16T09:59"],
+    ["London in winter", london, "2027-02-15 22:59:00", "2027-02-15T22:59"],
+    ["London in summer", london, "2027-07-15 22:59:00", "2027-07-15T23:59"],
+    ["London as its clocks go forward", london, "2027-03-28 01:30:00", "2027-03-28T02:30"],
+    ["a hotel with no position", {}, "2027-02-15 22:59:00", null],
+    ["a hotel in open sea", { latitude: 0, longitude: 0 }, "2027-02-15 22:59:00", null],
+    ["no deadline", melbourne, null, null],
+  ])("says the free cancellation deadline on the hotel's own clock: %s", async (_, position, cancelTime, local) => {
+    const { client, supplier } = setup();
+    const rates = JSON.parse(recording("hotel-rates"));
+    Object.assign(rates.hotels[0], { latitude: undefined, longitude: undefined }, position);
+    rates.data[0].roomTypes[0].rates[0].cancellationPolicies = { refundableTag: "RFN", cancelPolicyInfos: cancelTime ? [{ cancelTime }] : [] };
+    supplier.reply("POST /v3.0/hotels/rates", rates);
+    const [offer] = (await client.send("POST", "/search/hotels", hotels)).body.offers;
+    expect(offer).toMatchObject({
+      freeCancellationUntil: cancelTime && `${cancelTime.replace(" ", "T")}.000Z`, freeCancellationUntilLocal: local,
+    });
   });
 
   it("prefers the customer's own country and splits people between rooms", async () => {
