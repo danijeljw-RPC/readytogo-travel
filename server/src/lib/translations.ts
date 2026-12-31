@@ -1730,6 +1730,15 @@ export const translations: Record<string, string[]> = {
     "Non abbiamo potuto approvare la tua richiesta di ricevere denaro per i punti",
     "Wir konnten deine Auszahlungsanfrage nicht genehmigen",
   ],
+  "No money was paid out.": [
+    "款项未支付。",
+    "لم يُصرف أي مبلغ.",
+    "Không có khoản tiền nào được trả.",
+    "No se ha pagado ningún dinero.",
+    "Nenhum valor foi pago.",
+    "Non è stato pagato alcun importo.",
+    "Es wurde kein Geld ausgezahlt.",
+  ],
   "No money was paid out, and your points are back in your balance.": [
     "款项未支付，积分已退回您的余额。",
     "لم يُصرف أي مبلغ، وأعيدت نقاطك إلى رصيدك.",

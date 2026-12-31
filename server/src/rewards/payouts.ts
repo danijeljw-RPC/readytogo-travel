@@ -9,7 +9,7 @@ import { fromCents, hasCents, toCents } from "../lib/money.ts";
 import { keyedHash, seal, unseal } from "../lib/protect.ts";
 import type { SendResult } from "../lib/queue.ts";
 import { addEntry, balanceOf, goingBack } from "./ledger.ts";
-import { lockMember } from "./members.ts";
+import { isClosed, lockMember } from "./members.ts";
 import { checkRecipient, type MaskedRecipient, maskRecipient, type Recipient } from "./payout-recipient.ts";
 import { type Channel, channelsAt } from "./payout-settings.ts";
 import { payoutFor } from "./points.ts";
@@ -243,10 +243,13 @@ const settle = async (tx: Db, { id, customerId, points }: Held, kind: "Released"
   });
   if (entry === null) throw new Error(`points of payout ${id} were settled before it ended`);
 };
-/** Ends a payout that was not paid, and gives its points back. The caller has locked the member and the payout, and checked that it may end so. */
+/** Ends a payout that was not paid, and gives its points back. A closed account loses them at once. The caller has locked the member and the payout, and checked that it may end so. */
 const endUnpaid = async (tx: Db, payout: Held, status: "Cancelled" | "Rejected" | "Failed", at: Date) => {
   await tx.run("update rewards.payouts set status = $2, ended_at = $3 where id = $1", [payout.id, status, at]);
   await settle(tx, payout, "Released", at);
+  if (await isClosed(tx, payout.customerId)) {
+    await addEntry(tx, { customerId: payout.customerId, kind: "Forfeited", available: -payout.points, reason: "Account closed", dedupeKey: `payout:${payout.id}:forfeited`, createdAt: at });
+  }
 };
 const cancel = async (tx: Db, payout: Held, now: Date, reason?: string) => {
   const at = timeFor(payout, now);
