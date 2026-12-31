@@ -18,6 +18,7 @@ export const joinedAtOf = async (db: Db, customerId: string): Promise<Date | nul
   return newest?.action === "Joined" ? newest.at : null;
 };
 
+/** The answer for a moment just past may still change: a commit or a clock can lag. Ask some minutes later when it has to be final. */
 export const wasMemberAt = async (db: Db, customerId: string, at: Date): Promise<boolean> => (await db.one<{ action: string }>(
   "select action from rewards.membership_events where customer_id = $1 and created_at <= $2 order by created_at desc limit 1", [customerId, at]))?.action === "Joined";
 

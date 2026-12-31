@@ -787,7 +787,7 @@
           {
             "name": "before",
             "in": "query",
-            "description": "`next` of the page before. Leave it out for the newest.",
+            "description": "Lists entries with a lower `id`: send `next` of the page before. Leave it out for the newest.",
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -9069,7 +9069,7 @@
               "integer"
             ],
             "format": "int64",
-            "description": "Send it as `before` for the next page. Null on the last one."
+            "description": "The `id` of the last entry here. Send it as `before` for the next page. Null on the last one."
           }
         },
         "additionalProperties": false
@@ -9086,7 +9086,8 @@
         "properties": {
           "id": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Counts the customer's own entries from 1, so it is not unique among customers."
           },
           "kind": {
             "enum": [

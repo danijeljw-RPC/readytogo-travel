@@ -8,8 +8,10 @@ import { pointsFor } from "../src/rewards/points.ts";
 import {
   currentTerms, isRunningAt, type Product, publishRule, publishTerms, publishValue, ruleAt, setRunning, valueAt,
 } from "../src/rewards/settings.ts";
+import { sweepRetention } from "../src/retention/sweep.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
+import { MemoryFiles } from "./files.ts";
 import { testClient, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
@@ -577,6 +579,33 @@ describe("points programme members", () => {
       expect(await balance(customer)).toEqual({ ...none, pending: 5 });
     });
 
+    it("numbers each customer's entries from 1, without gaps, also at once", async () => {
+      const [customer, other] = [await addMember(), await addMember()];
+      const numbers = async (id: string) => (await activityOf(database.db, id, null, 20)).items.map((item) => item.id);
+      const first = await add(customer, { pending: 1, dedupeKey: "number:1" });
+      await add(other, { pending: 1 });
+      expect(await add(customer, { pending: 1, dedupeKey: "number:1" })).toBeNull();
+      const two = await whileLocked("rewards.members", "customer_id", customer, 2, () => [1, 2].map(() => add(customer, { pending: 1 })));
+      const last = await adjust(services(), "staff-1", { customerId: customer, points: 1, reason: "Test", componentBookingId: null }, randomUUID());
+      expect(await numbers(customer)).toEqual([4, 3, 2, 1]);
+      expect(await numbers(other)).toEqual([1]);
+      // Our own code still gets the ID that is unique among all entries.
+      expect(new Set((await entries(customer)).map(({ id }) => id))).toEqual(new Set([first, ...two, (last as { id: number }).id]));
+    });
+
+    it("gives no balance that is not a safe whole number", async () => {
+      const customer = await addMember();
+      for (const part of ["pending", "available"] as const) {
+        await add(customer, { [part]: Number.MAX_SAFE_INTEGER });
+        expect((await balance(customer))[part]).toBe(Number.MAX_SAFE_INTEGER);
+        await add(customer, { [part]: 1 });
+        await expect(balance(customer), part).rejects.toThrow("not a whole number of points");
+        await add(customer, { [part]: -Number.MAX_SAFE_INTEGER });
+        await add(customer, { [part]: -1 });
+      }
+      expect(await balance(customer)).toEqual(none);
+    });
+
     it("refuses an entry that changes nothing, is not whole, or has no member", async () => {
       const customer = await addMember();
       await expect(add(customer, {})).rejects.toThrow(RangeError);
@@ -598,7 +627,7 @@ describe("points programme members", () => {
       const result = await change(customer.toUpperCase(), { reason: " Goodwill " }, id.toUpperCase());
       expect(await entries(customer)).toEqual([{
         id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, component_booking_id: null,
-        reason: "Goodwill", actor_subject: "staff-1", dedupe_key: `adjustment:${id}`, created_at: after(1000),
+        number: 1, reason: "Goodwill", actor_subject: "staff-1", dedupe_key: `adjustment:${id}`, created_at: after(1000),
       }]);
       expect(result.ok).toBe(true);
     });
@@ -699,6 +728,21 @@ describe("points programme members", () => {
     expect(items.map((item) => item.booking)).toEqual([null, { checkoutId: booking.id, title: listed }]);
   });
 
+  it("outlives an unpaid checkout that it names", async () => {
+    const journey = startJourney(database.db);
+    const checkout = await journey.acceptOffer(true);
+    const { id: customer } = (await database.db.one<{ id: string }>("select id from consumer.customers where subject = $1", [journey.subject]))!;
+    await join(services(), customer, 1);
+    await adjust(services(), "staff-1", { customerId: customer, points: 5, reason: "Late", componentBookingId: checkout.componentId }, randomUUID());
+    const [kept, held] = [await entries(customer), await balance(customer)];
+    await sweepRetention({ db: database.db, now: () => new Date("2027-02-15T00:00:00Z"), files: new MemoryFiles() });
+    expect(await database.db.query("select 1 from booking.checkout_sessions where id = $1", [checkout.id])).toEqual([]);
+    expect(await entries(customer)).toEqual(kept);
+    expect(kept).toMatchObject([{ component_booking_id: checkout.componentId }]);
+    expect(await balance(customer)).toEqual(held);
+    expect((await activityOf(database.db, customer, null, 20)).items).toMatchObject([{ points: 5, booking: null }]);
+  });
+
   describe("activity", () => {
     it("shows what each entry changed, newest first, a page at a time", async () => {
       const [customer, other] = [await addMember(), await addMember()];
@@ -709,8 +753,8 @@ describe("points programme members", () => {
       await add(customer, { kind: "Reversed", pending: -30 });
       await adjust(services(), "staff-1", { customerId: customer, points: 50, reason: "Secret", componentBookingId: null }, randomUUID());
       const first = await activityOf(database.db, customer, null, 3);
-      expect(first.items).toEqual([["Adjusted", 50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points]) =>
-        ({ id: expect.any(Number), kind, points, createdAt: start, booking: null })));
+      expect(first.items).toEqual([["Adjusted", 50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points], index) =>
+        ({ id: 5 - index, kind, points, createdAt: start, booking: null })));
       expect(first.next).toBe(first.items[2]!.id);
       const second = await activityOf(database.db, customer, first.next, 2);
       expect(second.items.map(({ kind, points }) => [kind, points])).toEqual([["Available", 200], ["Pending", 200]]);
@@ -789,13 +833,16 @@ describe("points programme members", () => {
       };
       expect(await attempt(2)).toEqual([409, "rewards_terms_changed"]);
       for (const version of ["1", 1.5, null]) expect(await attempt(version)).toEqual([400, "request_failed"]);
+      expect((await api.send("POST", "/me/rewards/membership", { termsVersion: 1, isAdult: true })).status).toBe(400);
       now = after(1000);
       await pause();
       expect(await attempt(1)).toEqual([409, "rewards_not_running"]);
     });
 
     it.each([
-      [100, 1999, 19.99], [300, 1000, 3.33], [300, 2999, 9.99], [10_000, 99, 0], [7, 10_000_000_000_000, 1_428_571_428_571.42], [100, -500, 0],
+      [100, 1999, 19.99], [300, 1000, 3.33], [300, 2999, 9.99], [10_000, 99, 0], [7, 10_000_000_000_000, 1_428_571_428_571.42],
+      // A floating-point division gives one cent less.
+      [100, 900_000_000_000_154, 9_000_000_000_001.54], [100, -500, 0],
     ])("values points at %s to the dollar: %s are worth %s", async (pointsPerAud, available, value) => {
       const { id, api } = await joined();
       now = after(1000);
@@ -808,7 +855,7 @@ describe("points programme members", () => {
       const [mine, theirs] = [await joined(), await joined()];
       await add(theirs.id, { pending: 777 });
       await add(theirs.id, { kind: "Available", available: 888 });
-      const newest = (await entries(theirs.id)).at(-1)!.id as number;
+      const newest = (await entries(theirs.id)).at(-1)!.number as number;
       expect((await mine.api.send("GET", "/me/rewards")).body).toMatchObject({ balance: none, value: 0 });
       for (const query of ["", `?before=${newest + 1}`]) expect((await mine.api.send("GET", `/me/rewards/activity${query}`)).body).toEqual({ items: [], next: null });
       expect((await theirs.api.send("GET", "/me/rewards")).body.balance).toEqual({ available: 888, pending: 777, reserved: 0 });
@@ -819,7 +866,7 @@ describe("points programme members", () => {
       for (let index = 1; index <= 21; index++) await adjust(services(), "staff-name", { customerId: id, points: index, reason: "Private", componentBookingId: null }, randomUUID());
       const first = await api.send("GET", "/me/rewards/activity");
       expect(first.body.items.map((item: { points: number }) => item.points)).toEqual(Array.from({ length: 20 }, (_, index) => 21 - index));
-      expect(first.body.items[0]).toEqual({ id: expect.any(Number), kind: "Adjusted", points: 21, createdAt: start.toISOString(), booking: null });
+      expect(first.body.items[0]).toEqual({ id: 21, kind: "Adjusted", points: 21, createdAt: start.toISOString(), booking: null });
       expect((await api.send("GET", `/me/rewards/activity?before=${first.body.next}`)).body).toMatchObject({ items: [{ points: 1 }], next: null });
       for (const before of ["", "x", "-1", "0", "1.5", "1e3", "99999999999999999999"]) expect((await api.send("GET", `/me/rewards/activity?before=${before}`)).status, before).toBe(400);
     });
@@ -876,18 +923,71 @@ describe("points programme members", () => {
       }
     });
 
-    it("answers what docs/api/openapi.json describes", async () => {
-      const { components } = JSON.parse(readFileSync(joinPath(import.meta.dirname, "../../docs/api/openapi.json"), "utf8"));
-      const { id, api } = await joined();
-      await add(id, { pending: 5 });
-      const rewards = (await api.send("GET", "/me/rewards")).body;
-      const activity = (await api.send("GET", "/me/rewards/activity")).body;
-      for (const [name, value] of Object.entries({
-        RewardsResponse: rewards, RewardsTerms: rewards.terms, PointsBalance: rewards.balance, PointsActivityResponse: activity, PointsEntry: activity.items[0],
-      })) {
-        expect(components.schemas[name]?.required.toSorted(), name).toEqual(Object.keys(value).sort());
-        expect(Object.keys(components.schemas[name].properties).sort(), name).toEqual(Object.keys(value).sort());
-      }
+    describe("as docs/api/openapi.json describes it", () => {
+      interface Schema { $ref?: string; oneOf?: Schema[]; type?: string | string[]; required?: string[]; properties?: Record<string, Schema>; items?: Schema; enum?: unknown[]; format?: string }
+      type Described = Record<string, Record<string, { responses: Record<string, { content?: Record<string, { schema: Schema }> }>; requestBody?: { content: Record<string, { schema: Schema }> } }>>;
+      const { paths, components } = JSON.parse(readFileSync(joinPath(import.meta.dirname, "../../docs/api/openapi.json"), "utf8")) as { paths: Described; components: { schemas: Record<string, Schema> } };
+      const described = (method: string, path: string) => paths[`/api/v1${path}`]![method.toLowerCase()]!;
+      const typeOf = (value: unknown) => value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
+      const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
+
+      /** Every type a schema allows must be among the samples, and no other: so null is seen wherever it is allowed. */
+      const expectSchema = (schema: Schema, samples: unknown[], at: string): void => {
+        const variants = (schema.oneOf ?? [schema]).map((variant) => variant.$ref ? components.schemas[variant.$ref.split("/").at(-1)!]! : variant);
+        const types = variants.flatMap(({ type }) => type ?? []);
+        expect(sorted(samples.map(typeOf).map((type) => (type === "integer" && types.includes("number") ? "number" : type))), at).toEqual(sorted(types));
+        for (const { properties, required, items, enum: allowed, format } of variants) {
+          const present = samples.filter((sample) => sample !== null);
+          if (properties) {
+            for (const sample of present) expect([sorted(Object.keys(sample as object)), sorted(required!)], at).toEqual([sorted(Object.keys(properties)), sorted(Object.keys(properties))]);
+            for (const [name, property] of Object.entries(properties)) expectSchema(property, present.map((sample) => (sample as Record<string, unknown>)[name]), `${at}.${name}`);
+          }
+          if (items) expectSchema(items, present.flat(), `${at}[]`);
+          if (allowed) expect(allowed, at).toEqual(expect.arrayContaining(present));
+          if (format === "date-time") for (const sample of present) expect(new Date(sample as string).toISOString(), at).toBe(sample);
+        }
+      };
+
+      it("answers with the types it names", async () => {
+        const journey = startJourney(database.db);
+        const { componentId } = await journey.acceptOffer(true);
+        const { id } = (await database.db.one<{ id: string }>("select id from consumer.customers where subject = $1", [journey.subject]))!;
+        const api = client(journey.subject);
+        const body = async (method: string, path: string, sent?: unknown) => (await api.send(method, path, sent)).body;
+        const request = { termsVersion: 1 };
+        expectSchema(described("POST", "/me/rewards/membership").requestBody!.content["application/json"]!.schema, [request], "join");
+        const joinedNow = await body("POST", "/me/rewards/membership", request);
+        for (let index = 0; index < 21; index++) await add(id, { kind: "Available", available: 5, componentBookingId: index % 2 ? componentId : null });
+        const pages = [await body("GET", "/me/rewards/activity"), await body("GET", "/me/rewards/activity?before=2")];
+        const member = await body("GET", "/me/rewards");
+        await leave(services(), id);
+        await database.db.run("truncate rewards.point_values, rewards.terms cascade");
+        const answer = (method: string, path: string) => described(method, path).responses["200"]!.content!["application/json"]!.schema;
+        expectSchema(answer("GET", "/me/rewards"), [member, await body("GET", "/me/rewards")], "rewards");
+        expect(answer("POST", "/me/rewards/membership")).toEqual(answer("GET", "/me/rewards"));
+        expect(sorted(Object.keys(joinedNow))).toEqual(sorted(Object.keys(member)));
+        expectSchema(answer("GET", "/me/rewards/activity"), pages, "activity");
+      });
+
+      it("answers with the statuses it names", async () => {
+        const { subject } = await joined();
+        for (const [method, path] of routes) {
+          const sent = method === "POST" ? { termsVersion: 1 } : undefined;
+          const replies = [
+            await client(null).send(method, path, sent), await client(subject, { rewardsEnabled: false }).send(method, path, sent),
+            await client("no-profile").send(method, path, sent), await client(subject, { allow: async () => false }).send(method, path, sent),
+            await client(subject).send(method, path, sent),
+            ...(method === "POST" ? [await client(subject).send(method, path, {}), await client(subject).send(method, path, "x", { "content-type": "text/plain" })] : []),
+            ...(path.endsWith("/activity") ? [await client(subject).send(method, `${path}?before=x`)] : []),
+          ];
+          const { responses } = described(method, path);
+          expect(sorted(replies.map(({ status }) => String(status))), `${method} ${path}`).toEqual(sorted(Object.keys(responses)));
+          for (const { status, headers } of replies.filter((reply) => reply.status >= 400)) {
+            expect(headers.get("content-type")).toBe("application/problem+json");
+            expect(responses[status]!.content, `${method} ${path} ${status}`).toEqual({ "application/problem+json": { schema: { $ref: "#/components/schemas/ProblemDetails" } } });
+          }
+        }
+      });
     });
   });
 

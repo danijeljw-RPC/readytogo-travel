@@ -29,7 +29,7 @@ const rewardsOf = async (c: Ctx, customerId: string) => {
   };
 };
 
-/** The entry a page starts before, or null for the newest. */
+/** The number of the entry a page starts before, or null for the newest. */
 const beforeIn = (c: Ctx): number | null => {
   const before = c.req.query("before");
   if (before === undefined) return null;
