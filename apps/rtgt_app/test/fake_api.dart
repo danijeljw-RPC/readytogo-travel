@@ -56,7 +56,7 @@ class FakeApi {
 
   /// Newest first. The API gives 20 at a time.
   final activity = <Map<String, Object?>>[];
-  static Map<String, Object?> entry(int id, {String kind = 'Pending', int points = 500, String? title, String at = '2027-01-02T03:04:00Z'}) => {
+  static Map<String, Object?> entry(int id, {String kind = 'Pending', num points = 500, String? title, String at = '2027-01-02T03:04:00Z'}) => {
         'id': id, 'kind': kind, 'points': points, 'createdAt': at, 'booking': title == null ? null : {'checkoutId': 'b1', 'title': title},
       };
 

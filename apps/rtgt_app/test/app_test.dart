@@ -2230,6 +2230,31 @@ void main() {
       }
     });
 
+    testWidgets('are whole in the balance, and exact in the activity, in every language', (tester) async {
+      const all = {
+        'en-AU': ('1,025 points', '+1,025 points', '+1,025.476 points', '−0.5 points'),
+        'de': ('1.025 Punkte', '+1.025 Punkte', '+1.025,476 Punkte', '−0,5 Punkte'),
+        'es': ('1.025 puntos', '+1.025 puntos', '+1.025,476 puntos', '−0,5 puntos'),
+        'it': ('1.025 punti', '+1.025 punti', '+1.025,476 punti', '−0,5 punti'),
+        'pt-BR': ('1.025 pontos', '+1.025 pontos', '+1.025,476 pontos', '−0,5 ponto'),
+        'vi': ('1.025 điểm', '+1.025 điểm', '+1.025,476 điểm', '−0,5 điểm'),
+        'zh-Hans': ('1,025 积分', '+1,025 积分', '+1,025.476 积分', '−0.5 积分'),
+        'ar': ('1,025 نقطة', '+1,025 نقطة', '+1,025.476 نقطة', '−0.5 نقطة'),
+      };
+      String plain(String text) => text.replaceAll(RegExp('[\u200e\u200f\u061c\u2066-\u2069]'), '');
+      for (final MapEntry(key: locale, value: (balance, whole, exact, part)) in all.entries) {
+        final api = withPoints(FakeApi.points(isMember: true, available: 1025))
+          ..locale = locale
+          ..activity.addAll([FakeApi.entry(3, points: 1025), FakeApi.entry(2, points: 1025.476), FakeApi.entry(1, kind: 'Reversed', points: -0.5)]);
+        await open(tester, api, at: '/rewards');
+        final texts = tester.widgetList<Text>(find.byType(Text)).map((text) => plain(text.data ?? text.textSpan!.toPlainText())).toList();
+        for (final text in [balance, whole, exact, part]) {
+          expect(texts, contains(text), reason: '$locale: $text');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('go to nobody else when another account signs in from a second tab', (tester) async {
       Future<FakeApi> show([Map<String, Object?>? rewards]) async {
         await tester.pumpWidget(const SizedBox());

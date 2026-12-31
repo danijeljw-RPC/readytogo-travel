@@ -647,7 +647,7 @@
   "@pointsCount": {
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "num"
       },
       "sign": {
         "type": "String"
