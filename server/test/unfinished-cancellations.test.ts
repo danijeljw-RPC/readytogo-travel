@@ -17,6 +17,7 @@ import { liteApiCheckout } from "../src/booking/liteapi.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import { followUpCancellations } from "../src/booking/unfinished-cancellations.ts";
 import { createAccount, mailbox } from "./accounts.ts";
+import { lockWaits } from "./database.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
@@ -105,7 +106,7 @@ describe("a cancellation the supplier has not finished", () => {
   /** Asked on the connection that holds the lock, because the others may all be in use. */
   const waitingOnLocks = (tx: Db, count: number) => vi.waitFor(async () => {
     await tx.run("select pg_stat_clear_snapshot()");
-    expect(await tx.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(count);
+    expect(await lockWaits(tx)).toHaveLength(count);
   });
   const requestOf = async ({ componentId }: JourneyCheckout) => (await database.db.one<{ request: Record<string, unknown> | null }>(
     "select cancellation_request as request from booking.component_bookings where id = $1", [componentId]))!.request;

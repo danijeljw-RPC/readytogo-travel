@@ -9,4 +9,5 @@ export default async function setup() {
   await client.connect();
   await applyMigrations(client);
   await client.end();
+  return () => asAdmin(`drop database if exists ${template} with (force)`);
 }

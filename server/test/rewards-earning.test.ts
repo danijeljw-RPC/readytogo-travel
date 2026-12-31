@@ -21,6 +21,7 @@ import type { OfferFacts } from "../src/search/facts.ts";
 import type { FlightSegment } from "../src/search/flights.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
+import { lockWaits } from "./database.ts";
 import { MemoryFiles } from "./files.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
@@ -179,7 +180,7 @@ describe("points for bookings", () => {
   const waitingOnLocks = (tx: Db, count: number) => vi.waitFor(async () => {
     // Without this, connections opened since the first look are left out.
     await tx.run("select pg_stat_clear_snapshot()");
-    expect(await tx.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(count);
+    expect(await lockWaits(tx)).toHaveLength(count);
   });
   /** Runs `work` while this row is locked, and lets go once this many wait. */
   const whileLocked = async (table: string, column: string, id: unknown, waiting: number, work: () => Promise<unknown>[], then: (tx: Db) => Promise<unknown> = async () => {}) => {
