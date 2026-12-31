@@ -99,14 +99,16 @@ export function bookingPendingEmail(to: string, booked: Booked, words = english)
 
 export function bookingFailedEmail(to: string, booked: Booked, words = english): Email {
   const { t, money } = words;
+  const isOwed = booked.isCollected && booked.paymentStatus !== "Failed";
+  const isUnknown = isOwed && booked.paymentStatus === "OutcomeUnknown";
   return {
     to, words, subject: t`Your booking was not made`,
     paragraphs: [
       choose(booked.product, t`We could not complete your booking with the hotel. You do not have a booking for this trip.`,
         t`We could not complete your booking with the airline. You do not have a booking for this trip.`),
-      booked.isCollected ? t`You are owed a refund of the full amount.` : t`You have not been charged.`,
+      !isOwed ? t`You have not been charged.` : isUnknown ? t`We are checking your payment. If it was taken, you will get a refund of the full amount.` : t`You are owed a refund of the full amount.`,
     ],
-    facts: [chosen(words, booked), ...(booked.isCollected ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
+    facts: [chosen(words, booked), ...(isOwed && !isUnknown ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
     closing: [help(words)],
   };
 }

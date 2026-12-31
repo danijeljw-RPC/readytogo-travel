@@ -1,5 +1,5 @@
 import findTimeZone from "@photostructure/tz-lookup";
-import { formatDate, wholeSecond } from "../lib/dates.ts";
+import { formatDate, localTime, wholeSecond } from "../lib/dates.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { at, flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
@@ -29,6 +29,8 @@ export interface HotelOffer {
   starRating: number | null;
   guestRating: number | null;
   freeCancellationUntil: string | null;
+  /** The same deadline on the hotel's clock, without an offset, so no device converts it. */
+  freeCancellationUntilLocal: string | null;
   /** The part of the total the property collects on arrival, not charged at checkout. */
   payAtProperty: number;
 }
@@ -153,7 +155,8 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       refundable, price, expiresAt: expiresAt.toISOString(), requiresRevalidation: true,
       address: text(hotel, "address"), imageUrl: text(hotel, "main_photo"),
       starRating: number(hotel, "stars"), guestRating: number(hotel, "rating"),
-      freeCancellationUntil: freeUntil?.toISOString() ?? null, payAtProperty,
+      freeCancellationUntil: freeUntil?.toISOString() ?? null,
+      freeCancellationUntilLocal: freeUntil && (localTime(freeUntil, timeZone)?.slice(0, 16) ?? null), payAtProperty,
     },
     issued: {
       facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone },

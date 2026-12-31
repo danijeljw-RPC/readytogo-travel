@@ -8,7 +8,7 @@ import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
-import type { PaymentReport, RevisionComponent } from "./checkout.ts";
+import type { BookingReport, Payment, PaymentFate, PaymentReport, RevisionComponent } from "./checkout.ts";
 import type { Party } from "./party.ts";
 import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, paymentWindowMs, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
@@ -113,6 +113,23 @@ export async function checkPayment(services: BookingServices, paymentReference: 
   return status === "Failed"
     ? { status, returnReference: null, errorCode: "payment_cancelled" }
     : { status, returnReference: prebook.supplierTransactionId ?? paymentReference, errorCode: null };
+}
+
+/** Finds out what became of the payment of a booking that was not made. */
+export async function fateOf(services: BookingServices, payment: Payment, { isPaymentCancelled }: Pick<BookingReport, "isPaymentCancelled"> = {}): Promise<PaymentFate> {
+  if (!payment.isCollected) return "NotTaken";
+  if (isPaymentCancelled && payment.status === "Authorised") return "NotTaken";
+  const prebook = await findPrebookByPayment(services.db, payment.providerPaymentReference);
+  // Without a payment form, the customer has already confirmed with this token.
+  const token = prebook && readDetails(services.payments.dataKeys, prebook)?.browserToken;
+  const status = await checkPayment(services, payment.providerPaymentReference, token ?? null).then((report) => report.status, (error: unknown) => {
+    if (!(error instanceof SupplierError)) throw error;
+    logSupplierFailure(error);
+    return "OutcomeUnknown" as const;
+  });
+  if (status === "Failed" || status === "ActionRequired") return "NotTaken";
+  // Money once taken stays taken until it is refunded.
+  return status === "Captured" || payment.status === "Captured" ? "Taken" : "Unknown";
 }
 
 const zeroDecimalCurrencies = new Set(

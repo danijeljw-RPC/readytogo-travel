@@ -1523,6 +1523,15 @@ export const translations: Record<string, string[]> = {
     "Non ti è stato addebitato nulla.",
     "Dir wurde nichts berechnet.",
   ],
+  "We are checking your payment. If it was taken, you will get a refund of the full amount.": [
+    "我们正在核对您的付款。如已扣款，您将获得全额退款。",
+    "نتحقق من دفعتك. إذا تم خصم المبلغ، فستسترده بالكامل.",
+    "Chúng tôi đang kiểm tra khoản thanh toán của bạn. Nếu bạn đã bị trừ tiền, bạn sẽ được hoàn lại toàn bộ.",
+    "Estamos comprobando tu pago. Si se te ha cobrado, te devolveremos el importe completo.",
+    "Estamos verificando seu pagamento. Se ele foi cobrado, você receberá o reembolso do valor total.",
+    "Stiamo verificando il pagamento. Se è stato addebitato, riceverai il rimborso dell'intero importo.",
+    "Wir prüfen deine Zahlung. Falls sie abgebucht wurde, bekommst du den vollen Betrag zurück.",
+  ],
   "Your booking is not confirmed yet.": [
     "您的预订尚未确认。",
     "لم يتم تأكيد حجزك بعد.",

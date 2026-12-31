@@ -128,8 +128,9 @@ export async function enqueueProgress(db: Db, checkout: Checkout, before: Readon
   const now = new Date(checkout.updatedAt);
   const payment = lastPayment(checkout);
   const paid = hasPaid(payment) || (payment?.status === "Failed" && !payment.isCollected);
+  const wasPaying = paid || payment?.status === "Failed" || payment?.status === "OutcomeUnknown";
   for (const component of checkout.components) {
-    const message = await progressOf(db, component, before.get(component.id) ?? component.status, paid, now);
+    const message = await progressOf(db, component, before.get(component.id) ?? component.status, wasPaying, now);
     if (message) await enqueue(db, now, { ...about(checkout, component.id), ...message });
     else if (unsettled.includes(component.status) && (paid || payment?.status === "OutcomeUnknown")) {
       await enqueue(db, now, {
@@ -140,10 +141,10 @@ export async function enqueueProgress(db: Db, checkout: Checkout, before: Readon
 }
 
 async function progressOf(
-  db: Db, { id, status }: Component, before: ComponentStatus, paid: boolean, now: Date,
+  db: Db, { id, status }: Component, before: ComponentStatus, wasPaying: boolean, now: Date,
 ): Promise<Pick<NewMessage, "template" | "payload" | "dueAt"> | null> {
   if (isBooked(status) && !isBooked(before)) return { template: "booking-confirmed-v1", dueAt: new Date(now.getTime() + referenceWaitMs) };
-  if (isStopped(status) && unsettled.includes(before) && paid) return { template: "booking-failed-v1" };
+  if (isStopped(status) && unsettled.includes(before) && wasPaying) return { template: "booking-failed-v1" };
   if (status !== "Cancelled" || !isBooked(before)) return null;
   // Any other cancellation is the supplier's, and is reported with the rest of its changes.
   const request = await readCancellation(db, id);

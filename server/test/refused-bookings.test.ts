@@ -1,0 +1,220 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { findLostOrders } from "../src/booking/lost-orders.ts";
+import { settleOutcome } from "../src/booking/outcomes.ts";
+import { payRefund } from "../src/booking/refunds.ts";
+import { sweepCheckouts } from "../src/booking/sweep.ts";
+import type { StaffSignIn } from "../src/admin/account.ts";
+import { createAdminApp } from "../src/admin/app.ts";
+import { testServices, useDatabase } from "./harness.ts";
+import { type JourneyCheckout, startJourney } from "./journey.ts";
+import { recording } from "./supplier-stub.ts";
+
+const [bookHotel, findHotel, config] = ["POST /v3.0/rates/book", "GET /v3.0/bookings", "POST /config"];
+type App = ReturnType<typeof startJourney>;
+
+describe("bookings that were not made", () => {
+  const database = useDatabase();
+  beforeEach(async () => {
+    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.operational_cases, booking.problem_case_events, booking.notification_outbox cascade");
+    for (const level of ["info", "warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
+  });
+  const casesOf = (checkout: JourneyCheckout) => database.db.query<{ reason: string; open: boolean }>(
+    "select reason, resolved_at is null as open from booking.booking_recovery_cases where checkout_session_id = $1 order by created_at, id", [checkout.id]);
+  const opened = async (options?: Parameters<typeof startJourney>[1]) => {
+    const app = startJourney(database.db, options);
+    app.supplier.paymentStatus = "requires_capture";
+    const checkout = await app.acceptOffer(true);
+    return { app, checkout, page: await app.openPayment(checkout) };
+  };
+  const answerConfig = (app: App) => app.supplier.reply(config, { provider: { origin: "stripe" }, publicKey: "pk_test_example" });
+
+  describe("what became of the payment", () => {
+    /** Refused, with this payment afterwards. "down" cannot be asked. */
+    const refused = async (after: string) => {
+      const opening = await opened();
+      const { app, page } = opening;
+      app.supplier.answer(bookHotel, async () => {
+        if (after === "down") app.supplier.fail(config);
+        else app.supplier.paymentStatus = after;
+        return Response.json({ error: { code: 2001, description: "sold out" } }, { status: 400 });
+      });
+      return { ...opening, outcome: (await app.ok("POST", `${page}/complete`)).status };
+    };
+
+    it.each(["canceled", "requires_payment_method"])("is not taken when it is %s, so nothing is owed", async (after) => {
+      const { app, checkout, outcome } = await refused(after);
+      expect(outcome).toBe("failed");
+      expect(await app.get(checkout)).toMatchObject({ status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", failureCode: "supplier_declined_booking", refund: null }] });
+      expect(await casesOf(checkout)).toEqual([]);
+      expect(await payRefund(app.services, checkout.id, checkout.componentId, 734.81, "staff-1")).toBe("refund_not_owed");
+      expect(await database.db.query("select template from booking.notification_outbox")).toContainEqual({ template: "booking-failed-v1" });
+      expect(await database.db.query("select protected_details from booking.supplier_prebooks")).toEqual([{ protected_details: null }]);
+    });
+
+    it("is owed when it was taken", async () => {
+      const { app, checkout } = await refused("succeeded");
+      expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: 734.81 } }] });
+      expect(await casesOf(checkout)).toEqual([{ reason: "refund_required", open: true }]);
+    });
+
+    it.each(["requires_capture", "processing", "down"])("is not known while it is %s, and never shown as an amount", async (after) => {
+      const { app, checkout, outcome } = await refused(after);
+      expect(outcome).toBe("support");
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }], components: [{ status: "RefundRequired", refund: { amount: null } }] });
+      expect(await casesOf(checkout)).toEqual([{ reason: "payment_outcome_unknown", open: true }]);
+      await app.send("POST", `/checkouts/${checkout.id}/recover`, {});
+      expect(await casesOf(checkout)).toHaveLength(1);
+    });
+
+    it.each([
+      ["canceled", { status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", refund: { amount: 0 } }] }, [{ reason: "payment_outcome_unknown", open: false }]],
+      ["succeeded", { status: "RequiresSupport", payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: 734.81 } }] },
+        [{ reason: "payment_outcome_unknown", open: false }, { reason: "refund_required", open: true }]],
+    ])("is looked at again until it is %s", async (later, expected, cases) => {
+      const { app, checkout } = await refused("requires_capture");
+      app.advance(16);
+      await sweepCheckouts(app.services);
+      expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "OutcomeUnknown" }] });
+      app.supplier.paymentStatus = later;
+      app.advance(16);
+      await Promise.all([1, 2, 3].map(() => sweepCheckouts(app.services)));
+      expect(await app.get(checkout)).toMatchObject(expected);
+      expect(await casesOf(checkout)).toEqual(cases);
+      expect(app.supplier.count(bookHotel)).toBe(1);
+    });
+
+    it("is not changed by a later look once staff have recorded a refund", async () => {
+      const { app, checkout } = await refused("requires_capture");
+      expect(await payRefund(app.services, checkout.id, checkout.componentId, 0, "staff-1")).toBeNull();
+      app.supplier.paymentStatus = "succeeded";
+      app.advance(16);
+      await sweepCheckouts(app.services);
+      expect((await app.get(checkout)).components[0].refund).toMatchObject({ amount: null, paidAmount: 0 });
+    });
+  });
+
+  describe("an answer that was lost", () => {
+    const lost = async (isMade = true, options?: Parameters<typeof startJourney>[1]) => {
+      const opening = await opened(options);
+      const { app, page } = opening;
+      app.supplier.fail(bookHotel);
+      app.supplier.fail(findHotel);
+      await app.ok("POST", `${page}/complete`);
+      expect(await app.get(opening.checkout)).toMatchObject({ status: "RequiresSupport", components: [{ status: "RequiresSupport", failureCode: "booking_outcome_unknown" }] });
+      app.supplier.reply(findHotel, { data: isMade ? [{ bookingId: "hotel-booking-1" }] : [] });
+      return opening;
+    };
+    const settle = ({ app, checkout }: { app: App; checkout: JourneyCheckout }, reference: string | null, note = "Asked the hotel", staff = "staff-1") =>
+      settleOutcome(app.services, staff, checkout.id, checkout.componentId, { reference, note });
+
+    it("is looked for again, by our own reference", async () => {
+      const { app, checkout } = await lost();
+      app.advance(1);
+      await findLostOrders(app.services);
+      expect(app.supplier.last(findHotel).url).toContain(`clientReference=rtgt-${checkout.componentId.replaceAll("-", "")}`);
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", components: [{ status: "Confirmed" }], payments: [{ status: "Captured" }] });
+      expect(await casesOf(checkout)).toEqual([{ reason: "booking_outcome_unknown", open: false }]);
+    });
+
+    it("can be settled by staff as booked, once, with a reference that the supplier has", async () => {
+      const booking = await lost(false);
+      const { app, checkout } = booking;
+      expect(await settle(booking, "nobody-knows")).toBe("booking_reference_not_found");
+      expect(await settle(booking, " ")).toBe("booking_reference_not_found");
+      expect(await settle(booking, "hotel-booking-1", " ")).toBe("booking_note_required");
+      app.supplier.fail("GET /v3.0/bookings/hotel-booking-1");
+      expect(await settle(booking, "hotel-booking-1")).toBe("supplier_unavailable");
+      const { data } = JSON.parse(recording("hotel-booking"));
+      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, clientReference: "rtgt-another" } });
+      expect(await settle(booking, "hotel-booking-1")).toBe("booking_reference_of_another");
+      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, status: "CANCELLED" } });
+      expect(await settle(booking, "hotel-booking-1")).toBe("booking_not_active");
+      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data });
+      expect((await Promise.all([settle(booking, "hotel-booking-1"), settle(booking, "hotel-booking-1")])).filter((code) => code === null)).toHaveLength(1);
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", components: [{ status: "Confirmed" }], payments: [{ status: "Captured" }] });
+      expect(await casesOf(checkout)).toEqual([{ reason: "booking_outcome_unknown", open: false }]);
+      expect(await database.db.query("select actor_subject, note from booking.problem_case_events")).toEqual([{ actor_subject: "staff-1", note: "Asked the hotel" }]);
+      // Every payment in these tests has the same number at the supplier.
+      await database.db.run("update booking.payment_attempts set provider_return_reference = 'another'");
+      const other = await lost(false);
+      expect(await settle(other, "hotel-booking-1")).toBe("booking_reference_used");
+      expect(await settle(booking, null)).toBe("booking_not_in_doubt");
+    });
+
+    it("can be settled by staff as not booked, but not while the supplier has it", async () => {
+      const booking = await lost(true);
+      const { app, checkout } = booking;
+      expect(await settle(booking, null)).toBe("booking_found");
+      app.supplier.fail(findHotel);
+      expect(await settle(booking, null)).toBe("supplier_unavailable");
+      app.supplier.reply(findHotel, { data: [] });
+      expect(await settle(booking, null, "Asked the hotel", app.subject)).toBe("booking_is_your_own");
+      app.supplier.paymentStatus = "canceled";
+      expect(await settle(booking, null)).toBeNull();
+      expect(await app.get(checkout)).toMatchObject({ status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", failureCode: "booking_not_made", refund: null }] });
+      expect((await casesOf(checkout)).every(({ open }) => !open)).toBe(true);
+    });
+
+    it("can be settled after staff closed its case, and the refund is not known when the payment cannot be asked any more", async () => {
+      const booking = await lost(false);
+      const { app, checkout } = booking;
+      await database.db.run("update booking.booking_recovery_cases set resolved_at = now()");
+      app.advance(26 * 60);
+      await sweepCheckouts(app.services);
+      expect(await settle(booking, null)).toBeNull();
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }], components: [{ status: "RefundRequired", refund: { amount: null } }] });
+    });
+
+    it("has a form with its case on the staff site, for as long as it is in doubt", async () => {
+      const { app, checkout } = await lost(false);
+      const staff = createAdminApp({ ...testServices(database.db), suppliers: app.services.suppliers, now: app.services.now, payments: app.services.payments, authenticate: async () => ({ subject: "staff-1", email: "staff@example.com", roles: ["support-agent"] }) }, {} as StaffSignIn);
+      const origin = "https://admin.example.test";
+      const [{ id }] = await database.db.query<{ id: string }>("select id from booking.booking_recovery_cases where checkout_session_id = $1", [checkout.id]) as [{ id: string }];
+      const path = `/staff/problem-cases/${id}`;
+      const page = async () => (await staff.request(origin + path)).text();
+      const post = async (form: Record<string, string>) => {
+        const reply = await staff.request(`${origin}${path}/outcome`, { method: "POST", headers: { origin }, body: new URLSearchParams({ component: checkout.componentId, note: "By <b>phone</b>", ...form }) });
+        return { status: reply.status, location: reply.headers.get("location"), html: await reply.text() };
+      };
+      expect(await page()).toContain("Record outcome");
+      for (const form of [{ outcome: "" }, { outcome: "booked" }, { outcome: "not-booked", reference: "hotel-booking-1" }, { outcome: "not-booked", note: "" }] as Record<string, string>[]) expect((await post(form)).status, JSON.stringify(form)).toBe(400);
+      expect((await post({ outcome: "not-booked", component: checkout.id })).status).toBe(404);
+      const refused = await post({ outcome: "booked", reference: "nobody-knows" });
+      expect(refused.status).toBe(409);
+      expect(refused.html).toContain("The supplier has no booking with this reference.");
+      expect(refused.html).toContain("By &lt;b&gt;phone&lt;/b&gt;");
+      expect(refused.html).toContain('value="nobody-knows"');
+      expect((await post({ outcome: "booked", reference: "hotel-booking-1" })).location).toBe(`${path}?done=booked`);
+      expect((await app.get(checkout)).status).toBe("Completed");
+      expect(await page()).not.toContain("Record outcome");
+      expect((await post({ outcome: "not-booked" })).status).toBe(409);
+    });
+  });
+
+  it("owes nothing certain when a pending booking fails and its payment can no longer be asked about", async () => {
+    const { app, checkout, page } = await opened();
+    const { data } = JSON.parse(recording("hotel-booking"));
+    app.supplier.reply(bookHotel, { data: { ...data, status: "SOMETHING" } });
+    await app.ok("POST", `${page}/complete`);
+    expect((await app.get(checkout)).status).toBe("BookingPending");
+    app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, status: "FAILED" } });
+    await app.ok("POST", `/checkouts/${checkout.id}/recover`, {});
+    expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "OutcomeUnknown" }], components: [{ status: "RefundRequired", refund: { amount: null } }] });
+  });
+
+  it("ends as unknown when its payment could not be checked before its details were erased", async () => {
+    const { app, checkout } = await opened();
+    app.supplier.fail(config);
+    for (let hour = 0; hour < 27; hour++) {
+      app.advance(60);
+      await sweepCheckouts(app.services);
+    }
+    answerConfig(app);
+    expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }], components: [{ status: "PaymentPending" }] });
+    expect(await casesOf(checkout)).toEqual([{ reason: "payment_outcome_unknown", open: true }]);
+    expect(await settleOutcome(app.services, "staff-1", checkout.id, checkout.componentId, { reference: "hotel-booking-1", note: "x" })).toBe("booking_never_sent");
+    expect(await settleOutcome(app.services, "staff-1", checkout.id, checkout.componentId, { reference: null, note: "Never paid" })).toBeNull();
+    expect(await app.get(checkout)).toMatchObject({ components: [{ status: "RefundRequired", refund: { amount: null } }] });
+    expect(await payRefund(app.services, checkout.id, checkout.componentId, 0, "staff-1")).toBeNull();
+  });
+});

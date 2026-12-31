@@ -106,11 +106,19 @@ class StayTags extends StatelessWidget {
         if (offer.hasBreakfast) Tag.good(texts.breakfastIncluded, icon: Icons.free_breakfast_outlined),
         if (!offer.isRefundable) Tag.caution(texts.nonRefundable, icon: Icons.money_off)
         else if (offer.freeUntil case final until?)
-          Tag.good(texts.freeCancellationUntil([dateText(context, until.toLocal()), if (withTime) clockText(context, until.toLocal())].join(', ')), icon: Icons.event_available)
+          Tag.good(texts.freeCancellationUntil(_deadlineText(context, until)), icon: Icons.event_available)
         else Tag(texts.refundable, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
       ]),
       if (offer.payAtProperty > 0) Text(texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))), style: context.font(16, color: Brand.muted)),
     ]);
+  }
+
+  /// On the hotel's clock, or else named as UTC.
+  String _deadlineText(BuildContext context, DateTime until) {
+    final local = offer.freeUntilLocal;
+    final shown = local ?? until.toUtc();
+    final text = [dateText(context, shown), if (withTime) clockText(context, shown)].join(', ');
+    return local == null ? '$text UTC' : text;
   }
 }
 
