@@ -74,6 +74,10 @@ Run with `deploy/local/start.sh` against the sandboxes, in a headless desktop br
 | Cancel the first booking | Its 500 points were taken back, and nothing else changed. |
 | Move the second stay's check-out to 29 December, then to 28 December, in the local database | On 31 December at 08:00 UTC the points stayed pending for the first date, and were released for the second. |
 | Credit 500 points with a triple click, and debit more than the balance | One entry. The debit was refused. |
+| Take 100 points from the second booking's 407, then cancel that booking | The remaining 307 were taken back. Only the 500 credited without a booking were left. |
+| Name a cancelled booking in a correction, or take more than its booking holds | Both refused. |
+| Go back and resend a saved correction | "This form was already saved", and no second entry. |
+| Ask to close an account with 807 points | The question shows them. |
 | Look up a customer who never joined | Not a member. No bookings are shown. |
 | Sign in as somebody else in a second tab | The first tab dropped the first person's points as soon as it was used again. |
 | Leave, pause, and close an account that is a member | Points kept and still listed. Nobody can join while paused. Closing the account ended the membership. |

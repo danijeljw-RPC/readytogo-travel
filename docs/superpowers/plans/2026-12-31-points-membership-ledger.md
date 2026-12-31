@@ -26,6 +26,23 @@
 10. **Pausing and switching off.** Staff pause the programme: bookings made meanwhile earn nothing, everything already earned goes on. `REWARDS_ENABLED=false` hides the programme and stops joining and new awards; releases and reversals go on.
 11. **No default rates, value or terms.** Until staff publish all three and start the programme, nobody can join.
 
+## Changed while building
+
+These win over the decisions above and the tasks below.
+
+- **Judged once.** A booking is judged about ten minutes after its payment was opened, and the result is kept, also when it earns nothing. Bookings paid before the programme first started are never judged.
+- **Available** at 12:00 UTC two days after the local end date, so that a whole day has passed everywhere. Held while the booking has an open problem case, or a cancellation the supplier accepted and has not finished.
+- **Reversal** takes back what the booking's award still holds. A reinstated booking gets no points by itself.
+- **Corrections.** One that names a booking belongs to that booking's award and goes back with it. Goodwill leaves the booking out. A booking that is not judged, or has stopped, cannot be named. Staff cannot correct their own points.
+- **One form makes one change.** Other values from a form that was already saved are refused.
+- **Personal details.** Staff see no bookings of customers who never joined, and only date, ID and result of a booking made while not a member. Customers never see a correction's reason or who made it.
+- **Leaving** works while the programme is paused, but not while `REWARDS_ENABLED` is off. People who left still see their points and activity.
+- **Switch off** hides the programme and stops awards for the time being. Bookings that members paid for meanwhile are judged once it is on again, unless the programme was paused.
+- **Rules** are only for suppliers that collect a payment. Duffel does not today.
+- **Terms.** Members see the current terms. Telling them about changes is #166, and accepting them before a payout is part of #115.
+- **Entry numbers** shown to customers are counted per customer.
+- **Not built:** retention of these records (#165), a check of awards against bookings (#167), and what happens to the points of a closed account, which is not decided.
+
 ## Global Constraints
 
 - TDD: watch each test fail first. Run `npm run typecheck` and `npx vitest run` in `server/`, and `flutter gen-l10n`, `flutter analyze` and `flutter test` in `apps/rtgt_app/`, before every commit that touches them.
