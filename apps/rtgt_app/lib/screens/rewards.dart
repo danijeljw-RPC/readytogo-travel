@@ -91,7 +91,7 @@ class _ProgrammeState extends State<_Programme> with Sending {
         context, title: texts.leavePointsQuestion, action: texts.leavePoints,
         content: PageScroll(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, spacing: 8, children: [
-            Text(texts.pointsKept), _Points(latest),
+            Text(texts.pointsKept), PointsRows(latest),
           ]),
         ),
       );
@@ -175,15 +175,15 @@ class _Balance extends StatelessWidget {
     return Panel(
       color: Brand.skyPale,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-        _Points(rewards, isMain: true),
+        PointsRows(rewards, isMain: true),
         if (joinedAt != null) Text(texts.memberSince(dateText(context, joinedAt.toLocal())), style: context.font(16, color: Brand.muted)),
       ]),
     );
   }
 }
 
-class _Points extends StatelessWidget {
-  const _Points(this.rewards, {this.isMain = false});
+class PointsRows extends StatelessWidget {
+  const PointsRows(this.rewards, {super.key, this.isMain = false});
 
   final Rewards rewards;
 

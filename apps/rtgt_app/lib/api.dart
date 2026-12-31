@@ -33,6 +33,9 @@ class Api {
   /// Called when the API no longer knows who is asking.
   void Function()? onSignedOut;
 
+  /// Counts the sign-ins, sign-outs and profile loads. An answer to a question from before the last one says nothing about who is here now.
+  int era = 0;
+
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{});
 
@@ -69,6 +72,7 @@ class Api {
   }
 
   Future<dynamic> _answer(http.Request request, String path, Duration patience) async {
+    final asked = era;
     final http.Response response;
     try {
       response = await http.Response.fromStream(await _client.send(request).timeout(patience));
@@ -82,7 +86,7 @@ class Api {
       throw ApiFailure(response.statusCode, 'UNREADABLE');
     }
     if (response.statusCode < 400) return answer;
-    if (response.statusCode == 401 && path.startsWith('v1/')) onSignedOut?.call();
+    if (response.statusCode == 401 && path.startsWith('v1/') && era == asked) onSignedOut?.call();
     final code = answer is Map ? answer['code'] : null;
     throw ApiFailure(response.statusCode, code is String ? code : 'UNKNOWN', answer is Map<String, dynamic> ? answer : const {});
   }

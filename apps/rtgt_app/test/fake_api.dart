@@ -247,6 +247,9 @@ class FakeApi {
         hasProfile = true;
         locale = body['preferredLocale'] as String;
         return (200, {'status': 'Active', 'preferredLocale': locale});
+      case 'POST v1/me/close':
+        isClosed = true;
+        return (204, null);
       case 'PUT v1/me/contact':
         contact = body;
         return (200, contact);

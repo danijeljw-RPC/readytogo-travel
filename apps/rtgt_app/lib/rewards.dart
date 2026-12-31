@@ -35,8 +35,10 @@ class Rewards {
 
   bool get canJoin => !isMember && isOpen && terms != null;
 
+  bool get hasPoints => available != 0 || pending != 0 || reserved != 0;
+
   /// Members see their balance whatever it is. Others may have points left from before.
-  bool get showsBalance => isMember || available != 0 || pending != 0 || reserved != 0;
+  bool get showsBalance => isMember || hasPoints;
 }
 
 /// Something that changed the points.

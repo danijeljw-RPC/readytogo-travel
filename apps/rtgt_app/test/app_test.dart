@@ -2171,6 +2171,13 @@ void main() {
           expect(written.textDirection, TextDirection.ltr);
           expect(Directionality.of(tester.element(find.text(long))), language == Language.arabic ? TextDirection.rtl : TextDirection.ltr);
           if (language == Language.arabic) expect(find.text('\u2066−123,456,789\u2069 نقطة'), findsOneWidget);
+          await tester.pumpWidget(const SizedBox());
+          await open(tester, api, at: '/account', language: language, size: const Size(320, 640));
+          await press(tester, language == Language.german ? 'Konto schließen' : 'إغلاق الحساب');
+          expect(find.descendant(of: find.byType(AlertDialog), matching: find.byType(AmountRow)), findsNWidgets(3));
+          expect(tester.takeException(), isNull, reason: '$language close');
+          await tester.pumpWidget(const SizedBox());
+          await open(tester, api, at: '/rewards', language: language, size: const Size(320, 640));
           if (isMember) {
             await press(tester, leaves);
             expect(tester.takeException(), isNull, reason: '$language dialog');
@@ -2375,6 +2382,111 @@ void main() {
       expect(find.text('Leave'), findsNothing);
     });
 
+    group('when the account is closed', () {
+      const close = 'POST v1/me/close';
+      const detail = "You will be signed out and won't be able to use this account again.";
+      final dialog = find.byType(AlertDialog);
+      Finder inDialog(String text) => find.descendant(of: dialog, matching: find.text(text));
+      Future<void> isSure(WidgetTester tester) async {
+        await tester.tap(inDialog('Close account'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('are read again and shown before it', (tester) async {
+        final api = withPoints(member);
+        await open(tester, api, at: '/account');
+        api.rewards = FakeApi.points(isMember: true, available: 2500, pending: 600, reserved: 400, value: 25);
+        await press(tester, 'Close account');
+        for (final text in ['Close your account?', detail, 'Points', 'Available', '2,500 points', 'Pending', '600 points', 'Reserved', '400 points']) {
+          expect(inDialog(text), findsOneWidget, reason: text);
+        }
+        expect(inDialog('You keep'), findsNothing);
+        await tester.tap(inDialog('Cancel'));
+        await tester.pumpAndSettle();
+        expect(count(api, close), 0);
+        await press(tester, 'Close account');
+        await isSure(tester);
+        expect(count(api, close), 1);
+        expect(find.text('Forgot your password?'), findsOneWidget);
+      });
+
+      testWidgets('are shown whichever part is left, and not without any', (tester) async {
+        for (final (rewards, text) in [
+          (FakeApi.points(available: -5), '−5 points'), (FakeApi.points(pending: 5), '5 points'), (FakeApi.points(isMember: true, reserved: 5), '5 points'),
+          (FakeApi.points(isMember: true), null), (FakeApi.points(), null),
+        ]) {
+          final api = withPoints(rewards);
+          await open(tester, api, at: '/account');
+          await press(tester, 'Close account');
+          expect(inDialog(detail), findsOneWidget, reason: '$rewards');
+          expect(find.descendant(of: dialog, matching: find.byType(AmountRow)), text == null ? findsNothing : findsAtLeast(2), reason: '$rewards');
+          if (text != null) expect(inDialog(text), findsOneWidget, reason: '$rewards');
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('do not stop it when they cannot be read', (tester) async {
+        for (final fail in <void Function(FakeApi)>[
+          (api) => api.refusals[read] = (500, {'code': 'request_failed'}), (api) => api.refusals[read] = (404, {'code': 'rewards_off'}),
+          (api) => api.lost.add(read), (api) => api.lost.add('GET v1/me'),
+        ]) {
+          final api = withPoints(member);
+          await open(tester, api, at: '/account');
+          fail(api);
+          await press(tester, 'Close account');
+          expect(inDialog(detail), findsOneWidget);
+          expect(find.descendant(of: dialog, matching: find.byType(AmountRow)), findsNothing);
+          expect(inDialog('Points'), findsNothing);
+          await isSure(tester);
+          expect(count(api, close), 1);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('are not asked for while they are switched off', (tester) async {
+        final api = withPoints(member)..rewardsEnabled = false;
+        await open(tester, api, at: '/account');
+        api.calls.clear();
+        await press(tester, 'Close account');
+        expect(api.calls, isEmpty);
+        expect(inDialog(detail), findsOneWidget);
+        await isSure(tester);
+        expect(count(api, close), 1);
+        expect(count(api, read), 0);
+      });
+
+      testWidgets('are not the next person\'s, and their account stays open', (tester) async {
+        for (final (isEnabled, isBefore) in [(true, true), (true, false), (false, false)]) {
+          final reason = '$isEnabled $isBefore';
+          final api = withPoints(member)..rewardsEnabled = isEnabled;
+          void becomesTheirs() => api
+            ..customerId = 'c2'
+            ..rewards = FakeApi.points(isMember: true, available: 7, value: null);
+          await open(tester, api, at: '/account');
+          if (isBefore) becomesTheirs();
+          await press(tester, 'Close account');
+          expect(dialog, isBefore ? findsNothing : findsOneWidget, reason: reason);
+          if (!isBefore) {
+            becomesTheirs();
+            await isSure(tester);
+          }
+          expect(count(api, close), 0, reason: reason);
+          expect(find.byType(TripsPage), findsOneWidget, reason: reason);
+          await tester.pumpWidget(const SizedBox());
+        }
+      });
+
+      testWidgets('leave it open when nobody can tell whose it is', (tester) async {
+        final api = withPoints(member);
+        await open(tester, api, at: '/account');
+        await press(tester, 'Close account');
+        api.lost.add('GET v1/me');
+        await isSure(tester);
+        expect(count(api, close), 0);
+        expect(find.textContaining("We can't reach"), findsOneWidget);
+      });
+    });
+
     testWidgets('are kept on screen when they cannot be read after leaving', (tester) async {
       final api = withPoints(FakeApi.points(isMember: true, available: 2000, pending: 500, reserved: 300, value: 20));
       await open(tester, api, at: '/rewards');
@@ -2520,6 +2632,57 @@ void main() {
       wait.complete();
       await tester.pumpAndSettle();
       expect(find.text('Samantha'), findsOneWidget);
+    });
+
+    testWidgets('is asked for again by what matters, while an earlier question is unanswered', (tester) async {
+      for (final (path, button, call) in [
+        ('/rewards', 'Join', 'POST v1/me/rewards/membership'), ('/rewards', 'Load more', 'GET v1/me/rewards/activity'), ('/rewards', 'Leave', null), ('/account', 'Close account', null),
+      ]) {
+        final api = FakeApi(isSignedIn: true)
+          ..rewardsEnabled = true
+          ..rewards = FakeApi.points(isMember: button != 'Join', available: 5)
+          ..activity.addAll([for (var id = 25; id > 0; id--) FakeApi.entry(id)]);
+        await open(tester, api, at: path);
+        if (button == 'Join') await tick(tester, 'I accept these terms');
+        final wait = api.waits[me] = Completer<void>();
+        await comeBack(tester);
+        api
+          ..waits.clear()
+          ..calls.clear();
+        await press(tester, button);
+        expect(api.calls.firstOrNull, me, reason: button);
+        call == null ? expect(find.byType(AlertDialog), findsOneWidget, reason: button) : expect(api.calls, contains(call), reason: button);
+        wait.complete();
+        await tester.pumpAndSettle();
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('is not told by an answer from before somebody signed in', (tester) async {
+      const first = {'id': 'c1', 'status': 'Active', 'preferredLocale': 'en-AU', 'contact': null};
+      for (final (next, late) in [('c2', (200, first)), ('c1', (200, first)), ('c2', (401, {'code': 'request_failed'}))]) {
+        final reason = '$next ${late.$1}';
+        final api = FakeApi(isSignedIn: true);
+        final session = await open(tester, api);
+        final wait = api.waits[me] = Completer<void>();
+        bool? answer;
+        unawaited(session.isSamePerson().then((isSame) => answer = isSame));
+        await tester.pump();
+        api.waits.clear();
+        await session.signOut();
+        api.customerId = next;
+        await session.signIn(FakeApi.email, FakeApi.password);
+        await tester.pumpAndSettle();
+        api
+          ..calls.clear()
+          ..refusals[me] = late;
+        wait.complete();
+        await tester.pumpAndSettle();
+        expect(answer, isFalse, reason: reason);
+        expect((session.status, session.customerId), (SessionStatus.signedIn, next), reason: reason);
+        expect(api.calls, isEmpty, reason: reason);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('is not asked for while signing in, and keeps a profile that is being started', (tester) async {

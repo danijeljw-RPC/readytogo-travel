@@ -99,6 +99,7 @@ class Session extends ChangeNotifier {
   Future<void> _saveProfile() => api.put('v1/me', {'preferredLocale': language.code, 'adultConfirmed': true});
 
   Future<void> _load() async {
+    api.era++;
     final found = await api.get('auth/get-session') as Map<String, dynamic>?;
     if (found == null) return _ended();
     final user = found['user'] as Map<String, dynamic>;
@@ -134,21 +135,18 @@ class Session extends ChangeNotifier {
   }
 
   void _forget() {
+    api.era++;
     email = '';
     contact = const Contact();
     hasTwoStep = false;
   }
 
-  Future<bool>? _asking;
-
   /// Asks whether the person these pages belong to is still the one who is signed in. Browser tabs share the session, so
   /// another tab can change that. When it is somebody else, or nobody, this starts afresh and answers false.
-  /// Fails, and changes nothing, when the API cannot tell.
-  Future<bool> isSamePerson() => _asking ??= _askWho().whenComplete(() => _asking = null);
-
-  Future<bool> _askWho() async {
-    final before = status;
-    if (before != SessionStatus.signedIn && before != SessionStatus.needsProfile) return false;
+  /// Fails, and changes nothing, when the API cannot tell. Each call asks anew, because an earlier answer may already be out of date.
+  Future<bool> isSamePerson() async {
+    if (status != SessionStatus.signedIn && status != SessionStatus.needsProfile) return false;
+    final asked = api.era;
     String? found;
     try {
       final profile = await api.get('v1/me') as Map<String, dynamic>;
@@ -158,7 +156,7 @@ class Session extends ChangeNotifier {
       if (failure.status == 401) return false;
       if (failure.code != 'profile_not_found') rethrow;
     }
-    if (status != before) return false;
+    if (api.era != asked) return false;
     if (found == customerId) return true;
     _forget();
     hasSignedOut = true;
@@ -170,11 +168,13 @@ class Session extends ChangeNotifier {
     return false;
   }
 
-  /// The app or its tab is in front again.
+  Future<bool>? _asking;
+
+  /// The app or its tab is in front again. Coming back twice is one question.
   Future<void> cameBack() async {
     if (status != SessionStatus.signedIn && status != SessionStatus.needsProfile) return;
     try {
-      await isSamePerson();
+      await (_asking ??= isSamePerson().whenComplete(() => _asking = null));
     } on ApiFailure {
       // Nobody can tell, so the page stays. What matters asks again before it is sent.
     }

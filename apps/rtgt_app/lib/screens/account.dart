@@ -12,6 +12,7 @@ import '../rewards.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'rewards.dart';
 import 'trips.dart';
 
 class AccountPage extends StatefulWidget {
@@ -22,13 +23,31 @@ class AccountPage extends StatefulWidget {
 }
 
 class _AccountPageState extends State<AccountPage> with Sending {
-  Future<void> _close() async {
-    final texts = context.texts;
-    final session = context.session;
-    if (await confirm(context, title: texts.closeAccountQuestion, detail: texts.closeAccountDetail, action: texts.closeAccount)) {
-      await send(session.closeAccount);
-    }
-  }
+  Future<void> _close() => send(() async {
+        final texts = context.texts;
+        final session = context.session;
+        Rewards? points;
+        if (session.rewardsEnabled) {
+          try {
+            if (!await session.isSamePerson()) return;
+            points = await session.api.rewards();
+          } on ApiFailure {
+            // The account can be closed without knowing them.
+          }
+        }
+        if (!mounted) return;
+        final isSure = await confirm(
+          context, title: texts.closeAccountQuestion, detail: texts.closeAccountDetail, action: texts.closeAccount,
+          content: points == null || !points.hasPoints ? null : PageScroll(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+              Text(texts.closeAccountDetail), Text(texts.points), PointsRows(points),
+            ]),
+          ),
+        );
+        // The question may have stood there for a while.
+        if (!isSure || !await session.isSamePerson() || !mounted) return;
+        await session.closeAccount();
+      });
 
   @override
   Widget build(BuildContext context) {
