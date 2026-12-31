@@ -9,7 +9,7 @@ import type { AwardOutcome } from "./earn.ts";
 import { type EntryKind, isGoing } from "./ledger.ts";
 import type { MaskedRecipient } from "./payout-recipient.ts";
 import type { Channel } from "./payout-settings.ts";
-import { type PayoutAction, type PayoutStatus, readReference } from "./payouts.ts";
+import { type PayoutAction, type PayoutStatus, readReference, versionSql } from "./payouts.ts";
 import type { Product } from "./settings.ts";
 
 // What staff see of the points programme and customers do not.
@@ -144,7 +144,9 @@ export interface StaffPayout {
   requestedAt: Date; claimedAt: Date | null; unclearAt: Date | null; endedAt: Date | null;
   claimedBy: string | null; claimerName: string | null;
   reference: string | null; paidOn: string | null;
-  /** Changes with every step, and not when somebody only looks at the recipient. */
+  /** Somebody else went on with it after it was first claimed. */
+  isTakenOver: boolean;
+  /** See `versionSql`. */
   version: number;
 }
 export const findStaffPayout = (db: Db, id: string): Promise<StaffPayout | undefined> => db.one<StaffPayout>(
@@ -152,7 +154,7 @@ export const findStaffPayout = (db: Db, id: string): Promise<StaffPayout | undef
           json_build_object('name', p.masked_name, 'account', p.masked_account) as recipient, p.customer_id as "customerId", u.email, c.subject,
           p.requested_at as "requestedAt", p.claimed_at as "claimedAt", p.unclear_at as "unclearAt", p.ended_at as "endedAt",
           p.claimed_by as "claimedBy", ${actorSql("p.claimed_by", "s")} as "claimerName", p.settled_reference as reference, p.settled_on as "paidOn",
-          (select max(e.id) from rewards.payout_events e where e.payout_id = p.id and e.action not in ('RecipientViewed', 'RecipientErased')) as version
+          exists (select 1 from rewards.payout_events t where t.payout_id = p.id and t.action = 'TakenOver') as "isTakenOver", ${versionSql} as version
      from rewards.payouts p join consumer.customers c on c.id = p.customer_id left join auth."user" u on u.id = c.subject left join auth."user" s on s.id = p.claimed_by
     where p.id = $1`, [id]);
 

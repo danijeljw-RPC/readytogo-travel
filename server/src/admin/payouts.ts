@@ -9,7 +9,7 @@ import { type Balance, balanceOf, goingBack } from "../rewards/ledger.ts";
 import type { Recipient } from "../rewards/payout-recipient.ts";
 import { channels } from "../rewards/payout-settings.ts";
 import {
-  addUp, approve, claim, markUnclear, payoutReport, type PayoutStatus, readReference, recordFailed, recordPaid, reject, type ReportSum, revealRecipient, settlementProblem, type StaffResult, takeOver,
+  addUp, approve, claim, endedStatuses, markUnclear, openStatuses, payoutReport, type PayoutStatus, readReference, recordFailed, recordPaid, reject, type ReportSum, revealRecipient, settlementProblem, type StaffResult, takeOver,
 } from "../rewards/payouts.ts";
 import { textProblem } from "../rewards/settings.ts";
 import {
@@ -22,7 +22,7 @@ import { aud, changePages, type Facts, type Form, inputField, messages, none, nu
 // Where staff see who gets a payout, and record what became of it after they paid outside this system. The role is checked where these pages are mounted.
 
 const area = "/staff/payouts";
-const [open, ended]: PayoutStatus[][] = [["Requested", "Approved", "Paying"], ["Paid", "Cancelled", "Rejected", "Failed"]];
+const statuses = [...openStatuses, ...endedStatuses];
 const tones: Record<PayoutStatus, string> = { Requested: "wait", Approved: "wait", Paying: "wait", Paid: "good", Cancelled: "plain", Rejected: "plain", Failed: "bad" };
 const statusPills = (status: PayoutStatus, isUnclear: boolean) => html`<div class="pills">${pill(status, tones[status])}${isUnclear ? pill("Unclear", "bad") : ""}</div>`;
 
@@ -39,17 +39,17 @@ const payoutTable = (payouts: ListedPayout[], haveEnded: boolean) => table(
 async function showQueue(c: Ctx) {
   const { db } = c.get("services");
   const asked = c.req.query("status") ?? "requested";
-  const status = [...open!, ...ended!].find((name) => name.toLowerCase() === asked);
+  const status = statuses.find((name) => name.toLowerCase() === asked);
   if (!status) throw requestFailed(404);
   const shown = numberIn(c, "page") ?? 1;
   const [counts, payouts] = await Promise.all([countPayouts(db), listPayouts(db, status, (shown - 1) * pageSize, pageSize + 1)]);
-  const views = (label: string, statuses: PayoutStatus[]) => html`<nav class="views" aria-label="${label}">${statuses.map((name) =>
+  const views = (label: string, some: readonly PayoutStatus[]) => html`<nav class="views" aria-label="${label}">${some.map((name) =>
     html`<a href="${area}?status=${name.toLowerCase()}"${name === status ? html` aria-current="page"` : ""}>${name} (${counts.get(name) ?? 0})</a>`)}</nav>`;
   return page(c, "Payouts", html`<div class="title"><h1>Payouts</h1><a class="button" href="${area}/report">Report</a></div>
 ${finder()}
-${views("Open", open!)}
-${views("Ended", ended!)}
-${payouts.length === 0 ? empty("No payouts.") : payoutTable(payouts.slice(0, pageSize), ended!.includes(status))}
+${views("Open", openStatuses)}
+${views("Ended", endedStatuses)}
+${payouts.length === 0 ? empty("No payouts.") : payoutTable(payouts.slice(0, pageSize), endedStatuses.includes(status))}
 ${pageLinks((number) => `${area}?status=${asked}&page=${number}`, shown, payouts.length > pageSize)}`);
 }
 
@@ -57,7 +57,6 @@ async function showReport(c: Ctx) {
   const { db, now } = c.get("services");
   const at = now();
   const [channelName, statusName, from, to] = ["channel", "status", "from", "to"].map((name) => c.req.query(name) ?? "") as [string, string, string, string];
-  const statuses = [...open!, ...ended!];
   const channel = channels.find((name) => name === channelName) ?? null;
   const status = statuses.find((name) => name === statusName) ?? null;
   if ((channelName && !channel) || (statusName && !status)) throw requestFailed(404);
@@ -112,6 +111,8 @@ const find = async (c: Ctx): Promise<Found> => {
   const [balance, going] = await Promise.all([balanceOf(db, payout.customerId), goingBack(db, payout.customerId)]);
   return { payout, balance, going };
 };
+/** What a request found, read once for all the parts of its form. */
+const foundFor = new WeakMap<Ctx, Found>();
 const isBelowZero = ({ balance, going }: Found): boolean => balance.available - going < 0;
 /** Why this person cannot take a step as things stand, by the rules of the payout functions, or null when they can. */
 const whyNot = (step: Step, found: Found, me: string): string | null => {
@@ -124,8 +125,13 @@ const whyNot = (step: Step, found: Found, me: string): string | null => {
   return step === "unclear" && unclearAt ? "payout_already_unclear" : null;
 };
 
+/** The start of its ID, by which staff tell their tabs apart. */
+const shortId = (c: Ctx): string => pathId(c, "id").slice(0, 8);
 const payoutPath = (c: Ctx): string => `${area}/${pathId(c, "id")}`;
 const pillsOf = ({ status, unclearAt }: StaffPayout) => statusPills(status, status === "Paying" && unclearAt !== null);
+/** Whoever pays it now may not know what was sent before. */
+const mayBePaid = ({ status, unclearAt, isTakenOver }: StaffPayout): boolean => status === "Paying" && (unclearAt !== null || isTakenOver);
+const paidWarning = notice(["A payment may already have been made", true]);
 const history = (events: StaffPayoutEvent[]) => html`<section class="thread"><h2>History</h2>
 ${events.map(({ action, actor, reason, createdAt }) => html`<article><p class="meta">${words(action)}, ${actor}, ${time(createdAt)}</p>${reason ? html`<p class="body">${reason}</p>` : ""}</article>`)}
 </section>`;
@@ -150,10 +156,11 @@ ${table(["Booking", "Booking ID", "Status", "Points taken back", "Points to take
 
 interface Shown { notice?: Notice | undefined; status?: 200 | 400 | 409; recipient?: Recipient; /** What staff typed and was not saved. */ typed?: Facts }
 /** What a step came to, as the payout is now: somebody else may have gone on since. */
-const outcomeOf = (c: Ctx, { status, unclearAt, claimedBy }: StaffPayout): Notice | undefined => {
+const outcomeOf = (c: Ctx, payout: StaffPayout): Notice | undefined => {
+  const { status, unclearAt, claimedBy, isTakenOver } = payout;
   const isMine = status === "Paying" && claimedBy === signedIn(c).subject;
   const outcomes: Record<Step, [holds: boolean, text: string]> = {
-    "approve": [status === "Approved", "The payout is approved."], "claim": [isMine, "The payout is yours to pay."], "take-over": [isMine, "The payout is yours to pay."],
+    "approve": [status === "Approved", "The payout is approved."], "claim": [isMine && !mayBePaid(payout), "The payout is yours to pay."], "take-over": [isMine && isTakenOver, "You took over the payout."],
     "reject": [status === "Rejected", "The payout is rejected."], "paid": [status === "Paid", "The payout is recorded as paid."], "failed": [status === "Failed", "The payout is recorded as failed."],
     "unclear": [status === "Paying" && unclearAt !== null, "The payout is marked as unclear."],
   };
@@ -178,7 +185,7 @@ async function showPayout(c: Ctx, { notice: shown, status = 200, recipient: reve
   const { id, channel, points, pointsPerAud, fee, amount, customerId, email, termsVersion, requestedAt, claimedAt, claimerName, unclearAt, reference, paidOn, endedAt } = payout;
   const path = `${area}/${id}`;
   const possible = (Object.keys(steps) as Step[]).filter((step) => whyNot(step, found, me) === null);
-  return page(c, "Payout", html`<p><a href="${area}">Payouts</a></p>
+  return page(c, `Payout ${shortId(c)}`, html`<p><a href="${area}">Payouts</a></p>
 <div class="title"><h1>${aud(amount)}</h1>${pillsOf(payout)}</div>
 ${message ? notice(message) : ""}
 ${typed.length === 0 ? "" : html`<section class="panel alert"><h2>Not saved</h2>${facts(typed)}</section>`}
@@ -187,6 +194,7 @@ ${typed.length === 0 ? "" : html`<section class="panel alert"><h2>Not saved</h2>
     ...(claimerName ? [["Claimed by", claimerName]] as Facts : []), ...(claimedAt ? [["First claimed", time(claimedAt)]] as Facts : []), ...(unclearAt ? [["Marked unclear", time(unclearAt)]] as Facts : []),
     ...(reference && paidOn ? [["Payment reference", code(reference)], ["Date paid", formatDate(paidOn)]] as Facts : []), ...(endedAt ? [["Ended", time(endedAt)]] as Facts : []),
   ])}
+${mayBePaid(payout) ? paidWarning : ""}
 ${!isClaimers ? "" : recipient === revealed ? html`<a class="button" href="${path}">Hide recipient</a>` : html`<form class="actions" method="post" action="${path}">
 <input type="hidden" name="formId" value="${uuidv7(now())}">
 <button class="primary" type="submit">Show recipient</button>
@@ -230,7 +238,7 @@ interface StepPages {
   facts: (form: Form, found: Found) => Facts;
   before?: Html;
   after?: (c: Ctx, payout: StaffPayout) => Promise<Html | string>;
-  save: (services: Services, me: string, id: string, form: Form, requestId: string) => Promise<StaffResult>;
+  save: (services: Services, me: string, id: string, form: Form, requestId: string, version: number) => Promise<StaffResult>;
 }
 function stepPages(step: Step, { checkTitle, start = {}, fields, seen, problem, facts: ownFacts, before, after, save }: StepPages) {
   /** Why the payout is no longer the one that the form was opened for. */
@@ -239,22 +247,23 @@ function stepPages(step: Step, { checkTitle, start = {}, fields, seen, problem, 
     return whyNot(step, found, signedIn(c).subject) ?? (step === "take-over" && form.from !== claimedBy ? "payout_claimer_changed" : form.version !== String(version) ? "payout_status_changed" : null);
   };
   const isUsed = (c: Ctx, requestId: string) => isStepTaken(c.get("services").db, requestId);
+  const foundBy = (c: Ctx) => foundFor.get(c)!;
   const names = [...(step === "take-over" ? ["from"] : step === "reject" ? ["seen"] : []), "version"];
   return changePages<Form>({
-    title: steps[step].name, checkTitle, confirm: steps[step].name, worksWhileOff: true,
+    title: steps[step].name, checkTitle, confirm: steps[step].name, about: shortId, worksWhileOff: true,
     path: (c) => `${payoutPath(c)}/${step}`, back: (c) => ({ path: payoutPath(c), name: "Payout" }), saved: (c) => ({ path: payoutPath(c), name: "Payout" }), done: (c) => `${payoutPath(c)}?done=${step}`,
     start, ...(fields ? { fields } : {}),
     seen: { names, now: async (c) => {
-      const found = await find(c);
+      const found = foundBy(c);
       return whyNot(step, found, signedIn(c).subject) ?? { ...seen?.(found.payout), version: String(found.payout.version) };
     } },
     read: (form) => form,
     async check(c, form) {
-      const found = await find(c);
+      const found = foundBy(c);
       return changed(c, form, found) ?? await problem?.(c, form, found.payout) ?? null;
     },
     async preview(c, form) {
-      const found = await find(c);
+      const found = foundBy(c);
       const { amount, channel, recipient, email, unclearAt } = found.payout;
       return html`${before ?? ""}
 ${pillsOf(found.payout)}
@@ -266,9 +275,10 @@ ${await after?.(c, found.payout) ?? ""}`;
     },
     isUsed,
     async save(c, form, requestId) {
-      // A form that was saved gets its first answer again, whatever happened since.
-      const code = await isUsed(c, requestId) ? null : changed(c, form, await find(c));
-      return code ? { ok: false, code } : save(c.get("services"), signedIn(c).subject, pathId(c, "id"), form, requestId);
+      const code = changed(c, form, foundBy(c));
+      // A form that was saved gets its first answer again, whatever happened since. That may have been just now.
+      if (code && !(await isUsed(c, requestId))) return { ok: false, code };
+      return save(c.get("services"), signedIn(c).subject, pathId(c, "id"), form, requestId, Number(form.version));
     },
     refused: (c, form, problem) => (!stateProblems.has(problem) ? null : showPayout(c, {
       ...refusalOf(problem), typed: problem === "rewards_request_reused" ? [] : Object.keys(start).flatMap((name): Facts => (form[name] ? [[typedNames[name]!, lines(form[name])]] : [])),
@@ -282,11 +292,11 @@ const givenBack = ({ payout }: Found): Facts => [["Points given back", pointsTex
 const balanceBefore = { facts: (_: Form, found: Found) => balanceFacts(found), after: (c: Ctx, { customerId }: StaffPayout) => cancelledPart(c, customerId) };
 
 const stepRoutes: Record<Step, Hono<AppEnv>> = {
-  "approve": stepPages("approve", { checkTitle: "Check the approval", ...balanceBefore, save: (services, me, id, _, requestId) => approve(services, me, id, requestId) }),
-  "claim": stepPages("claim", { checkTitle: "Check the claim", ...balanceBefore, save: (services, me, id, _, requestId) => claim(services, me, id, requestId) }),
+  "approve": stepPages("approve", { checkTitle: "Check the approval", ...balanceBefore, save: (services, me, id, _, ...sent) => approve(services, me, id, ...sent) }),
+  "claim": stepPages("claim", { checkTitle: "Check the claim", ...balanceBefore, save: (services, me, id, _, ...sent) => claim(services, me, id, ...sent) }),
   "reject": stepPages("reject", {
     checkTitle: "Check the rejection", ...withReason, seen: ({ status }) => ({ seen: status }), facts: (form, found) => [...givenBack(found), ...reasonFact(form)],
-    save: (services, me, id, { seen, reason }, requestId) => reject(services, me, id, { seen: seen === "Approved" ? seen : "Requested", reason: reason! }, requestId),
+    save: (services, me, id, { seen, reason }, ...sent) => reject(services, me, id, { seen: seen === "Approved" ? seen : "Requested", reason: reason! }, ...sent),
   }),
   "paid": stepPages("paid", {
     checkTitle: "Check the payment", start: { reference: "", amount: "", paidOn: "" },
@@ -303,18 +313,18 @@ ${inputField(form, "paidOn", typedNames.paidOn!, html`type="date" required`)}`,
       const read = readReference(form.reference!);
       return [["Payment reference", code(read.ok ? read.reference : "")], ["Date paid", formatDate(form.paidOn!)]];
     },
-    save: (services, me, id, { reference, amount, paidOn }, requestId) => recordPaid(services, me, id, { reference: reference!, amount: amountOf(amount!), paidOn: paidOn! }, requestId),
+    save: (services, me, id, { reference, amount, paidOn }, ...sent) => recordPaid(services, me, id, { reference: reference!, amount: amountOf(amount!), paidOn: paidOn! }, ...sent),
   }),
-  "unclear": stepPages("unclear", { checkTitle: "Check the mark", ...withReason, facts: reasonFact, save: (services, me, id, { reason }, requestId) => markUnclear(services, me, id, reason!, requestId) }),
+  "unclear": stepPages("unclear", { checkTitle: "Check the mark", ...withReason, facts: reasonFact, save: (services, me, id, { reason }, ...sent) => markUnclear(services, me, id, reason!, ...sent) }),
   "failed": stepPages("failed", {
     checkTitle: "Check the failure", ...withReason, facts: (form, found) => [["Money sent", "None"], ...givenBack(found), ...reasonFact(form)],
-    save: (services, me, id, { reason }, requestId) => recordFailed(services, me, id, reason!, requestId),
+    save: (services, me, id, { reason }, ...sent) => recordFailed(services, me, id, reason!, ...sent),
   }),
   "take-over": stepPages("take-over", {
-    checkTitle: "Check the take-over", ...withReason, seen: ({ claimedBy }) => ({ from: claimedBy! }), before: notice(["A payment may already have been made", true]),
+    checkTitle: "Check the take-over", ...withReason, seen: ({ claimedBy }) => ({ from: claimedBy! }), before: paidWarning,
     facts: (form, { payout }) => [["Claimed by", payout.claimerName!], ["First claimed", time(payout.claimedAt!)], ...reasonFact(form)],
     after: async (c, { id }) => history(await payoutHistory(c.get("services").db, id)),
-    save: (services, me, id, { from, reason }, requestId) => takeOver(services, me, id, { from: from!, reason: reason! }, requestId),
+    save: (services, me, id, { from, reason }, ...sent) => takeOver(services, me, id, { from: from!, reason: reason! }, ...sent),
   }),
 };
 
@@ -325,7 +335,7 @@ export const payoutPages = new Hono<AppEnv>()
   .get("/:id", (c) => showPayout(c))
   .post("/:id", showRecipient)
   .use("/:id/:step/*", async (c, next) => {
-    await find(c);
+    foundFor.set(c, await find(c));
     await next();
   });
 for (const step of Object.keys(steps) as Step[]) payoutPages.route(`/:id/${step}`, stepRoutes[step]);

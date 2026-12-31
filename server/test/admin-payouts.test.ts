@@ -175,6 +175,29 @@ describe("the staff payout pages", () => {
       expect((await list("failed")).rows.map((row) => [row["Customer's email"], row.Status])).toEqual([["two@example.com", "Failed"], ["one@example.com", "Failed"]]);
     });
 
+    it("keeps one order when times are the same", async () => {
+      // Read without an index, whose own order would hide what the query leaves open.
+      const links = (show: string) => database.db.transaction(async (tx) => {
+        await tx.run("set local enable_indexscan = off");
+        await tx.run("set local enable_indexonlyscan = off");
+        await tx.run("set local enable_bitmapscan = off");
+        const { db } = services;
+        services.db = tx;
+        const { html } = await list(show);
+        services.db = db;
+        return [...html.matchAll(/<a href="\/staff\/payouts\/([0-9a-f-]{36})">/g)].map(([, id]) => id);
+      });
+      const ids = [];
+      for (let count = 0; count < 6; count++) ids.push((await request()).id);
+      expect(await links("requested")).toEqual([...ids].sort());
+      const older = await inSituation("Paying");
+      later(1);
+      const newer = [await inSituation("Paying"), await inSituation("Paying"), await inSituation("Paying"), await inSituation("Paying")].map(({ id }) => id);
+      later(1);
+      for (const id of [...newer, older.id]) expect(await recordFailed(services, ana, id, "Refused", randomUUID())).toMatchObject({ ok: true });
+      expect(await links("failed")).toEqual([older.id, ...newer.sort()]);
+    });
+
     it("comes 50 at a time, and not under another name", async () => {
       for (let index = 0; index <= 50; index++) { await request({ points: 1000 + index }); later(1); }
       const one = (await site().get(area)).html;
@@ -246,6 +269,37 @@ describe("the staff payout pages", () => {
       expect(logs.flatMap((log) => log.mock.calls).map(([line]) => JSON.parse(line as string))).toEqual(Array(2).fill({ message: "staff member viewed payout", subject: ana, payoutId: id }));
     });
 
+    it("has the start of its ID in the browser's title, as its steps have", async () => {
+      const { id } = await inSituation("Paying");
+      const title = async (path: string) => /<title>(.*?) \|/.exec((await site().get(`${area}/${id}${path}`)).html)?.[1];
+      expect([await title(""), await title("/paid")]).toEqual([`Payout ${id.slice(0, 8)}`, `Record as paid, ${id.slice(0, 8)}`]);
+      const { html } = await site().post(`${area}/${id}/paid/preview`, await opened("paid", id));
+      expect(html).toContain(`<title>Check the payment, ${id.slice(0, 8)} |`);
+    });
+
+    it("warns whoever opens it that a payment may have been made, once it was taken over or is unclear", async () => {
+      const warning = '<p class="notice error" role="alert">A payment may already have been made</p>';
+      const [plainly, unclear, taken] = [await inSituation("Paying"), await inSituation("Unclear"), await inSituation("Paying")];
+      expect(await takeOver(services, ben, taken.id, { from: ana, reason: "On leave" }, randomUUID())).toMatchObject({ ok: true });
+      for (const subject of [ana, ben, "staff-cam", unclear.customer.subject]) {
+        expect((await site(subject).get(`${area}/${plainly.id}`)).html).not.toContain(warning);
+        for (const { id } of [unclear, taken]) {
+          const { html } = await site(subject).get(`${area}/${id}`);
+          const panel = html.slice(html.indexOf('<section class="panel">')).split("</section>")[0]!;
+          expect(panel.indexOf(warning)).toBeGreaterThan(panel.indexOf("Claimed by"));
+          if (panel.includes("Show recipient")) expect(panel.indexOf(warning)).toBeLessThan(panel.indexOf("Show recipient"));
+        }
+      }
+      for (const [subject, { id }] of [[ana, unclear], [ben, taken]] as const) {
+        const { html } = await site(subject).post(`${area}/${id}`, { formId: randomUUID() });
+        expect([fact(html, "Account"), html.includes(warning)]).toEqual([own.account, true]);
+      }
+      // Once it ended, what became of it is known.
+      expect(await recordFailed(services, ana, unclear.id, "Refused", randomUUID())).toMatchObject({ ok: true });
+      expect(await recordFailed(services, ben, taken.id, "Refused", randomUUID())).toMatchObject({ ok: true });
+      for (const { id } of [unclear, taken]) expect((await site().get(`${area}/${id}`)).html).not.toContain(warning);
+    });
+
     it("shows how it was paid", async () => {
       const { id } = await inSituation("Paid", {}, "Ref-1");
       const { html } = await site(ben).get(`${area}/${id}`);
@@ -306,6 +360,13 @@ describe("the staff payout pages", () => {
       expect(html).not.toContain("/staff/bookings");
       expect((await site(ana, [...officer, "support-agent"]).get(path)).html).toContain(`<a href="/staff/bookings/${going.checkoutId}">`);
       expect([html.includes("Below zero"), offered(html, id)]).toEqual([false, ["approve", "reject"]]);
+      // The supplier took the cancellation, and has not finished it.
+      const at = now.toISOString();
+      const cancellation = { id: randomUUID(), requestedAt: at, acceptedAt: at, lastAcceptedAt: at, refundAmount: null, cancellationFee: null, currency: null, isEstimate: true };
+      await database.db.run("update booking.component_bookings set status = 'Confirmed', cancellation_request = $2 where id = $1", [going.componentId, JSON.stringify(cancellation)]);
+      const accepted = (await site().get(path)).html;
+      expect([rows(accepted, heading)[0], fact(accepted, "Cancelled bookings")]).toEqual([
+        { "Booking": "Novotel Melbourne South Wharf", "Booking ID": going.componentId, "Status": "Cancellation accepted", "Points taken back": "0", "Points to take back": "200" }, "−200"]);
 
       await give(customer.id, -3817);
       const below = (await site().get(path)).html;
@@ -389,7 +450,7 @@ describe("the staff payout pages", () => {
     "paid": { from: "Unclear", by: ana, typed: settled, facts: { "Amount": "AUD 11.34", "Payment reference": "9AB777", "Date paid": "10 Jan 2027" }, status: "Paid", event: "Paid", done: "The payout is recorded as paid." },
     "unclear": { from: "Paying", by: ana, typed: { reason: why }, facts: { "Reason": "Why <b> Then" }, status: "Paying", event: "MarkedUnclear", done: "The payout is marked as unclear." },
     "failed": { from: "Unclear", by: ana, typed: { reason: why }, facts: { "Money sent": "None", "Points given back": "1,234", "Reason": "Why <b> Then" }, status: "Failed", event: "Failed", done: "The payout is recorded as failed." },
-    "take-over": { from: "Unclear", by: ben, typed: { reason: why }, facts: { "Claimed by": "Ana <Staff>", "Reason": "Why <b> Then" }, status: "Paying", event: "TakenOver", done: "The payout is yours to pay." },
+    "take-over": { from: "Unclear", by: ben, typed: { reason: why }, facts: { "Claimed by": "Ana <Staff>", "Reason": "Why <b> Then" }, status: "Paying", event: "TakenOver", done: "You took over the payout." },
   };
   const each = Object.keys(steps) as Step[];
   const withText = each.filter((step) => Object.keys(steps[step].typed).length > 0);
@@ -542,6 +603,83 @@ describe("the staff payout pages", () => {
       expect(await saved()).toEqual(before);
     });
 
+    describe("tells only what is true of the payout now, also at an old address", () => {
+      type Case = [name: string, make: () => Promise<{ id: string }>, forAna: Step[], forBen: Step[]];
+      const taken = async (...by: string[]) => {
+        const payout = await inSituation("Paying");
+        let from = ana;
+        for (const who of by) {
+          expect(await takeOver(services, who, payout.id, { from, reason: "On leave" }, randomUUID())).toMatchObject({ ok: true });
+          from = who;
+        }
+        return payout;
+      };
+      it.each([
+        ["Requested", () => inSituation("Requested"), [], []], ["Approved", () => inSituation("Approved"), ["approve"], ["approve"]],
+        ["Paying", () => inSituation("Paying"), ["claim"], []], ["Unclear", () => inSituation("Unclear"), ["unclear"], ["unclear"]],
+        ["taken over", () => taken(ben), [], ["take-over"]], ["taken over and back", () => taken(ben, ana), ["take-over"], []],
+        ["Paid", () => inSituation("Paid"), ["paid"], ["paid"]], ["Rejected", () => inSituation("Rejected"), ["reject"], ["reject"]], ["Failed", () => inSituation("Failed"), ["failed"], ["failed"]],
+      ] as Case[])("%s", async (_, make, forAna, forBen) => {
+        const { id } = await make();
+        for (const [subject, isTrue] of [[ana, forAna], [ben, forBen]] as const) {
+          for (const step of each) {
+            const { html } = await site(subject).get(`${area}/${id}?done=${step}`);
+            const found = isTrue.includes(step) ? [steps[step].done, false] : [undefined, true];
+            expect([status(html), alert(html) === "The payout has changed. Check it before you go on."], `${subject} ${step}`).toEqual(found);
+          }
+        }
+      });
+    });
+
+    const goneAndBack = async (id: string) => {
+      expect(await takeOver(services, ben, id, { from: ana, reason: "On leave" }, randomUUID())).toMatchObject({ ok: true });
+      return takeOver(services, ana, id, { from: ben, reason: "Back" }, randomUUID());
+    };
+    it.each([
+      ...each.map((step) => [step, "changed", meanwhile[step]] as const), ...(["paid", "unclear", "failed", "take-over"] as const).map((step) => [step, "went on and came back", goneAndBack] as const),
+    ])("is refused when the payout changed just before it was saved: %s, %s", async (step, _, change) => {
+      const { from, by } = steps[step];
+      const { id, customer } = await inSituation(from);
+      const sent = await opened(step, id);
+      const { db } = services;
+      let before: number[] = [];
+      services.db = { ...db, transaction: async (work) => {
+        services.db = db;
+        expect(await change(id, customer.id)).toMatchObject({ ok: true });
+        before = await saved();
+        return db.transaction(work);
+      } };
+      const { status: answered, html } = await site(by).post(`${area}/${id}/${step}`, sent);
+      expect([answered, alert(html) !== undefined, html.includes("<h2>History</h2>"), await saved()]).toEqual([409, true, true, before]);
+      if (change === goneAndBack) expect(alert(html)).toBe("The payout has changed. Check it before you go on.");
+    });
+
+    it.each(["", "/preview"])("knows its own form when that is saved at any moment meanwhile: '%s'", async (path) => {
+      const { db } = services;
+      for (const step of ["claim", "failed"] as const) {
+        for (let after = 1; after <= 8; after++) {
+          const { id } = await inSituation(steps[step].from);
+          const sent = await opened(step, id);
+          const { by } = steps[step];
+          let reads = 0;
+          const counted = <T extends unknown[], R>(read: (...values: T) => Promise<R>) => async (...values: T): Promise<R> => {
+            const found = await read(...values);
+            if (++reads === after) {
+              services.db = db;
+              expect((await site(by).post(`${area}/${id}/${step}`, sent)).status).toBe(303);
+            }
+            return found;
+          };
+          services.db = { ...db, one: counted(db.one) as typeof db.one, query: counted(db.query) as typeof db.query };
+          const { status: answered, html } = await site(by).post(`${area}/${id}/${step}${path}`, sent);
+          services.db = db;
+          if (path === "") expect([answered, alert(html)], `${step} ${after}`).toEqual([303, undefined]);
+          else expect([200, 409], `${step} ${after}`).toContain(answered);
+          if (answered === 409) expect(alert(html), `${step} ${after}`).toBe("This form was already saved. Open a new one for another change.");
+        }
+      }
+    });
+
     it("tells who is paying from the payout, not from the answer", async () => {
       const { id } = await inSituation("Paying");
       const sent = await opened("take-over", id);
@@ -553,7 +691,7 @@ describe("the staff payout pages", () => {
       expect([status(html), alert(html), fact(html, "Claimed by")]).toEqual([undefined, "The payout has changed. Check it before you go on.", "Ana <Staff>"]);
       for (const done of ["constructor", "__proto__", "x"]) {
         const page = (await site().get(`${area}/${id}?done=${done}`)).html;
-        expect([status(page), alert(page)], done).toEqual([undefined, undefined]);
+        expect([status(page), alert(page)], done).toEqual([undefined, "A payment may already have been made"]);
       }
     });
 

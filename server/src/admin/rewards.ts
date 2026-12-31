@@ -161,6 +161,8 @@ export interface Change<I extends object> {
   title: string;
   checkTitle: string;
   confirm: string;
+  /** What the browser's title says after the page's own. */
+  about?: (c: Ctx) => string;
   path: (c: Ctx) => string;
   back: (c: Ctx) => { path: string; name: string };
   /** Where what was saved is listed. */
@@ -204,6 +206,8 @@ export function changePages<I extends object>(change: Change<I>) {
   const names = ["formId", ...unseen, ...Object.keys(change.start)];
   const top = (c: Ctx, title: string) => html`<p><a href="${change.back(c).path}">${change.back(c).name}</a></p>
 <h1>${title}</h1>`;
+  const show = (c: Ctx, title: string, main: Html, status?: 200 | 400 | 409) => page(c, change.about ? `${title}, ${change.about(c)}` : title, html`${top(c, title)}
+${main}`, status);
   const savedLink = (c: Ctx) => html`<a class="button" href="${change.saved(c).path}">${change.saved(c).name}</a>`;
   const newLink = (c: Ctx) => html`<a class="button" href="${change.path(c)}">${change.title}</a>`;
   // Without the values, so that going back and changing them does not make a second change.
@@ -214,18 +218,17 @@ export function changePages<I extends object>(change: Change<I>) {
     // Only what is missing right now is worth naming.
     const missing = problem === "rewards_not_ready" ? await missingAt(c.get("services").db, c.get("services").now()) : [];
     const text = problem && [messages[problem] ?? words(problem), ...(missing.length > 0 ? [`Missing: ${partsText(missing)}.`] : [])].join(" ");
-    return page(c, change.title, html`${top(c, change.title)}
-${text ? notice([text, true]) : ""}
+    return show(c, change.title, html`${text ? notice([text, true]) : ""}
 ${problem === "rewards_request_reused" ? html`<div class="actions">${savedLink(c)}${newLink(c)}</div>` : ""}
 ${formPanel(change.path(c), form, html`${unseen.map((name) => html`<input type="hidden" name="${name}" value="${form[name]}">`)}${change.fields?.(form)}`)}`, !problem ? 200 : conflicts.has(problem) ? 409 : 400);
   };
   const showPreview = async (c: Ctx, form: Form): Promise<Response> => {
-    if (await change.isUsed(c, requestId(c, form))) return showForm(c, form, "rewards_request_reused");
     const input = change.read(form, c);
     const problem = typeof input === "string" ? input : await change.check(c, input);
+    // Asked last, because the form may be saved meanwhile, and be what changed the state of things itself.
+    if (await change.isUsed(c, requestId(c, form))) return showForm(c, form, "rewards_request_reused");
     if (typeof input === "string" || problem) return showForm(c, form, problem);
-    return page(c, change.checkTitle, html`${top(c, change.checkTitle)}
-<section class="panel">
+    return show(c, change.checkTitle, html`<section class="panel">
 ${await change.preview(c, input)}
 <form class="actions" method="post" action="${change.path(c)}">
 ${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
@@ -239,13 +242,12 @@ ${change.fields ? html`<button type="submit" formaction="${change.path(c)}/form"
     const seen = await change.seen?.now(c) ?? {};
     return typeof seen === "string" ? showForm(c, newForm(c, change.start), seen) : showFirst(c, { ...newForm(c, change.start), ...seen });
   };
-  /** Runs `show` with what was sent, unless what it needs is off or the form has no ID of its own, with which it could change things twice. */
-  const withForm = (show: (c: Ctx, form: Form) => Promise<Response>) => async (c: Ctx) => {
+  /** Runs `answer` with what was sent, unless what it needs is off or the form has no ID of its own, with which it could change things twice. */
+  const withForm = (answer: (c: Ctx, form: Form) => Promise<Response>) => async (c: Ctx) => {
     const off = offCode(c);
     if (off) return showOff(c, off);
     const form = await readForm(c, names);
-    return isUuid(form.formId!) ? show(c, form) : page(c, change.title, html`${top(c, change.title)}
-${notice(["This form cannot be used. Open a new one.", true])}
+    return isUuid(form.formId!) ? answer(c, form) : show(c, change.title, html`${notice(["This form cannot be used. Open a new one.", true])}
 ${newLink(c)}`, 400);
   };
   return new Hono<AppEnv>()

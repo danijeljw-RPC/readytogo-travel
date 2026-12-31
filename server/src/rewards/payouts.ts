@@ -19,6 +19,9 @@ import { currentTerms, pointValueAt, textProblem } from "./settings.ts";
 // Every change locks the customer when it needs them active, then the member, then the payout.
 
 export type PayoutStatus = "Requested" | "Approved" | "Paying" | "Paid" | "Cancelled" | "Rejected" | "Failed";
+/** Its points are held until it ends. */
+export const openStatuses: readonly PayoutStatus[] = ["Requested", "Approved", "Paying"];
+export const endedStatuses: readonly PayoutStatus[] = ["Paid", "Cancelled", "Rejected", "Failed"];
 /** What a request comes to. Money is in AUD, and the recipient is masked. */
 export interface PayoutReview { channel: Channel; points: number; fee: number; amount: number; recipient: MaskedRecipient }
 /** A payout as its customer sees it. */
@@ -208,6 +211,8 @@ export const requestPayout = async (services: RequestServices, customerId: strin
   });
 };
 
+/** The newest event of payout `p`. It changes with every step, and not when somebody only looks at the recipient. */
+export const versionSql = "(select max(e.id) from rewards.payout_events e where e.payout_id = p.id and e.action not in ('RecipientViewed', 'RecipientErased'))";
 interface Held {
   id: string; customerId: string; status: PayoutStatus; points: number; amount: number; recipient: string | null;
   claimedBy: string | null; claimedAt: Date | null; unclearAt: Date | null;
@@ -215,12 +220,13 @@ interface Held {
   subject: string; locale: string;
   /** The latest time that is saved for it. */
   lastAt: Date;
+  version: number;
 }
 /** Reads a payout and makes other changes to it wait. Lock the member first, in a statement of its own, so that this reads what the one before left. */
 const lockPayout = (tx: Db, where: string, values: unknown[]) => tx.one<Held>(
   `select p.id, p.customer_id as "customerId", p.status, p.points, p.amount, p.recipient, p.claimed_by as "claimedBy", p.claimed_at as "claimedAt", p.unclear_at as "unclearAt",
           c.subject, c.preferred_locale as locale,
-          greatest(p.requested_at, p.claimed_at, p.unclear_at, (select max(e.created_at) from rewards.payout_events e where e.payout_id = p.id)) as "lastAt"
+          greatest(p.requested_at, p.claimed_at, p.unclear_at, (select max(e.created_at) from rewards.payout_events e where e.payout_id = p.id)) as "lastAt", ${versionSql} as version
      from rewards.payouts p join consumer.customers c on c.id = p.customer_id where ${where} for no key update of p`, values);
 /** Locks the member whose payout it is. False when there is no such payout. */
 export const lockOwner = async (tx: Db, payoutId: string): Promise<boolean> => {
@@ -313,6 +319,8 @@ interface Step {
   reason?: string;
   /** Only for whoever claimed it. */
   isClaimers?: boolean;
+  /** Of the payout that staff saw. Without one, any step since then is let pass that its other checks allow. */
+  version?: number | undefined;
   /** Sent again, it is done again. */
   isRepeated?: boolean;
   /** Compares what the event does not say with what was asked for before. */
@@ -341,6 +349,7 @@ const take = async ({ db, now }: StaffServices, staffSubject: string, payoutId: 
     if (payout.subject === staffSubject) return denied("payout_own");
     if (payout.status !== from) return denied("payout_status_changed");
     if (step.isClaimers && payout.claimedBy !== staffSubject) return denied("payout_claimed_by_other");
+    if (step.version !== undefined && payout.version !== step.version) return denied("payout_status_changed");
     const at = timeFor(payout, now());
     const code = await step.problem?.(tx, payout, at);
     if (code) return denied(code);
@@ -361,9 +370,9 @@ const belowZero = async (tx: Db, { customerId }: Held) =>
   ((await balanceOf(tx, customerId)).available - await goingBack(tx, customerId) < 0 ? "payout_balance_below_zero" : null);
 const tell = (tx: Db, { id, customerId, locale }: Held, at: Date, template: PayoutTemplate) => enqueuePayoutMessage(tx, at, customerId, locale, id, template);
 
-export const approve = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string): Promise<StaffResult> =>
+export const approve = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string, version?: number): Promise<StaffResult> =>
   take(services, staffSubject, payoutId, requestId, {
-    action: "Approved", from: "Requested", problem: belowZero, change: (tx, { id }) => tx.run("update rewards.payouts set status = 'Approved' where id = $1", [id]),
+    version, action: "Approved", from: "Requested", problem: belowZero, change: (tx, { id }) => tx.run("update rewards.payouts set status = 'Approved' where id = $1", [id]),
   });
 
 export interface Rejection {
@@ -371,9 +380,9 @@ export interface Rejection {
   seen: "Requested" | "Approved";
   reason: string;
 }
-export const reject = (services: StaffServices, staffSubject: string, payoutId: string, { seen, reason }: Rejection, requestId: string): Promise<StaffResult> =>
+export const reject = (services: StaffServices, staffSubject: string, payoutId: string, { seen, reason }: Rejection, requestId: string, version?: number): Promise<StaffResult> =>
   take(services, staffSubject, payoutId, requestId, {
-    action: "Rejected", from: seen, reason, isSame: ({ wasApproved }) => wasApproved === (seen === "Approved"),
+    version, action: "Rejected", from: seen, reason, isSame: ({ wasApproved }) => wasApproved === (seen === "Approved"),
     change: async (tx, payout, at) => {
       await endUnpaid(tx, payout, "Rejected", at);
       await tell(tx, payout, at, "payout-rejected-v1");
@@ -381,9 +390,9 @@ export const reject = (services: StaffServices, staffSubject: string, payoutId: 
   });
 
 /** One person says that they will pay it now. From here on money may have left. */
-export const claim = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string): Promise<StaffResult> =>
+export const claim = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string, version?: number): Promise<StaffResult> =>
   take(services, staffSubject, payoutId, requestId, {
-    action: "Claimed", from: "Approved", problem: belowZero,
+    version, action: "Claimed", from: "Approved", problem: belowZero,
     change: (tx, { id }, at) => tx.run("update rewards.payouts set status = 'Paying', claimed_by = $2, claimed_at = $3 where id = $1", [id, staffSubject, at]),
   });
 
@@ -393,17 +402,17 @@ export interface TakeOver {
   reason: string;
 }
 /** Somebody else goes on with it. When it was first claimed, and whether it is unclear, stay. */
-export const takeOver = (services: StaffServices, staffSubject: string, payoutId: string, { from, reason }: TakeOver, requestId: string): Promise<StaffResult> =>
+export const takeOver = (services: StaffServices, staffSubject: string, payoutId: string, { from, reason }: TakeOver, requestId: string, version?: number): Promise<StaffResult> =>
   take(services, staffSubject, payoutId, requestId, {
-    action: "TakenOver", from: "Paying", reason, isSame: ({ claimedBy }) => claimedBy === from,
+    version, action: "TakenOver", from: "Paying", reason, isSame: ({ claimedBy }) => claimedBy === from,
     problem: (_, { claimedBy }) => (claimedBy === staffSubject ? "payout_claimed_by_you" : claimedBy !== from ? "payout_claimer_changed" : null),
     change: (tx, { id }) => tx.run("update rewards.payouts set claimed_by = $2 where id = $1", [id, staffSubject]),
   });
 
 /** Nobody knows whether money left. Only recording the result ends that. */
-export const markUnclear = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string): Promise<StaffResult> =>
+export const markUnclear = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string, version?: number): Promise<StaffResult> =>
   take(services, staffSubject, payoutId, requestId, {
-    action: "MarkedUnclear", from: "Paying", reason, isClaimers: true, problem: (_, { unclearAt }) => (unclearAt ? "payout_already_unclear" : null),
+    version, action: "MarkedUnclear", from: "Paying", reason, isClaimers: true, problem: (_, { unclearAt }) => (unclearAt ? "payout_already_unclear" : null),
     change: (tx, { id }, at) => tx.run("update rewards.payouts set unclear_at = $2 where id = $1", [id, at]),
   });
 
@@ -428,12 +437,12 @@ export const settlementProblem = (payout: Pick<Held, "amount" | "claimedAt">, { 
   (amount !== payout.amount ? "payout_amount_wrong" : !isDate(paidOn) ? "payout_date_invalid"
     : paidOn < sydneyDay(payout.claimedAt!) ? "payout_date_before_claim" : paidOn > sydneyDay(at) ? "payout_date_in_future" : null);
 /** Staff saw at the provider that it was paid. Takes the points out for good. */
-export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, ...typed }: Settlement, requestId: string): Promise<StaffResult> => {
+export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, ...typed }: Settlement, requestId: string, version?: number): Promise<StaffResult> => {
   const read = readReference(typed.reference);
   if (!read.ok) return read;
   const { reference } = read;
   return take(services, staffSubject, payoutId, requestId, {
-    action: "Paid", from: "Paying", isClaimers: true,
+    version, action: "Paid", from: "Paying", isClaimers: true,
     isSame: (earlier) => earlier.reference === reference && earlier.amount === amount && earlier.paidOn === paidOn,
     problem: (_, payout, at) => settlementProblem(payout, { amount, paidOn }, at),
     change: async (tx, payout, at) => {
@@ -445,9 +454,9 @@ export const recordPaid = async (services: StaffServices, staffSubject: string, 
 };
 
 /** Staff are sure that no money left. Gives the points back, whatever else happened. */
-export const recordFailed = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string): Promise<StaffResult> =>
+export const recordFailed = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string, version?: number): Promise<StaffResult> =>
   take(services, staffSubject, payoutId, requestId, {
-    action: "Failed", from: "Paying", reason, isClaimers: true,
+    version, action: "Failed", from: "Paying", reason, isClaimers: true,
     change: async (tx, payout, at) => {
       await endUnpaid(tx, payout, "Failed", at);
       await tell(tx, payout, at, "payout-failed-v1");
@@ -488,11 +497,9 @@ export interface ReportFilter {
 export interface ReportSum { count: number; points: number; fee: number; amount: number }
 export interface PayoutReport {
   lines: (ReportSum & { channel: Channel; status: PayoutStatus })[];
-  total: ReportSum;
   /** Of the lines, what has not ended: its points are still held. */
   held: ReportSum;
 }
-const statuses: readonly PayoutStatus[] = ["Requested", "Approved", "Paying", "Paid", "Cancelled", "Rejected", "Failed"];
 export const addUp = (some: readonly ReportSum[]): ReportSum => {
   const add = (part: (line: ReportSum) => number) => some.reduce((sum, line) => sum + part(line), 0);
   const sum = { count: add(({ count }) => count), points: add(({ points }) => points), fee: fromCents(add(({ fee }) => toCents(fee))), amount: fromCents(add(({ amount }) => toCents(amount))) };
@@ -506,6 +513,6 @@ export const payoutReport = async (db: Db, { channel, status, from, to }: Report
        from (select *, coalesce(settled_on, (requested_at at time zone 'Australia/Sydney')::date) as day from rewards.payouts) p
       where ($1::text is null or channel = $1) and ($2::text is null or status = $2)
         and ($3::date is null or day >= $3) and ($4::date is null or day <= $4)
-      group by channel, status order by channel, array_position($5::text[], status::text)`, [channel, status, from, to, statuses]);
-  return { lines, total: addUp(lines), held: addUp(lines.filter((line) => ["Requested", "Approved", "Paying"].includes(line.status))) };
+      group by channel, status order by channel, array_position($5::text[], status::text)`, [channel, status, from, to, [...openStatuses, ...endedStatuses]]);
+  return { lines, held: addUp(lines.filter((line) => openStatuses.includes(line.status))) };
 };

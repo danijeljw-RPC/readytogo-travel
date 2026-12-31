@@ -18,7 +18,8 @@ import { type Channel, type ChannelInput, channelsAt, publishChannel } from "../
 import { settlePoints } from "../src/rewards/earn.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry, exposure, membersBehind, reservedAudOf, worthOf } from "../src/rewards/ledger.ts";
-import { approve, claim, eraseRecipient, forgetCodes, markUnclear, payoutReport, recordFailed, recordPaid, reject, type ReportFilter, revealRecipient, takeOver } from "../src/rewards/payouts.ts";
+import { addEvent, addUp, approve, claim, eraseRecipient, forgetCodes, markUnclear, payoutReport, recordFailed, recordPaid, reject, type ReportFilter, revealRecipient, takeOver } from "../src/rewards/payouts.ts";
+import { findStaffPayout } from "../src/rewards/staff.ts";
 import { join, joinedAtOf, leave } from "../src/rewards/members.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
 import { alertStaff } from "../src/support/alerts.ts";
@@ -995,16 +996,16 @@ describe("asking for a payout", () => {
     };
 
     const actions = {
-      "approve": (id: string, form: string, db = database.db) => approve(services(db), ben, id, form),
-      "reject as requested": (id: string, form: string, db = database.db) => reject(services(db), ben, id, { seen: "Requested", reason: "Not theirs" }, form),
-      "reject as approved": (id: string, form: string, db = database.db) => reject(services(db), ben, id, { seen: "Approved", reason: "Not theirs" }, form),
-      "claim": (id: string, form: string, db = database.db) => claim(services(db), ben, id, form),
-      "takeOver": (id: string, form: string, db = database.db) => takeOver(services(db), ben, id, { from: ana, reason: "On leave" }, form),
-      "markUnclear": (id: string, form: string, db = database.db) => markUnclear(services(db), ana, id, "Timed out", form),
-      "recordPaid": (id: string, form: string, db = database.db) => recordPaid(services(db), ana, id, settlement, form),
-      "recordFailed": (id: string, form: string, db = database.db) => recordFailed(services(db), ana, id, "Refused by PayPal", form),
+      "approve": (id: string, form: string, db = database.db, version?: number) => approve(services(db), ben, id, form, version),
+      "reject as requested": (id: string, form: string, db = database.db, version?: number) => reject(services(db), ben, id, { seen: "Requested", reason: "Not theirs" }, form, version),
+      "reject as approved": (id: string, form: string, db = database.db, version?: number) => reject(services(db), ben, id, { seen: "Approved", reason: "Not theirs" }, form, version),
+      "claim": (id: string, form: string, db = database.db, version?: number) => claim(services(db), ben, id, form, version),
+      "takeOver": (id: string, form: string, db = database.db, version?: number) => takeOver(services(db), ben, id, { from: ana, reason: "On leave" }, form, version),
+      "markUnclear": (id: string, form: string, db = database.db, version?: number) => markUnclear(services(db), ana, id, "Timed out", form, version),
+      "recordPaid": (id: string, form: string, db = database.db, version?: number) => recordPaid(services(db), ana, id, settlement, form, version),
+      "recordFailed": (id: string, form: string, db = database.db, version?: number) => recordFailed(services(db), ana, id, "Refused by PayPal", form, version),
       "revealRecipient": (id: string, form: string, db = database.db) => revealRecipient(services(db), ana, id, form),
-    } satisfies Record<string, (id: string, form: string, db?: typeof database.db) => Promise<Answer>>;
+    } satisfies Record<string, (id: string, form: string, db?: typeof database.db, version?: number) => Promise<Answer>>;
     type Action = keyof typeof actions;
     /** What each action makes of a payout. Everything that is not here is refused as `payout_status_changed`. */
     const paying = { claimed_by: ana, status: "Paying" };
@@ -1106,6 +1107,32 @@ describe("asking for a payout", () => {
         if (count < 2 && ((await rowOf(id)).ended_at === null || count === 0)) await later();
       }
       await expectAgreement();
+    });
+
+    const versionOf = async (id: string) => (await findStaffPayout(database.db, id))!.version;
+    it.each(allowed.filter(([action]) => action !== "revealRecipient"))("%s from %s is refused when the payout is no longer the one staff saw, and answers a form that was saved as before", async (action, situation) => {
+      const { person, id } = await inSituation(situation);
+      const version = await versionOf(id);
+      const [form, act] = [randomUUID(), actions[action] as (id: string, form: string, db?: typeof database.db, version?: number) => Promise<Answer>];
+      // Another step, saved while this one waits for the member.
+      let result: Promise<Answer>;
+      await database.db.transaction(async (tx) => {
+        await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [person.id]);
+        result = act(id, form, database.db, version);
+        await waiting(tx, 1);
+        await addEvent(tx, { payoutId: id, action: "MarkedUnclear", actorSubject: "staff-cam", reason: "x", at: now });
+      });
+      expect(code(await result!)).toBe("payout_status_changed");
+      const seen = await versionOf(id);
+      expect(seen).toBeGreaterThan(version);
+      // That somebody looked at the recipient changes nothing.
+      await addEvent(database.db, { payoutId: id, action: "RecipientViewed", actorSubject: ana, at: now });
+      const first = await act(id, form, database.db, seen);
+      expect(first).toMatchObject({ ok: true });
+      await addEvent(database.db, { payoutId: id, action: "MarkedUnclear", actorSubject: "staff-cam", reason: "x", at: now });
+      const before = await all();
+      expect(await act(id, form, database.db, seen)).toEqual(first);
+      expect(await all()).toEqual(before);
     });
 
     it("refuses a request ID with any other value, person, action or payout", async () => {
@@ -1753,14 +1780,14 @@ describe("asking for a payout", () => {
       const none = { members: 1, available: 0, pending: 0, reserved: 0, reservedAud: 0, belowZero: 0, pointsPerAud: 100 };
       const answering = (row: object): typeof database.db => ({ ...database.db, one: async () => row as never, query: async () => [row] as never });
       const owed = (change: object) => exposure(answering({ ...none, ...change }), now);
-      const line = { channel: "PayPal", status: "Paid", count: 1, points: 0, fee: 0, amount: 0 };
+      const line = { channel: "PayPal", status: "Paying", count: 1, points: 0, fee: 0, amount: 0 };
       const reported = (change: object) => payoutReport(answering({ ...line, ...change }), { channel: null, status: null, from: null, to: null });
       const tooMuch = (most + 1) / 100 + 1;
       for (const change of [{ available: most }, { pending: most }, { reserved: most }, { belowZero: most }]) expect(await owed(change)).toMatchObject(change);
       for (const change of [{ available: most + 1 }, { pending: most + 1 }, { reserved: most + 1 }, { belowZero: most + 1 }, { available: most + 1, pending: -1 }, { available: -1, pending: most + 1 }, { available: -1, reserved: most + 1 }, { available: most, pending: 1 }, { reservedAud: tooMuch }]) {
         await expect(owed(change), JSON.stringify(change)).rejects.toThrow("not a whole number of points");
       }
-      expect((await reported({ points: most })).total).toMatchObject({ points: most });
+      expect((await reported({ points: most })).held).toMatchObject({ points: most });
       for (const change of [{ points: most + 1 }, { fee: tooMuch }, { amount: tooMuch }]) await expect(reported(change), JSON.stringify(change)).rejects.toThrow("not an exact sum");
     });
 
@@ -1896,7 +1923,7 @@ describe("asking for a payout", () => {
       const report = (filter: Partial<ReportFilter> = {}) => payoutReport(database.db, { channel: null, status: null, from: null, to: null, ...filter });
 
       it("adds up by channel and status, and says what is still held", async () => {
-        expect(await report()).toEqual({ lines: [], total: { count: 0, points: 0, fee: 0, amount: 0 }, held: { count: 0, points: 0, fee: 0, amount: 0 } });
+        expect(await report()).toEqual({ lines: [], held: { count: 0, points: 0, fee: 0, amount: 0 } });
         now = after(1000);
         await channel(1000, 0.1, "Wise");
         // Still the 10th in Sydney, and then the 11th.
@@ -1915,11 +1942,11 @@ describe("asking for a payout", () => {
         const [paying, failed] = [{ channel: "Wise", status: "Paying", ...one, ...wise }, { channel: "Wise", status: "Failed", ...one, ...wise }];
         const whole = await report();
         expect(whole.lines).toEqual([asked, paid, paying, failed]);
-        expect(whole.total).toEqual({ count: 5, points: 6936, fee: 3.2, amount: 66.16 });
+        expect(addUp(whole.lines)).toEqual({ count: 5, points: 6936, fee: 3.2, amount: 66.16 });
         expect(whole.held).toEqual({ count: 2, points: 2468, fee: 1.1, amount: 23.58 });
         expect((await report({ channel: "Wise" })).lines).toEqual([paying, failed]);
-        expect(await report({ status: "Failed" })).toEqual({ lines: [failed], total: { ...one, ...wise }, held: { count: 0, points: 0, fee: 0, amount: 0 } });
-        expect((await report({ to: "2027-01-10" })).total.count).toBe(3);
+        expect(await report({ status: "Failed" })).toEqual({ lines: [failed], held: { count: 0, points: 0, fee: 0, amount: 0 } });
+        expect((await report({ to: "2027-01-10" })).lines).toEqual([asked, paid]);
         expect((await report({ from: "2027-01-11" })).lines).toEqual([paying, failed]);
         expect((await report({ from: "2027-01-11", to: "2027-01-11" })).lines).toEqual([paying, failed]);
         expect((await report({ from: "2027-01-12" })).lines).toEqual([]);
@@ -1928,7 +1955,7 @@ describe("asking for a payout", () => {
         const late = await inSituation("Paying");
         now = new Date("2027-01-12T00:00:00.000Z");
         await expectOk(recordPaid(services(), ana, late.id, { ...settlement, reference: "Ref-late", paidOn: "2027-01-12" }, randomUUID()));
-        expect([(await report({ from: "2027-01-12" })).lines, (await report({ to: "2027-01-11" })).total]).toEqual([[{ ...paid, count: 1, points: 1234, fee: 1, amount: 11.34 }], whole.total]);
+        expect([(await report({ from: "2027-01-12" })).lines, (await report({ to: "2027-01-11" })).lines]).toEqual([[{ ...paid, count: 1, points: 1234, fee: 1, amount: 11.34 }], whole.lines]);
       });
     });
 
