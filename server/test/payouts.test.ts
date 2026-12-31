@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Prebook, readDetails } from "../src/booking/prebooks.ts";
 import { acceptCancellation, type AcceptedCancellation, askCancellation, type CancellationRequest, readCancellation } from "../src/booking/cancellations.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
@@ -137,6 +137,8 @@ describe("payout channels", () => {
 
 describe("points held for a payout", () => {
   const database = useDatabase();
+  // Each entry is tried alone here, without the step of the payout that it belongs to.
+  beforeAll(async () => { for (const table of ["payouts", "entries"]) await database.db.run(`alter table rewards.${table} disable trigger payout_agrees`); });
   const at = new Date("2027-01-10T00:00:00.000Z");
   const add = (customerId: string, change: Partial<Entry>) =>
     database.db.transaction((tx) => addEntry(tx, { customerId, kind: "Available", dedupeKey: randomUUID(), createdAt: at, ...change }));
@@ -979,7 +981,7 @@ describe("asking for a payout", () => {
         entries: await read("select * from rewards.entries order by id"), messages: await read("select customer_id, template, payload_json from booking.notification_outbox order by id"),
       };
     };
-    /** The database does not compare a payout with its ledger entries, so this does, for every one there is. */
+    /** The database compares the kinds of a payout's entries with its status. This compares the points and the balance too, for every payout there is. */
     const expectAgreement = async () => {
       const payouts = await database.db.query<{ id: string; status: string; points: number; customerId: string; entries: { kind: string; available: number; reserved: number; pending: number }[] }>(
         `select p.id, p.status, p.points, p.customer_id as "customerId",
@@ -2141,7 +2143,17 @@ describe("asking for a payout", () => {
   });
 
   describe("the database", () => {
-    const change = (id: string, sql: string) => database.db.run(`update rewards.payouts set ${sql} where id = $1`, [id]);
+    /** Changes a payout, and takes out or gives back its points when that ends it. */
+    const change = (id: string, sql: string, values: unknown[] = []) => database.db.transaction(async (tx) => {
+      const row = async () => (await tx.one<{ customerId: string; points: number; status: string; endedAt: Date | null }>(
+        `select customer_id as "customerId", points, status, ended_at as "endedAt" from rewards.payouts where id = $1`, [id]))!;
+      const before = await row();
+      await tx.run(`update rewards.payouts set ${sql} where id = $1`, [id, ...values]);
+      const { customerId, points, status, endedAt } = await row();
+      if (before.endedAt || !endedAt) return;
+      const kind = status === "Paid" ? "Redeemed" : "Released";
+      await addEntry(tx, { customerId, kind, available: kind === "Released" ? points : 0, reserved: -points, payoutId: id, dedupeKey: `payout:${id}:${kind.toLowerCase()}`, createdAt: endedAt });
+    });
     const later = "requested_at + interval '1 minute'";
     const claimed = `status = 'Paying', claimed_by = 'staff-1', claimed_at = ${later}`;
     const paidAs = (reference: string) => `status = 'Paid', ended_at = claimed_at, settled_reference = ${reference}, settled_amount = amount, settled_on = '2027-01-10'`;
@@ -2159,6 +2171,11 @@ describe("asking for a payout", () => {
       for (const step of steps[status]) await change(id, step);
       return id;
     };
+
+    const rowsOf = async (id: string) => ({
+      payout: await database.db.one("select * from rewards.payouts where id = $1", [id]),
+      entries: (await database.db.query<{ kind: string }>("select kind from rewards.entries where payout_id = $1 order by id", [id])).map(({ kind }) => kind),
+    });
 
     it("never changes what was asked, deletes a payout, or changes an event", async () => {
       const id = await requested();
@@ -2200,12 +2217,64 @@ describe("asking for a payout", () => {
       for (const sql of ["settled_reference = 'x'", "settled_on = '2027-01-11'", "ended_at = ended_at + interval '1 day'", "claimed_by = 'c'", "unclear_at = null"]) await expect(change(id, sql), sql).rejects.toThrow("does not change");
     });
 
+    it("keeps that a payout was marked as unclear, and since when", async () => {
+      const id = await inStatus("Paying");
+      await change(id, "unclear_at = claimed_at");
+      for (const sql of ["unclear_at = null", "unclear_at = claimed_at + interval '1 minute'", `unclear_at = null, ${paid}`]) await expect(change(id, sql), sql).rejects.toThrow("marked as unclear once");
+      await change(id, "claimed_by = 'staff-2', unclear_at = claimed_at");
+      await change(id, paid);
+    });
+
+    describe("lets a payout and its points agree when it is saved", () => {
+      const entry = (id: string, kind: string) => `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, payout_id, dedupe_key, created_at)
+        select customer_id, (select max(number) + 1 from rewards.entries e where e.customer_id = p.customer_id), '${kind}', 0, ${kind === "Reserved" ? "-points" : kind === "Released" ? "points" : "0"},
+               ${kind === "Reserved" ? "points" : "-points"}, id, gen_random_uuid(), requested_at from rewards.payouts p where id = '${id}'`;
+      const moved = (id: string, sql: string) => `update rewards.payouts set ${sql} where id = '${id}'`;
+      const save = (...statements: string[]) => database.db.transaction(async (tx) => { for (const sql of statements) await tx.run(sql); });
+      const disagrees = "does not agree with its points";
+      const ends = { Cancelled: ["Requested", steps.Cancelled[0], "Released"], Rejected: ["Requested", steps.Rejected[0], "Released"], Failed: ["Paying", steps.Failed[2], "Released"], Paid: ["Paying", paid, "Redeemed"] } as const;
+
+      it.each(Object.entries(ends))("as %s", async (_, [from, end, right]) => {
+        const id = await inStatus(from);
+        const before = await rowsOf(id);
+        const wrong = right === "Released" ? "Redeemed" : "Released";
+        await expect(save(moved(id, end)), "no entry").rejects.toThrow(disagrees);
+        await expect(save(moved(id, end), entry(id, wrong)), wrong).rejects.toThrow(disagrees);
+        expect(await rowsOf(id)).toEqual(before);
+        // In either order.
+        await save(...(from === "Paying" ? [moved(id, end), entry(id, right)] : [entry(id, right), moved(id, end)]));
+        expect((await rowsOf(id)).entries).toEqual(["Reserved", right]);
+      });
+
+      it.each(["Requested", "Approved", "Paying"] as const)("as %s", async (status) => {
+        const id = await inStatus(status);
+        for (const kind of ["Released", "Redeemed"]) await expect(save(entry(id, kind)), kind).rejects.toThrow(disagrees);
+        expect((await rowsOf(id)).entries).toEqual(["Reserved"]);
+      });
+
+      it("from the start, and also one that was saved without its points before", async () => {
+        const id = await inStatus("Cancelled");
+        const copied = randomUUID();
+        const copy = `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
+          select '${copied}', customer_id, '${copied}', 'Requested', channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, 'x' from rewards.payouts where id = '${id}'`;
+        await expect(save(copy)).rejects.toThrow(disagrees);
+        const trigger = (what: string) => `alter table rewards.payouts ${what} trigger payout_agrees`;
+        await save(trigger("disable"), copy, trigger("enable"));
+        await expect(save(moved(copied, "status = 'Approved'"))).rejects.toThrow(disagrees);
+        // What is not a step is not looked at, as staff being told.
+        await save(moved(copied, "alerted_at = requested_at"));
+      });
+    });
+
     it("takes a new payout only as Requested, and not yet told to staff", async () => {
       const id = await inStatus("Cancelled");
-      const copy = (status: string, columns: Record<string, string> = {}) => database.db.run(
-        `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient${Object.keys(columns).map((name) => `, ${name}`).join("")})
-         select gen_random_uuid(), customer_id, gen_random_uuid(), '${status}', channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, 'x'${Object.values(columns).map((value) => `, ${value}`).join("")}
-           from rewards.payouts where id = $1`, [id]);
+      const copy = (status: string, columns: Record<string, string> = {}) => database.db.transaction(async (tx) => {
+        const { payoutId, customerId, points } = (await tx.one<{ payoutId: string; customerId: string; points: number }>(
+          `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient${Object.keys(columns).map((name) => `, ${name}`).join("")})
+           select gen_random_uuid(), customer_id, gen_random_uuid(), '${status}', channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, 'x'${Object.values(columns).map((value) => `, ${value}`).join("")}
+             from rewards.payouts where id = $1 returning id as "payoutId", customer_id as "customerId", points`, [id]))!;
+        await addEntry(tx, { customerId, kind: "Reserved", available: -points, reserved: points, payoutId, dedupeKey: `payout:${payoutId}:reserved`, createdAt: now });
+      });
       const [claim, end] = [{ claimed_by: "'a'", claimed_at: "requested_at" }, { ended_at: "requested_at" }];
       for (const [status, columns] of [["Approved", {}], ["Paying", claim], ["Paid", { ...claim, ...end, settled_reference: "'r'", settled_amount: "amount", settled_on: "'2027-01-10'" }],
         ["Cancelled", end], ["Rejected", end], ["Failed", { ...claim, ...end }], ["Requested", { alerted_at: "requested_at" }]] as const) {
@@ -2318,8 +2387,6 @@ describe("asking for a payout", () => {
       const [alert, count] = ["update rewards.payouts set alerted_at = $1 where alerted_at is null and ended_at is null returning id", "select count(*) as count from rewards.payouts where alerted_at is null and ended_at is null"];
       const event = (id: string, action: string, actor: string | null, reason: string | null = null) => database.db.run(
         "insert into rewards.payout_events (payout_id, action, actor_subject, reason, request_id, created_at) values ($1, $2, $3, $4, $5, $6)", [id, action, actor, reason, randomUUID(), now]);
-      const settle = async (person: Person, id: string, kind: "Released" | "Redeemed") =>
-        give(person.id, { kind, available: kind === "Released" ? 1234 : 0, reserved: -1234, payoutId: id, dedupeKey: `payout:${id}:${kind.toLowerCase()}` });
 
       const [person, unpaid, early, approved, gone] = [await someone(), await someone(), await someone(), await someone(), await someone()];
       const ids: string[] = [];
@@ -2334,9 +2401,8 @@ describe("asking for a payout", () => {
       now = after(60_000);
       for (const each of [id, failed, refusedLater]) { await change(each, "status = 'Approved'"); await event(each, "Approved", "staff-1"); }
       for (const [who, each] of [[early, rejected], [approved, refusedLater]] as const) {
-        await database.db.run("update rewards.payouts set status = 'Rejected', ended_at = $2 where id = $1", [each, now]);
+        await change(each, "status = 'Rejected', ended_at = $2", [now]);
         await event(each, "Rejected", "staff-1", "Not theirs");
-        await settle(who, each, "Released");
         expect(await who.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
       }
       for (const each of [id, failed]) {
@@ -2350,13 +2416,11 @@ describe("asking for a payout", () => {
       await change(id, "claimed_by = 'staff-2'");
       await event(id, "TakenOver", "staff-2", "On leave");
       now = after(180_000);
-      await database.db.run("update rewards.payouts set status = 'Paid', ended_at = $2, settled_reference = 'Ref-9', settled_amount = 11.34, settled_on = '2027-01-10' where id = $1", [id, now]);
+      await change(id, "status = 'Paid', ended_at = $2, settled_reference = 'Ref-9', settled_amount = 11.34, settled_on = '2027-01-10'", [now]);
       await event(id, "Paid", "staff-2");
-      await settle(person, id, "Redeemed");
       expect(await person.balance()).toEqual({ available: 3766, pending: 0, reserved: 0 });
-      await database.db.run("update rewards.payouts set status = 'Failed', ended_at = $2 where id = $1", [failed, now]);
+      await change(failed, "status = 'Failed', ended_at = $2", [now]);
       await event(failed, "Failed", "staff-1", "Refused by PayPal");
-      await settle(unpaid, failed, "Released");
       expect(await unpaid.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
 
       // The erasure, and an alert that is noted late.

@@ -106,12 +106,14 @@ describe("the staff payout pages", () => {
     const customer = await addMember(email, Math.max(5000, points));
     const id = randomUUID();
     const masked = maskRecipient(recipient);
-    await database.db.run(
-      `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
-       values ($1, $2, 'key', 'Requested', $3, $4, 100, 1, $5, 1, $6, $7, $8, $9)`,
-      [id, customer.id, channel, points, fromCents(points - 100), now, masked.name, masked.account, sealRecipient(testPayments.dataKeys, id, recipient)]);
-    await addEvent(database.db, { payoutId: id, action: "Requested", actorSubject: customer.subject, at: now });
-    await addEntry(database.db, { customerId: customer.id, kind: "Reserved", available: -points, reserved: points, payoutId: id, dedupeKey: `payout:${id}:reserved`, createdAt: now });
+    await database.db.transaction(async (tx) => {
+      await tx.run(
+        `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
+         values ($1, $2, 'key', 'Requested', $3, $4, 100, 1, $5, 1, $6, $7, $8, $9)`,
+        [id, customer.id, channel, points, fromCents(points - 100), now, masked.name, masked.account, sealRecipient(testPayments.dataKeys, id, recipient)]);
+      await addEvent(tx, { payoutId: id, action: "Requested", actorSubject: customer.subject, at: now });
+      await addEntry(tx, { customerId: customer.id, kind: "Reserved", available: -points, reserved: points, payoutId: id, dedupeKey: `payout:${id}:reserved`, createdAt: now });
+    });
     return { id, customer, amount: fromCents(toCents(points / 100) - 100) };
   };
   type Situation = "Requested" | "Approved" | "Paying" | "Unclear" | "Paid" | "Rejected" | "Failed";

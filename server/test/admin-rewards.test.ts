@@ -91,15 +91,15 @@ describe("the staff points pages", () => {
     return id;
   };
   /** Puts an entry in the ledger as a job or a payout would. Points are held for a payout of their own. */
-  const add = async (customerId: string, kind: string, { pending = 0, available = 0, reserved = 0 }) => {
+  const add = (customerId: string, kind: string, { pending = 0, available = 0, reserved = 0 }) => database.db.transaction(async (tx) => {
     const payoutId = kind === "Reserved" ? randomUUID() : null;
-    if (payoutId) await database.db.run(
+    if (payoutId) await tx.run(
       `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
        values ($1, $2, 'key', 'Requested', 'PayPal', $3, 100, 0, $4, 1, $5, 'M', 'm', 'x')`, [payoutId, customerId, reserved, reserved / 100, now]);
-    await database.db.run(
+    await tx.run(
       `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, payout_id, dedupe_key, created_at)
        values ($1, (select count(*) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8)`, [customerId, kind, pending, available, reserved, payoutId, randomUUID(), now]);
-  };
+  });
   /** The figures of issue #109, spread over three members. */
   const addFixture = async () => {
     await launch();
