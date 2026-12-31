@@ -1,14 +1,14 @@
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 
-/** Opens a problem case for staff. The scope and key identify the problem, so it is only opened once until staff resolve it. */
-export const openCase = (
+/** Opens a problem case for staff. The scope and key identify the problem, so it is only opened once until staff resolve it. Returns its ID when it is new. */
+export const openCase = async (
   db: Db, now: Date, problem: { scope: string; key: string[]; componentId: string | null; category: string; reason: string },
-): Promise<number> => db.run(
+): Promise<string | undefined> => (await db.one<{ id: string }>(
   `insert into booking.operational_cases (id, component_booking_id, dedupe_key, category, reason, created_at)
-   values ($1, $2, $3, $4, $5, $6) on conflict (dedupe_key) where resolved_at is null do nothing`,
+   values ($1, $2, $3, $4, $5, $6) on conflict (dedupe_key) where resolved_at is null do nothing returning id`,
   [uuidv7(now), problem.componentId, `${problem.scope}:${sha256Hex([...problem.key, problem.reason].join("\u001f")).toUpperCase()}`,
-    problem.category, problem.reason, now]);
+    problem.category, problem.reason, now]))?.id;
 
 const maximumResults = 50;
 

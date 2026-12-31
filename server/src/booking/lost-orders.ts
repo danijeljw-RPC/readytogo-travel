@@ -1,8 +1,8 @@
 import { findOffer } from "../search/offers.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
-import { changeCase } from "./cases.ts";
-import { recordFoundBooking } from "./checkout.ts";
+import { changeCase, openCase } from "./cases.ts";
+import { type Product, recordFoundBooking } from "./checkout.ts";
 import type { BookingServices } from "./payment.ts";
 import { markBooked } from "./prebooks.ts";
 import { bookingReference } from "./service.ts";
@@ -13,24 +13,30 @@ const minute = 60_000;
 const lookEveryMs = 15 * minute;
 /** Duffel says an order can take a couple of hours to show up. */
 const lookForMs = 12 * 60 * minute;
+const actor = "lost-order-search";
+/** Why staff have a booking whose order may still turn up. */
+const reasons = ["booking_outcome_unknown", "booking_reference_unavailable"];
+const foundCategory = "LostOrder";
 
-interface LostOrder { id: string; checkout_id: string; offer_id: string; provider: string }
+interface LostOrder { id: string; checkout_id: string; offer_id: string; provider: string; product: Product; booking_reference: string | null }
 
-/** Looks again for Duffel orders whose answer never arrived. One that turns up is confirmed without staff. */
+/** Looks again for orders whose answer never reached the checkout. One that turns up is confirmed, unless staff have closed its case. */
 export async function findLostOrders(services: BookingServices): Promise<void> {
   const { db } = services;
   const now = services.now();
   const lost = await db.query<LostOrder>(
-    `update booking.supplier_prebooks set last_checked_at = $1 where id in (
+    `update booking.supplier_prebooks set looked_up_at = $1 where id in (
        select p.id from booking.supplier_prebooks p
-        where p.status = 'AwaitingPayment' and p.provider = $4 and p.ordered_at >= $2
-          and (p.last_checked_at is null or p.last_checked_at <= $3)
+        where (p.status = 'Booked' or p.provider = $4) and p.ordered_at >= $2
+          and (p.looked_up_at is null or p.looked_up_at <= $3)
           and exists (select 1 from booking.component_bookings c
                        where c.checkout_session_id = p.checkout_id and c.offer_id = p.offer_id and c.status = 'RequiresSupport'
-                         and c.failure_code = 'booking_outcome_unknown' and c.provider_booking_reference is null)
-        order by p.last_checked_at nulls first, p.ordered_at limit 25)
-     returning id, checkout_id, offer_id, provider`,
-    [now, new Date(now.getTime() - lookForMs), new Date(now.getTime() - lookEveryMs), DUFFEL]);
+                         and c.failure_code = any($5) and c.provider_booking_reference is null
+                         -- Staff have already been told that it was found.
+                         and not exists (select 1 from booking.operational_cases o where o.component_booking_id = c.id and o.category = $6))
+        order by p.looked_up_at nulls first, p.ordered_at limit 25 for update skip locked)
+     returning id, checkout_id, offer_id, provider, product, booking_reference`,
+    [now, new Date(now.getTime() - lookForMs), new Date(now.getTime() - lookEveryMs), DUFFEL, reasons, foundCategory]);
   for (const order of lost) {
     try {
       await settle(services, order);
@@ -45,21 +51,33 @@ async function settle(services: BookingServices, lost: LostOrder): Promise<void>
   const { db } = services;
   const checkout = await loadCheckout(db, lost.checkout_id);
   const component = checkout?.components.find((item) => item.offerId === lost.offer_id);
-  const offer = await findOffer(db, lost.offer_id);
-  if (!checkout || !component || !offer) return;
-  const found = await supplierCheckout(services.suppliers, lost.provider).findOrder?.({ offer, reference: bookingReference(component.id) });
+  if (!checkout || !component) return;
+  const { product } = lost;
+  const supplier = supplierCheckout(services.suppliers, lost.provider);
+  const found = await (lost.booking_reference ? supplier.retrieve(product, lost.booking_reference)
+    : supplier.findOrder({ product, offer: await findOffer(db, lost.offer_id) ?? null, reference: bookingReference(component.id) }));
   // An order that has since been cancelled is left to staff.
   if (!found?.reference || found.status === "Failed") return;
   const { reference } = found;
   const now = services.now();
   if (recordFoundBooking(checkout, component.id, found, now)) return;
+  const note = `The supplier has the order: ${reference}`;
   await db.transaction(async (tx) => {
+    let isOpen = false;
+    for (const item of checkout.recoveryCases) {
+      if (item.componentBookingId !== component.id || !reasons.includes(item.reason)) continue;
+      if (await changeCase(tx, now, item.id, actor, { action: "resolve", note })) isOpen = true;
+    }
+    if (!isOpen) {
+      // Staff may have refunded the customer or booked something else.
+      const id = await openCase(tx, now, {
+        scope: "lost-order", key: [component.id], componentId: component.id, category: foundCategory, reason: "order_found_after_case_closed",
+      });
+      if (id) await changeCase(tx, now, id, actor, { action: "comment", note });
+      return;
+    }
     await saveCheckout(tx, checkout);
     await markBooked(tx, lost.id, reference);
-    for (const item of checkout.recoveryCases) {
-      if (item.resolvedAt || item.componentBookingId !== component.id || item.reason !== "booking_outcome_unknown") continue;
-      await changeCase(tx, now, item.id, "lost-order-search", { action: "resolve", note: `The supplier has the order: ${reference}` });
-    }
     await enqueueCheck(tx, component, "LostOrder", `checkout:${checkout.id.replaceAll("-", "")}`, now);
   });
 }

@@ -66,12 +66,15 @@ export interface BookingRequest {
   reference: string;
 }
 
+/** Its offer is null once erased. */
+export interface LostOrder { product: Product; offer: IssuedOffer | null; reference: string }
+
 export interface SupplierCheckout {
   /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
   hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold | "voucher_refused">;
   book(request: BookingRequest): Promise<Execution>;
-  /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one. */
-  findOrder?(request: Pick<BookingRequest, "offer" | "reference">): Promise<Execution | null>;
+  /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one, or cannot be asked. */
+  findOrder(lost: LostOrder): Promise<Execution | null>;
   retrieve(product: Product, reference: string): Promise<Execution>;
   quote(product: Product, reference: string, now: Date): Promise<CancellationQuote>;
   /** Returns whether the supplier has finished cancelling. */
@@ -104,6 +107,13 @@ export const toBookingSegment = (segment: FlightSegment): BookingSegment => ({
 
 export const incomplete = (provider: string, operation: string): SupplierError =>
   new SupplierError(provider, operation, "Unavailable", 200, "incomplete_response");
+
+/** What a lookup found, or null when the supplier gave no answer. */
+export const foundNow = (lookup: Promise<Execution | null>): Promise<Execution | null> => lookup.catch((error: unknown) => {
+  if (!(error instanceof SupplierError)) throw error;
+  logSupplierFailure(error);
+  return null;
+});
 
 /** Supplier errors never hold credentials or customer details, so the message is safe to log. */
 export const logSupplierFailure = (error: SupplierError): void =>

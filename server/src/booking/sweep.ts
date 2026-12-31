@@ -9,8 +9,9 @@ const latePaymentMs = 15 * minute;
 const detailRetentionMs = 24 * 60 * minute;
 
 /**
- * Finishes bookings for customers who paid but closed the page before returning, or whose booking the
- * supplier made but the checkout never recorded. Then frees coupon uses that never reached payment, and erases supplier offers, personal details and kept responses once they are no longer needed. Safe to run at any time.
+ * Finishes bookings for customers who paid but closed the page before returning, or whose booking was cut short.
+ * Then frees coupon uses that never reached payment, and erases supplier offers, personal details and kept
+ * responses once they are no longer needed. Safe to run at any time.
  */
 export async function sweepCheckouts(services: BookingServices): Promise<void> {
   const { db } = services;
@@ -20,9 +21,9 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
        select p.id from booking.supplier_prebooks p
         where p.created_at <= $1 and (
           (p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at >= $2)
-          or (p.status = 'Booked' and exists (
-            select 1 from booking.component_bookings c
-             where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null)))
+          -- Cut short while booking, however long ago. An attempt that is still running keeps everyone else out.
+          or exists (select 1 from booking.component_bookings c
+                      where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null))
         order by p.last_checked_at nulls first, p.expires_at limit 50)
      returning checkout_id, payment_reference`,
     [new Date(now - returnGraceMs), new Date(now - latePaymentMs), new Date(now)]);

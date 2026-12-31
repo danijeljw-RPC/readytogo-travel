@@ -77,6 +77,9 @@ export async function claimSearch(db: Db, prebook: Prebook, now: Date): Promise<
 export const releaseOrder = (db: Db, id: string) =>
   db.run("update booking.supplier_prebooks set ordered_at = null, protected_details = null where id = $1", [id]);
 
+/** The supplier made nothing because the payment was not complete. The customer may still pay and be booked. */
+export const forgetOrder = (db: Db, id: string) => db.run("update booking.supplier_prebooks set ordered_at = null where id = $1", [id]);
+
 export const markBooked = (db: Db, id: string, bookingReference: string) => db.run(
   "update booking.supplier_prebooks set status = 'Booked', booking_reference = $2, protected_details = null where id = $1", [id, bookingReference]);
 

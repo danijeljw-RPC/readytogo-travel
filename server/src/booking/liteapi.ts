@@ -9,7 +9,7 @@ import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, type Execution, executionOf, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -63,15 +63,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     return mapHotel(need(at(reply, "data"), "hotel booking"));
   };
 
-  const findHotel = async (clientReference: string): Promise<Execution> => {
-    try {
-      const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
-      const reference = text(firstItem(reply, "data"), "bookingId");
-      return reference ? mapHotel(await getHotel(reference)) : notBooked("Unknown", "booking_outcome_unknown");
-    } catch (error) {
-      if (error instanceof SupplierError) return notBooked("Unknown", "booking_outcome_unknown");
-      throw error;
-    }
+  const findHotel = async (clientReference: string): Promise<Execution | null> => {
+    const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
+    const reference = text(firstItem(reply, "data"), "bookingId");
+    return reference ? mapHotel(await getHotel(reference)) : null;
   };
 
   const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {
@@ -141,16 +136,20 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return await (hotel ? bookHotel(request) : bookFlight(request));
       } catch (error) {
         if (!(error instanceof SupplierError)) throw error;
-        if (error.supplierCode === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
+        // An earlier attempt may have booked it, and then refusing this one proves nothing.
+        const isFirst = !request.prebook.orderedAt;
+        if (isFirst && error.supplierCode === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
         logSupplierFailure(error);
-        if (hotel && (error.supplierCode === duplicateReference || error.kind === "Unavailable" || error.kind === "Conflict")) {
-          // The outcome is unknown, so ask whether our reference was booked instead of booking again.
-          return findHotel(request.reference);
+        if (isFirst && error.supplierCode !== duplicateReference && (error.kind === "Rejected" || error.kind === "NotFound")) {
+          return notBooked("Failed", "supplier_declined_booking");
         }
-        return error.kind === "Rejected" || error.kind === "NotFound"
-          ? notBooked("Failed", "supplier_declined_booking") : notBooked("Unknown", "booking_outcome_unknown");
+        // Ask whether our reference was booked instead of booking again.
+        return (hotel ? await foundNow(findHotel(request.reference)) : null) ?? notBooked("Unknown", "booking_outcome_unknown");
       }
     },
+
+    // Flights are booked without our reference, so they cannot be found by it.
+    findOrder: async ({ product, reference }) => (product === "Hotel" ? findHotel(reference) : null),
 
     retrieve: async (product, reference) => product === "Hotel" ? mapHotel(await getHotel(reference)) : mapFlight(await getFlight(reference)),
 
