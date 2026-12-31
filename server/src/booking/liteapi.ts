@@ -1,6 +1,7 @@
-import { liteApiSegment, timeZones } from "../search/liteapi-flights.ts";
+import { flightCharges, liteApiSegment, timeZones } from "../search/liteapi-flights.ts";
 import { readRates } from "../search/liteapi-hotels.ts";
 import type { AirportCache } from "../search/places.ts";
+import { breakdownOf } from "../search/price.ts";
 import { hotelTerms } from "../search/terms.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -110,11 +111,11 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const data = need(at(reply, "data"), operation);
         const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
         const currency = text(data, "currency") ?? offer.currency;
-        const { refundable, freeUntil, board, payAtProperty } = readRates(rates, currency);
+        const { refundable, freeUntil, board, payAtProperty, stated } = readRates(rates, currency);
         const total = need(number(data, "price"), operation);
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-          paymentSecret: need(text(data, "secretKey"), operation), total,
+          paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, stated),
           charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
           terms: hotelTerms(rates.length > 0 && refundable, freeUntil, offer.timeZone ?? null, board, payAtProperty, currency),
         };
@@ -137,7 +138,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       const total = need(number(data, "price"), operation);
       return {
         prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-        paymentSecret: need(text(data, "secretKey"), operation), total, charged: total,
+        paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, flightCharges(data)), charged: total,
         // Fare wording is only published on the search offer, so a changed fare shows up as price.
         currency: text(data, "currency") ?? offer.currency, terms: offer.terms,
       };

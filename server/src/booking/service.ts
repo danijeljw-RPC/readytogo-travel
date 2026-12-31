@@ -74,7 +74,7 @@ async function resolveCheckoutOffer(
     offer: {
       product: offer.product, offerId, providerBinding: providerBinding(offer), productDetail: offer.productDetail,
       facts: offer.facts ?? null,
-      minimumTotal: offer.total, currency: offer.currency, termsHash: offerTermsHash(offer), providerRevision: offerRevision(offer),
+      minimumTotal: offer.total, breakdown: offer.breakdown ?? null, currency: offer.currency, termsHash: offerTermsHash(offer), providerRevision: offerRevision(offer),
       expiresAt: new Date(offer.expiresAt).toISOString(),
     },
   };
@@ -256,6 +256,9 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     if (session === "search_used") return released(409, checkout, "flight_search_already_used");
     if (session === "voucher_refused") return dropCoupon();
     if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
+    // The final price check may have had a new breakdown of the same price.
+    const held = await findOffer(db, component.offerId);
+    if (held?.total === component.minimumTotal) component.breakdown = held.breakdown ?? null;
     const prebook = await findPrebookByPayment(db, session.paymentReference);
     const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
     const code = beginPayment(checkout, session.paymentReference, isCollected, now());

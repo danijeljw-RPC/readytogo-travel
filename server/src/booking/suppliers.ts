@@ -1,5 +1,6 @@
 import type { FlightSegment } from "../search/flights.ts";
 import type { IssuedOffer } from "../search/offers.ts";
+import type { Breakdown } from "../search/price.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
@@ -18,6 +19,8 @@ export interface Hold {
   paymentSecret: string | null;
   /** The supplier's price, before any voucher. */
   total: number;
+  /** Of the total. Null when the final price check gave none that can be used. */
+  breakdown: Breakdown | null;
   /** What the customer's card is charged. */
   charged: number;
   currency: string;

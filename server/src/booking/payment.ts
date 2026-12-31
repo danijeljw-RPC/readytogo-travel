@@ -57,14 +57,18 @@ export async function preparePayment(
   });
   if (hold === "voucher_refused") return hold;
   const total = fromCents(toCents(hold.total));
-  if (total !== offer.total || hold.currency !== offer.currency || hold.terms !== offer.terms) {
+  const isSamePrice = total === offer.total && hold.currency === offer.currency;
+  const breakdown = hold.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null);
+  if (!isSamePrice || hold.terms !== offer.terms) {
     await replaceOffer(db, {
-      ...offer, total, currency: hold.currency, terms: hold.terms,
+      ...offer, total, currency: hold.currency, breakdown, terms: hold.terms,
       productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
       ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms } } : {}),
     });
     return "offer_changed";
   }
+  // The customer never saw it, so a new one is not another price to accept.
+  if (JSON.stringify(breakdown) !== JSON.stringify(offer.breakdown ?? null)) await replaceOffer(db, { ...offer, breakdown });
   if (toCents(hold.charged) !== toCents(accepted)) {
     console.error(JSON.stringify({ message: "supplier would charge another total", checkoutId, accepted, charged: hold.charged }));
     // Without a voucher, another checkout has just been given a new price for this offer.

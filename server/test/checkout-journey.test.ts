@@ -386,6 +386,97 @@ describe("paying and booking", () => {
     expect(await app.openPayment(checkout)).toMatch(/^\/pay\/[0-9a-f]{64}$/);
   });
 
+  describe("the breakdown of the accepted price", () => {
+    const [prebookHotel, prebookFlight] = ["POST /v3.0/rates/prebook", "POST /v3.0/flights/prebooks"];
+    const saved = async (checkout: { id: string }) => (await database.db.query<{ breakdown: unknown }>(
+      `select c.breakdown from booking.checkout_revision_components c join booking.checkout_revisions r on r.id = c.checkout_revision_id
+        where r.checkout_session_id = $1 order by r.number`, [checkout.id])).map(({ breakdown }) => breakdown);
+    const fromSearch = { base: 669.32, taxes: 65.49, fees: 0 };
+    /** The final price check, with these charges for its only room. */
+    const checked = (taxesAndFees: unknown, price = 734.81) => {
+      const reply = JSON.parse(recording("hotel-prebook"));
+      reply.data.price = price;
+      reply.data.roomTypes[0].rates[0].retailRate.taxesAndFees = taxesAndFees;
+      return reply;
+    };
+    const charge = (description: string, amount: number) => ({ included: true, description, amount, currency: "AUD" });
+    const pay = (app: ReturnType<typeof start>, checkout: Awaited<ReturnType<typeof app.acceptOffer>>) => app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout));
+
+    it("is saved with the booking, and stays private", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      expect(await saved(checkout)).toEqual([fromSearch]);
+      expect(JSON.stringify(await app.get(checkout))).not.toContain("breakdown");
+    });
+
+    it("comes from the final price check when that has one, without asking the customer again", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      app.supplier.reply(prebookHotel, checked([charge("VAT", 60), charge("Resort fee", 4.81)]));
+      await app.openPayment(checkout);
+      expect(await saved(checkout)).toEqual([{ base: 670, taxes: 60, fees: 4.81 }]);
+    });
+
+    it.each([["no list", null], ["more than the price", [charge("VAT", 800)]]])("stays when the final price check has %s and the same price", async (_, list) => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      app.supplier.reply(prebookHotel, checked(list));
+      await app.openPayment(checkout);
+      expect(await saved(checkout)).toEqual([fromSearch]);
+    });
+
+    it.each([["a new one", [charge("VAT", 70)], { base: 680, taxes: 70, fees: 0 }], ["none", null, null]] as const)("is %s when the price changes and the final price check says so", async (_, list, expected) => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      app.supplier.reply(prebookHotel, checked(list, 750));
+      expect((await pay(app, checkout)).status).toBe(409);
+      await app.accept(await app.get(checkout));
+      await app.openPayment(checkout);
+      expect(await saved(checkout)).toEqual([fromSearch, expected]);
+    });
+
+    it("does not count what is paid at the hotel", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      app.supplier.reply(prebookHotel, checked([charge("VAT", 65.49), { ...charge("Resort fee", 30), included: false }]));
+      expect((await pay(app, checkout)).body.code).toBe("price_acceptance_required");
+      expect((await app.get(checkout)).currentRevision.total).toBe(734.81);
+      expect(await saved(checkout)).toEqual([fromSearch, fromSearch]);
+    });
+
+    it("is what a flight's final price check says, or else its search", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(false);
+      expect(await saved(checkout)).toEqual([{ base: 119.36, taxes: 0, fees: 0 }]);
+      const reply = JSON.parse(recording("flight-prebook"));
+      reply.data[0].pricing = { display: { currency: "AUD", total: 119.36, base: 90, taxes: 25.36, fees: 4 } };
+      app.supplier.reply(prebookFlight, reply);
+      await app.openPayment(checkout);
+      expect(await saved(checkout)).toEqual([{ base: 90, taxes: 25.36, fees: 4 }]);
+    });
+
+    it.each([[119.36, { base: 119.36, taxes: 0, fees: 0 }], [130, null]] as const)("of a flight whose final price check has only the price, %s, is %j", async (price, expected) => {
+      const app = start();
+      const checkout = await app.acceptOffer(false);
+      app.supplier.reply(prebookFlight, recording("flight-prebook").replace("119.36", String(price)));
+      const reply = await pay(app, checkout);
+      expect(reply.status).toBe(price === 119.36 ? 200 : 409);
+      expect((await saved(checkout)).at(-1)).toEqual(expected);
+    });
+
+    it("is none for an offer from before it was kept, and is never more or less than the price", async () => {
+      const app = start();
+      const input = await app.prepare(true);
+      await database.db.run("update booking.supplier_offers set payload = (payload::jsonb - 'breakdown')::text");
+      const checkout = await app.ok("POST", "/checkouts", app.createBody(input));
+      expect(await saved(checkout)).toEqual([null]);
+      for (const breakdown of [{ base: 734.8, taxes: 0, fees: 0 }, { base: 740, taxes: -5.19, fees: 0 }, { base: 734.81, taxes: 0 }, [], 1]) {
+        await expect(database.db.run("update booking.checkout_revision_components set breakdown = $1", [JSON.stringify(breakdown)]), JSON.stringify(breakdown))
+          .rejects.toMatchObject({ constraint: "checkout_revision_components_breakdown_check" });
+      }
+    });
+  });
+
   it("retries a supplier outage with the same key", async () => {
     const app = start();
     const checkout = await app.acceptOffer(true);

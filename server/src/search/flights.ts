@@ -1,7 +1,7 @@
 import { formatDateTime, wholeSecond } from "../lib/dates.ts";
 import { type Environment } from "./capabilities.ts";
 import { type IssuedOffer, limitDetail, newOfferId, type OfferParty } from "./offers.ts";
-import type { OfferPrice } from "./price.ts";
+import { breakdownOf, type OfferPrice, type StatedCharges } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
 import { type FlightFare, flightTerms } from "./terms.ts";
 
@@ -73,7 +73,7 @@ export const describeFlight = (ways: readonly (readonly FlightSegment[])[], term
 
 /** Pairs what the customer sees with the private record needed to book it. */
 export function issueFlight(search: FlightSearch, context: SearchContext, found: {
-  provider: string; supplierOfferId: string; supplierSearchId?: string | null; price: OfferPrice; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; expiresAt: Date;
+  provider: string; supplierOfferId: string; supplierSearchId?: string | null; price: OfferPrice; stated: StatedCharges; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; expiresAt: Date;
 }): { offer: FlightOffer; issued: IssuedOffer } {
   const offerId = newOfferId();
   const expiresAt = wholeSecond(found.expiresAt).toISOString();
@@ -92,7 +92,8 @@ export function issueFlight(search: FlightSearch, context: SearchContext, found:
       offerId, provider: found.provider, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Flight", supplierOfferId: found.supplierOfferId, supplierSearchId: found.supplierSearchId ?? null,
       productDetail: describeFlight(found.ways, terms),
-      total: found.price.minimumTotal, currency: found.price.returnedCurrency, terms, carrierCode: marketingCarrier,
+      total: found.price.minimumTotal, currency: found.price.returnedCurrency,
+      breakdown: breakdownOf(found.price.minimumTotal, found.stated), terms, carrierCode: marketingCarrier,
       party: flightParty(search), travelDate: search.legs.at(-1)!.departureDate,
       issuedAt: context.searchedAt.toISOString(), expiresAt,
     },

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { localTime, withOffset } from "../src/lib/dates.ts";
 import { capabilitiesFor } from "../src/search/capabilities.ts";
 import { findOffer, offerRevision, offerTermsHash, resolveOffer } from "../src/search/offers.ts";
-import { supplierPrice } from "../src/search/price.ts";
+import { breakdownOf, supplierPrice } from "../src/search/price.ts";
 import { checkFlightSearch, checkHotelSearch } from "../src/search/requests.ts";
 import { hotelTerms } from "../src/search/terms.ts";
 import { connectSuppliers } from "../src/suppliers/index.ts";
@@ -28,6 +28,14 @@ describe("search rules", () => {
     expect(supplierPrice({ ...price, total: 100, base: 90, taxes: 12, fees: 0 })).toBeNull();
     expect(supplierPrice({ ...price, total: 0.3, base: 0.1, taxes: 0.2, fees: 0 })).toMatchObject({ minimumTotal: 0.3 });
     expect(supplierPrice({ ...price, total: 0 })).toBeNull();
+  });
+
+  it("breaks a price down only as far as the supplier does, and only when the parts fit", () => {
+    expect(breakdownOf(254.76, { taxes: 22, fees: 12.76 })).toEqual({ base: 220, taxes: 22, fees: 12.76 });
+    expect(breakdownOf(0.3, { taxes: 0.1, fees: 0.2 })).toEqual({ base: 0, taxes: 0.1, fees: 0.2 });
+    expect(breakdownOf(100, { taxes: 0, fees: 0 })).toEqual({ base: 100, taxes: 0, fees: 0 });
+    expect(breakdownOf(100, { taxes: 10, fees: null })).toEqual({ base: 90, taxes: 10, fees: 0 });
+    for (const stated of [null, { taxes: null, fees: 10 }, { taxes: 90, fees: 10.01 }, { taxes: -1, fees: 0 }, { taxes: 1, fees: -1 }]) expect(breakdownOf(100, stated)).toBeNull();
   });
 
   it.each([
@@ -233,6 +241,63 @@ describe("search API", () => {
     rate.retailRate.taxesAndFees[1].currency = "USD";
     supplier.reply("POST /v3.0/hotels/rates", rates);
     expect((await client.send("POST", "/search/hotels", hotels)).body.offers).toEqual([]);
+  });
+
+  describe("the breakdown kept with an offer", () => {
+    const charge = (description: string, amount: number | null, change: object = {}) => ({ included: true, description, amount, currency: "AUD", ...change });
+    /** What is kept for a room with these charges, one list for each of its rates. */
+    const kept = async (...lists: unknown[]) => {
+      const { client, supplier } = setup();
+      const rates = JSON.parse(recording("hotel-rates"));
+      const room = rates.data[0].roomTypes[0];
+      room.rates = lists.map((taxesAndFees) => ({ ...room.rates[0], retailRate: { ...room.rates[0].retailRate, taxesAndFees } }));
+      supplier.reply("POST /v3.0/hotels/rates", rates);
+      const [offer] = (await client.send("POST", "/search/hotels", hotels)).body.offers;
+      expect(offer).not.toHaveProperty("breakdown");
+      return (await findOffer(database.db, offer.offerId))!.breakdown;
+    };
+
+    it("tells a hotel's fees from its taxes by their names", async () => {
+      const [fees, taxes] = [
+        ["Property service charge", "14, Service charge on accommodation", "Resort Fee", "LODGING FACILITY FEE", "property fee", "Destination fee", "Cleaning fee", "Booking fee", "Processing Fee"],
+        ["Sales tax", "VAT", "19, VAT National taxes on accommodation", "", "LODGING", "Taxes and fees", "Property tax", "Destination tax"],
+      ];
+      expect(await kept([...fees.map((name) => charge(name, 1.1)), ...taxes.map((name) => charge(name, 2.3))])).toEqual({ base: 706.51, taxes: 18.4, fees: 9.9 });
+    });
+
+    it("adds up all rooms, and leaves out what is paid at the hotel", async () => {
+      const atHotel = charge("Resort fee", 30, { included: false });
+      expect(await kept([charge("VAT", 20)], [charge("VAT", 30), charge("Resort fee", 4.81), atHotel])).toEqual({ base: 680, taxes: 50, fees: 4.81 });
+      expect(await kept([atHotel])).toEqual({ base: 734.81, taxes: 0, fees: 0 });
+      expect(await kept([])).toEqual({ base: 734.81, taxes: 0, fees: 0 });
+    });
+
+    it.each([
+      ["no list", [null]], ["no list for one of the rooms", [[charge("VAT", 20)], null]], ["no amount", [[charge("VAT", null)]]], ["another currency", [[charge("VAT", 20, { currency: "USD" })]]],
+      ["more than the price", [[charge("VAT", 734.82)]]], ["a fee below zero", [[charge("VAT", 20), charge("Resort fee", -1)]]],
+    ])("is none with %s", async (_, lists) => {
+      expect(await kept(...lists)).toBeNull();
+    });
+
+    it("is what the supplier says of a flight", async () => {
+      const { client, supplier } = setup({ liteApi: true, duffel: true });
+      const found = async (provider: string) => {
+        const { offers } = (await client.send("POST", "/search/flights", flights)).body;
+        const stored = await Promise.all(offers.map(({ offerId }: { offerId: string }) => findOffer(database.db, offerId)));
+        return stored.find((offer) => offer.provider === provider).breakdown;
+      };
+      expect(await found("LiteAPI")).toEqual({ base: 119.36, taxes: 0, fees: 0 });
+      expect(await found("Duffel")).toEqual({ base: 94.13, taxes: 25.23, fees: 0 });
+      const rates = JSON.parse(recording("flight-rates"));
+      const { display } = rates.data[0].journeys[0].cheapestOffer.pricing;
+      const say = (change: object) => supplier.reply("POST /v3.0/flights/rates", (Object.assign(display, change), rates));
+      say({ taxes: 20.13, fees: 5.1 });
+      expect(await found("LiteAPI")).toEqual({ base: 94.13, taxes: 20.13, fees: 5.1 });
+      say({ taxes: null });
+      expect(await found("LiteAPI")).toBeNull();
+      supplier.reply("POST /air/offer_requests", { data: { offers: [{ ...duffelOffer, tax_amount: null }] } });
+      expect(await found("Duffel")).toBeNull();
+    });
   });
 
   it.each([

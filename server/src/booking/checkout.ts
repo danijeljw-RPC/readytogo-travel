@@ -1,5 +1,6 @@
 import type { CheckedTrip } from "./itinerary.ts";
 import type { OfferFacts } from "../search/facts.ts";
+import type { Breakdown } from "../search/price.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 
@@ -24,6 +25,8 @@ export interface CheckoutOffer {
   productDetail: string;
   facts?: OfferFacts | null;
   minimumTotal: number;
+  /** The supplier's own, of the minimum total. The customer never sees it, so a change to it alone needs no new acceptance. */
+  breakdown?: Breakdown | null;
   currency: string;
   termsHash: string;
   providerRevision: string;
@@ -473,7 +476,7 @@ const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
 
 function createRevision(number: number, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): Revision {
   const resolvedAt = now.toISOString();
-  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, resolvedAt }));
+  const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, breakdown: offer.breakdown ?? null, resolvedAt }));
   return {
     id: uuidv7(now), number, components, resolvedAt,
     total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0) - toCents(discount?.amount ?? 0)),

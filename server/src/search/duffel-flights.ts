@@ -2,7 +2,7 @@ import { withOffset } from "../lib/dates.ts";
 import { DUFFEL, type DuffelClient } from "../suppliers/duffel.ts";
 import { at, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext } from "./flights.ts";
-import { supplierPrice } from "./price.ts";
+import { type StatedCharges, supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
 import { type Bag, type FlightFare, fareRule, listBags } from "./terms.ts";
 
@@ -40,10 +40,13 @@ function mapOffer(search: FlightSearch, context: SearchContext, offer: Json, sup
   const price = supplierPrice({ total, currency, requestedCurrency: search.requestedCurrency, base: total - taxes, taxes, fees: 0 });
   if (!price) return null;
   return issueFlight(search, context, {
-    provider: DUFFEL, supplierOfferId, supplierSearchId, price, ways, expiresAt, fare: duffelFare(offer),
+    provider: DUFFEL, supplierOfferId, supplierSearchId, price, stated: duffelCharges(offer), ways, expiresAt, fare: duffelFare(offer),
     carrierName: text(found[0]![0], "marketing_carrier", "name"),
   });
 }
+
+/** Duffel names no fees apart from taxes. */
+export const duffelCharges = (offer: Json): StatedCharges => ({ taxes: number(offer, "tax_amount"), fees: null });
 
 const ruleOf = (offer: Json, name: string) => {
   const rule = at(offer, "conditions", name);

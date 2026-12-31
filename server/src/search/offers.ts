@@ -4,6 +4,7 @@ import { sha256Hex } from "../lib/ids.ts";
 import { formatMoney } from "../lib/money.ts";
 import type { OfferFacts } from "./facts.ts";
 import { canBook, type Capability, type Environment } from "./capabilities.ts";
+import type { Breakdown } from "./price.ts";
 
 /** The party the offer was priced for. Checkout must supply exactly these people. */
 export interface OfferParty {
@@ -30,6 +31,8 @@ export interface IssuedOffer {
   facts?: OfferFacts;
   total: number;
   currency: string;
+  /** Of the total. Null when the supplier gave none, and missing on offers saved before it was kept. */
+  breakdown?: Breakdown | null;
   terms: string;
   carrierCode: string | null;
   party: OfferParty;
