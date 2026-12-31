@@ -1079,6 +1079,7 @@ describe("the staff points pages", () => {
       expect(rows(html, '<h2 id="entries">Entries</h2>')[0]).toMatchObject({ "Kind": "Forfeited", "Available": "−800", "Pending": "−7", "Reserved": "0", "Booking": "–", "Details": "Account closed", "By": "–" });
       expect(["Available", "Pending", "Reserved"].map((name) => fact(html, name))).toEqual(["0 (AUD 0.00)", "0 (AUD 0.00)", "0 (AUD 0.00)"]);
       expect(await count("entries")).toBe(3);
+      expect([html.includes('<span class="pill plain">Closed</span>'), html.includes("Adjust points"), html.includes("/adjust")]).toEqual([true, false, false]);
     });
 
     it("takes no more than the named booking holds", async () => {

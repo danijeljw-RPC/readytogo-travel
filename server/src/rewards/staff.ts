@@ -53,8 +53,9 @@ export interface Customer {
   email: string | null;
   /** Whether they were ever a member, and so can have points. */
   hasJoined: boolean;
+  isClosed: boolean;
 }
-const customerSql = `select c.id, u.email, exists (select 1 from rewards.members m where m.customer_id = c.id) as "hasJoined"
+const customerSql = `select c.id, u.email, c.status = 'Closed' as "isClosed", exists (select 1 from rewards.members m where m.customer_id = c.id) as "hasJoined"
   from consumer.customers c left join auth."user" u on u.id = c.subject`;
 export const findCustomer = async (db: Db, id: string): Promise<Customer | null> => (await db.one<Customer>(`${customerSql} where c.id = $1`, [id])) ?? null;
 /** The customer with this ID or exactly this email. Accounts keep emails in small letters. */

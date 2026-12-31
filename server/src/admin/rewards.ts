@@ -551,7 +551,7 @@ const outcomes: Record<AwardOutcome, string> = {
 
 async function showMember(c: Ctx) {
   const { db, now } = c.get("services");
-  const { id, email, hasJoined } = await customerIn(c);
+  const { id, email, hasJoined, isClosed } = await customerIn(c);
   console.info(JSON.stringify({ message: "staff member viewed points member", subject: signedIn(c).subject, customerId: id }));
   const [entriesPage, bookingsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1];
   const [balance, reservedAud, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
@@ -569,13 +569,13 @@ async function showMember(c: Ctx) {
   };
   const path = `${area}/members/${id}`;
   return page(c, "Member", html`<p><a href="${area}/members">Members</a></p>
-<div class="title"><h1>Member</h1>${!newest ? pill("Not a member", "plain") : newest.action === "Joined" ? pill("Member", "good") : pill("Left", "plain")}</div>
+<div class="title"><h1>Member</h1>${isClosed ? pill("Closed", "plain") : !newest ? pill("Not a member", "plain") : newest.action === "Joined" ? pill("Member", "good") : pill("Left", "plain")}</div>
 ${c.req.query("done") === "adjusted" ? notice(["The balance is corrected."]) : ""}
 <section class="panel">${facts([
     ["Email", email ?? "None"], ["Customer ID", code(id)], ...(newest ? [[newest.action === "Joined" ? "Member since" : "Left", time(newest.createdAt)]] as Facts : []),
     ["Available", withWorth(balance.available, pointsPerAud)], ["Pending", withWorth(balance.pending, pointsPerAud)], ["Reserved", pointsPerAud === null ? pointsText(balance.reserved) : `${pointsText(balance.reserved)} (${aud(reservedAud)})`],
   ])}</section>
-${hasJoined ? html`<h2>Adjust points</h2>
+${hasJoined && !isClosed ? html`<h2>Adjust points</h2>
 ${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields!(adjustment.start))}` : ""}
 <h2 id="entries">Entries</h2>
 ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
