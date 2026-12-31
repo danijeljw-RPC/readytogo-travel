@@ -687,7 +687,7 @@ ${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields!(a
 <h2 id="entries">Entries</h2>
 ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
     String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), bookingLink(entry.componentId),
-    entry.reason ? written(entry.reason) : entry.percentage !== null ? `${entry.percentage}% of ${aud(entry.counted)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
+    entry.reason ? written(entry.reason) : entry.percentage !== null && entry.counted !== null ? `${entry.percentage}% of ${aud(entry.counted)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
   ]))}
 ${pageLinks((number) => `${path}?entries=${number}`, entriesPage, entries.length > pageSize)}
 ${!hasJoined ? "" : html`<h2>Paid bookings</h2>

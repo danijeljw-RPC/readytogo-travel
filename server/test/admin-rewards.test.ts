@@ -965,6 +965,14 @@ describe("the staff points pages", () => {
       expect(await booking()).toEqual(["AUD 734.81", "–", "–", undefined, undefined]);
     });
 
+    it("names no amount for an entry whose award counted nothing", async () => {
+      await launch();
+      const id = await addMember();
+      const { componentId, awardId } = await addAward(id, await subjectOf(id), "NoBreakdown", 0);
+      await addEntry(database.db, { customerId: id, kind: "Reversed", available: -5, awardId, componentBookingId: componentId, dedupeKey: "a", createdAt: now });
+      expect(rows((await site().get(`${members}/${id}`)).html, '<h2 id="entries">Entries</h2>')[0]!.Details).toBe("–");
+    });
+
     it("never reads what somebody booked who was no member then", async () => {
       await launch();
       const [id, stranger] = [await addMember(), await addCustomer()];
