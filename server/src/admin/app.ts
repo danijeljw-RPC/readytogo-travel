@@ -17,6 +17,7 @@ import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
 import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
+import { listRedemptions } from "../rewards/settlements.ts";
 import { type BookedPrice, bookedPrices } from "../rewards/staff.ts";
 import { downloadAttachment } from "../support/attachments.ts";
 import { revokeGuestLink } from "../support/guest-links.ts";
@@ -33,7 +34,8 @@ import { cancellationNotices, cancellationPages, declinePath } from "./cancellat
 import { couponPages } from "./coupons.ts";
 import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
 import { payoutPages } from "./payouts.ts";
-import { none, pointsText, rewardsPages } from "./rewards.ts";
+import { reportPages } from "./points-report.ts";
+import { none, pageSize, pointsText, redemptionTable, rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -151,9 +153,10 @@ ${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>
 };
 
 /** What the customer pays, when a coupon took something off the price. */
-async function couponFacts(c: Ctx, checkoutId: string) {
+async function discountFacts(c: Ctx, checkoutId: string) {
   const revision = currentRevision((await loadCheckout(c.get("services").db, checkoutId))!);
-  const { couponId, couponCode, discount, total, transactionCurrency: currency } = revision;
+  const { couponId, couponCode, points, discount, total, transactionCurrency: currency } = revision;
+  if (points !== null) return facts([["Price", displayMoney(currency, priceOf(revision))], ["Points used", `${pointsText(points)} (−${displayMoney(currency, discount)})`], ["Total", displayMoney(currency, total)]]);
   if (couponId === null) return "";
   return facts([
     ["Price", displayMoney(currency, priceOf(revision))], ["Discount", `−${displayMoney(currency, discount)}`], ["Total", displayMoney(currency, total)],
@@ -174,7 +177,8 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const [reduced, prices, hotels] = await Promise.all([couponFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
+  const [reduced, prices, redemptions, hotels] = await Promise.all([discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
+    listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
@@ -206,6 +210,9 @@ ${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
       code(payment.paymentReference), time(payment.createdAt),
     ]))}
 </section>
+${redemptions.length === 0 ? "" : html`<section class="panel"><h2 id="redemptions">Points used</h2>
+${redemptionTable(c, redemptions)}
+</section>`}
 <section class="panel"><h2>Travellers</h2>
 <ul>${booking.travellers.map((traveller) => html`<li>${traveller.name}${traveller.isMinor ? " (child)" : ""}</li>`)}</ul>
 ${facts([["Checkout ID", code(booking.checkoutId)], ["Customer ID", code(booking.customerId)]])}
@@ -588,6 +595,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   // Before the agents' pages, whose check would otherwise apply to them too.
   app.route("/staff/legal-holds", officers);
   app.route("/staff/coupons", only(isRewardsManager, couponPages));
+  app.route("/staff/rewards/report", only(isRewardsManager, reportPages));
   app.route("/staff/rewards", only(isRewardsManager, rewardsPages));
   app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff", agents);

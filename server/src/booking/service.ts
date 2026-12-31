@@ -2,7 +2,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
 import { checkCoupon, discountFor, findByEnteredCode, holdsUse, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
 import { checkPoints, pointsFitting } from "../rewards/checkout-points.ts";
-import { giveBack, type Hold, holdPoints, keepsPoints, makeVoucher, pointsForRefund, type Redemption, reportUnreturned, requireHeld, returnPointsOf } from "../rewards/redemptions.ts";
+import { canComeBack, giveBack, type Hold, holdPoints, keepsPoints, makeVoucher, pointsForRefund, type Redemption, reportUnreturned, requireHeld, returnPointsOf } from "../rewards/redemptions.ts";
 import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -655,6 +655,10 @@ const forCustomer = (checkout: Checkout, component: Component, quote: Cancellati
   quote.canCancel && lastPayment(checkout)?.isCollected === false
     ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessDiscount(checkout, component, quote);
 
+/** No points are promised that will not come: they went back already, or staff have settled them. */
+const withPoints = async ({ db }: BookingServices, checkout: Checkout, quote: CancellationQuote): Promise<CancellationQuote> =>
+  (quote.pointsReturned === undefined || await canComeBack(db, checkout.id) ? quote : { ...quote, pointsReturned: 0 });
+
 /** What cancelling would refund right now, or the code of what stopped the quote. */
 export async function quoteCancellation(
   services: BookingServices, checkout: Checkout, component: Component,
@@ -663,7 +667,7 @@ export async function quoteCancellation(
   if (component.status !== "Confirmed" || !reference) return notCancellable("booking_not_cancellable");
   try {
     const { supplier, product } = await bookedWith(services, reference);
-    return forCustomer(checkout, component, await supplier.quote(product, reference, services.now()));
+    return withPoints(services, checkout, forCustomer(checkout, component, await supplier.quote(product, reference, services.now())));
   } catch (error) {
     if (error instanceof SupplierError) return { errorCode: "supplier_unavailable" };
     throw error;
@@ -689,7 +693,7 @@ export async function cancel(
     let finished: boolean;
     try {
       const { supplier, product } = await bookedWith(services, reference);
-      const quote = forCustomer(checkout, component, await supplier.quote(product, reference, now()));
+      const quote = await withPoints(services, checkout, forCustomer(checkout, component, await supplier.quote(product, reference, now())));
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.
