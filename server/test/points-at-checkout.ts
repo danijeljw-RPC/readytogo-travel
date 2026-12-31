@@ -32,6 +32,7 @@ export class Nuitee {
     supplier.answer(listVouchers, async () => Response.json({
       vouchers: this.vouchers.map(({ id, code, status, uses }) => ({ id, voucher_code: code, status, remaining_uses: 1 - uses, budget_used: 0 })), pagination: { totalPages: 1 },
     }));
+    supplier.answer("POST /v3.0/hotels/rates", async () => Response.json(JSON.parse(recording("hotel-rates").replaceAll("734.81", String(this.price)))));
     supplier.answer(prebook, async () => this.hold(supplier));
     supplier.answer(bookHotel, async () => this.book(supplier));
   }

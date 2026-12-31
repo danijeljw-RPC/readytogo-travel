@@ -2309,7 +2309,7 @@ describe("asking for a payout", () => {
       expect(reasons("/me/rewards/payouts/code")).toEqual([...both, "payout_code_not_sent"].sort());
       expect(reasons("/me/rewards/payouts")).toEqual([...both, "payout_changed", "payout_code_wrong", "payout_code_expired", "idempotency_conflict", "idempotency_key_required"].sort());
       expect(reasons("/me/rewards/payouts/{payoutId}/cancel")).toEqual(["payout_not_cancellable", "payout_not_found", "profile_required", "rewards_off"]);
-      expect(reasons("/me/close")).toEqual(["payout_being_paid", "points_would_be_lost"]);
+      expect(reasons("/me/close")).toEqual(["payout_being_paid", "points_in_use", "points_would_be_lost"]);
       expect(described("POST", "/me/rewards/payouts/code").responses["429"]!.description).toMatch(/5 codes an hour.*10 a day/);
     });
   });

@@ -1,9 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { checkBookings } from "../src/booking/checks.ts";
+import { payRefund } from "../src/booking/refunds.ts";
+import { enqueueCheck, loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { issueCoupon } from "../src/coupons/coupons.ts";
-import { sweepRedemptions } from "../src/rewards/redemptions.ts";
+import { StaleCheckout } from "../src/booking/stale.ts";
+import type { Db } from "../src/lib/db.ts";
+import { sweepRetention } from "../src/retention/sweep.ts";
+import { awardPoints } from "../src/rewards/earn.ts";
+import { adjust, exposure, reservedAudOf } from "../src/rewards/ledger.ts";
 import { leave } from "../src/rewards/members.ts";
+import { requestPayout, sendCode } from "../src/rewards/payouts.ts";
+import { giveBack, holdPoints, makeVoucher as makeVoucherFor, requireHeld, sweepRedemptions } from "../src/rewards/redemptions.ts";
+import { lockWaits } from "./database.ts";
+import { MemoryFiles } from "./files.ts";
 import { useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
 import {
@@ -537,6 +548,460 @@ describe("points at checkout", () => {
       await leave(app.services, customerId);
       expect((await app.ok("POST", `${page}/complete`)).status).toBe("confirmed");
       expect(await moved()).toEqual([held, taken]);
+    });
+  });
+
+  /** Booked, with a hotel that gives this much of its price back. */
+  const booked = async (refund: number | null, { points = 2327, given = 5000 } = {}) => {
+    const member = await open(points, { points: given });
+    const { app, checkout, page } = member;
+    await app.ok("POST", `${page}/complete`);
+    const { reference } = (await database.db.one<{ reference: string }>(
+      "select provider_booking_reference as reference from booking.component_bookings where id = $1", [checkout.componentId]))!;
+    const { data } = await (await app.supplier.fetch(`https://api.test/v3.0/bookings/${reference}`, { method: "GET" })).json() as { data: object };
+    const say = (change: object) => app.supplier.reply(`GET /v3.0/bookings/${reference}`, { data: { ...data, ...change } });
+    if (refund !== null) {
+      say({ cancellationPolicies: { refundableTag: "RFN", cancelPolicyInfos: refund === nuitee.price ? [] : [{ cancelTime: "2026-12-01 00:00:00", amount: Math.round((nuitee.price - refund) * 100) / 100 }] } });
+    }
+    app.supplier.reply(`PUT /v3.0/bookings/${reference}`, { data: { ...data, status: "CANCELLED" } });
+    const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    return {
+      ...member, say, reference, quote: () => app.ok("GET", `${path}/cancellation-quote`),
+      cancel: (acceptedRefundAmount: number | null) => app.send("POST", `${path}/cancellation`, { acceptedRefundAmount }),
+      /** What the supplier says when its booking is looked at again. */
+      check: async () => {
+        await enqueueCheck(database.db, { id: checkout.componentId, product: "Hotel" }, "Test", "test", app.services.now());
+        await checkBookings(app.services);
+      },
+      paid: (amount: number) => payRefund(app.services, checkout.id, checkout.componentId, amount, "staff-1"),
+    };
+  };
+
+  describe("cancelling", () => {
+    beforeEach(() => { nuitee.price = 478.52; });
+    it.each([
+      // Everything, half, less than a thousandth of a point, and nothing.
+      [478.52, 455.25, 0, 2327], [239.26, 227.62, 227.63, 1163.5], [0.01, 0, 455.25, 0.048], [300, 285.41, 169.84, 1458.873], [0, 0, 455.25, 0],
+    ])("shares a refund of %s: %s to the card and the rest in points", async (supplier, refundAmount, cancellationFee, pointsReturned) => {
+      const { app, checkout, quote, cancel, moved, balance, redemptions } = await booked(supplier);
+      expect(await quote()).toEqual({ canCancel: true, isEstimate: false, refundAmount, cancellationFee, currency: "AUD", reasonCode: null, pointsReturned });
+      const together = refundAmount + pointsReturned / 100;
+      expect(together).toBeLessThanOrEqual(supplier + 1e-9);
+      if (supplier !== refundAmount) expect(codeOf(await cancel(supplier))).toEqual([409, "cancellation_quote_changed"]);
+      const cancelled = await cancel(refundAmount);
+      expect(cancelled.status).toBe(200);
+      expect(cancelled.body).toMatchObject({
+        status: "Cancelled", components: [{ refund: { amount: refundAmount, fee: cancellationFee }, points: { used: 2327, value: 23.27, returned: pointsReturned, isReturning: false } }],
+      });
+      const back = pointsReturned === 0 ? [] : [["Returned", pointsReturned, 0]];
+      expect(await moved()).toEqual([["Reserved", -2327, 2327], ["Redeemed", 0, -2327], ...back]);
+      expect((await balance()).available).toBeCloseTo(2673 + pointsReturned, 3);
+      expect(nuitee.vouchers.at(-1)).toMatchObject({ status: pointsReturned === 0 ? "active" : "inactive" });
+      expect((await redemptions()).at(-1)).toMatchObject({ status: pointsReturned === 0 ? "Taken" : "Returned" });
+      // Once, whatever comes later.
+      await cancel(refundAmount);
+      if (refundAmount > 0) expect(await app.ok("GET", `/checkouts/${checkout.id}`)).toMatchObject({ status: "Cancelled" });
+      await sweepRedemptions(app.services);
+      expect(await moved()).toHaveLength(2 + back.length);
+    });
+
+    it("gives points back once the refund that nobody knew is settled, in the share that staff record", async () => {
+      const { app, checkout, say, check, paid, moved } = await booked(null);
+      // The hotel's own cancellation: nobody knows what comes back.
+      say({ status: "CANCELLED" });
+      await check();
+      expect(await app.get(checkout)).toMatchObject({ components: [{ status: "Cancelled", refund: { amount: null }, points: { returned: 0, isReturning: false } }] });
+      await sweepRedemptions(app.services);
+      expect(await moved()).toHaveLength(2);
+      expect(nuitee.vouchers.at(-1)).toMatchObject({ status: "active" });
+      expect(await paid(100)).toBeNull();
+      expect((await app.get(checkout)).components[0].points).toMatchObject({ returned: 0, isReturning: true });
+      await sweepRedemptions(app.services);
+      // 2327 x 100 / 455.25.
+      expect((await moved()).slice(2)).toEqual([["Returned", 511.147, 0]]);
+      expect(await paid(100)).toBe("refund_already_paid");
+      expect(nuitee.vouchers.at(-1)).toMatchObject({ status: "inactive" });
+    });
+
+    it("gives all points back when staff record the whole refund", async () => {
+      const { app, say, check, paid, moved, balance } = await booked(null);
+      say({ status: "CANCELLED" });
+      await check();
+      await paid(455.25);
+      await sweepRedemptions(app.services);
+      expect((await moved()).slice(2)).toEqual([["Returned", 2327, 0]]);
+      expect(await balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+    });
+
+    it("follows a cancellation that Nuitée finishes later", async () => {
+      const { app, checkout, cancel, say, check, moved, reference } = await booked(239.26);
+      app.supplier.reply(`PUT /v3.0/bookings/${reference}`, { data: { bookingId: reference, status: "CANCELLATION_REQUESTED" } });
+      expect((await cancel(227.62)).status).toBe(202);
+      await sweepRedemptions(app.services);
+      expect(await moved()).toHaveLength(2);
+      say({ status: "CANCELLED" });
+      await check();
+      await sweepRedemptions(app.services);
+      expect((await moved()).slice(2)).toEqual([["Returned", 1163.5, 0]]);
+      expect(await app.get(checkout)).toMatchObject({ components: [{ refund: { amount: 227.62 } }] });
+    });
+
+    it("keeps the points until the voucher is off, after a full refund too", async () => {
+      const { app, cancel, moved } = await booked(478.52);
+      nuitee.isDown = true;
+      expect((await cancel(455.25)).body.components[0].points).toMatchObject({ returned: 0, isReturning: true });
+      app.advance(2);
+      await sweepRedemptions(app.services);
+      expect(await moved()).toHaveLength(2);
+      nuitee.isDown = false;
+      app.advance(2);
+      await Promise.all([1, 2, 3].map(() => sweepRedemptions(app.services)));
+      app.advance(2);
+      await Promise.all([1, 2, 3].map(() => sweepRedemptions(app.services)));
+      expect((await moved()).slice(2)).toEqual([["Returned", 2327, 0]]);
+    });
+
+    it("takes and gives back the points of a booking that is cancelled before it was ever confirmed", async () => {
+      const { app, checkout, page, moved } = await open(2000);
+      app.supplier.answer(bookHotel, async () => {
+        const { data } = await nuitee.book(app.supplier).json() as { data: { bookingId: string } };
+        app.supplier.reply(`GET /v3.0/bookings/${data.bookingId}`, { data: { ...data, status: "CANCELLED" } });
+        return Response.json({ data: { ...data, status: "SOMETHING" } });
+      });
+      await app.ok("POST", `${page}/complete`);
+      expect(await moved()).toEqual([held]);
+      app.advance(1);
+      await checkBookings(app.services);
+      await sweepRedemptions(app.services);
+      expect((await app.get(checkout)).components[0]).toMatchObject({ status: "Cancelled" });
+      expect(await moved()).toEqual([held, taken, ["Returned", 2000, 0]]);
+    });
+
+    it("tells staff when a booking stands although its points went back", async () => {
+      const { cancel, checkout, moved } = await booked(478.52);
+      await cancel(455.25);
+      const again = (await loadCheckout(database.db, checkout.id))!;
+      again.components[0]!.status = "Confirmed";
+      await saveCheckout(database.db, again);
+      expect(await database.db.query("select category, reason from booking.operational_cases where category = 'Points'")).toEqual([{ category: "Points", reason: "booked_after_points_went_back" }]);
+      expect(await moved()).toHaveLength(3);
+    });
+  });
+
+  describe("closing the account and leaving", () => {
+    const close = ({ app }: { app: Member["app"] }, pointsLost?: number) => app.customer.send("POST", "/me/close", { pointsLost });
+    beforeEach(() => { nuitee.price = 478.52; });
+
+    it("is refused while points are held, and loses nothing", async () => {
+      const member = await open();
+      expect(codeOf(await close(member, 3000))).toEqual([409, "points_in_use"]);
+      expect(await member.balance()).toEqual({ available: 3000, pending: 0, reserved: 2000 });
+      await member.app.ok("POST", `${member.page}/complete`);
+      expect((await close(member, 3000)).status).toBe(204);
+      expect(await member.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
+    });
+
+    it("warns of points on their way back, and they stay lost", async () => {
+      const member = await booked(239.26);
+      nuitee.isDown = true;
+      await member.cancel(227.62);
+      expect(await close(member, 2673)).toMatchObject({ status: 409, body: { code: "points_would_be_lost", points: 3836, value: 38.36 } });
+      expect((await close(member, 3836)).status).toBe(204);
+      nuitee.isDown = false;
+      await sweepRedemptions(member.app.services);
+      expect(await member.moved()).toHaveLength(2);
+      expect((await member.redemptions()).at(-1)).toMatchObject({ status: "Returned", points_back: 0 });
+      expect(await member.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
+      expect(nuitee.vouchers.at(-1)).toMatchObject({ status: "inactive" });
+    });
+
+    it("gives nothing back for a booking that is cancelled after the account was closed", async () => {
+      const member = await booked(null);
+      expect((await close(member, 2673)).status).toBe(204);
+      member.say({ status: "CANCELLED" });
+      await member.check();
+      expect(await member.paid(455.25)).toBeNull();
+      await sweepRedemptions(member.app.services);
+      expect(await member.moved()).toHaveLength(2);
+      expect(await member.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
+      expect(nuitee.vouchers.at(-1)).toMatchObject({ status: "inactive" });
+    });
+
+    it("forfeits held points of an account that older code closed", async () => {
+      const member = await open();
+      await database.db.transaction(async (tx) => {
+        await tx.run("select 1 from rewards.members where customer_id = $1 for update", [member.customerId]);
+        await tx.run("update consumer.customers set status = 'Closed', closed_at = now() where id = $1", [member.customerId]);
+      });
+      member.app.supplier.paymentStatus = "requires_payment_method";
+      await member.app.ok("POST", `${member.page}/cancel`);
+      expect(await member.moved()).toEqual([held, released]);
+      expect(await member.balance()).toEqual({ available: 3000, pending: 0, reserved: 0 });
+    });
+
+    it("shows what the last attempt used, not one that was given back in the same moment", async () => {
+      const { app, checkout, pay, redemptions } = await ready();
+      app.supplier.fail(prebook);
+      await pay();
+      app.supplier.answer(prebook, async () => nuitee.hold(app.supplier));
+      await pay();
+      expect((await redemptions()).map(({ status }) => status).sort()).toEqual(["Held", "Returned"]);
+      expect((await app.get(checkout)).components[0].points).toEqual({ used: 2000, value: 20, returned: 0, isReturning: false });
+    });
+
+    it("lets somebody who left get points of a cancelled booking back", async () => {
+      const member = await booked(478.52);
+      await leave(member.app.services, member.customerId);
+      await member.cancel(455.25);
+      expect(await member.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+    });
+  });
+
+  describe("at the same moment", () => {
+    /** Runs the second only once the first holds its locks and the second waits for them, and then lets the first go on. */
+    const inOrder = async <A, B>(customerId: string, first: (tx: Db) => Promise<A>, second: () => Promise<B>): Promise<[A, B]> => {
+      let later: Promise<B>;
+      const earlier = await database.db.transaction(async (tx) => {
+        await tx.run("select 1 from consumer.customers where id = $1 for no key update", [customerId]);
+        await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [customerId]);
+        const result = await first(tx);
+        later = second();
+        await vi.waitFor(async () => expect((await lockWaits(database.db)).length).toBeGreaterThan(0), { timeout: 1500, interval: 10 });
+        return result;
+      });
+      return [earlier, await later!];
+    };
+    const holdNow = async (member: Member, db: Db = database.db) =>
+      holdPoints({ ...member.app.services, db }, (await loadCheckout(database.db, member.checkout.id))!);
+    const correct = (member: Member, points: number, db: Db = database.db) =>
+      adjust({ db, now: member.app.services.now }, "staff-9", { customerId: member.customerId, points, reason: "Correction", componentBookingId: null }, randomUUID());
+
+    it("holds only what a correction by staff has left, and lets staff take only what is left", async () => {
+      const one = await ready(3000);
+      const [corrected, afterwards] = await inOrder(one.customerId, (tx) => correct(one, -3000, tx), () => holdNow(one));
+      expect([corrected, afterwards]).toMatchObject([{ ok: true }, { outcome: "Changed" }]);
+      const other = await ready(3000);
+      const [hold, refused] = await inOrder(other.customerId, (tx) => holdNow(other, tx), () => correct(other, -3000));
+      expect([hold, refused]).toMatchObject([{ outcome: "Held" }, { ok: false, code: "rewards_balance_too_low" }]);
+    });
+
+    it("never gives the same points to a payout and a booking, in either order", async () => {
+      await database.db.run(`insert into rewards.payout_channels (request_id, channel, minimum_points, fee, reason, created_by, created_at)
+        values (gen_random_uuid(), 'PayPal', 100, 0, 'Launch', 'staff-1', '2026-12-01')`);
+      for (const isPayoutFirst of [true, false]) {
+        const member = await ready(3000);
+        const { services } = member.app;
+        const details = { customerId: member.customerId, channel: "PayPal" as const, points: 3000, recipient: { name: "Marlowe", account: "m@example.net" }, termsVersion: 1 };
+        let code = "";
+        const all = { ...services, payoutsEnabled: true, allow: async () => true, sendPayoutCode: async (_: string, sent: string) => { code = sent; return { sent: true } as const; } };
+        expect(await sendCode(all as never, { id: member.customerId, email: "m@example.net", preferredLocale: "en-AU" }, details)).toMatchObject({ ok: true });
+        const payout = (db: Db) => requestPayout({ ...all, db }, member.customerId, { ...details, key: randomUUID() }, code);
+        const results = isPayoutFirst ? await inOrder(member.customerId, (tx) => payout(tx), () => holdNow(member))
+          : await inOrder(member.customerId, (tx) => holdNow(member, tx), () => payout(database.db));
+        expect(results).toMatchObject(isPayoutFirst ? [{ ok: true }, { outcome: "Changed" }] : [{ outcome: "Held" }, { ok: false, code: "payout_points_too_many" }]);
+        expect(await member.balance()).toEqual({ available: 2000, pending: 0, reserved: 3000 });
+      }
+    });
+
+    it("either closes the account or holds the points, in either order", async () => {
+      const closing = await ready(3000);
+      const [, hold] = await inOrder(closing.customerId, (tx) => tx.run(
+        "update consumer.customers set status = 'Closed', closed_at = now() where id = $1", [closing.customerId]).then(() => leave({ db: tx, now: closing.app.services.now }, closing.customerId)), () => holdNow(closing));
+      expect(hold).toEqual({ outcome: "Changed" });
+      const holding = await ready(3000);
+      const [, closed] = await inOrder(holding.customerId, (tx) => holdNow(holding, tx), () => holding.app.customer.send("POST", "/me/close", { pointsLost: 5000 }));
+      expect(codeOf(closed)).toEqual([409, "points_in_use"]);
+    });
+
+    it("either leaves the programme or holds the points, in either order", async () => {
+      const one = await ready(3000);
+      expect((await inOrder(one.customerId, (tx) => leave({ db: tx, now: one.app.services.now }, one.customerId), () => holdNow(one)))[1]).toEqual({ outcome: "Changed" });
+      const other = await ready(3000);
+      await inOrder(other.customerId, (tx) => holdNow(other, tx), () => leave(other.app.services, other.customerId));
+      expect(await other.balance()).toEqual({ available: 2000, pending: 0, reserved: 3000 });
+    });
+
+    it("does not lock up when a payment ends while its points are given back", async () => {
+      for (let round = 0; round < 3; round++) {
+        const { app, page, moved } = await open();
+        app.supplier.paymentStatus = "canceled";
+        app.advance(46);
+        await Promise.all([app.send("POST", `${page}/complete`), sweepCheckouts(app.services), sweepRedemptions(app.services), app.send("POST", `${page}/cancel`)]);
+        await sweepRedemptions(app.services);
+        app.advance(1);
+        await sweepRedemptions(app.services);
+        expect(await moved()).toEqual([held, released]);
+      }
+    });
+
+    it("lets a slow attempt neither open a payment nor give back what a newer one holds", async () => {
+      const member = await ready();
+      const slow = await holdNow(member);
+      const newer = await holdNow(member);
+      if (slow.outcome !== "Held" || newer.outcome !== "Held") throw new Error("not held");
+      expect(newer.redemption.id).toBe(slow.redemption.id);
+      await giveBack(member.app.services, slow.redemption);
+      expect(await member.moved()).toEqual([held]);
+      await giveBack(member.app.services, newer.redemption);
+      expect(await member.moved()).toEqual([held, released]);
+      await expect(database.db.transaction((tx) => requireHeld(tx, slow.redemption))).rejects.toBeInstanceOf(StaleCheckout);
+    });
+
+    it("opens no payment when the points were given back while Nuitée answered", async () => {
+      const { app, checkout, pay, moved, redemptions } = await ready();
+      app.supplier.answer(prebook, async () => {
+        const reply = nuitee.hold(app.supplier);
+        await database.db.run("update rewards.redemptions set attempted_at = '2026-12-01'");
+        await sweepRedemptions(app.services);
+        return reply;
+      });
+      expect((await pay()).status).toBe(409);
+      expect((await app.get(checkout)).payments).toEqual([]);
+      expect(await moved()).toEqual([held, released]);
+      expect(await redemptions()).toMatchObject([{ status: "Returned" }]);
+    });
+  });
+
+  describe("the Worker stops", () => {
+    /** Makes the database refuse one kind of write, as if the Worker had stopped just before it. */
+    const stopping = async <T>(table: string, when: string, run: () => Promise<T>): Promise<T> => {
+      await database.db.run("create function booking.stop() returns trigger language plpgsql as $$ begin raise exception 'stopped'; end $$");
+      await database.db.run(`create trigger stop before ${when}`.replace("TABLE", table) + " execute function booking.stop()");
+      try {
+        return await run();
+      } finally {
+        await database.db.run("drop function booking.stop() cascade");
+      }
+    };
+    const redemption = "rewards.redemptions";
+    it.each([
+      ["before the voucher is asked for", redemption, "update of voucher_asked_at on TABLE for each row", 0],
+      ["before the voucher's ID is saved", redemption, "update of supplier_voucher_id on TABLE for each row", 1],
+      ["before the payment is saved", "booking.payment_attempts", "insert on TABLE for each row", 1],
+    ])("%s: the points come back, and only after the voucher is off", async (_, table, when, vouchers) => {
+      const { app, pay, moved, checkout } = await ready();
+      expect((await stopping(table, when, pay)).status).toBe(500);
+      expect(nuitee.vouchers).toHaveLength(vouchers);
+      expect((await app.get(checkout)).payments).toEqual([]);
+      app.advance(16);
+      await sweepRedemptions(app.services);
+      expect(await moved()).toEqual([held, released]);
+      expect(nuitee.vouchers.every(({ status }) => status === "inactive")).toBe(true);
+      expect((await pay()).status).toBe(200);
+      expect(await moved()).toEqual([held, released, held]);
+    });
+
+    it("right after holding, and somebody asks again: the same points and voucher are used", async () => {
+      const { app, pay, moved, checkout } = await ready();
+      const hold = await holdPoints(app.services, (await loadCheckout(database.db, checkout.id))!);
+      if (hold.outcome !== "Held") throw new Error("not held");
+      expect(await makeVoucherFor(app.services, hold.redemption)).toBe(true);
+      expect((await pay()).status).toBe(200);
+      expect(await moved()).toEqual([held]);
+      expect(nuitee.vouchers).toHaveLength(1);
+    });
+
+    it("right after holding, and the customer changes the points: the old ones go back first", async () => {
+      const { app, pay, moved, checkout, choose, accept } = await ready();
+      const hold = await holdPoints(app.services, (await loadCheckout(database.db, checkout.id))!);
+      if (hold.outcome !== "Held") throw new Error("not held");
+      await makeVoucherFor(app.services, hold.redemption);
+      expect((await choose(2500)).status).toBe(200);
+      await accept();
+      expect((await pay()).status).toBe(200);
+      expect(await moved()).toEqual([held, released, ["Reserved", -2500, 2500]]);
+      expect(nuitee.vouchers.map(({ status }) => status)).toEqual(["inactive", "active"]);
+    });
+
+    it("after switching the voucher off: the sweep gives the points back once", async () => {
+      const { app, pay, moved } = await ready();
+      app.supplier.fail(prebook);
+      await stopping("rewards.entries", "insert on TABLE for each row when (new.kind = 'Released')", pay);
+      expect(nuitee.vouchers).toMatchObject([{ status: "inactive" }]);
+      expect(await moved()).toEqual([held]);
+      await sweepRedemptions(app.services);
+      await sweepRedemptions(app.services);
+      expect(await moved()).toEqual([held, released]);
+    });
+
+    it("leaves an attempt alone for a quarter of an hour, and a payment that is open for as long as it is", async () => {
+      const [left, paying] = [await ready(), await open()];
+      await holdPoints(left.app.services, (await loadCheckout(database.db, left.checkout.id))!);
+      left.app.advance(14);
+      await sweepRedemptions(left.app.services);
+      expect(await left.moved()).toEqual([held]);
+      left.app.advance(2);
+      await sweepRedemptions(left.app.services);
+      expect([await left.moved(), await paying.moved()]).toEqual([[held, released], [held]]);
+    });
+
+    it("keeps a checkout until its points are back, and what they did after it is deleted", async () => {
+      const { app, checkout, moved } = await ready();
+      const hold = await holdPoints(app.services, (await loadCheckout(database.db, checkout.id))!);
+      if (hold.outcome !== "Held") throw new Error("not held");
+      app.advance(31 * 24 * 60);
+      const isThere = async () => (await loadCheckout(database.db, checkout.id)) !== undefined;
+      const retain = () => sweepRetention({ db: database.db, now: app.services.now, files: new MemoryFiles() });
+      await retain();
+      expect(await isThere()).toBe(true);
+      await sweepRedemptions(app.services);
+      await retain();
+      expect(await isThere()).toBe(false);
+      expect(await moved()).toEqual([held, released]);
+      expect((await app.ok("GET", "/me/rewards/activity")).items[0]).toMatchObject({ kind: "Released", points: 2000, booking: null });
+    });
+  });
+
+  describe("earning, the figures and the payment page", () => {
+    it.each([["LeaveOut", 714.81, 7148.1], ["Count", 734.81, 7348.1]] as const)("earns by the setting for what points paid: %s", async (paidWithPoints, counted, points) => {
+      await database.db.run(`insert into rewards.earning_rules (request_id, product, percentage, starts_at, reason, created_by, created_at)
+        values (gen_random_uuid(), 'Hotel', 10, '2026-12-01', 'Launch', 'staff-1', '2026-12-01')`);
+      await database.db.run(`insert into rewards.earning_settings (request_id, basis, rounding, without_breakdown, paid_with_points, starts_at, reason, created_by, created_at)
+        values (gen_random_uuid(), 'Gross', 'Fractions', 'Gross', $1, '2026-12-01', 'Launch', 'staff-1', '2026-12-01')`, [paidWithPoints]);
+      const { app, page, checkout } = await open();
+      await app.ok("POST", `${page}/complete`);
+      app.advance(20);
+      await awardPoints(app.services);
+      expect(await database.db.one("select outcome, price, coupon, points_value, paid, counted, points from rewards.awards where component_booking_id = $1", [checkout.componentId]))
+        .toEqual({ outcome: "Earned", price: 734.81, coupon: 0, points_value: 20, paid: 714.81, counted, points });
+    });
+
+    it("counts held points at the value they were used with in what is owed", async () => {
+      const { app, customerId } = await open();
+      await setValue(200);
+      expect(await exposure(database.db, new Date("2026-12-29"))).toMatchObject({ available: 3000, reserved: 2000, reservedAud: 20 });
+      expect(await reservedAudOf(database.db, customerId)).toBe(20);
+      expect((await app.ok("GET", "/me/rewards")).balance).toEqual({ available: 3000, pending: 0, reserved: 2000 });
+    });
+
+    it.each([["en-AU", "Points used", "20.00"], ["de", "Eingelöste Punkte", "20,00"]])("names the points on the payment page in %s", async (locale, label, amount) => {
+      const { app, checkout, page } = await open();
+      await database.db.run("update booking.checkout_sessions set customer_locale = $1", [locale]);
+      const { body } = await app.page(page);
+      expect(body).toContain(`<span>${label}</span><bdi>−AUD ${amount}</bdi>`);
+      expect(body).toContain('data-amount="714.81"');
+      expect(body).not.toContain(nuitee.vouchers[0]!.code);
+      expect(await app.get(checkout)).toMatchObject({ status: "PaymentPending" });
+    });
+
+    it("keeps a voucher code out of the logs when Nuitée repeats it", async () => {
+      const { app, pay } = await ready();
+      app.supplier.answer(prebook, async () => Response.json({ error: { code: 4001, description: `The voucher code ${nuitee.vouchers[0]!.code} is odd` } }, { status: 400 }));
+      await pay();
+      expect(JSON.stringify(logged)).toContain("The voucher code [voucher] is odd");
+    });
+
+    it("costs checkouts without points no lock and no query", async () => {
+      const asked: string[] = [];
+      const watching = (db: Db): Db => ({
+        query: (sql, values) => (asked.push(sql), db.query(sql, values)), one: (sql, values) => (asked.push(sql), db.one(sql, values)),
+        run: (sql, values) => (asked.push(sql), db.run(sql, values)), transaction: (work) => db.transaction((tx) => work(watching(tx))),
+      });
+      const app = startJourney(watching(database.db));
+      nuitee.connect(app);
+      await app.ok("POST", `${await app.openPayment(await app.acceptOffer(true))}/complete`);
+      // Loading a checkout reads what came of its points in the same query.
+      expect(asked.filter((sql) => /rewards\./.test(sql) && !/from booking\.checkout_sessions s\b/.test(sql))).toEqual([]);
     });
   });
 });

@@ -1262,7 +1262,7 @@
             }
           },
           "409": {
-            "description": "`payout_being_paid`: a payout is being paid. Try again once it has ended. `points_would_be_lost`: the customer still has points, and the request does not say exactly how many. Nothing has changed. Show the number in this answer to the customer, and send it once they confirm it.",
+            "description": "`payout_being_paid`: a payout is being paid. Try again once it has ended. `points_in_use`: points are held for a booking that is being paid or made. Try again later. `points_would_be_lost`: the customer still has points, and the request does not say exactly how many. Nothing has changed. Show the number in this answer to the customer, and send it once they confirm it.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2895,7 +2895,209 @@
             }
           },
           "409": {
-            "description": "coupon_expired, coupon_used_up, coupon_minimum_not_met, coupon_not_for_this_booking, coupon_exceeds_price, coupon_change_not_allowed or idempotency_conflict.",
+            "description": "coupon_expired, coupon_used_up, coupon_minimum_not_met, coupon_not_for_this_booking, coupon_exceeds_price, coupon_with_points when points already pay for part of it, coupon_change_not_allowed or idempotency_conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/points": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "What a customer can pay of a checkout with points.",
+        "operationId": "GetCheckoutPoints",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutPointsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "Pays part of a checkout with points, or takes them off.",
+        "description": "Works until payment opens. A changed total is a new revision that must be accepted again. The points are held only when payment opens, so until then they can be used elsewhere.",
+        "operationId": "ChangeCheckoutPoints",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutPointsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "points_invalid when it is not a whole number above 0, or request_invalid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found, or points_off while points cannot be used to pay.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "points_not_a_member, points_with_coupon, points_not_for_this_booking, points_exceed_price when the price is too low for any points, points_too_few, points_too_many, points_not_whole_cents, points_change_not_allowed or idempotency_conflict. Ask for the options again to learn what can be used now.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3020,7 +3222,7 @@
             }
           },
           "409": {
-            "description": "Conflict",
+            "description": "Conflict. With points, also price_acceptance_required when they or the price have changed since the customer accepted, and points_on_their_way_back while those of an earlier attempt are not back yet.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6430,6 +6632,14 @@
               "null",
               "string"
             ]
+          },
+          "pointsReturned": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "How many points come back, to three decimals. Only for bookings that used points. Null while nobody knows."
           }
         },
         "additionalProperties": false
@@ -6528,6 +6738,7 @@
           "status",
           "failureCode",
           "refund",
+          "points",
           "itinerary"
         ],
         "type": "object",
@@ -6558,6 +6769,17 @@
               },
               {
                 "$ref": "#/components/schemas/BookingRefund"
+              }
+            ]
+          },
+          "points": {
+            "description": "The points this booking used. Null without any, and until payment opens.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UsedPoints"
               }
             ]
           },
@@ -6645,6 +6867,126 @@
               "string"
             ],
             "description": "The coupon's code, in any letter case. Null takes the coupon off."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutPointsRequest": {
+        "required": [
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "How many points to use. Null takes them off."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutPointsResponse": {
+        "required": [
+          "canUse",
+          "reasonCode",
+          "balance",
+          "value",
+          "pointsPerAud",
+          "smallest",
+          "largest",
+          "step"
+        ],
+        "type": "object",
+        "properties": {
+          "canUse": {
+            "type": "boolean",
+            "description": "Whether any points can be used on this checkout now."
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why not: a code of the request that puts points on a checkout. Null when they can be used."
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The whole points this checkout can draw on: the available ones, and those it holds already. Never below 0."
+          },
+          "value": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "What the available points are worth in AUD, rounded down to a cent and never below 0. Null when no value is published."
+          },
+          "pointsPerAud": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "How many points take A$1 off this checkout. Null when no value is published."
+          },
+          "smallest": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "The fewest points that can be used. Null when none can be."
+          },
+          "largest": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "The most points that can be used. It leaves at least A$1.00 to pay by card. Null when none can be used."
+          },
+          "step": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "Only multiples of this number are worth whole cents, and only they are accepted. Null when none can be used."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UsedPoints": {
+        "required": [
+          "used",
+          "value",
+          "returned",
+          "isReturning"
+        ],
+        "type": "object",
+        "properties": {
+          "used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many points pay for part of this booking."
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "What they took off the price, in AUD."
+          },
+          "returned": {
+            "type": "number",
+            "format": "double",
+            "description": "How many are back in the balance, to three decimals."
+          },
+          "isReturning": {
+            "type": "boolean",
+            "description": "Whether some are on their way back. They return once the discount can no longer be used."
           }
         },
         "additionalProperties": false
@@ -6872,6 +7214,7 @@
           "price",
           "discount",
           "couponCode",
+          "points",
           "total",
           "currency",
           "termsHash",
@@ -6892,7 +7235,7 @@
           "discount": {
             "type": "number",
             "format": "double",
-            "description": "What a coupon takes off. Zero without one."
+            "description": "What a coupon or points take off. Zero without either."
           },
           "couponCode": {
             "type": [
@@ -6900,6 +7243,14 @@
               "string"
             ],
             "description": "The code of the coupon applied to this checkout. Null without one."
+          },
+          "points": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "The points that pay for part of this price. The discount is what they are worth. Null without any."
           },
           "total": {
             "type": "number",
@@ -7872,7 +8223,8 @@
           "registrationOpen",
           "couponsEnabled",
           "rewardsEnabled",
-          "payoutsEnabled"
+          "payoutsEnabled",
+          "pointsAtCheckoutEnabled"
         ],
         "type": "object",
         "properties": {
@@ -7900,6 +8252,10 @@
           "payoutsEnabled": {
             "type": "boolean",
             "description": "Whether customers can ask for their points as cash."
+          },
+          "pointsAtCheckoutEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can pay part of a booking with points."
           }
         },
         "additionalProperties": false
@@ -9501,10 +9857,11 @@
               "Adjusted",
               "Reserved",
               "Released",
-              "Redeemed"
+              "Redeemed",
+              "Returned"
             ],
             "type": "string",
-            "description": "`Reserved`: held for a payout. `Released`: given back because the payout was not paid. `Redeemed`: paid out."
+            "description": "`Reserved`: held for a payout or a booking. `Released`: given back because the payout was not paid or the booking was not made. `Redeemed`: paid out, or used for a booking. `Returned`: given back because a booking that used them was cancelled. Those of a booking name it, and those of a payout name none."
           },
           "points": {
             "type": "integer",
@@ -9514,7 +9871,7 @@
           "exactPoints": {
             "type": "number",
             "format": "double",
-            "description": "What the entry added, or took away when below 0, to three decimals. For the points of a payout, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."
+            "description": "What the entry added, or took away when below 0, to three decimals. For points that were held, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."
           },
           "createdAt": {
             "type": "string",

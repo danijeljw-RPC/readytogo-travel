@@ -56,7 +56,7 @@ const loadSql = `
         and exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id)),
     'redemption', (select json_build_object('used', d.points, 'value', d.amount, 'returned', case d.status when 'Returned' then d.points_back else 0 end,
         'isReturning', d.status = 'Returning' and d.points_back > 0)
-      from rewards.redemptions d where d.checkout_session_id = s.id order by d.created_at desc, d.id desc limit 1)
+      from rewards.redemptions d where d.checkout_session_id = s.id order by d.status <> 'Returned' desc, d.taken_at desc nulls last, d.created_at desc limit 1)
   )::text as checkout
   from booking.checkout_sessions s`;
 
