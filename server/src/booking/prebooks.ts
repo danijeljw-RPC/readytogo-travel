@@ -32,6 +32,8 @@ export interface Prebook {
   orderedAt: Date | null;
   expiresAt: Date;
 }
+/** How long after its price was held a booking keeps its details, and may still be made. */
+export const detailRetentionMs = 24 * 60 * 60_000;
 export interface PrebookDetails { browserToken: string; paymentSecret: string | null; party: Party }
 
 const columns = {
@@ -62,13 +64,13 @@ export const addPrebook = async (db: Db, prebook: Prebook): Promise<boolean> => 
 export const isSearchUsed = async (db: Db, provider: string, supplierSearchId: string): Promise<boolean> => await db.one(
   "select 1 as used from booking.supplier_prebooks where provider = $1 and supplier_search_id = $2 and ordered_at is not null",
   [provider, supplierSearchId]) !== undefined;
-/** Call before sending an order. Returns false when an order for another offer from the same search went first. */
-export async function claimSearch(db: Db, prebook: Prebook, now: Date): Promise<boolean> {
+/** Call before sending an order, and send it only when it is "Claimed". "SearchUsed" means an order for another offer from the same search went first. */
+export async function claimOrder(db: Db, prebook: Prebook, now: Date): Promise<"Claimed" | "AlreadySent" | "SearchUsed"> {
   try {
-    await db.run("update booking.supplier_prebooks set ordered_at = coalesce(ordered_at, $2) where id = $1", [prebook.id, now]);
-    return true;
+    const claimed = await db.run("update booking.supplier_prebooks set ordered_at = $2 where id = $1 and ordered_at is null", [prebook.id, now]);
+    return claimed ? "Claimed" : "AlreadySent";
   } catch (error) {
-    if ((error as { constraint?: string }).constraint === "supplier_prebooks_one_order_per_search_idx") return false;
+    if ((error as { constraint?: string }).constraint === "supplier_prebooks_one_order_per_search_idx") return "SearchUsed";
     throw error;
   }
 }

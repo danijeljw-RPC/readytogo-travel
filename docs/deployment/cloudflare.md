@@ -20,6 +20,17 @@ Migrate before deploying: the running version works with the new tables, but the
 
 After the first deployment that includes migration `0018`, run the update in `server/db/migrations/0022_bookings_cut_short.sql` once more, for bookings that the older version cut short after the migration.
 
+Before the first deployment that includes migration `0022`, list the paid checkouts that were never booked and whose details are erased. The sweep will open a refund case for each, including any that staff have already refunded outside the system:
+
+```sql
+select s.id, a.status, a.amount, a.currency, a.created_at
+  from booking.checkout_sessions s
+  join booking.payment_attempts a on a.checkout_session_id = s.id and a.status in ('Authorised', 'Captured')
+  join booking.supplier_prebooks p on p.checkout_id = s.id and p.payment_reference = a.provider_payment_reference
+ where s.status = 'PaymentPending' and p.protected_details is null
+ order by a.created_at;
+```
+
 ## Customer app
 
 The app needs `rtgt-api` deployed first, because it passes `/api/*` to it. Build with [`frk`](https://pub.dev/packages/flutter_release_kit) from `apps/rtgt_app/`, then deploy:

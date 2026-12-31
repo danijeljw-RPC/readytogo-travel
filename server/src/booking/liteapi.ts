@@ -13,10 +13,16 @@ import {
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
-/** Nuitée started on the booking and did not finish. Only when it says why with these words has it made nothing. */
-const incompleteBooking = "2014";
 const paymentNotCompleted = "payment not completed";
-const duplicateReference = "4005";
+/** Refusals that Nuitée may give after it has booked. Only the words here, if any, mean that it has made nothing. */
+const unclearRefusals: Record<string, string | null> = {
+  "2013": "booking not confirmed", "2014": paymentNotCompleted, "4005": null, "5000": null,
+};
+/** Whether Nuitée has certainly made no booking. */
+const isDeclined = ({ kind, supplierCode, supplierDescription }: SupplierError): boolean => {
+  const words = unclearRefusals[supplierCode ?? ""];
+  return (kind === "Rejected" || kind === "NotFound") && (words === undefined || (words !== null && words === supplierDescription));
+};
 const refusedOffer = "4002";
 /** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
 const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
@@ -143,12 +149,9 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return await (hotel ? bookHotel(request) : bookFlight(request));
       } catch (error) {
         if (!(error instanceof SupplierError)) throw error;
-        const isIncomplete = error.supplierCode === incompleteBooking;
-        if (isIncomplete && error.supplierDescription === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
+        if (isDeclined(error) && error.supplierCode === "2014") return notBooked("Failed", "payment_not_completed");
         logSupplierFailure(error);
-        if (!isIncomplete && error.supplierCode !== duplicateReference && (error.kind === "Rejected" || error.kind === "NotFound")) {
-          return notBooked("Failed", "supplier_declined_booking");
-        }
+        if (isDeclined(error)) return notBooked("Failed", "supplier_declined_booking");
         // Ask whether our reference was booked instead of booking again.
         return (hotel ? await foundNow(findHotel(request.reference)) : null) ?? notBooked("Unknown", "booking_outcome_unknown");
       }

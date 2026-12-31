@@ -1,12 +1,12 @@
 import { sweepUses } from "../coupons/apply.ts";
 import { abandonPayment, completePayment } from "./service.ts";
 import type { BookingServices } from "./payment.ts";
+import { detailRetentionMs } from "./prebooks.ts";
 
 const minute = 60_000;
 /** Time for the customer's own browser to finish first. */
 const returnGraceMs = 3 * minute;
 const latePaymentMs = 15 * minute;
-const detailRetentionMs = 24 * 60 * minute;
 
 /**
  * Finishes bookings for customers who paid but closed the page before returning, or whose booking was cut short.

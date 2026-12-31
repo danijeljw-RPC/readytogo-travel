@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { claimOrder, findPrebookByPayment } from "../src/booking/prebooks.ts";
+import { completePayment } from "../src/booking/service.ts";
 import { changeCase } from "../src/booking/cases.ts";
 import { findLostOrders } from "../src/booking/lost-orders.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
@@ -51,6 +54,11 @@ describe("bookings that were cut short", () => {
     database.db.run("update booking.supplier_prebooks set protected_details = null where checkout_id = $1", [checkout.id]);
   const casesOf = (checkout: JourneyCheckout) => database.db.query<{ id: string; reason: string; resolved: boolean }>(
     "select id, reason, resolved_at is not null as resolved from booking.booking_recovery_cases where checkout_session_id = $1 order by created_at", [checkout.id]);
+  const prebookOf = async (checkout: JourneyCheckout) => {
+    const { reference } = (await database.db.one<{ reference: string }>(
+      "select payment_reference as reference from booking.supplier_prebooks where checkout_id = $1", [checkout.id]))!;
+    return findPrebookByPayment(database.db, reference);
+  };
   const foundCases = () => database.db.query<{ id: string; reason: string; note: string }>(
     `select o.id, o.reason, e.note from booking.operational_cases o left join booking.problem_case_events e on e.case_id = o.id and e.action = 'Commented'`);
   const emailsOf = async (checkout: JourneyCheckout) => (await database.db.query<{ template: string }>(
@@ -101,6 +109,8 @@ describe("bookings that were cut short", () => {
       { code: 2014, description: "booking incomplete, booking data was not updated", message: "booking incomplete" },
       { code: 2014, description: "payment status save failed", message: "booking incomplete" },
       { code: 2014, message: "booking incomplete" }, { code: 2014 },
+      { code: 2013, description: "booking failed, provider booking response is invalid", message: "booking failed" }, { code: 2013, message: "booking failed" },
+      { code: 5000, description: "payment transaction id save failed", message: "unable to process request" }, { code: 5000 },
     ])("answered with %j", (error) => {
       const answered = async (found: object) => {
         const app = start();
@@ -115,6 +125,58 @@ describe("bookings that were cut short", () => {
       };
       it("is confirmed when it is there", async () => expect(await answered(isThere)).toMatchObject({ status: "Completed", recoveryCaseCount: 0 }));
       it("goes to staff when it is not", async () => expect(await answered({ data: [] })).toMatchObject({ ...unknown, payments: [{ status: "Captured" }] }));
+    });
+
+    it.each([[2013, 400], [4000, 400], [4002, 400], [4003, 400], [4004, 400], [4010, 400], [40033, 400], [40034, 400], [40035, 400], [40036, 400],
+      [40037, 400], [40039, 400], [4012, 410]])("is refunded when it is certainly declined (%i)", async (code, status) => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      const page = await app.openPayment(checkout);
+      app.supplier.reply(bookHotel, { error: { code, description: "booking not confirmed" } }, status);
+      await app.ok("POST", `${page}/complete`);
+      expect(await app.get(checkout)).toMatchObject({ components: [{ status: "RefundRequired", failureCode: "supplier_declined_booking" }] });
+      expect(app.supplier.count(findHotel)).toBe(0);
+    });
+
+    it("can be claimed by only one attempt", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      await app.openPayment(checkout);
+      const prebook = (await prebookOf(checkout))!;
+      const claims = await Promise.all([1, 2, 3].map(() => claimOrder(database.db, prebook, app.services.now())));
+      expect(claims.sort()).toEqual(["AlreadySent", "AlreadySent", "Claimed"]);
+    });
+
+    it.each([[isThere, { status: "Completed", recoveryCaseCount: 0 }], [{ data: [] }, unknown]])("is only looked up when another attempt claims it first (%j)", async (found, expected) => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      await app.openPayment(checkout);
+      app.supplier.reply(findHotel, found);
+      const prebook = (await prebookOf(checkout))!;
+      const { db } = app.services;
+      const overtaken = { ...db, run: async (sql: string, values?: unknown[]) => {
+        if (sql.includes("set ordered_at = ") && !sql.includes("null, protected")) {
+          await db.run("update booking.supplier_prebooks set ordered_at = now() where id = $1", [prebook.id]);
+        }
+        return db.run(sql, values);
+      } };
+      await completePayment({ ...app.services, db: overtaken }, checkout.id, prebook.paymentReference, "page");
+      expect(app.supplier.count(bookHotel)).toBe(0);
+      expect(await app.get(checkout)).toMatchObject(expected);
+    });
+
+    it("is still finished when its checkout was changed while the supplier answered", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      const page = await app.openPayment(checkout);
+      app.supplier.answer(bookHotel, async () => {
+        await database.db.run("update booking.checkout_sessions set updated_at = updated_at + interval '1 second' where id = $1", [checkout.id]);
+        return new Response(recording("hotel-booking"));
+      });
+      await app.ok("POST", `${page}/complete`);
+      await pass(app, 10);
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", recoveryCaseCount: 0 });
+      expect(app.supplier.count(bookHotel)).toBe(1);
     });
 
     it("is looked up, never ordered again, once its details are erased", async () => {
@@ -282,6 +344,107 @@ describe("bookings that were cut short", () => {
       expect(await app.get(checkout)).toMatchObject(booked);
       expect(await casesOf(checkout)).toEqual([]);
       expect(app.supplier.count(bookHotel)).toBe(1);
+    });
+
+    it("books it when it was asked for between cancelling and paying in another tab", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      const page = await app.openPayment(checkout);
+      app.supplier.paymentStatus = "requires_payment_method";
+      await app.ok("POST", `${page}/cancel`);
+      expect((await app.get(checkout)).status).toBe("Expired");
+      const key = randomUUID();
+      const ask = () => app.send("POST", `/checkouts/${checkout.id}/book`, {}, key);
+      expect((await ask()).status).toBe(409);
+      app.supplier.paymentStatus = "succeeded";
+      await pass(app, 10);
+      expect(await app.get(checkout)).toMatchObject(booked);
+      expect(await casesOf(checkout)).toEqual([]);
+      expect(app.supplier.count(bookHotel)).toBe(1);
+      expect((await ask()).status).not.toBe(202);
+      expect(app.supplier.count(bookHotel)).toBe(1);
+    });
+
+    describe("until long after its price was held", () => {
+      const intent = "GET /v1/payment_intents/pi_test1";
+      const hour = 60;
+      /** Paid, and then no jobs until this many minutes after the price was held. */
+      const paidLongAgo = async (minutes: number, status = "succeeded") => {
+        const context = await paid();
+        context.app.supplier.paymentStatus = status;
+        await context.recover();
+        expect(await context.app.get(context.checkout)).toMatchObject({ status: "PaymentPending", payments: [{ status: status === "succeeded" ? "Captured" : "Authorised" }] });
+        context.app.advance(30 + minutes);
+        return context;
+      };
+      const refunded = { status: "RequiresSupport", recoveryCaseCount: 1, components: [{ status: "RefundRequired", failureCode: "booking_details_unavailable" }] };
+
+      it("asks about the payment again, then books it", async () => {
+        const { app, checkout } = await paidLongAgo(5 * hour);
+        const before = app.supplier.calls.length;
+        await jobs(app);
+        const routes = app.supplier.calls.slice(before).map(({ route }) => route).filter((route) => [intent, bookHotel].includes(route));
+        expect(routes).toEqual([intent, bookHotel]);
+        expect(await app.get(checkout)).toMatchObject(booked);
+      });
+
+      it("does not book it when the payment has been cancelled", async () => {
+        const { app, checkout } = await paidLongAgo(5 * hour, "requires_capture");
+        app.supplier.paymentStatus = "canceled";
+        await pass(app, 10);
+        expect(app.supplier.count(bookHotel)).toBe(0);
+        const found = await app.get(checkout);
+        expect(["Expired", "Failed"]).toContain(found.status);
+        expect(found.components[0].refund).toBeNull();
+        expect(await casesOf(checkout)).toEqual([]);
+      });
+
+      it.each(["no answer", "processing"])("waits while the payment cannot be checked (%s), then books it once", async (answer) => {
+        const { app, checkout, recover } = await paidLongAgo(5 * hour);
+        const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+        if (answer === "no answer") app.supplier.fail(intent);
+        else app.supplier.paymentStatus = answer;
+        await pass(app, 5);
+        expect(app.supplier.count(bookHotel)).toBe(0);
+        expect(await app.get(checkout)).toMatchObject({ status: "PaymentPending", recoveryCaseCount: 0, payments: [{ status: "Captured" }] });
+        expect((await recover()).status).toBe(202);
+        app.supplier.reply(intent, { status: "succeeded", currency: "aud", amount: 73481 });
+        // On the very next pass.
+        await pass(app, 1);
+        errors.mockRestore();
+        expect(await app.get(checkout)).toMatchObject(booked);
+        expect(app.supplier.count(bookHotel)).toBe(1);
+      });
+
+      it("refunds it when the payment could not be checked for a day", async () => {
+        const { app, checkout } = await paidLongAgo(23 * hour);
+        app.supplier.fail(intent);
+        await pass(app, 3);
+        expect((await app.get(checkout)).status).toBe("PaymentPending");
+        app.advance(hour);
+        await pass(app, 2);
+        expect(await app.get(checkout)).toMatchObject(refunded);
+        expect(app.supplier.count(bookHotel)).toBe(0);
+      });
+
+      it("refunds it after more than a day", async () => {
+        const { app, checkout } = await paidLongAgo(24 * hour + 1);
+        for (const _ of [1, 2]) await jobs(app);
+        expect(app.supplier.count(bookHotel)).toBe(0);
+        expect(await app.get(checkout)).toMatchObject(refunded);
+        expect((await casesOf(checkout)).map(({ reason }) => reason)).toEqual(["refund_required"]);
+      });
+
+      it("books one without a payment form, which has nothing to ask about", async () => {
+        const app = start({ duffel: true });
+        const checkout = await app.acceptOffer(false);
+        const page = await app.openPayment(checkout, { gender: "M" });
+        await app.ok("POST", `/checkouts/${checkout.id}/payment-return`, { completionReference: page.split("/").at(-1) });
+        app.advance(5 * hour);
+        await jobs(app);
+        expect(app.supplier.count(order)).toBe(1);
+        expect((await app.get(checkout)).status).toBe("Completed");
+      });
     });
 
     it("refunds it when the jobs were away until its details were erased", async () => {

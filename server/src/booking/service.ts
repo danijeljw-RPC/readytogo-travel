@@ -17,10 +17,10 @@ import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creatio
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
-import { claimSearch, findPrebookByBooking, findPrebookByPayment, forgetOrder, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
+import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
-import { type CancellationQuote, type Execution, foundNow, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
+import { type CancellationQuote, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
 /** What an idempotency record keeps. */
 type Stored = Omit<CheckoutResult, "status">;
@@ -332,7 +332,7 @@ export async function book(services: BookingServices, checkout: Checkout, key: s
     customerId, operation: `checkout-book:${compact(checkout.id)}`, key, fingerprint: fingerprint({}), now, pending, leaseMs: 0,
   }, async () => {
     const payment = lastPayment(checkout);
-    if (!payment) return completed(409, checkout, "checkout_not_ready_for_booking");
+    if (!payment) return released(409, checkout, "checkout_not_ready_for_booking");
     return once<Stored>(db, {
       customerId, operation: bookOperation(checkout, payment), key: "single-operation", now, pending,
       fingerprint: fingerprint({ checkoutId: checkout.id, paymentId: payment.id }), leaseMs: bookLeaseMs,
@@ -344,26 +344,49 @@ export async function book(services: BookingServices, checkout: Checkout, key: s
       } catch (error) {
         if (!(error instanceof StaleCheckout)) throw error;
         const winner = (await loadCheckout(db, checkout.id))!;
-        return settled(winner, isUndecided(winner));
+        // While it is undecided, this answer must not be kept as the final one. The next attempt goes on from what was booked.
+        return isUndecided(winner) ? { ...waiting(winner), outcome: "InProgress" } : completed(200, winner);
       }
     });
   }));
 }
 
+/**
+ * What the payment allows when nothing has been sent yet. While the price is held, the check already made is enough.
+ * Later the payment is checked again, and after a day the booking is given up.
+ */
+async function checkStanding(services: BookingServices, paymentReference: string): Promise<"Paid" | "NotPaid" | "TooLate" | "NotKnown"> {
+  const { db, now, payments } = services;
+  const prebook = await findPrebookByPayment(db, paymentReference);
+  const lateMs = prebook ? now().getTime() - prebook.expiresAt.getTime() : 0;
+  if (!prebook || prebook.orderedAt || prebook.bookingReference || lateMs <= 0) return "Paid";
+  const details = readDetails(payments.dataKeys, prebook);
+  if (!details || lateMs > detailRetentionMs) return "TooLate";
+  try {
+    // Without a payment form, the customer has already confirmed with this token.
+    const { status } = await checkPayment(services, paymentReference, details.browserToken);
+    return status === "Authorised" || status === "Captured" ? "Paid" : status === "Failed" || status === "ActionRequired" ? "NotPaid" : "NotKnown";
+  } catch (error) {
+    if (!(error instanceof SupplierError)) throw error;
+    logSupplierFailure(error);
+    return "NotKnown";
+  }
+}
+
 async function bookComponents(services: BookingServices, checkout: Checkout): Promise<Reply> {
   const { db, now } = services;
+  // The payment may still complete, even after the customer cancelled, so this answer must not be kept as the final one.
+  if (!isUndecided(checkout) || !isPaid(lastPayment(checkout))) return released(409, checkout, "checkout_not_ready_for_booking");
+  const standing = await checkStanding(services, lastPayment(checkout)!.providerPaymentReference);
+  if (standing === "NotKnown") return released(502, checkout, "payment_check_unavailable");
   if (checkout.status === "PaymentPending") {
-    const code = beginBooking(checkout, now());
-    // The payment may still complete, so this answer must not be kept as the final one.
-    if (code) return released(409, checkout, code);
+    beginBooking(checkout, now());
     await saveCheckout(db, checkout);
-  } else if (checkout.status !== "BookingPending") {
-    return completed(409, checkout, "checkout_not_ready_for_booking");
   }
   for (const component of checkout.components) {
     if (checkout.status !== "BookingPending") break;
     if (component.status !== "BookingPending" || component.providerBookingReference) continue;
-    const execution = await bookWithSupplier(services, checkout, component);
+    const execution = await bookWithSupplier(services, checkout, component, standing);
     if (execution.errorCode === "payment_not_completed" && reopenPayment(checkout, now()) === null) {
       await saveCheckout(db, checkout);
       return released(409, checkout, "payment_not_completed");
@@ -386,28 +409,34 @@ const saveAndCheckSoon = ({ db, now }: BookingServices, checkout: Checkout, comp
 /** Our own reference for a booking, the same on every attempt. */
 export const bookingReference = (componentId: string): string => `rtgt-${compact(componentId)}`;
 
-async function bookWithSupplier(services: BookingServices, checkout: Checkout, component: Component): Promise<Execution> {
+async function bookWithSupplier(
+  services: BookingServices, checkout: Checkout, component: Component, standing: "Paid" | "NotPaid" | "TooLate",
+): Promise<Execution> {
   const { db, suppliers, payments } = services;
   const prebook = await findPrebookByPayment(db, lastPayment(checkout)!.providerPaymentReference);
   // An earlier attempt booked this but stopped before the checkout recorded it.
   if (prebook?.bookingReference) return retrieveBooking(services, prebook.bookingReference);
   const offer = prebook && await findOffer(db, prebook.offerId);
   const reference = bookingReference(component.id);
-  if (prebook?.orderedAt) {
-    // An earlier attempt may have sent the order, so it is looked for and never sent again. Finding none proves nothing.
-    const found = await foundNow(findOrder(services, prebook, offer ?? null, reference));
-    if (found?.reference) await markBooked(db, prebook.id, found.reference);
+  /** Another attempt may have sent the order, so it is looked for and never sent again. Finding none proves nothing. */
+  const lookUp = async (sent: Prebook): Promise<Execution> => {
+    const found = await foundNow(findOrder(services, sent, offer ?? null, reference));
+    if (found?.reference) await markBooked(db, sent.id, found.reference);
     return found ?? notBooked("Unknown", "booking_outcome_unknown");
-  }
+  };
+  if (prebook?.orderedAt) return lookUp(prebook);
+  if (standing === "NotPaid") return notBooked("Failed", "payment_not_completed");
   const details = prebook && readDetails(payments.dataKeys, prebook);
-  if (!prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
+  if (standing === "TooLate" || !prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const supplier = supplierCheckout(suppliers, prebook.provider);
   // Paid in a window that was still open after the customer cancelled, when others had taken every use of the coupon.
   if (!(await holdsUse(db, checkout))) {
     await releaseOrder(db, prebook.id);
     return notBooked("Failed", "coupon_used_up");
   }
-  if (!(await claimSearch(db, prebook, services.now()))) {
+  const claim = await claimOrder(db, prebook, services.now());
+  if (claim === "AlreadySent") return lookUp(prebook);
+  if (claim === "SearchUsed") {
     await releaseOrder(db, prebook.id);
     return notBooked("Failed", "flight_search_already_used");
   }
