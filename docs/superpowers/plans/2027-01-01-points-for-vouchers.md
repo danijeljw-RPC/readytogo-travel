@@ -2,7 +2,7 @@
 
 # Points For Vouchers, And Points Without Taxes And Fees
 
-**Status:** Part A follows the product owner's decision of 2027-01-01 and can be built. Part B waits for approval of this plan.
+**Status:** Both parts approved by the product owner on 2027-01-01, to be switched on locally only. Part A comes first, because part B holds and gives back points in the same ledger.
 
 **Goal:** Points are earned on the travel itself, without taxes and fees and to a fraction of a point, and members can use them to pay part of a Nuitée hotel booking.
 
