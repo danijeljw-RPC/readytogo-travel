@@ -401,6 +401,30 @@ describe("points at checkout", () => {
       expect(app.supplier.count(listVouchers)).toBe(0);
     });
 
+    it.each([true, false])("asks again for a voucher that was refused, and knows what came of it (made: %s)", async (isMade) => {
+      const { app, checkout, moved } = await ready();
+      const hold = async () => {
+        const held = await holdPoints(app.services, (await loadCheckout(database.db, checkout.id))!);
+        if (held.outcome !== "Held") throw new Error(held.outcome);
+        return held.redemption;
+      };
+      const refuse = () => app.supplier.reply(makeVoucher, { error: { code: 1, description: "no" } }, 400);
+      refuse();
+      expect(await makeVoucherFor(app.services, await hold())).toBe(false);
+      if (isMade) {
+        // Made, but neither the answer nor the lookup comes through.
+        app.supplier.answer(makeVoucher, async () => { nuitee.make(app.supplier); throw new TypeError("connection reset"); });
+        app.supplier.fail(listVouchers);
+      }
+      expect(await makeVoucherFor(app.services, await hold())).toBe(false);
+      await giveBack(app.services, await hold());
+      expect(await moved()).toEqual(isMade ? [held] : [held, released]);
+      nuitee.connect(app);
+      await sweepRedemptions(app.services);
+      expect(nuitee.vouchers.map(({ status }) => status)).toEqual(isMade ? ["inactive"] : []);
+      expect(await moved()).toEqual([held, released]);
+    });
+
     it("keeps the points while the voucher cannot be switched off, tells staff once, and closes their case in the end", async () => {
       const { app, pay, moved, look } = await ready();
       app.supplier.fail(prebook);
