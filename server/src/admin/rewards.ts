@@ -17,6 +17,7 @@ import { arePayoutsOpen } from "../rewards/payouts.ts";
 import { arePointsUsable } from "../rewards/checkout-points.ts";
 import { audFor, pointsFor } from "../rewards/points.ts";
 import { publishSmallestUse, smallestUseAt, smallestUseProblem } from "../rewards/redemption-settings.ts";
+import { findStaffRedemption, isSettled, listRedemptions, openRedemptions, settle, type Settlement, settlementProblem, type StaffRedemption } from "../rewards/settlements.ts";
 import {
   currentTerms, isPublished, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, ruleAt, type RuleInput, ruleProblem, type RunningInput,
   runningProblem, setRunning, type SettingsTable, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
@@ -29,7 +30,7 @@ import { paidSellersOf } from "../search/capabilities.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
-import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
+import { code, empty, facts, type Html, isAgent, isRewardsManager, lines, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 
 // Where staff run the points programme. The role is checked where these pages are mounted.
 
@@ -48,8 +49,8 @@ const withWorth = (points: number, pointsPerAud: number | null): string =>
 /** Typed text in a table, which breaks anywhere rather than widen it. */
 export const written = (text: string) => html`<p class="body">${text}</p>`;
 
-const areaViews = (shown: "" | "/members" | "/settings") => html`<nav class="views" aria-label="Points">
-${([["", "Overview"], ["/members", "Members"], ["/settings", "Settings"]] as const).map(([path, name]) =>
+export const areaViews = (shown: "" | "/members" | "/report" | "/settings") => html`<nav class="views" aria-label="Points">
+${([["", "Overview"], ["/members", "Members"], ["/report", "Report"], ["/settings", "Settings"]] as const).map(([path, name]) =>
   html`<a href="${area}${path}"${path === shown ? html` aria-current="page"` : ""}>${name}</a>`)}</nav>`;
 const statePill = (c: Ctx, isRunning: boolean) =>
   (!c.get("services").rewardsEnabled ? pill("Switched off", "plain") : isRunning ? pill("Running", "good") : pill("Paused", "wait"));
@@ -72,14 +73,16 @@ const listLink = (figure: Figure, text: string) => html`<a href="${area}/members
 async function showOverview(c: Ctx) {
   const { db, now } = c.get("services");
   const at = now();
-  const [found, isRunning] = await Promise.all([exposure(db, at), isRunningAt(db, at)]);
+  const [found, isRunning, { held, returning }] = await Promise.all([exposure(db, at), isRunningAt(db, at), openRedemptions(db)]);
   return page(c, "Points", html`<div class="title"><h1>Points</h1>${statePill(c, isRunning)}</div>
 ${areaViews("")}
 <section class="panel">${facts([
     ["Members", listLink("members", pointsText(found.members))], ["Points for AUD 1", found.pointsPerAud === null ? none : pointsText(found.pointsPerAud)], ["As at", time(found.asOf)],
   ])}</section>
 ${table(["Figure", "Points", "AUD"], (Object.entries(amountsOf(found)) as [Amount, { points: number; aud: number | null }][]).map(([figure, amount]) =>
-    [figures[figure].name, listLink(figure, pointsText(amount.points)), aud(amount.aud)]))}`);
+    [figures[figure].name, listLink(figure, pointsText(amount.points)), aud(amount.aud)]))}
+<h2>Points for bookings</h2>
+${table(["State", "Bookings", "Points", "AUD"], [["Held", held] as const, ["Returning", returning] as const].map(([state, { bookings, points, amount }]) => [state, pointsText(bookings), pointsText(points), aud(amount)]))}`);
 }
 
 /** A page or entry number from the address, or null without one. */
@@ -157,6 +160,9 @@ export const messages: Record<string, string> = {
   payout_date_invalid: "Enter the date it was paid.", payout_date_before_claim: "The date is before the payout was claimed.", payout_date_in_future: "The date is in the future.",
   redemption_action_required: "Choose to set or withdraw the number.", redemption_minimum_invalid: "Enter the smallest number of points, above zero.",
   redemption_minimum_not_needed: "Remove the number of points, or set it.",
+  redemption_points_invalid: "Enter the points that go back, from 0 to those used.", redemption_settled: "These points were already settled.",
+  redemption_decided: "Nothing is left to settle here.", redemption_under_way: "The payment or booking is still under way.",
+  redemption_case_open: "Close the booking's problem case first.", redemption_changed: "The booking has changed. Check it before you go on.",
   rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was already saved. Open a new one for another change.",
 };
 /** What is wrong with the state of things and not with what was typed. */
@@ -695,17 +701,78 @@ const outcomes: Record<AwardOutcome, string> = {
   NoBreakdown: "No breakdown",
 };
 
-async function showMember(c: Ctx) {
+const stateNames: Record<StaffRedemption["status"], [name: string, tone: string]> = { Held: ["Held", "wait"], Taken: ["Used", "good"], Returning: ["Returning", "wait"], Returned: ["Returned", "plain"] };
+const redemptionPill = ({ status }: StaffRedemption) => pill(...stateNames[status]);
+/** The points used at checkouts, with what became of them. Only staff see the voucher codes. Those who may settle points get a link to it. */
+export const redemptionTable = (c: Ctx, redemptions: StaffRedemption[], bookingOf?: (redemption: StaffRedemption) => Html | string) =>
+  table([...(bookingOf ? ["Booking"] : []), "Points", "AUD", "State", "Points back", "Voucher code", "Held", "Used", "Return started", "Returned", "Settled"], redemptions.map((redemption) => {
+    const { id, customerId, points, amount, pointsBack, voucherCode, heldAt, takenAt, returningAt, returnedAt, settlement, problem } = redemption;
+    const at = (moment: Date | null) => (moment ? time(moment) : none);
+    const back = pointsBack ?? settlement?.points ?? null;
+    return [...(bookingOf ? [bookingOf(redemption)] : []), pointsText(points), aud(amount), redemptionPill(redemption), back === null ? none : pointsText(back), code(voucherCode), at(heldAt), at(takenAt), at(returningAt), at(returnedAt),
+      settlement ? html`${settlement.actor}, ${time(settlement.createdAt)} ${written(settlement.reason)}`
+        : problem === null && isRewardsManager(c) ? html`<a class="button" href="${area}/members/${customerId}/redemptions/${id}/settle">Settle</a>` : none];
+  }));
+
+/** The points in the address, of the member in the address. */
+const redemptionIn = async (c: Ctx): Promise<StaffRedemption> => {
+  const redemption = await findStaffRedemption(c.get("services").db, pathId(c, "redemptionId"));
+  if (redemption?.customerId !== pathId(c, "id")) throw requestFailed(404);
+  return redemption;
+};
+/** What stands in the way of settling whatever is typed, or has changed since the form was opened. */
+const settleRefusals = new Set(["redemption_settled", "redemption_decided", "redemption_under_way", "redemption_case_open", "redemption_changed", "rewards_own_points"]);
+const settlementOf = (c: Ctx, form: Form): Settlement => ({
+  redemptionId: pathId(c, "redemptionId"), pointsBack: /^\d{1,16}(\.\d{1,3})?$/.test(form.points!) ? Number(form.points) : Number.NaN, reason: form.reason!, mark: form.mark!,
+});
+const settling: Change<Settlement> = {
+  title: "Settle points", checkTitle: "Check the points", confirm: "Settle", worksWhileOff: true,
+  path: (c) => `${memberPath(c)}/redemptions/${pathId(c, "redemptionId")}/settle`, back: (c) => ({ path: memberPath(c), name: "Member" }),
+  saved: (c) => ({ path: `${memberPath(c)}#redemptions`, name: "Points used" }), done: (c) => `${memberPath(c)}?done=settled`,
+  start: { points: "", reason: "" },
+  fields: (form) => html`${inputField(form, "points", "Points that go back", html`inputmode="decimal" maxlength="20" required`)}
+${reasonField(form)}`,
+  seen: { names: ["mark"], now: async (c) => {
+    const { mark } = await redemptionIn(c);
+    const problem = await settlementProblem(c.get("services").db, signedIn(c).subject, { redemptionId: pathId(c, "redemptionId"), pointsBack: 0, reason: "", mark });
+    return problem !== null && settleRefusals.has(problem) ? problem : { mark };
+  } },
+  read: (form, c) => settlementOf(c, form),
+  isUsed: (c, requestId) => isSettled(c.get("services").db, requestId),
+  check: (c, input) => settlementProblem(c.get("services").db, signedIn(c).subject, input),
+  async preview(c, { pointsBack, reason }) {
+    const { db } = c.get("services");
+    const [{ email }, redemption] = await Promise.all([customerIn(c), redemptionIn(c)]);
+    const { customerId, componentId, points, amount, voucherCode } = redemption;
+    const [{ available }, names] = await Promise.all([balanceOf(db, customerId), bookingNames(db, customerId, [componentId])]);
+    const kept = addPoints(points, -pointsBack);
+    // By what they were worth at the checkout.
+    const withAmount = (some: number) => `${pointsText(some)} (${aud(fromCents(Math.round(toCents(amount) * some / points)))})`;
+    return facts([
+      ["Email", email ?? "None"], ["Customer ID", code(customerId)], ["Booking", names.get(componentId)?.title ?? none], ["Booking ID", code(componentId)], ["State", redemptionPill(redemption)],
+      ["Points used", withAmount(points)], ["Points back", withAmount(pointsBack)], ["Points kept", withAmount(kept)],
+      ["Available before", pointsText(available)], ["Available after", pointsText(addPoints(available, pointsBack))],
+      ["Voucher code", code(voucherCode)], ["Voucher", pointsBack > 0 ? "Switched off" : "Unchanged"], ["Reason", lines(reason)],
+    ]);
+  },
+  save: (c, input, requestId) => settle(c.get("services"), signedIn(c).subject, input, requestId),
+  refused: (c, _, problem) => (settleRefusals.has(problem) ? showMember(c, [messages[problem]!, true], 409) : null),
+};
+
+const memberNotices: Record<string, Notice> = { adjusted: ["The balance is corrected."], settled: ["The points are settled."] };
+
+async function showMember(c: Ctx, shown = noticeIn(c, memberNotices), status: 200 | 409 = 200) {
   const { db, now } = c.get("services");
   const { id, email, hasJoined, isClosed } = await customerIn(c);
   console.info(JSON.stringify({ message: "staff member viewed points member", subject: signedIn(c).subject, customerId: id }));
-  const [entriesPage, bookingsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1];
-  const [balance, reservedAud, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
+  const [entriesPage, bookingsPage, redemptionsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1, numberIn(c, "redemptions") ?? 1];
+  const [balance, reservedAud, pointsPerAud, { total, events }, entries, redemptions, bookings] = await Promise.all([
     balanceOf(db, id), reservedAudOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
+    listRedemptions(db, { customerId: id }, (redemptionsPage - 1) * pageSize, pageSize + 1),
     // What somebody booked who never joined is no business of the programme.
     hasJoined ? judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1) : []]);
-  const [shownEntries, shownBookings] = [entries.slice(0, pageSize), bookings.slice(0, pageSize)];
-  const names = await bookingNames(db, id, [...shownEntries, ...shownBookings].flatMap(({ componentId }) => componentId ?? []));
+  const [shownEntries, shownRedemptions, shownBookings] = [entries.slice(0, pageSize), redemptions.slice(0, pageSize), bookings.slice(0, pageSize)];
+  const names = await bookingNames(db, id, [...shownEntries, ...shownRedemptions, ...shownBookings].flatMap(({ componentId }) => componentId ?? []));
   const newest = events[0];
   /** Only those who can open a booking get a link to it. One that is gone has only its ID left. */
   const bookingLink = (componentId: string | null) => {
@@ -716,7 +783,7 @@ async function showMember(c: Ctx) {
   const path = `${area}/members/${id}`;
   return page(c, "Member", html`<p><a href="${area}/members">Members</a></p>
 <div class="title"><h1>Member</h1>${isClosed ? pill("Closed", "plain") : !newest ? pill("Not a member", "plain") : newest.action === "Joined" ? pill("Member", "good") : pill("Left", "plain")}</div>
-${c.req.query("done") === "adjusted" ? notice(["The balance is corrected."]) : ""}
+${shown ? notice(shown) : ""}
 <section class="panel">${facts([
     ["Email", email ?? "None"], ["Customer ID", code(id)], ...(newest ? [[newest.action === "Joined" ? "Member since" : "Left", time(newest.createdAt)]] as Facts : []),
     ["Available", withWorth(balance.available, pointsPerAud)], ["Pending", withWorth(balance.pending, pointsPerAud)], ["Reserved", pointsPerAud === null ? pointsText(balance.reserved) : `${pointsText(balance.reserved)} (${aud(reservedAud)})`],
@@ -726,10 +793,14 @@ ${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields!(a
 <h2 id="entries">Entries</h2>
 ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
     String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), bookingLink(entry.componentId),
-    entry.reason ? written(entry.reason) : entry.percentage !== null && entry.counted !== null ? `${entry.percentage}% of ${aud(entry.counted)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
+    entry.reason ? written(entry.reason) : entry.percentage !== null && entry.counted !== null ? `${entry.percentage}% of ${aud(entry.counted)}`
+      : entry.usedAud !== null ? `Points at checkout, ${aud(entry.usedAud)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
   ]))}
 ${pageLinks((number) => `${path}?entries=${number}`, entriesPage, entries.length > pageSize)}
-${!hasJoined ? "" : html`<h2>Paid bookings</h2>
+${!hasJoined ? "" : html`<h2 id="redemptions">Points used</h2>
+${shownRedemptions.length === 0 ? html`<p>No points used.</p>` : redemptionTable(c, shownRedemptions, ({ componentId }) => bookingLink(componentId))}
+${pageLinks((number) => `${path}?redemptions=${number}`, redemptionsPage, redemptions.length > pageSize)}
+<h2>Paid bookings</h2>
 ${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking", "Booking ID", "Price", "Taxes", "Fees", "Coupon", "Paid", "Counted", "Percentage", "Points", "Result", "Time"], shownBookings.map(({ componentId, percentage, points, outcome, createdAt, ...amounts }) => {
     const name = names.get(componentId);
     const money = (amount: number | null) => (name && amount !== null ? displayMoney(name.currency, amount) : none);
@@ -740,19 +811,24 @@ ${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.len
 <h2>Membership</h2>
 ${total > events.length ? html`<p class="meta">Newest ${events.length} of ${total}</p>` : ""}
 ${events.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Terms", "Time"], events.map(({ action, termsVersion, createdAt }) =>
-    [action, termsVersion === null ? none : `Version ${termsVersion}`, time(createdAt)]))}`);
+    [action, termsVersion === null ? none : `Version ${termsVersion}`, time(createdAt)]))}`, status);
 }
 
 export const rewardsPages = new Hono<AppEnv>()
   .get("/", showOverview)
   .get("/members", showMembers)
   .post("/members", findMember)
-  .get("/members/:id", showMember)
+  .get("/members/:id", (c) => showMember(c))
   .use("/members/:id/adjust/*", async (c, next) => {
     if (!(await customerIn(c)).hasJoined) throw requestFailed(404);
     await next();
   })
   .route("/members/:id/adjust", changePages(adjustment))
+  .use("/members/:id/redemptions/:redemptionId/settle/*", async (c, next) => {
+    await redemptionIn(c);
+    await next();
+  })
+  .route("/members/:id/redemptions/:redemptionId/settle", changePages(settling))
   .get("/settings", showSettings)
   .route("/settings/rule", changePages(ruleChange))
   .route("/settings/earning", changePages(earningChange))

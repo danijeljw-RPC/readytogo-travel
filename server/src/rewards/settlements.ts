@@ -48,6 +48,16 @@ export const listRedemptions = (db: Db, of: { customerId: string } | { checkoutI
   `${redemptionsSql} where ${"customerId" in of ? "d.customer_id" : "d.checkout_session_id"} = $1 order by d.created_at desc, d.id desc offset $2 limit $3`,
   ["customerId" in of ? of.customerId : of.checkoutId, offset, limit]);
 
+export interface OpenRedemptions { bookings: number; points: number; amount: number }
+/** The points of all members that are held for bookings, or that wait for their voucher to be switched off. */
+export const openRedemptions = async (db: Db): Promise<Record<"held" | "returning", OpenRedemptions>> => {
+  const found = await db.query<OpenRedemptions & { status: Status }>(
+    `select status, count(*) as bookings, sum(coalesce(points_back, points)) as points, round(sum(amount * coalesce(points_back, points) / points), 2) as amount
+       from rewards.redemptions where status in ('Held', 'Returning') group by status`);
+  const of = (status: Status) => found.find((each) => each.status === status) ?? { bookings: 0, points: 0, amount: 0 };
+  return { held: of("Held"), returning: of("Returning") };
+};
+
 export interface Settlement {
   redemptionId: string;
   /** From none to all of those used. */

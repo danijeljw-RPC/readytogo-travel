@@ -91,13 +91,15 @@ export interface StaffEntry {
   percentage: number | null;
   /** What the percentage was taken of. Null when it did not come to that. */
   counted: number | null;
+  /** The value of the points used at a checkout, where the entry is about those. */
+  usedAud: number | null;
 }
 /** Awards from before it was kept were taken of all that was paid. */
 const countedSql = (award: string) => `case when ${award}.price is null and ${award}.outcome = 'Earned' then ${award}.paid else ${award}.counted end`;
 export const memberEntries = (db: Db, customerId: string, offset: number, limit: number): Promise<StaffEntry[]> => db.query<StaffEntry>(
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
-          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted
-     from rewards.entries e left join auth."user" u on u.id = e.actor_subject
+          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, d.amount as "usedAud"
+     from rewards.entries e left join rewards.redemptions d on d.id = e.redemption_id left join auth."user" u on u.id = e.actor_subject
      left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
 
@@ -142,7 +144,8 @@ export const bookingNames = async (db: Db, customerId: string, componentIds: rea
   const found = componentIds.length === 0 ? [] : await db.query<{ id: string; checkoutId: string }>(
     `select c.id, s.id as "checkoutId" from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id
       where c.id = any($2::uuid[]) and s.customer_id = $1
-        and exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome <> 'NotMember')`, [customerId, componentIds]);
+        and (exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome <> 'NotMember')
+          or exists (select 1 from rewards.redemptions d where d.checkout_session_id = s.id))`, [customerId, componentIds]);
   const checkouts = found.length === 0 ? [] : await loadCheckouts(db, "where s.id = any($1::uuid[])", [found.map(({ checkoutId }) => checkoutId)]);
   return new Map(found.flatMap(({ id, checkoutId }) => {
     const checkout = checkouts.find((each) => each.id === checkoutId);
