@@ -34,3 +34,21 @@ A customer gets back at most what they paid. Nuitee reports refunds before the d
 ## Switch Off
 
 Set `COUPONS_ENABLED` to `false` and deploy. No coupon can then be issued or used. Bookings that already used one can still be opened, cancelled and refunded, and staff can still deactivate coupons.
+
+## Localhost Test (2026-12-31)
+
+Run with `deploy/local/start.sh` against the sandboxes, in a headless desktop browser at phone width, with separate test accounts for staff and customer.
+
+| Step | Result |
+| --- | --- |
+| Issue from the coupon form, and open it from a support request | Issued. The support request fills in the customer. |
+| Go back, resend the preview and confirm again | The same coupon, not a second one. |
+| Account page | The customer's coupons are listed. |
+| Wrong code, fixed amount, percentage, remove, and a code typed but not applied before paying | Each as intended. A new total always needs a new tick. |
+| Nuitee's price rose by one cent before payment | The customer was asked to accept the new total. |
+| Pay AUD 136.45 for an AUD 272.90 room with a test card, then cancel | Confirmed. The refund offered, the email and the staff page all said AUD 136.45. The refund reaching the card was not checked. |
+| Coupon deactivated while it was on a checkout | Taken off. The customer had to accept the full price. |
+| Coupon on a flight | Refused. |
+| `COUPONS_ENABLED` set to `false` | No coupons are listed and every code is refused. |
+
+Not tried: real phones, a real screen reader, and coupon texts read by native speakers.
