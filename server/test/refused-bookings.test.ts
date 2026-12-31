@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listProblemCases, type ProblemCase } from "../src/booking/cases.ts";
-import { checkBookings } from "../src/booking/checks.ts";
+import { checkBookings, resolveCase } from "../src/booking/checks.ts";
 import { findLostOrders } from "../src/booking/lost-orders.ts";
 import { settleOutcome } from "../src/booking/outcomes.ts";
 import { findPrebookByBooking, readDetails } from "../src/booking/prebooks.ts";
 import { payRefund } from "../src/booking/refunds.ts";
-import { enqueueCheck } from "../src/booking/store.ts";
+import { enqueueCheck, loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
@@ -301,7 +301,7 @@ describe("bookings that were not made", () => {
     });
   });
 
-  describe("a booking that ends before it was ever confirmed", () => {
+  describe("a booking that its supplier has, but did not confirm at once,", () => {
     const products = {
       Hotel: { book: bookHotel, get: "GET /v3.0/bookings/hotel-booking-1", total: 734.81, says: (status: string) => {
         const { data } = JSON.parse(recording("hotel-booking"));
@@ -375,6 +375,107 @@ describe("bookings that were not made", () => {
       await ends("CONFIRMED", "succeeded");
       expect((await app.get(checkout)).status).toBe("Completed");
       expect(await kept()).toBeNull();
+    });
+
+    describe("and never confirms", () => {
+      const until = async (app: App, moment: string) => {
+        app.advance((Date.parse(moment) - app.services.now().getTime()) / 60_000);
+        await checkBookings(app.services);
+      };
+      /** Its checks have given up: a week after check-out, or once the flight has left. */
+      const abandoned = async (product: keyof typeof products) => {
+        const booking = await pending(product);
+        await until(booking.app, product === "Hotel" ? "2027-02-20T00:00:00Z" : "2027-02-11T12:00:00Z");
+        return booking;
+      };
+      const cases = async (checkout: JourneyCheckout, isResolved = false) => (await listProblemCases(database.db, { checkoutId: checkout.id, isResolved })).map(({ reason }) => reason);
+      const settle = ({ app, checkout }: { app: App; checkout: JourneyCheckout }, reference: string | null, staff = "staff-1") =>
+        settleOutcome(app.services, staff, checkout.id, checkout.componentId, { reference, note: "By phone" });
+      const answer = (app: App, product: keyof typeof products, status: string) => app.supplier.reply(products[product].get, products[product].says(status));
+
+      it.each(["Hotel", "Flight"] as const)("goes to staff once, for a %s", async (product) => {
+        const { app, checkout } = await pending(product);
+        await until(app, product === "Hotel" ? "2027-02-19T23:00:00Z" : "2027-02-11T10:00:00Z");
+        expect(await cases(checkout)).toEqual([]);
+        expect(await settle({ app, checkout }, null)).toBe("booking_not_in_doubt");
+        await until(app, product === "Hotel" ? "2027-02-20T06:00:00Z" : "2027-02-11T12:00:00Z");
+        expect(await cases(checkout)).toEqual(["booking_never_confirmed"]);
+        await database.db.run("update booking.operational_cases set resolved_at = now()");
+        await app.ok("POST", `/checkouts/${checkout.id}/recover`, {});
+        await checkBookings(app.services);
+        expect(await cases(checkout)).toEqual([]);
+      });
+
+      it.each(["Hotel", "Flight"] as const)("can be recorded by staff as not booked, for a %s", async (product) => {
+        const { app, checkout } = await abandoned(product);
+        expect(await settle({ app, checkout }, null, app.subject)).toBe("booking_is_your_own");
+        answer(app, product, "CONFIRMED");
+        expect(await settle({ app, checkout }, null)).toBe("booking_found");
+        answer(app, product, "PENDING");
+        expect((await Promise.all([1, 2].map(() => settle({ app, checkout }, null)))).filter((code) => code === null)).toHaveLength(1);
+        expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }], components: [{ status: "RefundRequired", failureCode: "booking_not_made", refund: { amount: null } }] });
+        expect([await cases(checkout), await cases(checkout, true)]).toEqual([["payment_outcome_unknown"], ["booking_never_confirmed"]]);
+        expect(await payRefund(app.services, checkout.id, checkout.componentId, 50, "staff-1")).toBeNull();
+      });
+
+      it.each(["Hotel", "Flight"] as const)("can be recorded by staff as booked, for a %s", async (product) => {
+        const { app, checkout } = await abandoned(product);
+        answer(app, product, "FAILED");
+        expect(await settle({ app, checkout }, "any")).toBe("booking_not_active");
+        answer(app, product, "PENDING");
+        expect(await settle({ app, checkout }, "any")).toBeNull();
+        const booked = { status: "Completed", payments: [{ status: "Captured" }], components: [{ status: "Confirmed" }] };
+        expect(await app.get(checkout)).toMatchObject(booked);
+        await checkBookings(app.services);
+        expect(await app.get(checkout)).toMatchObject(booked);
+        expect((await loadCheckout(database.db, checkout.id))!.components[0]!.providerBookingReference).toBe(`${product.toLowerCase()}-booking-1`);
+        expect(await cases(checkout)).toEqual([]);
+      });
+
+      it("counts what staff say when the supplier does not answer, or knows nothing of it", async () => {
+        const { app, checkout } = await pending("Hotel");
+        app.supplier.fail(products.Hotel.get);
+        for (let look = 0; look < 8; look++) {
+          app.advance(60);
+          await checkBookings(app.services);
+        }
+        expect(await cases(checkout)).toEqual(["supplier_retrieval_retry_exhausted"]);
+        expect(await settle({ app, checkout }, null)).toBeNull();
+        expect((await app.get(checkout)).components[0].status).toBe("RefundRequired");
+      });
+
+      it("has a form on the staff site that asks for no reference, also with its case closed", async () => {
+        const { app, checkout } = await abandoned("Flight");
+        const { page, staff, origin, path } = await staffSite(app, checkout);
+        const post = async (action: string, form: Record<string, string>) =>
+          (await staff.request(`${origin}${path}/${action}`, { method: "POST", headers: { origin }, body: new URLSearchParams({ note: "By phone", ...form }) })).headers.get("location");
+        await post("resolve", {});
+        await checkBookings(app.services);
+        const html = await page();
+        expect(html).toContain("Record outcome");
+        expect(html).not.toContain("Supplier reference, if booked");
+        expect(html).not.toContain("cannot be checked");
+        expect(await post("outcome", { component: checkout.componentId, outcome: "booked" })).toBe(`${path}?done=booked`);
+        expect(await page()).not.toContain("Record outcome");
+        expect(await page()).toContain("By phone");
+        expect(await database.db.query("select action from booking.problem_case_events order by action")).toEqual([{ action: "Commented" }, { action: "Resolved" }]);
+      });
+
+      it.each([["Hotel", "2027-02-19T12:00:00Z", 1], ["Hotel", "2027-02-20T00:00:00Z", 0], ["Flight", "2027-02-11T12:00:00Z", 1], ["Flight", "2027-02-13T00:00:00Z", 0]] as const)(
+        "is asked about again when staff close the case early, for a %s at %s: %s", async (product, moment, again) => {
+          const { app, checkout } = await pending(product);
+          await database.db.run("update booking.reconciliation_work set consecutive_failures = 7");
+          app.supplier.fail(products[product].get);
+          await until(app, moment);
+          const [{ id }] = await listProblemCases(database.db, { checkoutId: checkout.id }) as [ProblemCase];
+          const asked = app.supplier.count(products[product].get);
+          answer(app, product, "CONFIRMED");
+          expect(await resolveCase(database.db, app.services.now(), id, "staff-1", "Asked")).toBe(true);
+          expect(await resolveCase(database.db, app.services.now(), id, "staff-1", "Asked")).toBe(false);
+          await checkBookings(app.services);
+          expect(app.supplier.count(products[product].get) - asked).toBe(again);
+          expect((await app.get(checkout)).status).toBe(again ? "Completed" : "BookingPending");
+        });
     });
 
     it("tells staff when the supplier confirms it after all", async () => {

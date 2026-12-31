@@ -181,6 +181,7 @@ describe("checking bookings", () => {
     const booking = await bookPending("2026-12-28T10:00:00");
     await booking.check();
     expect(await booking.work()).toMatchObject({ status: "Completed", due_at: null });
+    expect(await booking.cases()).toEqual([{ category: "Reconciliation", reason: "booking_never_confirmed" }]);
   });
 
   it("stops once the flight has left, but not before the flight home", async () => {

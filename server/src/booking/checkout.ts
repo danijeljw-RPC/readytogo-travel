@@ -412,19 +412,13 @@ export const inDoubt = (checkout: Checkout): Component[] => checkout.status !== 
   component.providerBookingReference === null && (component.status === "RequiresSupport" || isNeverSent(checkout, component)));
 export const isNeverSent = (checkout: Checkout, { status }: Component): boolean => status === "PaymentPending" && lastPayment(checkout)?.status === "OutcomeUnknown";
 
-/** Records an outcome at last for a booking that nobody was sure of. */
-function endDoubt(checkout: Checkout, component: Component, report: BookingReport, now: Date, fate?: PaymentFate): string | null {
+/** Records an outcome at last for a booking that nobody was sure of, or that its supplier never confirmed. */
+export function endDoubt(checkout: Checkout, component: Component, report: BookingReport, now: Date, fate?: PaymentFate): string | null {
   move(component, "BookingPending", now);
   move(checkout, "BookingPending", now);
   const code = recordBooking(checkout, component.id, report, now, fate);
   if (code === null && report.status === "Confirmed") confirmPaymentCaptured(checkout, now);
   return code;
-}
-
-/** Staff found out that a booking in doubt was not made. */
-export function recordNotBooked(checkout: Checkout, componentId: string, fate: PaymentFate, now: Date): string | null {
-  const component = inDoubt(checkout).find((item) => item.id === componentId);
-  return component ? endDoubt(checkout, component, { status: "Failed", reference: null, errorCode: "booking_not_made" }, now, fate) : "booking_not_in_doubt";
 }
 
 /** A booking whose outcome was unknown turned out to be made. */

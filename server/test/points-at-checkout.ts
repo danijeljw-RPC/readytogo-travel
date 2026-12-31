@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { changeCase, listProblemCases } from "../src/booking/cases.ts";
-import { checkBookings } from "../src/booking/checks.ts";
+import { listProblemCases } from "../src/booking/cases.ts";
+import { checkBookings, resolveCase } from "../src/booking/checks.ts";
 import { enqueueCheck } from "../src/booking/store.ts";
 import { today } from "../src/coupons/coupons.ts";
 import type { Db } from "../src/lib/db.ts";
@@ -181,7 +181,7 @@ export const openWithPoints = async (db: Db, nuitee: Nuitee, points = 2000, opti
     },
     /** Staff close whatever case there is, without an outcome. */
     closeCases: async () => {
-      for (const { id } of await listProblemCases(db, { checkoutId: member.checkout.id })) await changeCase(db, member.app.services.now(), id, "staff-1", { action: "resolve", note: "Closed" });
+      for (const { id } of await listProblemCases(db, { checkoutId: member.checkout.id })) await resolveCase(db, member.app.services.now(), id, "staff-1", "Closed");
     },
   };
 };

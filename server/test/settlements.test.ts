@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changeCase, listProblemCases, openCase } from "../src/booking/cases.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { findLostOrders } from "../src/booking/lost-orders.ts";
+import { settleOutcome } from "../src/booking/outcomes.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { enqueueCheck } from "../src/booking/store.ts";
@@ -50,6 +51,8 @@ describe("settling points that nothing else can decide", () => {
     return member;
   };
   const giveUpChecks = async (member: OpenMember) => {
+    // Before that, closing the case would only begin them again.
+    member.app.advance((Date.parse("2027-02-20") - member.app.services.now().getTime()) / 60_000);
     for (let look = 0; look < 8; look++) {
       member.app.advance(24 * 60);
       await checkBookings(member.app.services);
@@ -166,6 +169,32 @@ describe("settling points that nothing else can decide", () => {
       expect(await send(member, 0)).toEqual(refused("redemption_case_open"));
       await member.closeCases();
       expect(await send(member, 0)).toEqual({ ok: true });
+    });
+
+    it("is not possible when its checks gave up early, as closing the case begins them again", async () => {
+      const member = await pending();
+      for (let look = 0; look < 8; look++) {
+        member.app.advance(60);
+        await checkBookings(member.app.services);
+      }
+      expect(await cases(member)).toEqual([["Reconciliation", "supplier_retrieval_retry_exhausted"]]);
+      await member.closeCases();
+      expect(await send(member, 0)).toEqual(refused("redemption_under_way"));
+    });
+
+    it.each([[2000, "Returned"], [0, "Taken"]])("leaves the points as settled when staff record the outcome later, with %s of them back", async (pointsBack, status) => {
+      for (const reference of [null, "booked"]) {
+        const member = await abandoned();
+        await send(member, pointsBack);
+        await sweepRedemptions(member.app.services);
+        const moved = await member.moved();
+        const { checkout, app } = member;
+        expect(await settleOutcome(app.services, "staff-1", checkout.id, checkout.componentId, { reference, note: "By phone" })).toBeNull();
+        await sweepRedemptions(app.services);
+        expect([await member.moved(), (await last(member)).status]).toEqual([moved, status]);
+        const looked = (await cases(member)).filter(([category]) => category === "Points").map(([, reason]) => reason);
+        expect(looked).toEqual(reference === null ? [pointsBack === 0 ? "stopped_after_points_were_settled" : "refund_after_points_were_settled"] : pointsBack === 0 ? [] : ["booked_after_points_went_back"]);
+      }
     });
 
     it("is not possible again once something has its supplier asked", async () => {

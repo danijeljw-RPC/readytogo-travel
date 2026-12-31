@@ -1,9 +1,10 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases, type ProblemCase } from "../booking/cases.ts";
-import { currentRevision, inDoubt, isNeverSent, priceOf } from "../booking/checkout.ts";
+import { currentRevision, isNeverSent, priceOf } from "../booking/checkout.ts";
+import { resolveCase } from "../booking/checks.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
-import { cannotBeLookedUp, settleOutcome } from "../booking/outcomes.ts";
+import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -244,14 +245,15 @@ interface OutcomeDraft { componentId?: string; outcome?: string; reference?: str
 async function outcomeForms(c: Ctx, path: string, { checkoutId, componentBookingId }: ProblemCase, draft: OutcomeDraft) {
   const checkout = checkoutId === null ? null : await loadCheckout(c.get("services").db, checkoutId);
   if (!checkout) return "";
-  return inDoubt(checkout).filter(({ id }) => componentBookingId === null || componentBookingId === id).map((component) => {
+  return (await undecided(c.get("services").db, checkout)).filter(({ id }) => componentBookingId === null || componentBookingId === id).map((component) => {
     const { id, product } = component;
     const typed = draft.componentId === id ? draft : {};
     const isSent = !isNeverSent(checkout, component);
+    const isReferenceKnown = component.providerBookingReference !== null;
     return html`<form class="panel" method="post" action="${path}/outcome"><h2>${product} booking</h2><input type="hidden" name="component" value="${id}">
 <label for="outcome-${id}">Outcome</label><select id="outcome-${id}" name="outcome" required><option value="">Choose</option>${
       isSent ? html`<option value="booked"${typed.outcome === "booked" ? html` selected` : ""}>Booked</option>` : ""}<option value="not-booked"${typed.outcome === "not-booked" ? html` selected` : ""}>Not booked${isSent && cannotBeLookedUp(component) ? " (cannot be checked)" : ""}</option></select>
-${isSent ? html`<label for="reference-${id}">Supplier reference, if booked</label><input id="reference-${id}" name="reference" value="${typed.reference ?? ""}" maxlength="200" autocomplete="off" spellcheck="false">` : ""}
+${isSent && !isReferenceKnown ? html`<label for="reference-${id}">Supplier reference, if booked</label><input id="reference-${id}" name="reference" value="${typed.reference ?? ""}" maxlength="200" autocomplete="off" spellcheck="false">` : ""}
 <label for="known-${id}">How you know</label><textarea id="known-${id}" name="note" rows="3" maxlength="2000" required>${typed.note ?? ""}</textarea>
 <button class="primary" type="submit">Record outcome</button>
 </form>`;
@@ -262,7 +264,9 @@ async function settleFromForm(c: Ctx) {
   const id = uuidParam(c);
   const item = await findProblemCase(db, id);
   if (!item?.checkoutId) throw requestFailed(404);
-  const [componentId, outcome, reference, note] = [await field(c, "component"), await field(c, "outcome"), await field(c, "reference"), await field(c, "note")];
+  const [componentId, outcome, typed, note] = [await field(c, "component"), await field(c, "outcome"), await field(c, "reference"), await field(c, "note")];
+  const known = (await loadCheckout(db, item.checkoutId))?.components.find((component) => component.id === componentId)?.providerBookingReference;
+  const reference = outcome === "booked" ? known ?? typed : typed;
   const again = (text: string, status: 400 | 409) => showProblemCase(c, { outcome: { componentId, outcome, reference, note } }, [text, true], status);
   if (item.componentBookingId !== null && item.componentBookingId !== componentId) throw requestFailed(404);
   if (outcome !== "booked" && outcome !== "not-booked") return again("Choose an outcome.", 400);
@@ -326,7 +330,7 @@ async function changeProblemCase(c: Ctx) {
     }
     change = { action, note };
   } else throw requestFailed(404);
-  const isChanged = await changeCase(db, now(), id, me, change);
+  const isChanged = await (change.action === "resolve" ? resolveCase(db, now(), id, me, change.note) : changeCase(db, now(), id, me, change));
   const done = !isChanged ? "already-resolved" : change.action === "assign" ? (change.to ? "assigned" : "unassigned") : change.action === "comment" ? "commented" : "resolved";
   return c.redirect(`/staff/problem-cases/${id}?done=${done}`, 303);
 }

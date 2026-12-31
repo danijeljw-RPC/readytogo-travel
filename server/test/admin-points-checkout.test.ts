@@ -360,6 +360,7 @@ describe("the staff pages about points at checkout", () => {
         return Response.json({ data: { ...data, status: "PENDING" } });
       });
       await member.complete();
+      member.app.advance((Date.parse("2027-02-20") - member.app.services.now().getTime()) / 60_000);
       for (let look = 0; look < 8; look++) {
         member.app.advance(24 * 60);
         await checkBookings(member.app.services);

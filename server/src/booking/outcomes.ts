@@ -1,7 +1,7 @@
 import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
-import { changeCase } from "./cases.ts";
-import { type Checkout, type Component, inDoubt, isNeverSent, lastPayment, recordFoundBooking, recordNotBooked, recordPaymentFate, unknownPayment } from "./checkout.ts";
+import { changeCase, gaveUpCategory } from "./cases.ts";
+import { type Checkout, type Component, type BookingReport, endDoubt, inDoubt, isNeverSent, lastPayment, recordFoundBooking, recordPaymentFate, unknownPayment } from "./checkout.ts";
 import { enqueuePaymentChecked } from "./customer-messages.ts";
 import { foundCategory } from "./lost-orders.ts";
 import { isOurs } from "./matching.ts";
@@ -11,7 +11,7 @@ import { bookingReference } from "./service.ts";
 import { findOffer, parseBinding } from "../search/offers.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, saveCheckout } from "./store.ts";
-import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
+import { foundNow, logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 // How bookings and payments end when no answer ever told: by asking again, and at last by staff.
 
@@ -57,9 +57,20 @@ async function settlePayment(services: BookingServices, checkoutId: string): Pro
 }
 
 export interface Outcome {
-  /** The supplier's reference of the booking, or null when there is none. */
+  /** The supplier's reference of the booking, or null when there is none. One that we know already counts instead. */
   reference: string | null;
   note: string;
+}
+
+/** The bookings whose outcome staff can record: those in doubt, and those that their supplier has but never confirmed, once their checks have given up. */
+export async function undecided(db: BookingServices["db"], checkout: Checkout): Promise<Component[]> {
+  const doubted = inDoubt(checkout);
+  const givenUp = await db.query<{ id: string }>(
+    `select c.id from booking.component_bookings c
+      where c.checkout_session_id = $1 and c.status in ('BookingPending', 'RequiresSupport') and c.provider_booking_reference is not null
+        and exists (select 1 from booking.operational_cases o where o.component_booking_id = c.id and o.category = '${gaveUpCategory}')
+        and not exists (select 1 from booking.reconciliation_work w where w.component_booking_id = c.id and w.status <> 'Completed')`, [checkout.id]);
+  return checkout.components.filter((component) => doubted.includes(component) || givenUp.some(({ id }) => id === component.id));
 }
 
 /** Staff end a booking that stayed in doubt. Returns the code of what stopped it, or null. */
@@ -70,10 +81,12 @@ export async function settleOutcome(
   if (!note || note.length > 2000) return "booking_note_required";
   for (let attempt = 1; ; attempt++) {
     const checkout = await loadCheckout(services.db, checkoutId);
-    if (!checkout || !inDoubt(checkout).some(({ id }) => id === componentId)) return "booking_not_in_doubt";
+    const component = checkout && (await undecided(services.db, checkout)).find(({ id }) => id === componentId);
+    if (!component) return "booking_not_in_doubt";
     const owner = await services.db.one<{ subject: string }>("select subject from consumer.customers where id = $1", [checkout.customerId]);
     if (owner?.subject === staffSubject) return "booking_is_your_own";
     try {
+      if (component.providerBookingReference) return await settleUnconfirmed(services, staffSubject, checkout, component, outcome.reference !== null, note);
       return outcome.reference === null ? await settleAsNotBooked(services, staffSubject, checkout, componentId, note)
         : await settleAsBooked(services, staffSubject, checkout, componentId, outcome.reference.trim(), note);
     } catch (error) {
@@ -139,7 +152,7 @@ async function settleAsNotBooked(services: BookingServices, staff: string, check
   }
   const fate = await fateOf(services, payment);
   const now = services.now();
-  const code = recordNotBooked(checkout, componentId, fate, now);
+  const code = endDoubt(checkout, component, { status: "Failed", reference: null, errorCode: "booking_not_made" }, now, fate);
   if (code) return code;
   await db.transaction(async (tx) => {
     await saveCheckout(tx, checkout);
@@ -149,14 +162,37 @@ async function settleAsNotBooked(services: BookingServices, staff: string, check
   return null;
 }
 
+/** Ends a booking that its supplier never confirmed. A final answer from the supplier decides. Without one, what staff say does. */
+async function settleUnconfirmed(services: BookingServices, staff: string, checkout: Checkout, component: Component, isBooked: boolean, note: string): Promise<string | null> {
+  const { db, suppliers } = services;
+  const reference = component.providerBookingReference!;
+  const payment = lastPayment(checkout)!;
+  const found = await foundNow(supplierCheckout(suppliers, parseBinding(component.providerBinding)?.provider ?? "").retrieve(component.product, reference));
+  if (found?.status === "Confirmed" && !isBooked) return "booking_found";
+  if (found?.status === "Failed" && isBooked) return "booking_not_active";
+  const fate = isBooked ? "Taken" : await fateOf(services, payment);
+  const now = services.now();
+  const report: BookingReport = isBooked ? { status: "Confirmed", reference, errorCode: null } : { status: "Failed", reference, errorCode: "booking_not_made" };
+  const code = endDoubt(checkout, component, report, now, fate);
+  if (code) return code;
+  await db.transaction(async (tx) => {
+    await saveCheckout(tx, checkout);
+    await releaseOrder(tx, payment.providerPaymentReference, fate !== "Unknown");
+    if (isBooked && found) await enqueueCheck(tx, component, "Staff", `checkout:${checkout.id.replaceAll("-", "")}`, now);
+    await closeCases(tx, now, staff, checkout, component.id, note);
+  });
+  return null;
+}
+
 /** Closes what the decision has answered. A payment that nobody knows about stays with staff. */
 async function closeCases(tx: BookingServices["db"], now: Date, staff: string, checkout: Checkout, componentId: string, note: string): Promise<void> {
   const doubts = checkout.recoveryCases.filter((item) => item.reason === unknownPayment || (item.componentBookingId === componentId && item.reason !== "refund_required"));
   const isPaymentKnown = lastPayment(checkout)?.status !== "OutcomeUnknown";
-  const found = await tx.query<{ id: string }>("select id from booking.operational_cases where component_booking_id = $1 and category = $2 and resolved_at is null", [componentId, foundCategory]);
-  const answered = [...doubts.filter((item) => item.reason !== unknownPayment || isPaymentKnown), ...found];
+  const checked = await tx.query<{ id: string }>(
+    "select id from booking.operational_cases where component_booking_id = $1 and category in ($2, $3) order by created_at, id", [componentId, foundCategory, gaveUpCategory]);
+  const answered = [...doubts.filter((item) => item.reason !== unknownPayment || isPaymentKnown), ...checked];
   let isNoted = false;
   for (const { id } of answered) if (await changeCase(tx, now, id, staff, { action: "resolve", note })) isNoted = true;
-  const last = doubts.at(-1);
+  const last = [...doubts, ...checked].at(-1);
   if (!isNoted && last) await changeCase(tx, now, last.id, staff, { action: "comment", note });
 }
