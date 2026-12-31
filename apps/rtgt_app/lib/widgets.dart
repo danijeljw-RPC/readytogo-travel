@@ -56,6 +56,8 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'coupon_not_for_this_booking' => texts.errorCouponBooking,
       'coupon_exceeds_price' => texts.errorCouponPrice,
       'coupon_change_not_allowed' => texts.errorCouponChange,
+      'rewards_off' => texts.errorPointsOff,
+      'rewards_not_running' => texts.errorPointsNotRunning,
       'flight_search_already_used' => texts.errorSearchAgain,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
@@ -477,11 +479,11 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   String? validEmail(String value) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(value.trim()) ? null : context.texts.errorEmail;
 }
 
-Future<bool> confirm(BuildContext context, {required String title, String? detail, required String action, String? keep}) async =>
+Future<bool> confirm(BuildContext context, {required String title, String? detail, Widget? content, required String action, String? keep}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title), content: detail == null ? null : Text(detail),
+        title: Text(title), content: content ?? (detail == null ? null : Text(detail)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
           OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
@@ -562,6 +564,13 @@ String moneyText(BuildContext context, Money money, {bool isShort = false}) {
   final locale = Localizations.localeOf(context).toLanguageTag();
   final digits = isShort && money.amount == money.amount.roundToDouble() ? 0 : NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
   return '${money.currency} ${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: digits).format(money.amount)}';
+}
+
+/// "1,234 points", with a sign below zero. [isChange] puts one before what was added, too.
+String pointsText(BuildContext context, int points, {bool isChange = false}) {
+  final digits = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(points.abs());
+  final sign = points < 0 ? '−' : isChange && points > 0 ? '+' : '';
+  return context.texts.pointsCount(points.abs(), sign.isEmpty ? digits : asWritten(context, '$sign$digits'));
 }
 
 /// "12.5%", as the customer's language writes it.

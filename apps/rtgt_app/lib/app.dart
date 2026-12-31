@@ -11,6 +11,7 @@ import 'screens/checkout.dart';
 import 'screens/help.dart';
 import 'screens/register.dart';
 import 'screens/reset_password.dart';
+import 'screens/rewards.dart';
 import 'screens/hotel.dart';
 import 'screens/search.dart';
 import 'screens/sign_in.dart';
@@ -118,6 +119,11 @@ GoRouter _createRouter(Session session, String? initialLocation) {
           for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage()),
               ('/help', const HelpPage())])
             GoRoute(path: path, pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
+          GoRoute(
+            path: '/rewards',
+            // While the programme is off this is an address like any that does not exist.
+            redirect: (_, _) => session.rewardsEnabled ? null : throw GoException('points are off'),
+            pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const PageBody(RewardsPage()))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), TripPage(id: state.pathParameters['id']!)))),
           for (final (path, isFlight) in [('stays', false), ('flights', true)])
@@ -190,7 +196,8 @@ class AppFrame extends StatelessWidget {
       ('/trips', texts.trips, Icons.luggage_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
       ('/help', texts.help, Icons.help_outline), ('/account', texts.account, Icons.person_outline),
     ];
-    final selected = path.startsWith('/bookings') ? 0 : places.indexWhere((place) => path.startsWith(place.$1));
+    final place = path.startsWith('/bookings') ? '/trips' : path.startsWith('/rewards') ? '/account' : path;
+    final selected = places.indexWhere((shown) => place.startsWith(shown.$1));
     return Scaffold(
       body: Column(children: [
         Container(

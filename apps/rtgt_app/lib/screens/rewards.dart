@@ -1,0 +1,250 @@
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show Bidi;
+import 'package:material_ui/material_ui.dart';
+
+import '../api.dart';
+import '../rewards.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'bookings.dart';
+import 'trips.dart';
+
+class RewardsPage extends StatelessWidget {
+  const RewardsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      BackLink(texts.account, () => context.go('/account')), const SizedBox(height: 12),
+      PageTitle(texts.points),
+      Loaded(load: () => context.session.api.rewards(), builder: (_, rewards, _) => _Programme(rewards)),
+    ]);
+  }
+}
+
+class _Programme extends StatefulWidget {
+  const _Programme(this.rewards);
+
+  /// As it was when the page opened.
+  final Rewards rewards;
+
+  @override
+  State<_Programme> createState() => _ProgrammeState();
+}
+
+class _ProgrammeState extends State<_Programme> with Sending {
+  late Rewards _rewards = widget.rewards;
+  bool _isAccepted = false;
+  bool _isChanged = false;
+
+  /// The API said that nobody can join now.
+  bool _isClosed = false;
+
+  Future<void> _join() => send(() async {
+        final api = context.session.api;
+        _isChanged = false;
+        try {
+          final joined = await api.joinRewards(_rewards.terms!.version);
+          if (mounted) setState(() { _rewards = joined; _isAccepted = false; });
+        } on ApiFailure catch (failure) {
+          if (!mounted) return;
+          if (failure.code == 'rewards_not_running') _isClosed = true;
+          if (failure.code != 'rewards_terms_changed') rethrow;
+          setState(() => _isAccepted = false);
+          final latest = await api.rewards();
+          // Nothing ticked while the old terms were still on screen counts for the new ones.
+          if (mounted) setState(() { _rewards = latest; _isAccepted = false; _isChanged = !latest.isMember; });
+        }
+      });
+
+  /// Asking is part of what is sent once, so a second tap does not ask again.
+  Future<void> _leave() => send(() async {
+        final texts = context.texts;
+        final api = context.session.api;
+        final isSure = await confirm(
+          context, title: texts.leavePointsQuestion, action: texts.leavePoints,
+          content: PageScroll(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+              Text(texts.pointsKept), _Points(_rewards),
+            ]),
+          ),
+        );
+        if (!isSure) return;
+        await api.leaveRewards();
+        if (mounted) setState(() => _rewards = Rewards.left(_rewards));
+      });
+
+  @override
+  Widget build(BuildContext context) => ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Heading(context.texts.pointsProgramme, style: context.type.headlineSmall), const SizedBox(height: 16),
+          if (_rewards.showsBalance) ...[_Balance(_rewards), const SizedBox(height: 28)],
+          if (_rewards.isMember) ..._membership(context) else _joining(context),
+        ]),
+      );
+
+  List<Widget> _membership(BuildContext context) => [
+        Heading(context.texts.pointsActivity, style: context.type.titleLarge), const SizedBox(height: 12),
+        Loaded(load: () => context.session.api.pointsActivity(), builder: (_, page, _) => _Activity(page)),
+        if (_rewards.terms case final terms?) ...[const SizedBox(height: 28), _Terms(terms.body)],
+        const SizedBox(height: 28), ErrorNote(error),
+        OutlinedButton(onPressed: isBusy ? null : _leave, child: Text(context.texts.leavePoints)),
+      ];
+
+  Widget _joining(BuildContext context) {
+    final texts = context.texts;
+    final terms = _rewards.terms;
+    if (terms == null || _isClosed) return ErrorNote(texts.errorPointsNotRunning);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _Terms(terms.body), const SizedBox(height: 12),
+      if (_isChanged) ...[const SizedBox(height: 8), ErrorNote(texts.termsChanged)],
+      TickRow(label: texts.acceptTerms, value: _isAccepted, onChanged: (value) => setState(() => _isAccepted = value)), const SizedBox(height: 16),
+      ErrorNote(error),
+      SunButton(label: texts.joinPoints, onPressed: _isAccepted ? _join : null, isBusy: isBusy),
+    ]);
+  }
+}
+
+class _Balance extends StatelessWidget {
+  const _Balance(this.rewards);
+
+  final Rewards rewards;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final Rewards(:joinedAt) = rewards;
+    return Panel(
+      color: Brand.skyPale,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+        _Points(rewards, isMain: true),
+        if (joinedAt != null) Text(texts.memberSince(dateText(context, joinedAt.toLocal())), style: context.font(16, color: Brand.muted)),
+      ]),
+    );
+  }
+}
+
+class _Points extends StatelessWidget {
+  const _Points(this.rewards, {this.isMain = false});
+
+  final Rewards rewards;
+
+  /// On the page itself: with what they are worth, and read out when they change.
+  final bool isMain;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final Rewards(:available, :pending, :reserved, :worth) = rewards;
+    return Column(spacing: 8, children: [
+      AmountRow(texts.pointsAvailable, pointsText(context, available), isMain: isMain, isLive: isMain),
+      if (isMain && worth != null) AmountRow(texts.pointsValue, moneyText(context, worth)),
+      AmountRow(texts.pointsPending, pointsText(context, pending)),
+      if (reserved != 0) AmountRow(texts.pointsReserved, pointsText(context, reserved)),
+    ]);
+  }
+}
+
+class _Terms extends StatelessWidget {
+  const _Terms(this.body);
+
+  final String body;
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        child: SizedBox(
+          width: double.infinity,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
+            Heading(context.texts.pointsTerms, style: context.type.titleLarge),
+            // Staff write these in one language, whichever one the page is in.
+            Text(body, textDirection: Bidi.detectRtlDirectionality(body) ? TextDirection.rtl : TextDirection.ltr),
+          ]),
+        ),
+      );
+}
+
+class _Activity extends StatefulWidget {
+  const _Activity(this.first);
+
+  final PointsPage first;
+
+  @override
+  State<_Activity> createState() => _ActivityState();
+}
+
+class _ActivityState extends State<_Activity> with Sending {
+  late final _entries = [...widget.first.entries];
+  late int? _next = widget.first.next;
+  final _more = FocusNode();
+
+  @override
+  void dispose() {
+    _more.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMore() async {
+    await send(() async {
+      final page = await context.session.api.pointsActivity(_next);
+      if (!mounted) return;
+      final shown = {for (final entry in _entries) entry.id};
+      setState(() {
+        _entries.addAll(page.entries.where((entry) => shown.add(entry.id)));
+        _next = page.next;
+      });
+    });
+    // The button can take the focus back once it is enabled again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _next != null) _more.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_entries.isEmpty) return Text(context.texts.noActivity, style: context.font(17, color: Brand.muted));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Panel(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final (index, entry) in _entries.indexed) ...[
+            if (index > 0) const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
+            _EntryView(entry),
+          ],
+        ]),
+      ),
+      if (_next != null) ...[
+        const SizedBox(height: 16), ErrorNote(error),
+        OutlinedButton(focusNode: _more, onPressed: isBusy ? null : _loadMore, child: Text(context.texts.loadMore)),
+      ],
+    ]);
+  }
+}
+
+class _EntryView extends StatelessWidget {
+  const _EntryView(this.entry);
+
+  final PointsEntry entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final PointsEntry(:kind, :points, :at, :booking) = entry;
+    final (label, isChange) = switch (kind) {
+      'Pending' => (texts.pointsPending, true),
+      // These were pending before, so a plus sign would count them twice.
+      'Available' => (texts.activityAvailable, false),
+      'Reversed' => (texts.activityReversed, true),
+      'Adjusted' => (texts.activityAdjusted, true),
+      _ => (texts.activityOther, true),
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      AmountRow(label, pointsText(context, points, isChange: isChange)),
+      Text(dateText(context, at.toLocal()), style: context.font(16, color: Brand.muted)),
+      if (booking != null)
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: AlignmentDirectional.centerStart),
+          onPressed: () => context.go('/bookings/${booking.id}'), child: Text(ownDirection(context, booking.title))),
+    ]);
+  }
+}

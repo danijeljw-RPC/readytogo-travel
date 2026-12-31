@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
+import '../rewards.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -44,7 +46,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
           ]),
         ),
       ),
-      const SizedBox(height: 16), const _ContactPanel(), const _CouponsPanel(), const SizedBox(height: 16),
+      const SizedBox(height: 16), const _ContactPanel(), if (session.rewardsEnabled) const _PointsPanel(), const _CouponsPanel(), const SizedBox(height: 16),
       Panel(
         color: session.hasTwoStep ? Brand.white : Brand.skyPale,
         child: SizedBox(
@@ -152,6 +154,61 @@ class _ContactPanelState extends State<_ContactPanel> with Sending {
         ]),
       ]),
     );
+  }
+}
+
+/// The points of a member, or a way to join.
+class _PointsPanel extends StatefulWidget {
+  const _PointsPanel();
+
+  @override
+  State<_PointsPanel> createState() => _PointsPanelState();
+}
+
+class _PointsPanelState extends State<_PointsPanel> {
+  bool _isAsked = false;
+  Rewards? _rewards;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_isAsked) unawaited(_find());
+    _isAsked = true;
+  }
+
+  /// The way to the points stays when this fails, and their own page says what went wrong.
+  Future<void> _find() async {
+    try {
+      final found = await context.session.api.rewards();
+      if (mounted) setState(() => _rewards = found);
+    } on ApiFailure {
+      return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final rewards = _rewards;
+    final canJoin = rewards != null && !rewards.isMember;
+    void open() => context.go('/rewards');
+    final panel = Panel(
+      onTap: canJoin ? null : open,
+      child: SizedBox(
+        width: double.infinity,
+        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Heading(texts.points, style: context.type.titleLarge),
+            if (rewards != null && rewards.showsBalance) ...[
+              const SizedBox(height: 4), Text(pointsText(context, rewards.available), style: context.type.titleMedium),
+              if (rewards.worth case final worth?) Text(moneyText(context, worth)),
+            ],
+          ]),
+          if (canJoin) SunButton(label: texts.joinPoints, onPressed: open),
+        ]),
+      ),
+    );
+    return Padding(padding: const EdgeInsets.only(top: 16), child: canJoin ? panel : MergeSemantics(child: Semantics(button: true, child: panel)));
   }
 }
 

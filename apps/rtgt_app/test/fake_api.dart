@@ -18,6 +18,7 @@ class FakeApi {
   bool hasProfile;
   bool registrationOpen;
   bool couponsEnabled = false;
+  bool rewardsEnabled = false;
   bool isOffline = false;
   bool isClosed = false;
   bool isVerified = true;
@@ -37,6 +38,22 @@ class FakeApi {
   final coupons = <Map<String, Object?>>[];
   static Map<String, Object?> coupon({String code = couponCode, String kind = 'fixed_amount', num value = 20, num? maximum, num minimum = 0, String terms = 'One stay booked with us.'}) => {
         'code': code, 'kind': kind, 'value': value, 'maximumDiscount': maximum, 'currency': 'AUD', 'minimumSpend': minimum, 'endsOn': '2027-06-30', 'terms': terms,
+      };
+
+  /// Whether customers can join the points programme now.
+  bool isRunning = true;
+  Map<String, Object?> rewards = points();
+  static Map<String, Object?> points({
+    bool isMember = false, int available = 0, int pending = 0, int reserved = 0, num? value = 0, String? terms = 'Points are yours.\n\nThey have no cash value.', int version = 1,
+  }) => {
+        'isMember': isMember, 'joinedAt': isMember ? '2027-01-02T03:04:00Z' : null, 'terms': terms == null ? null : {'version': version, 'body': terms},
+        'balance': {'available': available, 'pending': pending, 'reserved': reserved}, 'pointsPerAud': value == null ? null : 100, 'value': value,
+      };
+
+  /// Newest first. The API gives 20 at a time.
+  final activity = <Map<String, Object?>>[];
+  static Map<String, Object?> entry(int id, {String kind = 'Pending', int points = 500, String? title}) => {
+        'id': id, 'kind': kind, 'points': points, 'createdAt': '2027-01-02T03:04:00Z', 'booking': title == null ? null : {'checkoutId': 'b1', 'title': title},
       };
 
   /// The idempotency keys of the calls that had one.
@@ -190,7 +207,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -231,6 +248,23 @@ class FakeApi {
         return (200, contact);
       case 'GET v1/me/coupons':
         return (200, coupons);
+      case _ when call.contains(' v1/me/rewards') && !rewardsEnabled:
+        return refused(404, 'rewards_off');
+      case 'GET v1/me/rewards':
+        return (200, rewards);
+      case 'POST v1/me/rewards/membership':
+        if (rewards['isMember'] == true) return (200, rewards);
+        if (!isRunning) return refused(409, 'rewards_not_running');
+        if ((rewards['terms'] as Map?)?['version'] != body['termsVersion']) return refused(409, 'rewards_terms_changed');
+        rewards = {...rewards, 'isMember': true, 'joinedAt': '2027-01-02T03:04:00Z'};
+        return (200, rewards);
+      case 'DELETE v1/me/rewards/membership':
+        rewards = {...rewards, 'isMember': false, 'joinedAt': null};
+        return (204, null);
+      case 'GET v1/me/rewards/activity':
+        final before = int.tryParse(asked.last.queryParameters['before'] ?? '');
+        final rest = [for (final entry in activity) if (before == null || (entry['id']! as int) < before) entry];
+        return (200, {'items': rest.take(20).toList(), 'next': rest.length > 20 ? rest[19]['id'] : null});
       case 'GET v1/trips':
         return (200, trips);
       case 'POST v1/trips':

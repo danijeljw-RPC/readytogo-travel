@@ -620,5 +620,46 @@
   "errorCouponMinimum": "The price is below this coupon's minimum spend.",
   "errorCouponBooking": "This coupon can't be used for this booking.",
   "errorCouponPrice": "The price is too low for this coupon.",
-  "errorCouponChange": "The coupon can no longer be changed."
+  "errorCouponChange": "The coupon can no longer be changed.",
+  "points": "Points",
+  "pointsProgramme": "RTGT travel points",
+  "pointsCount": "{count, plural, one{{shown} point} other{{shown} points}}",
+  "@pointsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "shown": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsAvailable": "Available",
+  "pointsValue": "Value",
+  "pointsPending": "Pending",
+  "pointsReserved": "Reserved",
+  "memberSince": "Member since {date}",
+  "@memberSince": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsTerms": "Terms",
+  "acceptTerms": "I accept these terms",
+  "termsChanged": "The terms have changed",
+  "joinPoints": "Join",
+  "leavePoints": "Leave",
+  "leavePointsQuestion": "Leave RTGT travel points?",
+  "pointsKept": "You keep",
+  "pointsActivity": "Activity",
+  "noActivity": "No activity yet",
+  "loadMore": "Load more",
+  "activityAvailable": "Became available",
+  "activityReversed": "Reversed",
+  "activityAdjusted": "Adjusted",
+  "activityOther": "Updated",
+  "errorPointsOff": "Points are not available.",
+  "errorPointsNotRunning": "Points are not open to new members."
 }
