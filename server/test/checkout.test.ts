@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   acceptRevision, applyRetrievedStatus, beginBooking, beginPayment, type Checkout, type CheckoutOffer, createCheckout, currentRevision,
-  openRecoveryCase, recordBooking, recordPaymentFate, recordPayment, repriceCheckout,
+  openRecoveryCase, oweRefund, recordBooking, recordPaymentFate, recordRefundPaid, recordPayment, repriceCheckout,
 } from "../src/booking/checkout.ts";
 import { StaleCheckout } from "../src/booking/stale.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
@@ -124,6 +124,16 @@ describe("checkout rules", () => {
     const checkout = booking(hotel);
     recordBooking(checkout, checkout.components[0]!.id, { status: "Failed", reference: null, errorCode: "sold_out" }, now, fate);
     expect([checkout.status, checkout.payments[0]!.status, checkout.components[0]!.status, checkout.recoveryCases.map(({ reason }) => reason)]).toEqual([status, payment, component, reasons]);
+  });
+
+  it("does not touch a refund that staff have recorded when the payment is known at last", () => {
+    const checkout = booking(hotel);
+    const { id } = checkout.components[0]!;
+    recordBooking(checkout, id, { status: "Failed", reference: null, errorCode: "sold_out" }, now, "Unknown");
+    oweRefund(checkout, id, { amount: null, fee: null, currency: "AUD", isEstimate: false }, now);
+    expect(recordRefundPaid(checkout, id, 0, "staff-1", now)).toBeNull();
+    expect(recordPaymentFate(checkout, "Taken", now)).toBe(false);
+    expect(checkout.payments[0]!.status).toBe("OutcomeUnknown");
   });
 
   it("never calls a payment for two bookings refused while one of them stands", () => {

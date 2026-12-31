@@ -57,6 +57,27 @@ describe("bookings that were not made", () => {
       expect(await casesOf(checkout)).toEqual([{ reason: "refund_required", open: true }]);
     });
 
+    it("is owed when it was seen to be taken before, and cannot be asked now", async () => {
+      const { app, checkout, page } = await opened();
+      app.supplier.paymentStatus = "succeeded";
+      app.supplier.answer(bookHotel, async () => {
+        app.supplier.fail(config);
+        return Response.json({ error: { code: 2001, description: "sold out" } }, { status: 400 });
+      });
+      await app.ok("POST", `${page}/complete`);
+      expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "RefundRequired" }], components: [{ refund: { amount: 734.81 } }] });
+    });
+
+    it.each([[40033, "Failed"], [40036, "Failed"], [2001, "RequiresSupport"]])("is known to be cancelled from refusal %s alone: %s", async (code, status) => {
+      const { app, checkout, page } = await opened();
+      app.supplier.answer(bookHotel, async () => {
+        app.supplier.fail(config);
+        return Response.json({ error: { code, description: "no" } }, { status: 400 });
+      });
+      await app.ok("POST", `${page}/complete`);
+      expect((await app.get(checkout)).status).toBe(status);
+    });
+
     it.each(["requires_capture", "processing", "down"])("is not known while it is %s, and never shown as an amount", async (after) => {
       const { app, checkout, outcome } = await refused(after);
       expect(outcome).toBe("support");
@@ -75,6 +96,10 @@ describe("bookings that were not made", () => {
       app.advance(16);
       await sweepCheckouts(app.services);
       expect(await app.get(checkout)).toMatchObject({ payments: [{ status: "OutcomeUnknown" }] });
+      const asked = app.supplier.count(config);
+      app.advance(14);
+      await sweepCheckouts(app.services);
+      expect(app.supplier.count(config)).toBe(asked);
       app.supplier.paymentStatus = later;
       app.advance(16);
       await Promise.all([1, 2, 3].map(() => sweepCheckouts(app.services)));
