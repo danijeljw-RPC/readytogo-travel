@@ -33,6 +33,8 @@ Never write personal details in the reason: it is kept with the coupon and its h
 
 A customer gets back at most what they paid. Nuitee reports refunds before the discount, so the discount is taken off. A coupon's use is given back when the payment is abandoned or the booking fails, but not when a booking is cancelled later.
 
+Record every refund on the booking's staff page. A refund made only in a payment dashboard is not seen here, and a paid booking that is still unfinished can then be made for up to 24 hours after its hold expires. Before paying a refund for a booking that was never made, check that the money was taken.
+
 ## Switch Off
 
 Set `COUPONS_ENABLED` to `false` and deploy. No coupon can then be issued or used. Bookings that already used one can still be opened, cancelled and refunded, and staff can still deactivate coupons.
