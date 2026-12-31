@@ -38,7 +38,9 @@ export interface Activity {
   /** The entry's number among the customer's own, not its ID. */
   id: number;
   kind: EntryKind;
+  /** The whole ones, toward zero. Older apps cannot read a fraction. */
   points: number;
+  exactPoints: number;
   createdAt: Date;
   booking: { checkoutId: string; title: string } | null;
 }
@@ -112,9 +114,10 @@ export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: n
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
 export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
-    `select e.number as id, e.kind, case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as points,
+    `select e.number as id, e.kind, trunc(change) as points, change as "exactPoints",
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
        from rewards.entries e
+       cross join lateral (select case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as change) changed
        left join booking.component_bookings c on c.id = e.component_booking_id
        left join booking.checkout_sessions s on s.id = c.checkout_session_id and s.customer_id = e.customer_id
       where e.customer_id = $1 and ($2::bigint is null or e.number < $2) order by e.number desc limit $3`, [customerId, before, limit + 1]);

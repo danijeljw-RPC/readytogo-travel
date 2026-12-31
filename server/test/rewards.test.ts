@@ -935,7 +935,7 @@ describe("points programme members", () => {
       await add(customer, { kind: "Adjusted", pending: -30, available: -20, reason: "Secret", actorSubject: "staff-1" });
       const first = await activityOf(database.db, customer, null, 3);
       expect(first.items).toEqual([["Adjusted", -50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points], index) =>
-        ({ id: 5 - index, kind, points, createdAt: start, booking: null })));
+        ({ id: 5 - index, kind, points, exactPoints: points, createdAt: start, booking: null })));
       expect(first.next).toBe(first.items[2]!.id);
       const second = await activityOf(database.db, customer, first.next, 2);
       expect(second.items.map(({ kind, points }) => [kind, points])).toEqual([["Available", 200], ["Pending", 200]]);
@@ -1067,10 +1067,16 @@ describe("points programme members", () => {
       expect(await shown()).toEqual([25, 4, 0.25]);
       await add(id, { kind: "Available", pending: -4.524, available: 4.524 });
       expect(await shown()).toEqual([30, 0, 0.3]);
-      expect((await api.send("GET", "/me/rewards/activity")).body.items.map((item: { points: number }) => item.points)).toEqual([4.524, 4.524, 25.476]);
       await add(id, { kind: "Reversed", available: -30.5 });
       expect(await balance(id)).toEqual({ ...none, available: -0.5 });
       expect(await shown()).toEqual([-1, 0, 0]);
+    });
+
+    it("lists whole points, toward zero, beside the exact ones", async () => {
+      const { id, api } = await joined();
+      for (const available of [25.476, -0.5, -30.5, 7]) await add(id, { kind: "Adjusted", available, reason: "Test", actorSubject: "staff-1" });
+      expect((await api.send("GET", "/me/rewards/activity")).body.items.map((item: { points: number; exactPoints: number }) => [item.points, item.exactPoints]))
+        .toEqual([[7, 7], [-30, -30.5], [0, -0.5], [25, 25.476]]);
     });
 
     it("never shows one customer's points to another", async () => {
@@ -1088,7 +1094,7 @@ describe("points programme members", () => {
       for (let index = 1; index <= 21; index++) await adjust(services(), "staff-name", { customerId: id, points: index, reason: "Private", componentBookingId: null }, randomUUID());
       const first = await api.send("GET", "/me/rewards/activity");
       expect(first.body.items.map((item: { points: number }) => item.points)).toEqual(Array.from({ length: 20 }, (_, index) => 21 - index));
-      expect(first.body.items[0]).toEqual({ id: 21, kind: "Adjusted", points: 21, createdAt: start.toISOString(), booking: null });
+      expect(first.body.items[0]).toEqual({ id: 21, kind: "Adjusted", points: 21, exactPoints: 21, createdAt: start.toISOString(), booking: null });
       expect((await api.send("GET", `/me/rewards/activity?before=${first.body.next}`)).body).toMatchObject({ items: [{ points: 1 }], next: null });
       for (const before of ["", "x", "-1", "0", "1.5", "1e3", "99999999999999999999"]) expect((await api.send("GET", `/me/rewards/activity?before=${before}`)).status, before).toBe(400);
     });

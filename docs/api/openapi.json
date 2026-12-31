@@ -9482,6 +9482,7 @@
           "id",
           "kind",
           "points",
+          "exactPoints",
           "createdAt",
           "booking"
         ],
@@ -9506,6 +9507,11 @@
             "description": "`Reserved`: held for a payout. `Released`: given back because the payout was not paid. `Redeemed`: paid out."
           },
           "points": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The whole points of `exactPoints`, rounded toward zero."
+          },
+          "exactPoints": {
             "type": "number",
             "format": "double",
             "description": "What the entry added, or took away when below 0, to three decimals. For the points of a payout, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."

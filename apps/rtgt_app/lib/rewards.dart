@@ -52,7 +52,7 @@ LostPoints lostPoints(Json json) => (points: json['points'] as int, value: json[
 /// Something that changed the points.
 class PointsEntry {
   PointsEntry.fromJson(Json json)
-      : id = json['id'] as int, kind = json['kind'] as String, points = json['points'] as num, at = DateTime.parse(json['createdAt'] as String),
+      : id = json['id'] as int, kind = json['kind'] as String, points = (json['exactPoints'] ?? json['points']) as num, at = DateTime.parse(json['createdAt'] as String),
         booking = switch (json['booking']) {
           {'checkoutId': final String id, 'title': final String title} => (id: id, title: title),
           _ => null,
@@ -63,7 +63,7 @@ class PointsEntry {
   /// Later versions of the API may send kinds that this app does not know.
   final String kind;
 
-  /// To three decimals. The balance has only whole ones.
+  /// To three decimals, or whole from an older server. The balance has only whole ones.
   final num points;
   final DateTime at;
   final ({String id, String title})? booking;

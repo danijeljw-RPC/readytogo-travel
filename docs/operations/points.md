@@ -15,7 +15,7 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
   - 0032 rewrites the ledger and the judged bookings. Everything that reads or changes points waits for it, also the staff pages and closing an account: about 12 seconds.
   - 0033 locks the booked prices. Checkouts and booking pages wait for about 0.2 seconds.
   - 0034 locks the judged bookings for about 0.5 seconds.
-- Release the app that shows fractions before the first booking earns one. An older app cannot open its points page once an entry has a fraction.
+- The app can be released before or after. Older apps go on working, and show whole points in the activity, rounded toward zero: an entry of 0.4 points shows as 0.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
 
 Do not go back to code from before migrations 0032 to 0034 once an entry has a fraction: it stops with an error for that customer, also when they close the account, and for all totals. Fix the new code instead. To keep that way back open at first, publish earning settings with **To the nearest whole point** before the first booking earns. The migrations stay in any case.

@@ -2255,6 +2255,12 @@ void main() {
       }
     });
 
+    testWidgets('are whole in the activity of a server that sends no exact ones', (tester) async {
+      final api = withPoints(member)..activity.add(FakeApi.entry(1, points: 1025.476)..remove('exactPoints'));
+      await open(tester, api, at: '/rewards');
+      expect(find.text('+1,025 points'), findsOneWidget);
+    });
+
     testWidgets('go to nobody else when another account signs in from a second tab', (tester) async {
       Future<FakeApi> show([Map<String, Object?>? rewards]) async {
         await tester.pumpWidget(const SizedBox());
