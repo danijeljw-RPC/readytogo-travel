@@ -15,7 +15,7 @@ type CouponServices = Pick<Services, "db" | "now" | "couponsEnabled">;
 export type CouponCheck = { ok: true; discount: Discount } | { ok: false; code: string };
 const refused = (code: string) => ({ ok: false, code }) as const;
 
-/** Card payments below this are not worth taking. */
+/** The least a customer may be left to pay: AUD 1.00. */
 const smallestPaymentCents = 100;
 
 /** Finds a coupon as people type it. Anything that cannot be a code is simply not there. */

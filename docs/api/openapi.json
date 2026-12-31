@@ -486,6 +486,76 @@
         ]
       }
     },
+    "/api/v1/me/coupons": {
+      "get": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "summary": "Lists the customer's own coupons that can be used today.",
+        "description": "Empty while coupons are switched off. Coupons that anyone may use are not listed.",
+        "operationId": "ListCoupons",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CouponResponse"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/close": {
       "post": {
         "tags": [
@@ -6209,6 +6279,60 @@
               "integer"
             ],
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CouponResponse": {
+        "required": [
+          "code",
+          "kind",
+          "value",
+          "maximumDiscount",
+          "currency",
+          "minimumSpend",
+          "endsOn",
+          "terms"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "fixed_amount",
+              "percentage"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "type": "number",
+            "format": "double",
+            "description": "An amount of money, or a percentage of the price."
+          },
+          "maximumDiscount": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "The most a percentage takes off. Null for a fixed amount."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "minimumSpend": {
+            "type": "number",
+            "format": "double"
+          },
+          "endsOn": {
+            "type": "string",
+            "format": "date",
+            "description": "The last day it can be used, in Sydney."
+          },
+          "terms": {
+            "type": "string"
           }
         },
         "additionalProperties": false

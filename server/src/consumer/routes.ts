@@ -1,6 +1,7 @@
 import { enqueueAccountClosed } from "../booking/customer-messages.ts";
 import { Hono } from "hono";
 import { z } from "zod";
+import { type Coupon, couponsFor } from "../coupons/coupons.ts";
 import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
@@ -45,6 +46,12 @@ const activeCustomer = async (c: Ctx): Promise<ActiveCustomer> => {
   if (!customer) throw new Problem(409, "profile_required", "An active customer profile is required");
   return customer;
 };
+
+/** A coupon as its customer sees it. Why it was given, and by whom, is left out. */
+const couponResponse = ({ code, benefit, currency, minimumSpend, endsOn, terms }: Coupon) => ({
+  code, kind: benefit.kind, value: benefit.value, maximumDiscount: benefit.kind === "percentage" ? benefit.maximum : null,
+  currency, minimumSpend, endsOn, terms,
+});
 
 const profileNotFound = () => new Problem(404, "profile_not_found", "Profile not found");
 const tripNotFound = () => new Problem(404, "trip_not_found", "Trip not found");
@@ -98,6 +105,11 @@ export const consumerRoutes = new Hono<AppEnv>()
         where id = $1 and status = 'Active'`,
       [customer.id, contact.givenName, contact.familyName, contact.phoneCountryCode, contact.phoneNumber, now()]);
     return c.json(contact);
+  })
+  .get("/me/coupons", async (c) => {
+    const customer = await activeCustomer(c);
+    const { db, now, couponsEnabled } = c.get("services");
+    return c.json(couponsEnabled ? (await couponsFor(db, customer.id, now())).map(couponResponse) : []);
   })
   .post("/me/close", async (c) => {
     const { db, now } = c.get("services");

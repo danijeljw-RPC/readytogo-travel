@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { payRefund } from "../src/booking/refunds.ts";
+import { loadCheckout, StaleCheckout } from "../src/booking/store.ts";
+import { sweepCheckouts } from "../src/booking/sweep.ts";
+import { releaseUse, reserveUse } from "../src/coupons/apply.ts";
 import { type CouponInput, issueCoupon } from "../src/coupons/coupons.ts";
 import type { Benefit } from "../src/coupons/discount.ts";
-import { sweepCheckouts } from "../src/booking/sweep.ts";
-import type { Db } from "../src/lib/db.ts";
-import { payRefund } from "../src/booking/refunds.ts";
-import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { renderText } from "../src/email/layout.ts";
+import type { Db } from "../src/lib/db.ts";
 import { createAccount, mailbox } from "./accounts.ts";
 import { useDatabase } from "./harness.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
@@ -335,6 +337,7 @@ describe("a coupon at checkout", () => {
       expect(replies.map(({ status }) => status).sort()).toEqual([200, 409]);
       const lost = replies.findIndex(({ status }) => status === 409);
       await expectFullPrice(apps[lost]!, checkouts[lost]!, replies[lost]!);
+      expect(apps[lost]!.supplier.count(prebook)).toBe(0);
       expect(codeOf(await put(apps[lost]!, checkouts[lost]!, code))).toEqual([409, "coupon_used_up"]);
     });
 
@@ -391,6 +394,21 @@ describe("a coupon at checkout", () => {
       await sweepCheckouts(app.services);
       expect(await useOf(checkout)).toBe("Released");
       expect(await useOf(open)).toBe("Reserved");
+    });
+
+    it("lets a slow attempt neither take nor free the use of a newer one", async () => {
+      const app = start();
+      const checkout = await discounted(app, (await issue(app)).code);
+      const slow = (await loadCheckout(database.db, checkout.id))!;
+      const first = (await reserveUse(app.services, slow))!;
+      const second = (await reserveUse(app.services, slow))!;
+      await releaseUse(database.db, app.services.now(), checkout.id, first.at);
+      expect(await useOf(checkout)).toBe("Reserved");
+      await releaseUse(database.db, app.services.now(), checkout.id, second.at);
+      expect(await useOf(checkout)).toBe("Released");
+      await put(app, checkout, null);
+      await expect(reserveUse(app.services, slow)).rejects.toBeInstanceOf(StaleCheckout);
+      expect(await useOf(checkout)).toBe("Released");
     });
 
     it("frees a use left behind when the coupon is taken off", async () => {
@@ -455,8 +473,10 @@ describe("a coupon at checkout", () => {
     });
 
     it("stays used when the booking is cancelled", async () => {
-      const { app, checkout, page } = await opened();
+      const { app, code, checkout, page } = await opened();
       await app.ok("POST", `${page}/complete`);
+      const other = start();
+      expect(codeOf(await put(other, await other.acceptOffer(true), code))).toEqual([409, "coupon_used_up"]);
       app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", bookingWith({ status: "CANCELLED" }));
       expect((await app.ok("POST", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation`, { acceptedRefundAmount: 0 })).status).toBe("Cancelled");
       expect(await useOf(checkout)).toBe("Used");
@@ -535,6 +555,50 @@ describe("a coupon at checkout", () => {
       const text = mail.emails.map(renderText).join("\n");
       expect(text).toContain("AUD 714.81");
       expect(text).not.toContain("734.81");
+    });
+  });
+
+  describe("shown to the customer", () => {
+    it("lists their own coupons that work today, and nothing about why or by whom", async () => {
+      const [app, other] = [start(), start()];
+      expect(codeOf(await app.send("GET", "/me/coupons"))).toEqual([409, "profile_required"]);
+      expect((await app.everyone.send("GET", "/me/coupons")).status).toBe(401);
+      await app.prepare(true);
+      await other.prepare(true);
+      const customerId = await customerOf(app);
+      const fixed = await issue(app, { customerId, minimumSpend: 100 });
+      const percentage = await issue(app, { customerId, benefit: { kind: "percentage", value: 12.5, maximum: 50 }, endsOn: "2027-07-01" });
+      await issue(app);
+      await issue(app, { customerId: await customerOf(other) });
+      await alter((await issue(app, { customerId })).id, "status = 'Inactive'");
+      const common = { currency: "AUD", terms: "One per stay." };
+      expect(await app.ok("GET", "/me/coupons")).toEqual([
+        { ...common, code: fixed.code, kind: "fixed_amount", value: 20, maximumDiscount: null, minimumSpend: 100, endsOn: "2027-06-30" },
+        { ...common, code: percentage.code, kind: "percentage", value: 12.5, maximumDiscount: 50, minimumSpend: 0, endsOn: "2027-07-01" },
+      ]);
+      app.services.couponsEnabled = false;
+      expect(await app.ok("GET", "/me/coupons")).toEqual([]);
+    });
+
+    it.each([["en-AU", ["Price", "Discount", "Total to pay now"]], ["de", ["Preis", "Rabatt", "Jetzt zu zahlen"]]] as const)(
+      "adds up the price on the payment page, in %s", async (locale, labels) => {
+        const app = start();
+        const { code } = await issue(app);
+        const checkout = await discounted(app, code);
+        await database.db.run("update booking.checkout_sessions set customer_locale = $1", [locale]);
+        const { body } = await app.page(await app.openPayment(checkout));
+        const rows = [...body.matchAll(/<div class="(?:part|total)"><span>(.*?)<\/span><(?:bdi|strong)>(.*?)<\/(?:bdi|strong)><\/div>/g)].map(([, label, amount]) => [label, amount]);
+        const [price, discount, total] = locale === "de" ? ["734,81", "20,00", "714,81"] : ["734.81", "20.00", "714.81"];
+        expect(rows).toEqual([[labels[0], `AUD ${price}`], [labels[1], `−AUD ${discount}`], [labels[2], `AUD ${total}`]]);
+        expect(body).toContain('data-amount="714.81"');
+        expect(body).not.toContain(code);
+      });
+
+    it("shows the total alone without a coupon", async () => {
+      const app = start();
+      const { body } = await app.page(await app.openPayment(await app.acceptOffer(true)));
+      expect(body).not.toMatch(/class="part"|Discount/);
+      expect(body).toContain("AUD 734.81");
     });
   });
 });
