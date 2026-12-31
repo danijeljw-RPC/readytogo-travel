@@ -36,11 +36,11 @@ describe("redemptions in the database", () => {
     }[kind], ...change,
   });
   const set = (db: Db, id: string, change: string) => db.run(`update rewards.redemptions set ${change} where id = '${id}'`);
-  const held = async (change: object = {}) => {
+  const held = async (change: object = {}, moved: object = {}) => {
     const values = row(change);
     await database.db.transaction(async (tx) => {
       await insert(tx, values);
-      await entry(tx, values.id, "Reserved");
+      await entry(tx, values.id, "Reserved", moved);
     });
     return values.id;
   };
@@ -59,11 +59,15 @@ describe("redemptions in the database", () => {
     await set(database.db, id, "status = 'Returning', returning_at = now(), points_back = 500");
     return id;
   };
+  const asked = "voucher_asked_at = '2026-12-28T00:00:00Z'";
+  const back = "status = 'Returned', returned_at = now()";
+  const off = `${back}, voucher_off_at = now()`;
+  const close = () => database.db.run("update consumer.customers set status = 'Closed' where id = $1", [customerId]);
 
   it("lets points be held, taken and partly returned", async () => {
     const id = await returning();
     await database.db.transaction(async (tx) => {
-      await set(tx, id, "status = 'Returned', returned_at = now()");
+      await set(tx, id, off);
       await entry(tx, id, "Returned");
     });
     await expect(set(database.db, id, "tried_at = now()")).rejects.toThrow("does not change");
@@ -85,6 +89,7 @@ describe("redemptions in the database", () => {
   });
 
   it("refuses a redemption without its points, and points without their redemption", async () => {
+    await givePoints(database.db, customerId, 5000);
     await expect(insert(database.db, row())).rejects.toThrow("does not agree");
     const id = await held();
     await expect(entry(database.db, id, "Released")).rejects.toThrow("does not agree");
@@ -92,15 +97,15 @@ describe("redemptions in the database", () => {
     await expect(entry(database.db, id, "Reserved")).rejects.toMatchObject({ constraint: "entries_redemption_held_idx" });
     await expect(entry(database.db, id, "Returned", { available: 2000 })).rejects.toThrow("own customer or points");
     await expect(entry(database.db, id, "Released", { available: 1999, reserved: -1999 })).rejects.toThrow("own customer or points");
-    await set(database.db, id, "supplier_voucher_id = 1");
+    await set(database.db, id, `${asked}, supplier_voucher_id = 1`);
     await expect(set(database.db, id, "status = 'Taken', taken_at = now()")).rejects.toThrow("does not agree");
     await set(database.db, id, "status = 'Returning', returning_at = now(), points_back = 2000");
-    await expect(set(database.db, id, "status = 'Returned', returned_at = now()")).rejects.toThrow("does not agree");
+    await expect(set(database.db, id, off)).rejects.toThrow("does not agree");
     const isTaken = await taken();
     await expect(entry(database.db, isTaken, "Released")).rejects.toMatchObject({ constraint: "entries_redemption_settled_idx" });
-    const back = await returning();
-    await expect(set(database.db, back, "status = 'Returned', returned_at = now()")).rejects.toThrow("does not agree");
-    await expect(entry(database.db, back, "Returned")).rejects.toThrow("does not agree");
+    const other = await returning();
+    await expect(set(database.db, other, off)).rejects.toThrow("does not agree");
+    await expect(entry(database.db, other, "Returned")).rejects.toThrow("does not agree");
   });
 
   it("refuses points of a redemption for somebody else, or for a payout too", async () => {
@@ -143,13 +148,53 @@ describe("redemptions in the database", () => {
       ["status = 'Taken'", "does not go from Returning to Taken"], ["status = 'Held'", "does not go from Returning to Held"],
     ] as const) await expect(set(database.db, id, change), change).rejects.toThrow(problem);
     const never = await held();
-    await set(database.db, never, "supplier_voucher_id = 3");
+    await set(database.db, never, `${asked}, supplier_voucher_id = 3`);
     await set(database.db, never, "status = 'Returning', returning_at = now(), points_back = 2000");
     await expect(set(database.db, never, "taken_at = now()")).rejects.toThrow("are not taken");
     await expect(set(database.db, never, "points_back = 0")).rejects.toThrow("what goes back");
     await expect(database.db.run("delete from rewards.redemptions where id = $1", [never])).rejects.toMatchObject({ code: "P0001" });
     // Only a closed account gets nothing back after all.
-    await set(database.db, id, "status = 'Returned', returned_at = now(), points_back = 0");
+    await expect(set(database.db, id, `${off}, points_back = 0`)).rejects.toThrow("what goes back");
+    await close();
+    await set(database.db, id, `${off}, points_back = 0`);
+  });
+
+  it("refuses to give points back while their voucher may still work", async () => {
+    const id = await held();
+    await set(database.db, id, asked);
+    await set(database.db, id, "status = 'Returning', returning_at = now(), points_back = 2000");
+    await expect(set(database.db, id, back)).rejects.toMatchObject({ constraint: "redemptions_off_check" });
+    await expect(set(database.db, id, `${back}, voucher_asked_at = null`)).rejects.toThrow("may exist");
+    await database.db.transaction(async (tx) => {
+      await set(tx, id, off);
+      await entry(tx, id, "Released");
+    });
+    const never = await held();
+    await expect(set(database.db, never, "supplier_voucher_id = 4")).rejects.toMatchObject({ constraint: "redemptions_voucher_check" });
+    await expect(set(database.db, never, "voucher_off_at = now()")).rejects.toMatchObject({ constraint: "redemptions_voucher_check" });
+    await set(database.db, never, "status = 'Returning', returning_at = now(), points_back = 2000");
+    await database.db.transaction(async (tx) => {
+      await set(tx, never, back);
+      await entry(tx, never, "Released");
+    });
+  });
+
+  it("keeps a voucher off until it is asked for again, which only held points allow", async () => {
+    const id = await held();
+    await set(database.db, id, `${asked}, voucher_off_at = now()`);
+    for (const change of ["voucher_off_at = null", "voucher_off_at = voucher_off_at + interval '1 second'"]) {
+      await expect(set(database.db, id, change), change).rejects.toThrow("stays off");
+    }
+    await set(database.db, id, "voucher_off_at = null, voucher_asked_at = voucher_asked_at + interval '1 minute'");
+    await set(database.db, id, "voucher_off_at = now(), status = 'Returning', returning_at = now(), points_back = 2000");
+    await expect(set(database.db, id, "voucher_off_at = null, voucher_asked_at = voucher_asked_at + interval '1 minute'")).rejects.toThrow("stays off");
+  });
+
+  it("refuses to owe no points, and to hold more than there are", async () => {
+    const id = await taken();
+    await expect(set(database.db, id, "status = 'Returning', returning_at = now(), points_back = 0")).rejects.toThrow("when there are some");
+    await expect(held({ points: 3001, amount: 30.01 }, { available: -3001, reserved: 3001 })).rejects.toThrow("more points are held than there are");
+    await held({ points: 3000, amount: 30 }, { available: -3000, reserved: 3000 });
   });
 
   describe("the smallest number of points", () => {

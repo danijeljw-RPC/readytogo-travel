@@ -30,10 +30,12 @@ export interface Redemption {
   points: number; amount: number;
   /** Never shown to customers, and never logged. */
   voucherCode: string;
-  supplierVoucherId: number | null; voucherAskedAt: Date | null; attemptedAt: Date; takenAt: Date | null; pointsBack: number | null;
+  supplierVoucherId: number | null; voucherAskedAt: Date | null;
+  /** Known to be off, gone or never made since then. */
+  voucherOffAt: Date | null; attemptedAt: Date; takenAt: Date | null; pointsBack: number | null;
 }
 const columns = `d.id, d.customer_id as "customerId", d.checkout_session_id as "checkoutId", d.component_booking_id as "componentId", d.revision, d.status, d.points, d.amount,
-  d.voucher_code as "voucherCode", d.supplier_voucher_id as "supplierVoucherId", d.voucher_asked_at as "voucherAskedAt", d.attempted_at as "attemptedAt", d.taken_at as "takenAt", d.points_back as "pointsBack"`;
+  d.voucher_code as "voucherCode", d.supplier_voucher_id as "supplierVoucherId", d.voucher_asked_at as "voucherAskedAt", d.voucher_off_at as "voucherOffAt", d.attempted_at as "attemptedAt", d.taken_at as "takenAt", d.points_back as "pointsBack"`;
 const find = (db: Db, id: string) => db.one<Redemption>(`select ${columns} from rewards.redemptions d where d.id = $1`, [id]);
 /** The one that is not over. The caller has locked the member. */
 const lockOpen = (tx: Db, checkoutId: string) => tx.one<Redemption>(
@@ -81,20 +83,23 @@ const saveVoucher = async (db: Db, id: string, supplierVoucherId: number) => {
 };
 
 /** Makes the voucher, or finds the one that an earlier attempt made. False when there is none to use now. */
-export async function makeVoucher({ db, now, suppliers: { liteApi } }: RedemptionServices, { id, voucherCode, amount, voucherAskedAt, supplierVoucherId }: Redemption): Promise<boolean> {
+export async function makeVoucher({ db, now, suppliers: { liteApi } }: RedemptionServices, { id, voucherCode, amount, voucherAskedAt, voucherOffAt, supplierVoucherId }: Redemption): Promise<boolean> {
   if (supplierVoucherId !== null) return true;
   if (!liteApi) return false;
   // Saved before the call, so that a voucher never exists without a record of it.
   const at = now();
-  if (!(await db.run("update rewards.redemptions set voucher_asked_at = $2 where id = $1 and status = 'Held'", [id, at]))) return false;
+  const asked = await db.one<{ askedAt: Date }>(
+    `update rewards.redemptions set voucher_asked_at = greatest($2, voucher_asked_at + interval '1 millisecond'), voucher_off_at = null where id = $1 and status = 'Held' returning voucher_asked_at as "askedAt"`, [id, at]);
+  if (!asked) return false;
+  const { askedAt } = asked;
   const made = await create(liteApi, voucherCode, amount, at);
   if (typeof made === "number") {
     await saveVoucher(db, id, made);
     return true;
   }
-  // Certain only if nobody asked before.
-  if (made === "refused" && voucherAskedAt === null) {
-    await db.run("update rewards.redemptions set voucher_asked_at = null where id = $1 and voucher_asked_at = $2 and supplier_voucher_id is null", [id, at]);
+  // Certain only if nobody asked before, or got the same answer.
+  if (made === "refused" && (voucherAskedAt === null || voucherOffAt !== null)) {
+    await db.run("update rewards.redemptions set voucher_off_at = $3 where id = $1 and voucher_asked_at = $2 and supplier_voucher_id is null", [id, askedAt, at]);
   }
   return false;
 }
@@ -151,8 +156,8 @@ export async function giveBack(services: RedemptionServices, redemption: Redempt
 }
 
 /** Whether the voucher certainly cannot be used any more. */
-async function isVoucherOff({ db, now, suppliers: { liteApi } }: RedemptionServices, { id, voucherCode, voucherAskedAt, supplierVoucherId }: Redemption): Promise<boolean> {
-  if (supplierVoucherId === null && voucherAskedAt === null) return true;
+async function isVoucherOff({ db, now, suppliers: { liteApi } }: RedemptionServices, { id, voucherCode, voucherAskedAt, voucherOffAt, supplierVoucherId }: Redemption): Promise<boolean> {
+  if (voucherAskedAt === null || voucherOffAt !== null) return true;
   if (!liteApi) return false;
   try {
     let voucherId = supplierVoucherId;
@@ -183,6 +188,8 @@ async function finishReturn(services: RedemptionServices, id: string): Promise<b
   if (waiting?.status !== "Returning") return true;
   await db.run("update rewards.redemptions set tried_at = $2 where id = $1 and status = 'Returning'", [id, now()]);
   if (!(await isVoucherOff(services, waiting))) return false;
+  // Nobody asks for it any more once its points are on their way back.
+  await db.run("update rewards.redemptions set voucher_off_at = $2 where id = $1 and status = 'Returning' and voucher_asked_at is not null and voucher_off_at is null", [id, now()]);
   await db.transaction(async (tx) => {
     const { customerId } = waiting;
     await lockMember(tx, customerId);
@@ -200,10 +207,7 @@ async function finishReturn(services: RedemptionServices, id: string): Promise<b
       // Code from before points could be used does not know that it has to keep the account open for them.
       if (hasLeft) await addEntry(tx, { customerId, kind: "Forfeited", available: -pointsBack, reason: "Account closed", dedupeKey: `redemption:${id}:forfeited`, createdAt: at });
     }
-    for (const { id: caseId } of await tx.query<{ id: string }>(
-      "select id from booking.operational_cases where component_booking_id = $1 and category = $2 and reason = $3 and resolved_at is null", [redemption.componentId, category, slowReason])) {
-      await changeCase(tx, at, caseId, "points-return", { action: "resolve", note: "The voucher is off and the points are back." });
-    }
+    await closeCases(tx, redemption, [slowReason, heldReason], "The voucher is off and the points are back.", at);
   });
   return true;
 }
@@ -223,6 +227,15 @@ const slowAfterMs = 60 * 60_000;
 const atOnce = 50;
 const category = "Points";
 const slowReason = "points_not_given_back";
+const longHeldMs = 24 * 60 * 60_000;
+const heldReason = "points_held_for_long";
+/** Closes what staff were told, now that it is over. */
+async function closeCases(tx: Db, { componentId }: Redemption, reasons: string[], note: string, at: Date): Promise<void> {
+  for (const { id } of await tx.query<{ id: string }>(
+    "select id from booking.operational_cases where component_booking_id = $1 and category = $2 and reason = any($3) and resolved_at is null", [componentId, category, reasons])) {
+    await changeCase(tx, at, id, "points-return", { action: "resolve", note });
+  }
+}
 
 /** Gives back the points of attempts that stopped before payment opened, and of bookings that were not made or were cancelled. Tells staff what takes long. */
 export async function sweepRedemptions(services: RedemptionServices): Promise<void> {
@@ -244,15 +257,21 @@ export async function sweepRedemptions(services: RedemptionServices): Promise<vo
     if (!isDone) break;
   }
 
-  const slow = await db.query<{ id: string }>(
-    `select id from rewards.redemptions where status = 'Returning' and returning_at < $1 and alerted_at is null order by returning_at limit ${atOnce}`, [new Date(now().getTime() - slowAfterMs)]);
-  for (const { id } of slow) await tellStaff(services, id).catch(reportUnreturned(id));
+  const at = now().getTime();
+  await tellStaff(services, slowReason, "status = 'Returning' and returning_at < $1 and alerted_at is null", "alerted_at", new Date(at - slowAfterMs));
+  // Whatever keeps them: nothing takes a day to be paid and booked.
+  await tellStaff(services, heldReason, "status = 'Held' and created_at < $1 and held_alerted_at is null", "held_alerted_at", new Date(at - longHeldMs));
 }
-const tellStaff = ({ db, now }: RedemptionServices, id: string): Promise<void> => db.transaction(async (tx) => {
-  const redemption = await tx.one<{ componentId: string }>(
-    `update rewards.redemptions set alerted_at = $2 where id = $1 and status = 'Returning' and alerted_at is null returning component_booking_id as "componentId"`, [id, now()]);
-  if (redemption) await openCase(tx, now(), { scope: "redemption", key: [id], componentId: redemption.componentId, category, reason: slowReason });
-});
+async function tellStaff({ db, now }: RedemptionServices, reason: string, isLate: string, toldAt: string, since: Date): Promise<void> {
+  const late = await db.query<{ id: string }>(`select id from rewards.redemptions where ${isLate} order by created_at limit ${atOnce}`, [since]);
+  for (const { id } of late) {
+    await db.transaction(async (tx) => {
+      const redemption = await tx.one<{ componentId: string }>(
+        `update rewards.redemptions set ${toldAt} = $3 where id = $2 and ${isLate} returning component_booking_id as "componentId"`, [since, id, now()]);
+      if (redemption) await openCase(tx, now(), { scope: "redemption", key: [id], componentId: redemption.componentId, category, reason });
+    }).catch(reportUnreturned(id));
+  }
+}
 
 /** How many points go back with a refund: the same share of them, down to a thousandth. Money in cents. */
 export const pointsForRefund = (points: number, refund: number, price: number): number =>
@@ -291,6 +310,7 @@ export async function followWithPoints(tx: Db, checkout: Checkout, before: Reado
     if (!isBooked(status) && status !== "Cancelled") return;
     await tx.run("update rewards.redemptions set status = 'Taken', taken_at = $2 where id = $1", [redemption.id, at]);
     await addEntry(tx, { ...entryOf(redemption, "redeemed", at), kind: "Redeemed", reserved: -redemption.points });
+    await closeCases(tx, redemption, [heldReason], "The booking is made and the points are used.", at);
   } else if (redemption?.status !== "Taken") return;
   if (!isStopped(status)) return;
   const pointsBack = await comingBack(tx, checkout, redemption);

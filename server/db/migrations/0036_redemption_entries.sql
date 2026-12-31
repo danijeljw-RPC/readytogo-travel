@@ -26,6 +26,10 @@ begin
     or new.kind = 'Returned' and not exists (select 1 from rewards.entries e where e.redemption_id = new.redemption_id and e.kind = 'Redeemed') then
     raise exception 'points of a redemption were not held, or not taken';
   end if;
+  -- Whoever holds points has locked the member, so nobody else can spend them meanwhile.
+  if new.kind = 'Reserved' and (select coalesce(sum(e.available), 0) from rewards.entries e where e.customer_id = new.customer_id) + new.available < 0 then
+    raise exception 'more points are held than there are';
+  end if;
   return new;
 end;
 $$;
