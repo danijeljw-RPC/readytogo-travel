@@ -410,9 +410,8 @@ class _EntryView extends StatelessWidget {
       'Reversed' => (texts.activityReversed, true),
       'Adjusted' => (texts.activityAdjusted, true),
       'Reserved' => (booking == null ? texts.activityHeld : texts.activityHeldBooking, true),
-      'Released' => (texts.activityGivenBack, true),
+      'Released' => (entry.isFromCancelledBooking ? texts.activityReturned : texts.activityGivenBack, true),
       'Redeemed' => (booking == null ? texts.activityPaidOut : texts.pointsUsed, false),
-      'Returned' => (texts.activityReturned, true),
       _ => (texts.activityOther, true),
     };
     // Points that were paid out or used had left the balance when they were held.

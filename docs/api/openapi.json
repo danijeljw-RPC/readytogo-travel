@@ -9846,6 +9846,7 @@
           "kind",
           "points",
           "exactPoints",
+          "isFromCancelledBooking",
           "createdAt",
           "booking"
         ],
@@ -9864,11 +9865,10 @@
               "Adjusted",
               "Reserved",
               "Released",
-              "Redeemed",
-              "Returned"
+              "Redeemed"
             ],
             "type": "string",
-            "description": "`Reserved`: held for a payout or a booking. `Released`: given back because the payout was not paid or the booking was not made. `Redeemed`: paid out, or used for a booking. `Returned`: given back because a booking that used them was cancelled. Those of a booking name it, and those of a payout name none."
+            "description": "`Reserved`: held for a payout or a booking. `Released`: given back because the payout was not paid, or the booking was not made or was cancelled. `Redeemed`: paid out, or used for a booking. Those of a booking name it, and those of a payout name none."
           },
           "points": {
             "type": "integer",
@@ -9879,6 +9879,10 @@
             "type": "number",
             "format": "double",
             "description": "What the entry added, or took away when below 0, to three decimals. For points that were held, what it changed of the available ones: `Redeemed` is 0, because they were taken when they were held."
+          },
+          "isFromCancelledBooking": {
+            "type": "boolean",
+            "description": "`Released` only: whether a booking that used the points was cancelled."
           },
           "createdAt": {
             "type": "string",

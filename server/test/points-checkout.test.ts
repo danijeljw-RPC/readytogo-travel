@@ -725,6 +725,9 @@ describe("points at checkout", () => {
       const back = pointsReturned === 0 ? [] : [["Returned", pointsReturned, 0]];
       expect(await moved()).toEqual([["Reserved", -2327, 2327], ["Redeemed", 0, -2327], ...back]);
       expect((await balance()).available).toBeCloseTo(2673 + pointsReturned, 3);
+      // Older apps know no `Returned`.
+      const seen = (await app.ok("GET", "/me/rewards/activity")).items.map(({ kind, exactPoints, isFromCancelledBooking }: any) => [kind, exactPoints, isFromCancelledBooking]);
+      expect(seen.slice(0, -1)).toEqual([...(pointsReturned === 0 ? [] : [["Released", pointsReturned, true]]), ["Redeemed", 0, false], ["Reserved", -2327, false]]);
       expect(nuitee.vouchers.at(-1)).toMatchObject({ status: pointsReturned === 0 ? "active" : "inactive" });
       expect((await redemptions()).at(-1)).toMatchObject({ status: pointsReturned === 0 ? "Taken" : "Returned" });
       // Once, whatever comes later.

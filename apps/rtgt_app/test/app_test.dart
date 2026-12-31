@@ -3440,7 +3440,7 @@ void main() {
 
     testWidgets('used for a booking and back from it are not called a payout', (tester) async {
       final api = withPoints(member)..activity.addAll([
-        FakeApi.entry(6, kind: 'Returned', points: 1163.525, title: 'Harbour Hotel'), FakeApi.entry(5, kind: 'Redeemed', points: 0, title: 'Harbour Hotel'),
+        FakeApi.entry(6, kind: 'Released', points: 1163.525, title: 'Harbour Hotel')..['isFromCancelledBooking'] = true, FakeApi.entry(5, kind: 'Redeemed', points: 0, title: 'Harbour Hotel'),
         FakeApi.entry(4, kind: 'Reserved', points: -2327, title: 'Harbour Hotel'), FakeApi.entry(3, kind: 'Redeemed', points: 0), FakeApi.entry(2, kind: 'Reserved', points: -6000),
         FakeApi.entry(1, kind: 'Exchanged', points: 12.5, title: 'Harbour Hotel'),
       ]);
