@@ -4,6 +4,8 @@ import { at, type Json, text } from "./json.ts";
 export const LITEAPI = "LiteAPI";
 const DATA = "https://api.liteapi.travel/v3.0/";
 const BOOKING = "https://book.liteapi.travel/v3.0/";
+// Vouchers are on their own host; the other two answer 404 for them.
+const VOUCHERS = "https://da.liteapi.travel/vouchers";
 
 const classify = (status: number): SupplierFailureKind => {
   if (status === 401 || status === 403) return "Unauthorised";
@@ -31,6 +33,9 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
     getBooking: (path: string, operation: string, timeoutMs?: number) => send("GET", BOOKING + path, operation, undefined, timeoutMs),
     postBooking: (path: string, body: unknown, operation: string) => send("POST", BOOKING + path, operation, body),
     putBooking: (path: string, operation: string) => send("PUT", BOOKING + path, operation),
+    getVouchers: (page: number, operation: string) => send("GET", `${VOUCHERS}?page=${page}&limit=100`, operation),
+    postVouchers: (body: unknown, operation: string) => send("POST", VOUCHERS, operation, body),
+    putVoucherStatus: (id: number, body: unknown, operation: string) => send("PUT", `${VOUCHERS}/${id}/status`, operation, body),
   };
 };
 export type LiteApiClient = ReturnType<typeof createLiteApiClient>;
