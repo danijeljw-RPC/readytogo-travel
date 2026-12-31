@@ -9,6 +9,7 @@ import 'screens/account.dart';
 import 'screens/bookings.dart';
 import 'screens/checkout.dart';
 import 'screens/help.dart';
+import 'screens/payout.dart';
 import 'screens/register.dart';
 import 'screens/reset_password.dart';
 import 'screens/rewards.dart';
@@ -124,11 +125,12 @@ GoRouter _createRouter(Session session, String? initialLocation) {
           for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage()),
               ('/help', const HelpPage())])
             GoRoute(path: path, pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
-          GoRoute(
-            path: '/rewards',
-            // While the programme is off this is an address like any that does not exist.
-            redirect: (_, _) => session.rewardsEnabled ? null : throw GoException('points are off'),
-            pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const PageBody(RewardsPage()))),
+          for (final (path, page) in [('/rewards', const RewardsPage()), ('/rewards/payout', const PayoutPage())])
+            GoRoute(
+              path: path,
+              // While the programme is off this is an address like any that does not exist.
+              redirect: (_, _) => session.rewardsEnabled ? null : throw GoException('points are off'),
+              pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), TripPage(id: state.pathParameters['id']!)))),
           for (final (path, isFlight) in [('stays', false), ('flights', true)])

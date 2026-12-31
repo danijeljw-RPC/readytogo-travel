@@ -40,9 +40,10 @@ class Api {
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{});
 
   /// For requests that must take effect only once, however often the network repeats them.
-  Future<dynamic> postOnce(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{}, _newKey());
+  /// With a [key] of its own, a request can be sent again after its answer was lost.
+  Future<dynamic> postOnce(String path, [Object? body, String? key]) => _send('POST', path, body ?? const <String, Object?>{}, key ?? newKey());
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
-  Future<dynamic> putOnce(String path, Object body) => _send('PUT', path, body, _newKey());
+  Future<dynamic> putOnce(String path, Object body) => _send('PUT', path, body, newKey());
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
   /// Sends a file as it is. Big ones take a while on a phone.
@@ -54,7 +55,7 @@ class Api {
     return _answer(request, path, const Duration(minutes: 5));
   }
 
-  static String _newKey() {
+  static String newKey() {
     final random = Random.secure();
     return [for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
   }

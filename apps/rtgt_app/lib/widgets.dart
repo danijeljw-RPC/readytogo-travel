@@ -59,6 +59,21 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'coupon_change_not_allowed' => texts.errorCouponChange,
       'rewards_off' => texts.errorPointsOff,
       'rewards_not_running' => texts.errorPointsNotRunning,
+      'rewards_terms_changed' => texts.termsChanged,
+      'payouts_off' => texts.errorPayoutsOff,
+      'payout_open' => texts.errorPayoutOpen,
+      'payout_channel_closed' => texts.errorPayoutChannel,
+      'payout_recipient_invalid' => texts.errorRecipient,
+      'payout_points_invalid' => texts.errorWholeNumber,
+      'payout_points_too_many' => texts.errorPayoutMost,
+      'payout_amount_too_small' => texts.errorPayoutAmount,
+      'payout_changed' => texts.payoutChanged,
+      'payout_code_wrong' => texts.errorCode,
+      'payout_code_expired' => texts.errorCodeAttempts,
+      'payout_code_not_sent' => texts.errorCodeNotSent,
+      'too_many_codes' => texts.errorNoMoreCodes,
+      'payout_not_cancellable' => texts.errorPayoutNotCancellable,
+      'payout_being_paid' => texts.errorPayoutBeingPaid,
       'flight_search_already_used' => texts.errorSearchAgain,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
@@ -142,7 +157,7 @@ class _SunPainter extends CustomPainter {
 class LabelledField extends StatelessWidget {
   const LabelledField({
     super.key, required this.label, required this.controller, this.helper, this.validator, this.autofill, this.keyboard,
-    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false, this.isEnabled = true, this.textDirection,
+    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false, this.isEnabled = true, this.textDirection, this.focus,
   });
 
   final String label;
@@ -158,12 +173,13 @@ class LabelledField extends StatelessWidget {
   final bool capitalise;
   final bool isEnabled;
   final TextDirection? textDirection;
+  final FocusNode? focus;
 
   @override
   Widget build(BuildContext context) => Labelled(
         label: label,
         child: TextFormField(
-          controller: controller, enabled: isEnabled, textDirection: textDirection, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
+          controller: controller, focusNode: focus, enabled: isEnabled, textDirection: textDirection, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
           autocorrect: false, enableSuggestions: false, textCapitalization: capitalise ? TextCapitalization.words : TextCapitalization.none,
           style: isCode ? context.font(24, weight: 750, spacing: 4) : null,
           decoration: InputDecoration(helperText: helper, counterText: ''),

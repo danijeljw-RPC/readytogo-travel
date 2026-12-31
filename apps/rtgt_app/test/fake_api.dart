@@ -60,6 +60,79 @@ class FakeApi {
         'id': id, 'kind': kind, 'points': points, 'createdAt': at, 'booking': title == null ? null : {'checkoutId': 'b1', 'title': title},
       };
 
+  /// While payouts are off, those already made are still listed.
+  bool payoutsEnabled = true;
+
+  /// None are open unless a test opens them.
+  List<Map<String, Object?>> channels = [];
+  static Map<String, Object?> channel([String name = 'PayPal', int minimum = 5000, num fee = 1.5]) => {'channel': name, 'minimumPoints': minimum, 'fee': fee};
+
+  /// Newest first.
+  final payouts = <Map<String, Object?>>[];
+  static Map<String, Object?> payout({
+    String id = 'p1', String status = 'Requested', String channel = 'PayPal', int points = 6000, num fee = 1.5, num amount = 58.5, String name = 'S••• T•••', String account = 's•••@example.com',
+    String at = '2027-01-02T03:04:00Z',
+  }) => {
+        'id': id, 'status': status, 'channel': channel, 'points': points, 'fee': fee, 'amount': amount, 'recipient': {'name': name, 'account': account}, 'requestedAt': at,
+        'endedAt': const {'Requested', 'Approved', 'Paying'}.contains(status) ? null : at,
+      };
+
+  /// What the code that works now was sent for, and what that came to. Null when there is none.
+  (String, num)? _coded;
+  void expireCode() => _coded = null;
+  final _askedWith = <String, (String, String)>{};
+
+  /// What a payout comes to, or why there cannot be one.
+  (num?, (int, String)?) _plan(Map<String, dynamic> body) {
+    final open = channels.where((channel) => channel['channel'] == body['channel']).firstOrNull;
+    final points = body['points'] as int;
+    final amount = ((points * 100 ~/ (rewards['pointsPerAud'] as int? ?? 100)) - ((open?['fee'] as num? ?? 0) * 100).round()) / 100;
+    final refusal = body['customerId'] != customerId ? (409, 'payout_other_customer')
+        : !payoutsEnabled ? (404, 'payouts_off')
+        : open == null ? (409, 'payout_channel_closed')
+        : (rewards['terms'] as Map?)?['version'] != body['termsVersion'] ? (409, 'rewards_terms_changed')
+        : payouts.any((payout) => payout['endedAt'] == null) ? (409, 'payout_open')
+        : points < (open['minimumPoints']! as int) ? (409, 'payout_points_too_few')
+        : points > ((rewards['balance']! as Map)['available'] as int) ? (409, 'payout_points_too_many')
+        : amount <= 0 ? (409, 'payout_amount_too_small') : null;
+    return (amount, refusal);
+  }
+
+  (int, Object?) _sendPayoutCode(Map<String, dynamic> body) {
+    final (amount, refusal) = _plan(body);
+    if (refusal != null) return (refusal.$1, {'code': refusal.$2});
+    _coded = (jsonEncode(body), amount!);
+    return (200, {
+      'channel': body['channel'], 'points': body['points'], 'fee': channels.firstWhere((channel) => channel['channel'] == body['channel'])['fee'], 'amount': amount,
+      'recipient': payout()['recipient'], 'expiresAt': '2027-01-02T03:14:00Z',
+    });
+  }
+
+  (int, Object?) _requestPayout(Map<String, dynamic> body, String key) {
+    (int, Object?) refused(int status, String code) => (status, {'code': code});
+    final details = jsonEncode({...body}..remove('code'));
+    if (body['customerId'] != customerId) return refused(409, 'payout_other_customer');
+    if (_askedWith[key] case (final id, final asked)) {
+      return asked == details ? (201, payouts.firstWhere((payout) => payout['id'] == id)) : refused(409, 'idempotency_conflict');
+    }
+    final (amount, refusal) = _plan(body);
+    if (refusal != null) return refused(refusal.$1, refusal.$2);
+    if (_coded == null) return refused(409, 'payout_code_expired');
+    if (_coded!.$1 != details || body['code'] != code) return refused(400, 'payout_code_wrong');
+    if (_coded!.$2 != amount) return refused(409, 'payout_changed');
+    _coded = null;
+    final points = body['points'] as int;
+    payouts.insert(0, payout(id: 'p${payouts.length + 1}', channel: body['channel'] as String, points: points, amount: amount!));
+    _hold(points);
+    _askedWith[key] = (payouts.first['id']! as String, details);
+    return (201, payouts.first);
+  }
+
+  void _hold(int points) {
+    final balance = rewards['balance']! as Map;
+    rewards = {...rewards, 'balance': {...balance, 'available': (balance['available'] as int) - points, 'reserved': (balance['reserved'] as int) + points}};
+  }
+
   /// The idempotency keys of the calls that had one.
   final keys = <(String, String)>[];
 
@@ -188,7 +261,7 @@ class FakeApi {
     if (upload != null) return _upload(request, upload[1]!);
     final body = request.body.isEmpty ? const <String, dynamic>{} : jsonDecode(request.body) as Map<String, dynamic>;
     sent[call] = body;
-    final (status, answer) = refusals.remove(call) ?? _answer(call, body);
+    final (status, answer) = refusals.remove(call) ?? (call == 'POST v1/me/rewards/payouts' && isSignedIn ? _requestPayout(body, key!) : _answer(call, body));
     if (lost.remove(call)) throw http.ClientException('lost');
     return http.Response.bytes(answer == null && status == 204 ? const [] : utf8.encode(jsonEncode(answer)), status);
   });
@@ -211,7 +284,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -272,6 +345,10 @@ class FakeApi {
         final before = int.tryParse(asked.last.queryParameters['before'] ?? '');
         final rest = [for (final entry in activity) if (before == null || (entry['id']! as int) < before) entry];
         return (200, {'items': rest.take(20).toList(), 'next': rest.length > 20 ? rest[19]['id'] : null});
+      case 'GET v1/me/rewards/payouts':
+        return (200, {'channels': payoutsEnabled ? channels : const <Object>[], 'payouts': payouts});
+      case 'POST v1/me/rewards/payouts/code':
+        return _sendPayoutCode(body);
       case 'GET v1/trips':
         return (200, trips);
       case 'POST v1/trips':
@@ -284,6 +361,15 @@ class FakeApi {
         return (201, travellers.last);
     }
     switch (call.split('/')) {
+      case ['POST v1', 'me', 'rewards', 'payouts', final id, 'cancel']:
+        final index = payouts.indexWhere((payout) => payout['id'] == id);
+        if (index < 0) return refused(404, 'payout_not_found');
+        if (!const {'Requested', 'Cancelled'}.contains(payouts[index]['status'])) return refused(409, 'payout_not_cancellable');
+        if (payouts[index]['status'] == 'Requested') {
+          payouts[index] = {...payouts[index], 'status': 'Cancelled', 'endedAt': '2027-01-03T03:04:00Z'};
+          _hold(-(payouts[index]['points']! as int));
+        }
+        return (200, payouts[index]);
       case ['GET v1', 'search', 'destinations']:
         return (200, [{'destinationId': 'd1', 'name': 'Hobart', 'region': 'Tasmania, Australia'}]);
       case ['GET v1', 'search', 'airports']:

@@ -73,7 +73,7 @@ ThemeData brandTheme(Language language) {
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
       enabledBorder: field(Brand.outline), focusedBorder: field(Brand.blue), errorBorder: field(Brand.error),
       focusedErrorBorder: field(Brand.error), disabledBorder: field(Brand.whiteShade),
-      errorStyle: text(15, weight: 650, color: Brand.error), errorMaxLines: 3, helperStyle: text(15, color: Brand.muted), helperMaxLines: 2,
+      errorStyle: text(15, weight: 650, color: Brand.error), errorMaxLines: 10, helperStyle: text(15, color: Brand.muted), helperMaxLines: 2,
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
