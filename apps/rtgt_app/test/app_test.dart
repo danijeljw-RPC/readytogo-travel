@@ -2589,12 +2589,31 @@ void main() {
         }
       });
 
-      testWidgets('leave other questions as they were', (tester) async {
-        await open(tester, withPoints(pointsNow(available: 807)), at: '/account');
-        await press(tester, 'Close account');
-        expect(tester.widget<AlertDialog>(dialog).scrollable, isFalse);
-        await isSure(tester);
-        expect(tester.widget<AlertDialog>(dialog).scrollable, isTrue);
+      testWidgets('are asked about in questions that fit the smallest phone with the largest text', (tester) async {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final language in Language.values) {
+          tester.platformDispatcher.textScaleFactorTestValue = 3;
+          final texts = lookupTexts(language.locale);
+          for (final (path, button, words) in [('/account', texts.closeAccount, texts.closeAccountDetail), ('/rewards', texts.leavePoints, texts.pointsKept)]) {
+            final reason = '${language.label} $path';
+            final api = FakeApi(isSignedIn: true, locale: language.code)
+              ..rewardsEnabled = true
+              ..rewards = pointsNow(available: 1234567, pending: 500);
+            await open(tester, api, at: path, language: language, size: const Size(320, 568));
+            await press(tester, button);
+            expect(tester.takeException(), isNull, reason: reason);
+            expect(inDialog(button).hitTestable(), findsOneWidget, reason: reason);
+            final written = tester.renderObject<RenderParagraph>(find.descendant(of: inDialog(words), matching: find.byType(RichText)));
+            expect(written.size.height, written.getMaxIntrinsicHeight(written.size.width), reason: reason);
+            final view = find.descendant(of: dialog, matching: find.byType(Scrollable));
+            expect(view, findsOneWidget, reason: reason);
+            final position = tester.state<ScrollableState>(view).position;
+            position.jumpTo(position.maxScrollExtent);
+            await tester.pump();
+            expect(tester.getRect(inDialog(words)).top, lessThan(tester.getRect(view).bottom), reason: reason);
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
       });
 
       testWidgets('leave it open when nobody can tell whose it is', (tester) async {
