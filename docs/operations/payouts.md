@@ -12,6 +12,17 @@ Payouts are off unless `PAYOUTS_ENABLED` and `REWARDS_ENABLED` are both `true`. 
 
 - Staff need the `payout-officer` role to handle payouts, and `rewards-manager` to open a channel.
 - Run migrations 0028 and 0029 before deploying the code, at a quiet time. Points pages wait while it checks the ledger, for about 0.6 seconds for every 2 million entries.
+- If payouts exist already, run this first. Any row it shows is a payout that differs from its points, and has to be looked into before migration 0029:
+
+  ```sql
+  select p.id, p.status, array_agg(e.kind order by e.id) as entries
+    from rewards.payouts p left join rewards.entries e on e.payout_id = p.id
+   group by p.id
+  having array_agg(e.kind::text order by e.id) is distinct from case
+    when p.status = 'Paid' then array['Reserved', 'Redeemed']
+    when p.status in ('Cancelled', 'Rejected', 'Failed') then array['Reserved', 'Released'] else array['Reserved'] end;
+  ```
+
 - Then switch both on and open a channel, under **Points**, **Settings**, **Change a channel**. A channel cannot be opened while payouts are off, and nobody can ask for a payout until one is open. Each has its own smallest number of points and its own fee. There are no defaults.
 - Set `RETENTION_ENABLED` to `true`. Recipients are not erased without it.
 
@@ -46,9 +57,9 @@ Never write personal details in a reason. Customers do not see it.
 | What you see | What to do |
 | --- | --- |
 | Too little was paid | Send the rest to the same recipient. Then record it as paid, with the amount of the payout and the reference of the first payment. |
-| Too much was paid | Record it as paid, with the amount of the payout. Ask the customer for the difference, or have it taken from their points under **Points**, **Members**. |
+| Too much was paid | Record it as paid, with the amount of the payout. Ask the customer to send the difference back. Do not take it from their points without asking the person responsible for payouts. |
 | The wrong person was paid | Try to get the money back from the provider. If all of it came back, record the payout as failed. Otherwise mark it as unclear and ask the person responsible for payouts before you pay again. |
-| A payment was recorded on the wrong payout | The payout it was meant for is still open and has been paid; the other is recorded as paid and has not. Pay the other one now, and record the open one with the reference of that second payment. Note both references outside this system, because they are swapped here. |
+| A payment was recorded on the wrong payout | That payout is final, and its recipient is no longer shown. Do not pay it from memory. Write to its customer that it was not paid after all, and have a rewards manager give its points back under **Points**, **Members**, without a booking. The customer can then ask again. Record the payout that was really paid with the same reference. If that is refused as already used, add `-2` to it. The report now counts one payout too many as paid: write down both payout IDs for the accounts. |
 | You do not know whether the payment went through | **Mark as unclear**. Do not pay again. Look for it in the provider's activity, then record it as paid or as failed. |
 | The payment was refused, or came back | **Record as failed**, only once you are sure that no money was sent or all of it came back. The points go back, and the customer can ask again. |
 | The person who claimed it is away | Ask them first, if you can reach them. **Take over**, with a reason. **A payment may already have been made**: look in the provider's activity before you pay. The warning stays until the result is recorded. |
