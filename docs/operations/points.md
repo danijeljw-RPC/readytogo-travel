@@ -56,9 +56,9 @@ For AUD 220.00 with AUD 22.00 taxes and AUD 12.76 fees, at 1% and 10 points for 
 
 Only the supplier's own list is used, and nothing is estimated. It is saved with the price that the customer accepts, and again from the final price check when that has one. If the price changes there and no new list comes with it, the booking has no breakdown.
 
-- Hotels: a charge named as a service charge, or as a resort, property, facility, destination, cleaning, booking or processing fee, is a fee. Every other charge is a tax, also one without a name.
-- Flights: the supplier gives taxes and fees as two amounts.
-- There is none when a room has no list, a charge has no amount or another currency, or the list comes to more than the price. Bookings accepted before migration 0033 have none either.
+- Hotels: a charge named as a service charge or service fee, a surcharge, a charge for an extra person or child, or a resort, property, facilities, destination, amenity, maintenance, crib, rollaway, cleaning, booking or processing fee, is a fee. Every other charge is a tax, also one without a name, and a fee of a city or a tourism board.
+- Flights: the supplier gives taxes and fees as two amounts. They count only in the currency that is charged.
+- There is none when a room has no list, a charge has no amount or another currency, or the list comes to more than the price. A booking accepted before migration 0033 has none either, unless its payment was opened after it and the final price check had one.
 
 **Price**, **Taxes**, **Fees** and what counted are shown with the booking, and under **Paid bookings** on the member's page.
 
