@@ -41,7 +41,7 @@ export type SettingsChange = { reason: string; actor: string; createdAt: Date } 
   | { kind: "Points at checkout"; values: { minimum_points: number | null } }
   | { kind: "Payout channel"; values: { channel: Channel; minimum_points: number | null; fee: number | null } });
 /** Who signed a change, as staff know them. */
-const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
+export const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
 export const settingsHistory = (db: Db, offset: number, limit: number): Promise<SettingsChange[]> => db.query<SettingsChange>(
   `select h.kind, h.values, h.reason, ${actorSql("h.created_by")} as actor, h.created_at as "createdAt" from (
      select 'Programme' as kind, id, to_jsonb(p) as values, reason, created_by, created_at from rewards.programme_changes p

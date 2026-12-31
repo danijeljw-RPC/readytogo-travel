@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { changeCase, listProblemCases } from "../src/booking/cases.ts";
+import { checkBookings } from "../src/booking/checks.ts";
+import { enqueueCheck } from "../src/booking/store.ts";
 import type { Db } from "../src/lib/db.ts";
 import { balanceOf } from "../src/rewards/ledger.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
@@ -134,3 +137,46 @@ export const actionsOf = (db: Db, app: ReturnType<typeof startJourney>, checkout
     "select kind, available, reserved from rewards.entries where customer_id = $1 and redemption_id is not null order by number", [customerId])).map(({ kind, available, reserved }) => [kind, available, reserved]),
 });
 export const codeOf = ({ status, body }: { status: number; body: any }) => [status, body.code];
+
+/** A member whose payment for a hotel is open, with points held for it. */
+export const openWithPoints = async (db: Db, nuitee: Nuitee, points = 2000, options: MemberOptions = {}, journey: Parameters<typeof startJourney>[1] = {}) => {
+  const member = await startMember(db, nuitee, options, journey);
+  const chosen = await member.choose(points);
+  if (chosen.status !== 200) throw new Error(JSON.stringify(chosen.body));
+  await member.accept();
+  const { status, body } = await member.pay();
+  if (status !== 200) throw new Error(JSON.stringify(body));
+  const page = new URL(body.paymentSession.paymentUrl).pathname;
+  const { componentId } = member.checkout;
+  return {
+    ...member, page, complete: () => member.app.ok("POST", `${page}/complete`),
+    redemptionId: (await member.redemptions()).at(-1)!.id as string,
+    /** What the supplier says when its booking is looked at again. */
+    check: async (say: object) => {
+      const { reference } = (await db.one<{ reference: string }>("select provider_booking_reference as reference from booking.component_bookings where id = $1", [componentId]))!;
+      const { data } = JSON.parse(recording("hotel-booking"));
+      member.app.supplier.reply(`GET /v3.0/bookings/${reference}`, { data: { ...data, bookingId: reference, ...say } });
+      await enqueueCheck(db, { id: componentId, product: "Hotel" }, "Test", "test", member.app.services.now());
+      await checkBookings(member.app.services);
+    },
+    /** Staff close whatever case there is, without an outcome. */
+    closeCases: async () => {
+      for (const { id } of await listProblemCases(db, { checkoutId: member.checkout.id })) await changeCase(db, member.app.services.now(), id, "staff-1", { action: "resolve", note: "Closed" });
+    },
+  };
+};
+export type OpenMember = Awaited<ReturnType<typeof openWithPoints>>;
+
+/** Paid, and the answer to the booking was lost. */
+export const loseAnswer = async (member: OpenMember) => {
+  member.app.supplier.fail(bookHotel);
+  member.app.supplier.reply("GET /v3.0/bookings", { data: [] });
+  await member.complete();
+  return member;
+};
+/** Booked, and then cancelled by the hotel, which does not say what it gives back. */
+export const cancelByHotel = async (member: OpenMember) => {
+  await member.complete();
+  await member.check({ status: "CANCELLED" });
+  return member;
+};
