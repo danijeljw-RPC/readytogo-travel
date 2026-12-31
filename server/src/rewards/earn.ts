@@ -5,7 +5,7 @@ import { loadCheckouts } from "../booking/store.ts";
 import type { Services } from "../lib/api.ts";
 import { causeOf, type Db } from "../lib/db.ts";
 import { parseBinding } from "../search/offers.ts";
-import { addEntry } from "./ledger.ts";
+import { addEntry, awardOf } from "./ledger.ts";
 import { lockMember, wasMemberAt } from "./members.ts";
 import { pointsFor } from "./points.ts";
 import { isRunningAt, pointValueAt, ruleAt } from "./settings.ts";
@@ -116,7 +116,7 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
     [componentId, customerId, outcome, rule?.id ?? null, value?.id ?? null, paid, points, createdAt]);
   if (!saved || points === 0) return;
   await addEntry(tx, { customerId, kind: "Pending", pending: points, awardId: saved.id, componentBookingId: componentId, dedupeKey: `award:${saved.id}`, createdAt });
-  await tx.run("insert into rewards.releases (award_id, due_at) values ($1, $2)", [saved.id, nextLook(endOfTrip(checkout, componentId), createdAt)]);
+  await tx.run("insert into rewards.due_awards (award_id, due_at) values ($1, $2)", [saved.id, nextLook(endOfTrip(checkout, componentId), createdAt)]);
 }
 
 /** Noon UTC, when the whole day after the last day of the trip is over everywhere, also in Honolulu. NaN, which no time reaches, when that is not known or not a date. */
@@ -132,40 +132,37 @@ export async function settlePoints({ db, now }: Pick<Services, "db" | "now">): P
   const at = now();
   const { ids: stopped } = await take(db, at, atOnce,
     `select c.id, a.created_at as since from booking.component_bookings c join rewards.awards a on a.component_booking_id = c.id
-      where c.status in ('Cancelled', 'Failed', 'RefundRequired') and a.points > 0
-        and not exists (select 1 from rewards.entries e where e.award_id = a.id and e.kind = 'Reversed')`);
+      where c.status in ('Cancelled', 'Failed', 'RefundRequired')
+        and (exists (select 1 from rewards.due_awards d where d.award_id = a.id)
+          or (select sum(e.pending) <> 0 or sum(e.available) <> 0 from rewards.entries e where e.award_id = a.id))`);
   await each(db, stopped, "points could not be reversed", async (tx, id) => {
     await reverse(tx, now, id);
     await letGo(tx, id);
   });
   // Each look is moved on first, so that a booking that fails or is held keeps nobody else waiting.
   const due = await db.query<{ id: string }>(
-    `with due as materialized (select award_id from rewards.releases where due_at <= $1 order by due_at, award_id limit $3 for update skip locked)
-     update rewards.releases r set due_at = $2 from due join rewards.awards a on a.id = due.award_id where r.award_id = due.award_id
+    `with due as materialized (select award_id from rewards.due_awards where due_at <= $1 order by due_at, award_id limit $3 for update skip locked)
+     update rewards.due_awards r set due_at = $2 from due join rewards.awards a on a.id = due.award_id where r.award_id = due.award_id
       returning a.component_booking_id as id`, [at, new Date(at.getTime() + againAfterMs), atOnce]);
-  await each(db, due.map(({ id }) => id), "points could not be released", (tx, id) => release(tx, now, id));
+  await each(db, due.map(({ id }) => id), "points could not be made available", (tx, id) => makeAvailable(tx, now, id));
   await db.run("delete from rewards.looks where component_booking_id in (select component_booking_id from rewards.looks where next_at < $1 for update skip locked)",
     [new Date(at.getTime() - oldNoteMs)]);
 }
 
-/** The award of a booking, and what its own entries still hold. */
-const heldBy = async (tx: Db, componentId: string): Promise<{ awardId: number; pending: number; available: number }> => (await tx.one(
-  `select a.id as "awardId", coalesce(sum(e.pending), 0) as pending, coalesce(sum(e.available), 0) as available
-     from rewards.awards a left join rewards.entries e on e.award_id = a.id where a.component_booking_id = $1 group by a.id`, [componentId]))!;
-const forget = (tx: Db, awardId: number) => tx.run("delete from rewards.releases where award_id = $1", [awardId]);
+const forget = (tx: Db, awardId: number) => tx.run("delete from rewards.due_awards where award_id = $1", [awardId]);
 
-async function release(tx: Db, now: () => Date, componentId: string): Promise<void> {
+async function makeAvailable(tx: Db, now: () => Date, componentId: string): Promise<void> {
   const { checkout, component } = await lockBooking(tx, componentId);
-  const { awardId, pending } = await heldBy(tx, componentId);
+  const { id: awardId, pending } = (await awardOf(tx, componentId))!;
   const createdAt = now();
   const end = endOfTrip(checkout, componentId);
   const isOver = createdAt.getTime() >= availableAt(end);
   if (!isOver || !isBooked(component.status) || await hasOpenCase(tx, checkout, componentId) || await isBeingCancelled(tx, componentId)) {
     // Once the trip is over there is no date to wait for, so it is looked at daily.
-    await tx.run("update rewards.releases set due_at = $2 where award_id = $1", [awardId, nextLook(isOver ? null : end, createdAt)]);
+    await tx.run("update rewards.due_awards set due_at = $2 where award_id = $1", [awardId, nextLook(isOver ? null : end, createdAt)]);
     return;
   }
-  // Another run may have been first.
+  // Another run may have been first, or staff took it all.
   if (pending !== 0) {
     await addEntry(tx, {
       customerId: checkout.customerId, kind: "Available", pending: -pending, available: pending, awardId, componentBookingId: componentId, dedupeKey: `release:${awardId}`, createdAt,
@@ -174,16 +171,16 @@ async function release(tx: Db, now: () => Date, componentId: string): Promise<vo
   await forget(tx, awardId);
 }
 
-/** Final: a booking that comes back to life gets no points by itself. */
+/** Takes back all the award holds, and again if staff gave it points since: a booking that comes back to life gets none by itself. */
 async function reverse(tx: Db, now: () => Date, componentId: string): Promise<void> {
   const { checkout, component } = await lockBooking(tx, componentId);
   if (!isStopped(component.status)) return;
-  const { awardId, pending, available } = await heldBy(tx, componentId);
+  const { id: awardId, pending, available, newestEntryId } = (await awardOf(tx, componentId))!;
   // Another run may have been first.
   if (pending !== 0 || available !== 0) {
     await addEntry(tx, {
       customerId: checkout.customerId, kind: "Reversed", pending: -pending, available: -available, awardId, componentBookingId: componentId,
-      dedupeKey: `reversal:${awardId}`, createdAt: now(),
+      dedupeKey: `reversal:${awardId}:${newestEntryId}`, createdAt: now(),
     });
   }
   await forget(tx, awardId);

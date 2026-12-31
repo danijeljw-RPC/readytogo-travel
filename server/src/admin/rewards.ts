@@ -6,7 +6,7 @@ import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import type { AwardOutcome } from "../rewards/earn.ts";
-import { adjust, type Adjustment, adjustmentProblem, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind } from "../rewards/ledger.ts";
+import { adjust, type Adjustment, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind, planAdjustment } from "../rewards/ledger.ts";
 import { audFor, pointsFor } from "../rewards/points.ts";
 import {
   currentTerms, isPublished, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, type RuleInput, ruleProblem, type RunningInput,
@@ -16,7 +16,7 @@ import {
   bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, type SettingsChange, settingsHistory,
   upcomingRunning, upcomingValue,
 } from "../rewards/staff.ts";
-import { sellersOf } from "../search/capabilities.ts";
+import { paidSellersOf } from "../search/capabilities.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
@@ -126,15 +126,19 @@ export const messages: Record<string, string> = {
   rewards_percentage_invalid: "Enter a percentage from 0 to 100, such as 2.5.", rewards_maximum_invalid: "Enter a whole number of points above zero, or leave it empty.",
   rewards_percentage_not_needed: "Remove the percentage and the maximum, or set a rule.",
   rewards_start_required: "Choose when it starts.", rewards_start_invalid: "Enter the date and time it starts.", rewards_start_in_past: "The start has passed.",
-  rewards_provider_not_seller: "This provider does not sell this product.", rewards_start_twice: "Clocks go back then. Choose another time.",
+  rewards_start_twice: "Clocks go back then. Choose another time.",
   rewards_start_not_needed: "Remove the date and time, or choose a later start.",
   rewards_value_invalid: "Enter a whole number of points from 1 to 10,000.", rewards_not_ready: "The programme cannot start.",
   rewards_member_not_found: "This customer never joined.", rewards_points_invalid: "Enter whole points up to 1,000,000, such as +500 or -500.",
   rewards_booking_not_found: "This customer has no booking with this ID.", rewards_balance_too_low: "There are not enough available points.",
-  rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was used for another change. Open a new one.",
+  rewards_own_points: "You cannot adjust your own points.", rewards_booking_points_too_low: "This booking does not have that many points.",
+  rewards_booking_not_adjustable: "Points for this booking cannot be corrected. Leave it out.",
+  rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was already saved. Open a new one for another change.",
 };
 /** What is wrong with the state of things and not with what was typed. */
-const conflicts = new Set(["rewards_not_ready", "rewards_request_reused", "rewards_member_not_found", "rewards_balance_too_low"]);
+const conflicts = new Set([
+  "rewards_not_ready", "rewards_request_reused", "rewards_member_not_found", "rewards_balance_too_low", "rewards_own_points", "rewards_booking_points_too_low", "rewards_booking_not_adjustable",
+]);
 
 const showOff = (c: Ctx) => page(c, "Points", html`<p><a href="${area}">Points</a></p>
 <h1>${messages.rewards_off}</h1>`, 409);
@@ -148,6 +152,8 @@ interface Change<I extends object> {
   confirm: string;
   path: (c: Ctx) => string;
   back: (c: Ctx) => { path: string; name: string };
+  /** Where what was saved is listed. */
+  saved: (c: Ctx) => { path: string; name: string };
   /** Where confirming leads. */
   done: (c: Ctx) => string;
   /** The names of its fields, with what they start as. */
@@ -175,6 +181,7 @@ function changePages<I extends object>(change: Change<I>) {
   const names = ["formId", ...Object.keys(change.start)];
   const top = (c: Ctx, title: string) => html`<p><a href="${change.back(c).path}">${change.back(c).name}</a></p>
 <h1>${title}</h1>`;
+  const savedLink = (c: Ctx) => html`<a class="button" href="${change.saved(c).path}">${change.saved(c).name}</a>`;
   const newLink = (c: Ctx) => html`<a class="button" href="${change.path(c)}">${change.title}</a>`;
   // Without the values, so that going back and changing them does not make a second change.
   const requestId = (c: Ctx, form: Form) => requestIdFor(form.formId!, signedIn(c).subject, {});
@@ -184,7 +191,7 @@ function changePages<I extends object>(change: Change<I>) {
     const text = problem && [messages[problem] ?? words(problem), ...(missing.length > 0 ? [`Missing: ${partsText(missing)}.`] : [])].join(" ");
     return page(c, change.title, html`${top(c, change.title)}
 ${text ? notice([text, true]) : ""}
-${problem === "rewards_request_reused" ? newLink(c) : ""}
+${problem === "rewards_request_reused" ? html`<div class="actions">${savedLink(c)}${newLink(c)}</div>` : ""}
 ${formPanel(change.path(c), form, change.fields(form))}`, !problem ? 200 : conflicts.has(problem) ? 409 : 400);
   };
   /** Runs `show` with what was sent, unless points are off or the form has no ID of its own, with which it could change things twice. */
@@ -232,7 +239,8 @@ const reasonField = (form: Form) => textArea(form, "reason", "Reason (no persona
 const settingsArea = `${area}/settings`;
 const settingsChange = (kind: string, table: SettingsTable) => ({
   isUsed: (c: Ctx, requestId: string) => isPublished(c.get("services").db, table, requestId),
-  path: () => `${settingsArea}/${kind}`, back: () => ({ path: settingsArea, name: "Settings" }), done: () => `${settingsArea}?done=${kind}`,
+  path: () => `${settingsArea}/${kind}`, back: () => ({ path: settingsArea, name: "Settings" }),
+  saved: () => ({ path: `${settingsArea}#history`, name: "History" }), done: () => `${settingsArea}?done=${kind}`,
 });
 const savedNotices: Record<string, Notice> = {
   rule: ["The rule is saved."], value: ["The point value is saved."], terms: ["The terms are published."], start: ["The change is saved."], pause: ["The change is saved."],
@@ -243,6 +251,7 @@ const partsText = (missing: Part[]): string => missing.map((part) => parts[part]
 const products: Record<Product, string> = { Hotel: "Hotels", Flight: "Flights" };
 /** Suppliers by the names staff know. */
 const providers: Record<string, string> = { [LITEAPI]: "Nuitée", [DUFFEL]: "Duffel" };
+const payable = new Set((Object.keys(products) as Product[]).flatMap(paidSellersOf));
 const providerText = (provider: string | null): string => (provider === null ? "Any provider" : providers[provider] ?? provider);
 const rateText = (percentage: number | null, maximumPoints: number | null): string =>
   (percentage === null ? "withdrawn" : `${percentage}%${maximumPoints === null ? "" : `, at most ${pointsText(maximumPoints)} points`}`);
@@ -266,7 +275,7 @@ const ruleChange: Change<RuleInput> = {
   start: { action: "set", product: "", provider: "", percentage: "", maximumPoints: "", start: "now", startsAt: "", reason: "" },
   fields: (form) => html`${choices(form, "action", "Change", [["set", "Set the rule"], ["withdraw", "Withdraw the rule"]])}
 ${choices(form, "product", "Product", Object.entries(products))}
-${choices(form, "provider", "Provider", [["any", "Any provider"], ...Object.entries(providers)])}
+${choices(form, "provider", "Provider", [["any", "Any provider"], ...Object.entries(providers).filter(([provider]) => payable.has(provider))])}
 ${inputField(form, "percentage", "Percentage (%)", html`inputmode="decimal" maxlength="6"`)}
 ${inputField(form, "maximumPoints", "Maximum points for a booking (optional)", html`inputmode="numeric" maxlength="16"`)}
 ${choices(form, "start", "Starts", [["now", "At once"], ["later", "Later"]])}
@@ -309,7 +318,7 @@ ${reasonField(form)}`,
       ["Replaces", replaced ? rateText(replaced.percentage, replaced.maximumPoints) : "None"], ["Reason", lines(input.reason)],
     ])}
 <h2>After the change</h2>
-${table(["Provider", "Rule", ...paid.map((amount) => `Points for ${aud(amount)}`)], sellersOf(product).map((seller) => {
+${table(["Provider", "Rule", ...paid.map((amount) => `Points for ${aud(amount)}`)], paidSellersOf(product).map((seller) => {
       // As ruleAt chooses: a provider's own rule goes first.
       const rule = afterwards(seller) ?? afterwards(null);
       return [providerText(seller), rule ? `${providerText(rule.provider)}, ${rateText(rule.percentage, rule.maximumPoints)}` : "None", ...paid.map((amount) => earned(amount, rule))];
@@ -408,7 +417,7 @@ ${rules.length === 0 ? html`<p>No rules.</p>` : table(["Product", "Provider", "P
     [products[product], providerText(provider), rateText(percentage, maximumPoints), time(startsAt)]))}
 <section class="panel"><div class="title"><h2>Terms</h2>${button("terms", "New terms")}</div>
 ${terms ? facts([["Version", String(terms.version)], ["Terms", lines(terms.body)]]) : html`<p>No terms.</p>`}</section>
-<h2>History</h2>
+<h2 id="history">History</h2>
 ${history.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Reason", "By", "Time"], history.slice(0, pageSize).map((change) =>
     [changeText(change), written(change.reason), written(change.actor), time(change.createdAt)]))}
 ${pageLinks((number) => `${settingsArea}?page=${number}`, shown, history.length > pageSize)}`);
@@ -423,7 +432,8 @@ const memberPath = (c: Ctx): string => `${area}/members/${pathId(c, "id")}`;
 
 const adjustment: Change<Adjustment> = {
   title: "Adjust points", checkTitle: "Check the adjustment", confirm: "Adjust", worksWhileOff: true,
-  path: (c) => `${memberPath(c)}/adjust`, back: (c) => ({ path: memberPath(c), name: "Member" }), done: (c) => `${memberPath(c)}?done=adjusted`,
+  path: (c) => `${memberPath(c)}/adjust`, back: (c) => ({ path: memberPath(c), name: "Member" }),
+  saved: (c) => ({ path: `${memberPath(c)}#entries`, name: "Entries" }), done: (c) => `${memberPath(c)}?done=adjusted`,
   start: { points: "", bookingId: "", reason: "" },
   fields: (form) => html`${inputField(form, "points", "Points (+ or -)", html`maxlength="8" required`)}
 ${inputField(form, "bookingId", "Booking ID (optional)", html`maxlength="36" spellcheck="false"`)}
@@ -433,14 +443,22 @@ ${reasonField(form)}`,
     reason: form.reason!, componentBookingId: form.bookingId!.toLowerCase() || null,
   }),
   isUsed: (c, requestId) => isAdjusted(c.get("services").db, requestId),
-  check: (c, input) => adjustmentProblem(c.get("services").db, input),
-  async preview(c, { customerId, points, reason, componentBookingId }) {
+  async check(c, input) {
+    const planned = await planAdjustment(c.get("services").db, signedIn(c).subject, input);
+    return planned.ok ? null : planned.code;
+  },
+  async preview(c, input) {
+    const { customerId, points, reason, componentBookingId } = input;
     const { db, now } = c.get("services");
-    const [{ email }, { available }, pointsPerAud, names] = await Promise.all([
-      customerIn(c), balanceOf(db, customerId), valueAt(db, now()), bookingNames(db, customerId, componentBookingId ? [componentBookingId] : [])]);
+    const [{ email }, planned, pointsPerAud, names] = await Promise.all([
+      customerIn(c), planAdjustment(db, signedIn(c).subject, input), valueAt(db, now()), bookingNames(db, customerId, componentBookingId ? [componentBookingId] : [])]);
+    // Something else changed the points since they were checked.
+    if (!planned.ok) throw requestFailed(409);
+    const { before, pending, available } = planned.plan;
     return facts([
       ["Email", email ?? "None"], ["Customer ID", code(customerId)], ["Points", `${signedText(points)}${pointsPerAud === null ? "" : ` (${aud(worth(points, pointsPerAud))})`}`],
-      ["Available before", withWorth(available, pointsPerAud)], ["Available after", withWorth(available + points, pointsPerAud)],
+      ["Pending before", withWorth(before.pending, pointsPerAud)], ["Pending after", withWorth(before.pending + pending, pointsPerAud)],
+      ["Available before", withWorth(before.available, pointsPerAud)], ["Available after", withWorth(before.available + available, pointsPerAud)],
       ["Booking", componentBookingId ? names.get(componentBookingId)?.title ?? none : "None"], ["Booking ID", componentBookingId ? code(componentBookingId) : "None"],
       ["Reason", lines(reason)],
     ]);
@@ -455,6 +473,7 @@ const outcomes: Record<AwardOutcome, string> = {
 async function showMember(c: Ctx) {
   const { db, now } = c.get("services");
   const { id, email, hasJoined } = await customerIn(c);
+  console.info(JSON.stringify({ message: "staff member viewed points member", subject: signedIn(c).subject, customerId: id }));
   const [entriesPage, bookingsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1];
   const [balance, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
     balanceOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
@@ -479,7 +498,7 @@ ${c.req.query("done") === "adjusted" ? notice(["The balance is corrected."]) : "
   ])}</section>
 ${hasJoined ? html`<h2>Adjust points</h2>
 ${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields(adjustment.start))}` : ""}
-<h2>Entries</h2>
+<h2 id="entries">Entries</h2>
 ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
     String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), bookingLink(entry.componentId),
     entry.reason ? written(entry.reason) : entry.percentage !== null ? `${entry.percentage}% of ${aud(entry.paid)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),

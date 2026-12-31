@@ -2,7 +2,7 @@ import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { hasCents } from "../lib/money.ts";
-import { sellersOf } from "../search/capabilities.ts";
+import { paidSellersOf } from "../search/capabilities.ts";
 
 export type Product = "Hotel" | "Flight";
 export interface Rule { id: number; percentage: number; maximumPoints: number | null }
@@ -57,9 +57,7 @@ export const ruleProblem = ({ product, provider, percentage, maximumPoints, star
   const problem = reasonProblem(reason);
   if (problem) return problem;
   if (product !== "Hotel" && product !== "Flight") return "rewards_product_unknown";
-  if (provider !== null && !sellersOf(product).includes(provider)) {
-    return [...sellersOf("Hotel"), ...sellersOf("Flight")].includes(provider) ? "rewards_provider_not_seller" : "rewards_provider_unknown";
-  }
+  if (provider !== null && !paidSellersOf(product).includes(provider)) return "rewards_provider_unknown";
   if (percentage !== null && !(hasCents(percentage) && percentage >= 0 && percentage <= 100)) return "rewards_percentage_invalid";
   if (maximumPoints !== null && (percentage === null || !Number.isSafeInteger(maximumPoints) || maximumPoints < 1)) return "rewards_maximum_invalid";
   if (startsAt === null) return null;
@@ -130,7 +128,7 @@ export const publishTerms = (services: RewardServices, staffSubject: string, inp
 export type Part = "value" | "terms" | "rule";
 /**
  * What the programme cannot run without. A rule counts from the day it is published, even if it starts later, until another takes its place.
- * The newest rule may be ahead of our clock. One for what its provider does not sell pays nobody.
+ * The newest rule may be ahead of our clock. One for what its provider does not sell, or collects no payment for, pays nobody.
  */
 export const missingAt = async (db: Db, now: Date): Promise<Part[]> => {
   const has = (await db.one<Record<Part, boolean>>(
@@ -138,7 +136,7 @@ export const missingAt = async (db: Db, now: Date): Promise<Part[]> => {
        select 1 from rewards.earning_rules r where r.percentage > 0 and (r.provider is null or r.provider = any(case r.product when 'Hotel' then $2::text[] else $3::text[] end)) and not exists (
          select 1 from rewards.earning_rules n
           where n.product = r.product and n.provider is not distinct from r.provider
-            and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as rule`, [now, sellersOf("Hotel"), sellersOf("Flight")]))!;
+            and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as rule`, [now, paidSellersOf("Hotel"), paidSellersOf("Flight")]))!;
   return (["value", "terms", "rule"] as const).filter((part) => !has[part]);
 };
 

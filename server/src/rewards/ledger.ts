@@ -1,4 +1,6 @@
+import type { ComponentStatus } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
+import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
@@ -57,7 +59,7 @@ export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => 
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
 export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
-    `select e.number as id, e.kind, case e.kind when 'Pending' then e.pending when 'Reversed' then e.pending + e.available else e.available end as points,
+    `select e.number as id, e.kind, case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted') then e.pending + e.available else e.available end as points,
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
        from rewards.entries e
        left join booking.component_bookings c on c.id = e.component_booking_id
@@ -74,54 +76,89 @@ export const activityOf = async (db: Db, customerId: string, before: number | nu
 
 const greatestAdjustment = 1_000_000;
 
-/** What is wrong with an adjustment as things stand. The staff pages ask the same before a preview. */
-export const adjustmentProblem = async (db: Db, { customerId, points, reason, componentBookingId }: Adjustment): Promise<string | null> => {
-  if (!isUuid(customerId) || !(await db.one("select 1 from rewards.members where customer_id = $1", [customerId]))) return "rewards_member_not_found";
-  if (!Number.isInteger(points) || points === 0 || Math.abs(points) > greatestAdjustment) return "rewards_points_invalid";
+export interface HeldAward {
+  id: number;
+  /** What its own entries still hold. */
+  pending: number;
+  available: number;
+  /** Whether its points still have to become available. */
+  isWaiting: boolean;
+  /** Null when it earned nothing and nobody corrected it. */
+  newestEntryId: number | null;
+}
+/** The award of a booking, or undefined when it was not judged. Lock the member first to act on it. */
+export const awardOf = (db: Db, componentId: string): Promise<HeldAward | undefined> => db.one<HeldAward>(
+  `select a.id, coalesce(sum(e.pending), 0) as pending, coalesce(sum(e.available), 0) as available, max(e.id) as "newestEntryId",
+          exists (select 1 from rewards.due_awards d where d.award_id = a.id) as "isWaiting"
+     from rewards.awards a left join rewards.entries e on e.award_id = a.id where a.component_booking_id = $1 group by a.id`, [componentId]);
+
+export interface AdjustmentPlan { awardId: number | null; before: Balance; pending: number; available: number }
+/**
+ * What an adjustment would change as things stand, or why it cannot be made. The staff pages ask the same before a preview.
+ * One that names a booking belongs to the booking's award, and goes back with it.
+ */
+export const planAdjustment = async (
+  db: Db, staffSubject: string, { customerId, points, reason, componentBookingId }: Adjustment,
+): Promise<{ ok: true; plan: AdjustmentPlan } | { ok: false; code: string }> => {
+  const member = isUuid(customerId) ? await db.one<{ subject: string }>(
+    "select c.subject from rewards.members m join consumer.customers c on c.id = m.customer_id where m.customer_id = $1", [customerId]) : undefined;
+  if (!member) return refused("rewards_member_not_found");
+  if (member.subject === staffSubject) return refused("rewards_own_points");
+  if (!Number.isInteger(points) || points === 0 || Math.abs(points) > greatestAdjustment) return refused("rewards_points_invalid");
   const problem = textProblem("reason", reason, 500);
-  if (problem) return problem;
-  if (componentBookingId !== null && !(await isBookingOf(db, customerId, componentBookingId))) return "rewards_booking_not_found";
-  return points < 0 && (await balanceOf(db, customerId)).available + points < 0 ? "rewards_balance_too_low" : null;
+  if (problem) return refused(problem);
+  const status = componentBookingId === null ? null : await statusOf(db, customerId, componentBookingId);
+  if (status === undefined) return refused("rewards_booking_not_found");
+  const award = componentBookingId === null ? null : await awardOf(db, componentBookingId);
+  if (award === undefined || (status !== null && isStopped(status))) return refused("rewards_booking_not_adjustable");
+  if (award && award.pending + award.available + points < 0) return refused("rewards_booking_points_too_low");
+  const pending = award?.isWaiting ? Math.max(points, -award.pending) : 0;
+  const available = points - pending;
+  const before = await balanceOf(db, customerId);
+  if (available < 0 && before.available + available < 0) return refused("rewards_balance_too_low");
+  return { ok: true, plan: { awardId: award?.id ?? null, before, pending, available } };
 };
+const refused = (code: string) => ({ ok: false, code }) as const;
 
 const adjustmentKey = (requestId: string): string => `adjustment:${requestId.toLowerCase()}`;
 /** Whether a request ID already made an adjustment, whatever its values. */
 export const isAdjusted = async (db: Db, requestId: string): Promise<boolean> =>
   await db.one("select 1 from rewards.entries where dedupe_key = $1", [adjustmentKey(requestId)]) !== undefined;
 
-/** Staff give or take available points. A request ID is used once: sending it again gets the first answer. */
+/** Staff give or take points. A request ID is used once: sending it again gets the first answer. */
 export const adjust = async (
   { db, now }: Pick<Services, "db" | "now">, staffSubject: string, { points, reason, ...input }: Adjustment, requestId: string,
 ): Promise<AdjustResult> => {
-  const refused = (code: string) => ({ ok: false, code }) as const;
   if (!isUuid(requestId)) return refused("rewards_request_invalid");
   const dedupeKey = adjustmentKey(requestId);
   const customerId = input.customerId.toLowerCase();
   const componentBookingId = input.componentBookingId?.toLowerCase() ?? null;
-  const entry = { customerId, available: points, componentBookingId, reason: reason.trim(), actorSubject: staffSubject };
+  const asked = { customerId, points, componentBookingId, reason: reason.trim(), actorSubject: staffSubject };
   return db.transaction(async (tx) => {
     const answerBefore = async (): Promise<AdjustResult | null> => {
       const earlier = await tx.one<Record<string, unknown> & { id: number }>(
-        `select id, customer_id as "customerId", available, reason, actor_subject as "actorSubject", component_booking_id as "componentBookingId"
+        `select id, customer_id as "customerId", pending + available as points, reason, actor_subject as "actorSubject", component_booking_id as "componentBookingId"
            from rewards.entries where dedupe_key = $1`, [dedupeKey]);
       if (!earlier) return null;
-      const isRepeat = Object.entries(entry).every(([name, value]) => earlier[name] === value);
+      const isRepeat = Object.entries(asked).every(([name, value]) => earlier[name] === value);
       return isRepeat ? { ok: true, id: earlier.id } : refused("rewards_request_reused");
     };
     if (isUuid(customerId)) await lockMember(tx, customerId);
     const answer = await answerBefore();
     if (answer) return answer;
-    const problem = await adjustmentProblem(tx, { customerId, points, reason, componentBookingId });
-    if (problem) return refused(problem);
-    const id = await addEntry(tx, { ...entry, kind: "Adjusted", dedupeKey, createdAt: now() });
+    const planned = await planAdjustment(tx, staffSubject, { customerId, points, reason, componentBookingId });
+    if (!planned.ok) return planned;
+    const { awardId, pending, available } = planned.plan;
+    const id = await addEntry(tx, { ...asked, kind: "Adjusted", pending, available, awardId: awardId ?? undefined, dedupeKey, createdAt: now() });
     // The same request for another customer, whose row is another lock, came first.
     return id === null ? (await answerBefore())! : { ok: true, id };
   });
 };
 
-const isBookingOf = async (db: Db, customerId: string, componentId: string): Promise<boolean> => isUuid(componentId) && await db.one(
-  `select 1 from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id where c.id = $1 and s.customer_id = $2`,
-  [componentId, customerId]) !== undefined;
+/** Undefined when this customer has no such booking. */
+const statusOf = async (db: Db, customerId: string, componentId: string): Promise<ComponentStatus | undefined> => (isUuid(componentId) ? await db.one<{ status: ComponentStatus }>(
+  `select c.status from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id where c.id = $1 and s.customer_id = $2`,
+  [componentId, customerId]) : undefined)?.status;
 
 /** What we owe all members together. */
 export interface Exposure {

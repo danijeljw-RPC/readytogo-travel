@@ -73,7 +73,7 @@ export interface StaffEntry {
   reason: string | null;
   actor: string | null;
   createdAt: Date;
-  /** Of the award it belongs to. */
+  /** Of the award it belongs to. What was paid while they were no member stays unread. */
   percentage: number | null;
   paid: number | null;
 }
@@ -81,7 +81,7 @@ export const memberEntries = (db: Db, customerId: string, offset: number, limit:
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
           e.created_at as "createdAt", r.percentage, a.paid
      from rewards.entries e left join auth."user" u on u.id = e.actor_subject
-     left join rewards.awards a on a.id = e.award_id left join rewards.earning_rules r on r.id = a.rule_id
+     left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
 
 export interface JudgedBooking { componentId: string; outcome: AwardOutcome; percentage: number | null; paid: number | null; points: number | null; createdAt: Date }

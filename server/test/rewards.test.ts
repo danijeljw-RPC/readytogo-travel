@@ -331,7 +331,8 @@ describe("points programme settings", () => {
       ["rewards_reason_invalid", { reason: "Lau\0nch" }], ["rewards_reason_invalid", { reason: "Launch \ud83d" }],
       ["rewards_product_unknown", { product: "Cruise" as Product }], ["rewards_product_unknown", { product: "Ho\0tel" as Product }],
       ["rewards_provider_unknown", { provider: "Lite\0API" }], ["rewards_provider_unknown", { provider: "Sabre" }], ["rewards_provider_unknown", { provider: "" }],
-      ["rewards_provider_not_seller", { provider: DUFFEL }], ["rewards_provider_not_seller", { provider: DUFFEL, percentage: null }],
+      // Collects no payment, so nothing booked with it earns.
+      ["rewards_provider_unknown", { product: "Flight", provider: DUFFEL }], ["rewards_provider_unknown", { product: "Flight", provider: DUFFEL, percentage: null }],
       ["rewards_percentage_invalid", { percentage: 1.005 }], ["rewards_percentage_invalid", { percentage: -1 }],
       ["rewards_percentage_invalid", { percentage: 100.01 }], ["rewards_percentage_invalid", { percentage: NaN }],
       ["rewards_maximum_invalid", { maximumPoints: 0 }], ["rewards_maximum_invalid", { maximumPoints: 1.5 }],
@@ -344,7 +345,7 @@ describe("points programme settings", () => {
 
     it("takes the greatest and least of everything", async () => {
       const reason = "x".repeat(500);
-      for (const change of [{ startsAt: start, percentage: 100, maximumPoints: 1, reason }, { product: "Flight" as Product, provider: DUFFEL, maximumPoints: Number.MAX_SAFE_INTEGER }]) {
+      for (const change of [{ startsAt: start, percentage: 100, maximumPoints: 1, reason }, { product: "Flight" as Product, provider: LITEAPI, maximumPoints: Number.MAX_SAFE_INTEGER }]) {
         expect(await addRule(change)).toMatchObject({ ok: true });
       }
       for (const value of [1, 10_000]) expect(await addValue(value)).toMatchObject({ ok: true });
@@ -390,11 +391,13 @@ describe("points programme settings", () => {
         expect(await run(true)).toEqual(refused("rewards_not_ready"));
       });
 
-      it("does not start on a rule for what its provider does not sell", async () => {
-        await database.db.run(`insert into rewards.earning_rules (request_id, product, provider, percentage, starts_at, reason, created_by, created_at)
-          values ($1, 'Hotel', $2, 5, $3, 'Old', 'staff-1', $3)`, [randomUUID(), DUFFEL, start]);
+      it("does not start on a rule for what its provider does not sell, or collects no payment for", async () => {
+        for (const product of ["Hotel", "Flight"]) {
+          await database.db.run(`insert into rewards.earning_rules (request_id, product, provider, percentage, starts_at, reason, created_by, created_at)
+            values ($1, $2, $3, 5, $4, 'Old', 'staff-1', $4)`, [randomUUID(), product, DUFFEL, start]);
+        }
         expect(await run(true)).toEqual(refused("rewards_not_ready"));
-        await addRule({ product: "Flight", provider: DUFFEL });
+        await addRule({ product: "Flight", provider: LITEAPI });
         expect(await run(true)).toMatchObject({ ok: true });
       });
 
@@ -702,6 +705,15 @@ describe("points programme members", () => {
       for (const id of [await addCustomer(), randomUUID(), "not-a-uuid"]) expect(await change(id)).toEqual(refused("rewards_member_not_found"));
     });
 
+    it("is not for staff themselves", async () => {
+      const subject = randomUUID();
+      const [own, other] = [await addMember(subject), await addMember()];
+      for (const points of [100, -100]) expect(await change(own, { points }, randomUUID(), subject)).toEqual(refused("rewards_own_points"));
+      expect(await entries(own)).toEqual([]);
+      expect(await change(other, {}, randomUUID(), subject)).toMatchObject({ ok: true });
+      expect(await change(own)).toMatchObject({ ok: true });
+    });
+
     it.each([
       ["rewards_points_invalid", { points: 0 }], ["rewards_points_invalid", { points: 1.5 }], ["rewards_points_invalid", { points: NaN }],
       ["rewards_points_invalid", { points: 1_000_001 }], ["rewards_points_invalid", { points: -1_000_001 }], ["rewards_points_invalid", { points: "5" as unknown as number }],
@@ -729,6 +741,8 @@ describe("points programme members", () => {
     await join(services(), customer, 1);
     const name = (componentBookingId: string) => adjust(services(), "staff-1", { customerId: customer, points: 5, reason: "Late", componentBookingId }, randomUUID());
     expect(await name(foreign.componentId)).toEqual(refused("rewards_booking_not_found"));
+    expect(await name(booking.componentId)).toEqual(refused("rewards_booking_not_adjustable"));
+    await database.db.run("insert into rewards.awards (component_booking_id, customer_id, outcome, paid, points, created_at) values ($1, $2, 'NotMember', 1000, 0, $3)", [booking.componentId, customer, now]);
     expect(await name(booking.componentId.toUpperCase())).toMatchObject({ ok: true });
     await add(customer, { pending: 7, componentBookingId: foreign.componentId });
     const listed = (await mine.get(booking)).currentRevision.components[0].title;
@@ -742,7 +756,8 @@ describe("points programme members", () => {
     const checkout = await journey.acceptOffer(true);
     const { id: customer } = (await database.db.one<{ id: string }>("select id from consumer.customers where subject = $1", [journey.subject]))!;
     await join(services(), customer, 1);
-    await adjust(services(), "staff-1", { customerId: customer, points: 5, reason: "Late", componentBookingId: checkout.componentId }, randomUUID());
+    // As corrections were saved before they needed an award.
+    await add(customer, { kind: "Adjusted", available: 5, reason: "Late", actorSubject: "staff-1", componentBookingId: checkout.componentId });
     const [kept, held] = [await entries(customer), await balance(customer)];
     await sweepRetention({ db: database.db, now: () => new Date("2027-02-15T00:00:00Z"), files: new MemoryFiles() });
     expect(await database.db.query("select 1 from booking.checkout_sessions where id = $1", [checkout.id])).toEqual([]);
@@ -760,9 +775,9 @@ describe("points programme members", () => {
       await add(customer, { kind: "Available", pending: -200, available: 200 });
       await add(customer, { kind: "Reversed", available: -200 });
       await add(customer, { kind: "Reversed", pending: -30 });
-      await adjust(services(), "staff-1", { customerId: customer, points: 50, reason: "Secret", componentBookingId: null }, randomUUID());
+      await add(customer, { kind: "Adjusted", pending: -30, available: -20, reason: "Secret", actorSubject: "staff-1" });
       const first = await activityOf(database.db, customer, null, 3);
-      expect(first.items).toEqual([["Adjusted", 50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points], index) =>
+      expect(first.items).toEqual([["Adjusted", -50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points], index) =>
         ({ id: 5 - index, kind, points, createdAt: start, booking: null })));
       expect(first.next).toBe(first.items[2]!.id);
       const second = await activityOf(database.db, customer, first.next, 2);

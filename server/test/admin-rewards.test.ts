@@ -384,7 +384,7 @@ describe("the staff points pages", () => {
       ["rule", { start: "later", startsAt: "2027-04-04T02:00" }, "Clocks go back then. Choose another time."],
       ["rule", { start: "later", startsAt: "2027-04-04T02:59" }, "Clocks go back then. Choose another time."],
       ["rule", { start: "later", startsAt: "2026-12-28T18:59" }, "The start has passed."],
-      ["rule", { provider: "Duffel" }, "This provider does not sell this product."],
+      ["rule", { product: "Flight", provider: "Duffel" }, "Choose a provider."],
       ["value", { pointsPerAud: "" }, "Enter a whole number of points from 1 to 10,000."],
       ["value", { pointsPerAud: "0" }, "Enter a whole number of points from 1 to 10,000."],
       ["value", { pointsPerAud: "10001" }, "Enter a whole number of points from 1 to 10,000."],
@@ -419,24 +419,30 @@ describe("the staff points pages", () => {
       expect([fact(hotels, "Percentage"), fact(hotels, "Replaces")]).toEqual(["10%", "2%"]);
       expect(rows(hotels, after)).toEqual([pays("Nuitée", "Nuitée, 5%", "500 (AUD 5.00)", "5,000 (AUD 50.00)")]);
       const flights = (await preview("rule", { product: "Flight", provider: "any", percentage: "10" })).html;
-      expect(rows(flights, after)).toEqual([
-        pays("Nuitée", "Nuitée, 4%, at most 1,000 points", "400 (AUD 4.00)", "1,000 (AUD 10.00)"), pays("Duffel", "Any provider, 10%", "1,000 (AUD 10.00)", "10,000 (AUD 100.00)"),
-      ]);
+      expect(rows(flights, after)).toEqual([pays("Nuitée", "Nuitée, 4%, at most 1,000 points", "400 (AUD 4.00)", "1,000 (AUD 10.00)")]);
       expect(hotels).not.toContain("<h2>Scheduled</h2>");
     });
 
     it("shows what goes on after a withdrawal, and pays just that", async () => {
       await launch();
       await rule({ product: "Flight", percentage: 1 });
-      await rule({ product: "Flight", provider: "Duffel", percentage: 3 });
+      await rule({ product: "Flight", provider: "LiteAPI", percentage: 3 });
       later(1);
       const withdrawal = { action: "withdraw", product: "Flight", percentage: "" };
       const general = (await preview("rule", { ...withdrawal, provider: "any" })).html;
-      expect(rows(general, after)).toEqual([pays("Nuitée", "None", "0 (AUD 0.00)", "0 (AUD 0.00)"), pays("Duffel", "Duffel, 3%", "300 (AUD 3.00)", "3,000 (AUD 30.00)")]);
-      const own = (await preview("rule", { ...withdrawal, provider: "Duffel" })).html;
-      expect(rows(own, after)).toEqual(["Nuitée", "Duffel"].map((provider) => pays(provider, "Any provider, 1%", "100 (AUD 1.00)", "1,000 (AUD 10.00)")));
+      expect(rows(general, after)).toEqual([pays("Nuitée", "Nuitée, 3%", "300 (AUD 3.00)", "3,000 (AUD 30.00)")]);
+      const own = (await preview("rule", { ...withdrawal, provider: "LiteAPI" })).html;
+      expect(rows(own, after)).toEqual([pays("Nuitée", "Any provider, 1%", "100 (AUD 1.00)", "1,000 (AUD 10.00)")]);
       await site().post(`${settings}/rule`, hidden(general));
-      expect([await ruleAt(database.db, "Flight", "LiteAPI", now), (await ruleAt(database.db, "Flight", "Duffel", now))?.percentage]).toEqual([null, 3]);
+      expect((await ruleAt(database.db, "Flight", "LiteAPI", now))?.percentage).toBe(3);
+      later(1);
+      await site().post(`${settings}/rule`, hidden((await preview("rule", { ...withdrawal, provider: "LiteAPI" })).html));
+      expect(await ruleAt(database.db, "Flight", "LiteAPI", now)).toBeNull();
+    });
+
+    it("is only offered for providers that collect a payment", async () => {
+      const page = (await site().get(`${settings}/rule`)).html;
+      expect([...page.matchAll(/name="provider" value="(\w+)"/g)].map(([, provider]) => provider)).toEqual(["any", "LiteAPI"]);
     });
 
     it("shows every later change that is scheduled for the product", async () => {
@@ -597,11 +603,13 @@ describe("the staff points pages", () => {
       await addStaff("staff-2", " ", "bo@example.com");
       await launch();
       later(1);
-      await publishRule(services, "staff-2", { product: "Flight", provider: "Duffel", percentage: 0.5, maximumPoints: 1_000, startsAt: new Date("2027-01-09T22:00:00Z"), reason: "Why <b>" }, randomUUID());
+      // From before rules for Duffel were refused.
+      await database.db.run(`insert into rewards.earning_rules (request_id, product, provider, percentage, maximum_points, starts_at, reason, created_by, created_at)
+        values ($1, 'Flight', 'Duffel', 0.5, 1000, '2027-01-09T22:00:00Z', 'Why <b>', 'staff-2', $2)`, [randomUUID(), now]);
       later(1);
       await publishRule(services, "gone", { product: "Hotel", provider: null, percentage: null, maximumPoints: null, startsAt: null, reason: "Over" }, randomUUID());
       const { html } = await site().get(settings);
-      const history = rows(html, "<h2>History</h2>");
+      const history = rows(html, '<h2 id="history">History</h2>');
       expect(history.slice(0, 2)).toEqual([
         { "Change": "Rule: Hotels, any provider, withdrawn", "Reason": "Over", "By": "gone", "Time": "28 Dec 2026, 19:02 Sydney" },
         { "Change": "Rule: Flights, Duffel, 0.5%, at most 1,000 points From 10 Jan 2027, 09:00 Sydney", "Reason": "Why <b>", "By": "bo@example.com", "Time": "28 Dec 2026, 19:01 Sydney" },
@@ -614,9 +622,9 @@ describe("the staff points pages", () => {
     it("comes 50 at a time", async () => {
       for (let points = 1; points <= 51; points++) await value(points);
       const one = (await site().get(settings)).html;
-      expect([rows(one, "<h2>History</h2>").length, one.includes(`href="${settings}?page=2"`)]).toEqual([50, true]);
+      expect([rows(one, '<h2 id="history">History</h2>').length, one.includes(`href="${settings}?page=2"`)]).toEqual([50, true]);
       const two = (await site().get(`${settings}?page=2`)).html;
-      expect(rows(two, "<h2>History</h2>").map((row) => row.Change)).toEqual(["Point value: 1 point for AUD 1"]);
+      expect(rows(two, '<h2 id="history">History</h2>').map((row) => row.Change)).toEqual(["Point value: 1 point for AUD 1"]);
       expect(two).not.toContain("page=3");
     });
   });
@@ -676,6 +684,15 @@ describe("the staff points pages", () => {
   const subjectOf = async (id: string) => (await database.db.one<{ subject: string }>("select subject from consumer.customers where id = $1", [id]))!.subject;
 
   describe("a member's page", () => {
+    it("leaves a note of who opened it, without an email", async () => {
+      const id = await addCustomer("ada@example.com");
+      await site().get(`${members}/${id}`);
+      const calls = logs.flatMap((log) => log.mock.calls);
+      expect(calls.map(([line]) => JSON.parse(line as string))).toEqual([{ message: "staff member viewed points member", subject: "staff-1", customerId: id }]);
+      await site().get(`${members}/${randomUUID()}`);
+      expect(logs.flatMap((log) => log.mock.calls)).toHaveLength(1);
+    });
+
     it("shows who it is, the balance and what it is worth", async () => {
       await launch();
       const id = await addMember("ada@example.com");
@@ -722,7 +739,7 @@ describe("the staff points pages", () => {
       await adjust(services, "staff-1", { customerId: id, points: -5, reason: "Typed <b>", componentBookingId: componentId }, randomUUID());
       await add(id, "Reserved", { available: -20, reserved: 20 });
       const { html } = await site().get(`${members}/${id}`);
-      const listed = rows(html, "<h2>Entries</h2>");
+      const listed = rows(html, '<h2 id="entries">Entries</h2>');
       const title = listed[1]!.Booking!;
       expect(title).toMatch(/\w/);
       const time = { "Time": "28 Dec 2026, 19:01 Sydney" };
@@ -765,10 +782,11 @@ describe("the staff points pages", () => {
     it("never reads what somebody booked who was no member then", async () => {
       await launch();
       const [id, stranger] = [await addMember(), await addCustomer()];
-      const { componentId } = await addAward(id, await subjectOf(id), "NotMember", 0, { paid: 1_234.56 });
+      const { componentId, awardId } = await addAward(id, await subjectOf(id), "NotMember", 0, { paid: 1_234.56 });
       const unseen = await addAward(stranger, await subjectOf(stranger), "NotMember", 0, { paid: 1_234.56 });
       // Staff may name the booking all the same.
       await adjust(services, "staff-1", { customerId: id, points: 5, reason: "Goodwill", componentBookingId: componentId }, randomUUID());
+      await addEntry(database.db, { customerId: id, kind: "Reversed", available: -5, awardId, componentBookingId: componentId, dedupeKey: "a", createdAt: now });
       const found: unknown[] = [];
       const watched: Db = {
         ...database.db,
@@ -777,7 +795,8 @@ describe("the staff points pages", () => {
       };
       services.db = watched;
       const page = (await site(both).get(`${members}/${id}`)).html;
-      expect([rows(page, "<h2>Entries</h2>")[0]!.Booking, rows(page, "<h2>Paid bookings</h2>").length]).toEqual([componentId, 1]);
+      expect(rows(page, '<h2 id="entries">Entries</h2>').map((row) => [row.Kind, row.Details])).toEqual([["Reversed", "–"], ["Adjusted", "Goodwill"]]);
+      expect([rows(page, '<h2 id="entries">Entries</h2>')[0]!.Booking, rows(page, "<h2>Paid bookings</h2>").length]).toEqual([componentId, 1]);
       const other = await site(both).get(`${members}/${stranger}`);
       expect([other.status, other.html.includes("Paid bookings"), other.html.includes("Booking ID")]).toEqual([200, false, false]);
       expect(JSON.stringify(found)).not.toMatch(/1234\.56|Novotel/);
@@ -790,9 +809,9 @@ describe("the staff points pages", () => {
       for (let points = 1; points <= 51; points++) await add(id, "Available", { available: points });
       const path = `${members}/${id}`;
       const one = (await site().get(path)).html;
-      expect([rows(one, "<h2>Entries</h2>").length, one.includes(`href="${path}?entries=2"`)]).toEqual([50, true]);
+      expect([rows(one, '<h2 id="entries">Entries</h2>').length, one.includes(`href="${path}?entries=2"`)]).toEqual([50, true]);
       const two = (await site().get(`${path}?entries=2`)).html;
-      expect(rows(two, "<h2>Entries</h2>").map((row) => row["No."])).toEqual(["1"]);
+      expect(rows(two, '<h2 id="entries">Entries</h2>').map((row) => row["No."])).toEqual(["1"]);
       expect(two).not.toContain("entries=3");
       const subject = await subjectOf(id);
       for (let index = 0; index <= 50; index++) await addAward(id, subject, index === 0 ? "Earned" : "NoRule", index === 0 ? 1 : 0);
@@ -813,16 +832,22 @@ describe("the staff points pages", () => {
     const cancelled = await booked(id);
     await database.db.run("update booking.component_bookings set status = 'Cancelled' where id = $1", [cancelled]);
     const { componentId: judged } = await addAward(id, await subjectOf(id), "Earned", 2_000);
-    const seen = [];
-    for (const [customerId, bookingId] of [[early, before], [id, cancelled], [id, judged]] as const) {
-      const { html } = await adjusted(customerId, { bookingId }, both);
-      expect(fact(html, "Booking ID")).toBe(bookingId);
-      await site().post(`${members}/${customerId}/adjust`, hidden(html));
-      const page = (await site(both).get(`${members}/${customerId}`)).html;
-      seen.push([fact(html, "Booking"), rows(page, "<h2>Entries</h2>")[0]!.Booking]);
+    const named = async (customerId: string) => rows((await site(both).get(`${members}/${customerId}`)).html, '<h2 id="entries">Entries</h2>')[0]!.Booking;
+    for (const [customerId, bookingId] of [[early, before], [id, cancelled]] as const) {
+      for (const path of ["/preview", ""]) {
+        const { status, html } = await site(both).post(`${members}/${customerId}/adjust${path}`, { ...goodwill, bookingId, formId: randomUUID() });
+        expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "Points for this booking cannot be corrected. Leave it out."]);
+        expect(html).not.toContain("Novotel");
+      }
+      // Saved before that was refused.
+      await addEntry(database.db, { customerId, kind: "Adjusted", available: 5, componentBookingId: bookingId, reason: "Old", actorSubject: "staff-1", dedupeKey: randomUUID(), createdAt: now });
+      expect(await named(customerId)).toBe(bookingId);
     }
     const title = "Novotel Melbourne South Wharf";
-    expect(seen).toEqual([["–", before], ["–", cancelled], [title, title]]);
+    const { html } = await adjusted(id, { bookingId: judged }, both);
+    expect([fact(html, "Booking"), fact(html, "Booking ID")]).toEqual([title, judged]);
+    await site().post(`${members}/${id}/adjust`, hidden(html));
+    expect(await named(id)).toBe(title);
   });
 
   describe("a form that was used", () => {
@@ -841,7 +866,10 @@ describe("the staff points pages", () => {
         const other = { ...sent, reason: "Other" };
         for (const [address, values] of [[`${path}/preview`, other], [`${path}/preview`, sent], [path, other]] as const) {
           const { status, html } = await site().post(address, values);
-          expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1], html.includes(`<a class="button" href="${path}">`)], address).toEqual([409, messages.rewards_request_reused, true]);
+          expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1], html.includes(`<a class="button" href="${path}">`)], address)
+            .toEqual([409, "This form was already saved. Open a new one for another change.", true]);
+          const saves = path.endsWith("/adjust") ? [`${path.replace("/adjust", "")}#entries`, "Entries"] : [`${settings}#history`, "History"];
+          expect(html, address).toContain(`<a class="button" href="${saves[0]}">${saves[1]}</a>`);
           expect(shown(html), address).toEqual({ ...form, reason: values.reason });
         }
         const again = await site().post(path, sent);
@@ -864,8 +892,11 @@ describe("the staff points pages", () => {
     it("shows the balance before and after, and is made once", async () => {
       await launch();
       const id = await addMember("ada@example.com");
-      await add(id, "Available", { available: 1_000 });
-      const { componentId } = await addAward(id, await subjectOf(id), "Earned", 2_000);
+      const { componentId, awardId } = await addAward(id, await subjectOf(id), "Earned", 200);
+      const ofAward = { customerId: id, awardId, componentBookingId: componentId, createdAt: now };
+      await addEntry(database.db, { ...ofAward, kind: "Pending", pending: 200, dedupeKey: "a" });
+      await addEntry(database.db, { ...ofAward, kind: "Available", available: 1_000, dedupeKey: "b" });
+      await database.db.run("insert into rewards.due_awards (award_id, due_at) values ($1, $2)", [awardId, now]);
       const page = (await site().get(`${members}/${id}`)).html;
       expect(shown(page)).toEqual({ points: "", bookingId: "", reason: "" });
       for (const [, name] of page.matchAll(/<(?:input|textarea) id="(\w+)"/g)) expect(page, name).toContain(`<label for="${name}">`);
@@ -873,10 +904,10 @@ describe("the staff points pages", () => {
       const sent = { ...goodwill, points: "-300", bookingId: componentId, formId: hidden(page).formId! };
       const seen = await site().post(`${members}/${id}/adjust/preview`, sent);
       const facts = {
-        "Customer ID": id, "Email": "ada@example.com", "Points": "−300 (−AUD 3.00)", "Available before": "1,000 (AUD 10.00)", "Available after": "700 (AUD 7.00)", "Booking ID": componentId, "Reason": "Late <b>",
+        "Customer ID": id, "Email": "ada@example.com", "Points": "−300 (−AUD 3.00)", "Pending before": "200 (AUD 2.00)", "Pending after": "0 (AUD 0.00)", "Available before": "1,000 (AUD 10.00)", "Available after": "900 (AUD 9.00)", "Booking ID": componentId, "Reason": "Late <b>",
       };
       for (const [name, value] of Object.entries(facts)) expect(fact(seen.html, name), name).toBe(value);
-      expect([hidden(seen.html), seen.html.includes("<b>"), await count("entries")]).toEqual([sent, false, 1]);
+      expect([hidden(seen.html), seen.html.includes("<b>"), await count("entries")]).toEqual([sent, false, 2]);
 
       const back = await site().post(`${members}/${id}/adjust/form`, hidden(seen.html));
       expect([shown(back.html), hidden(back.html)]).toEqual([{ points: "-300", bookingId: componentId, reason: "Late <b>" }, { formId: sent.formId }]);
@@ -884,7 +915,7 @@ describe("the staff points pages", () => {
       const together = await Promise.all([1, 2, 3].map(() => site().post(`${members}/${id}/adjust`, hidden(seen.html))));
       const again = await site().post(`${members}/${id}/adjust`, { ...hidden(seen.html), points: "−300", bookingId: componentId.toUpperCase() });
       for (const { status, location } of [...together, again]) expect([status, location]).toEqual([303, `${members}/${id}?done=adjusted`]);
-      expect(await balanceOf(database.db, id)).toEqual({ available: 700, pending: 0, reserved: 0 });
+      expect(await balanceOf(database.db, id)).toEqual({ available: 900, pending: 0, reserved: 0 });
       expect((await site().get(`${members}/${id}?done=adjusted`)).html).toContain('role="status">The balance is corrected.');
       expect(await database.db.one("select reason, actor_subject, component_booking_id from rewards.entries where kind = 'Adjusted'"))
         .toEqual({ reason: "Late <b>", actor_subject: "staff-1", component_booking_id: componentId });
@@ -925,6 +956,29 @@ describe("the staff points pages", () => {
         const refused = await site().post(`${members}/${id}/adjust${path}`, { ...sent, formId: formId! });
         expect([refused.status, /role="alert">(.*?)<\/p>/.exec(refused.html)?.[1]], path).toEqual([status, message]);
         expect([shown(refused.html), hidden(refused.html)]).toEqual([{ ...sent, reason: sent.reason!.trim() }, { formId }]);
+      }
+      expect(await count("entries")).toBe(1);
+    });
+
+    it("is refused to whom the points belong, in the preview and on confirming", async () => {
+      await launch();
+      const id = await addMember();
+      const own = site(manager, await subjectOf(id));
+      for (const path of ["/preview", ""]) {
+        const { status, html } = await own.post(`${members}/${id}/adjust${path}`, { ...goodwill, formId: randomUUID() });
+        expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "You cannot adjust your own points."]);
+      }
+      expect(await count("entries")).toBe(0);
+    });
+
+    it("takes no more than the named booking holds", async () => {
+      await launch();
+      const id = await addMember();
+      await add(id, "Available", { available: 1_000 });
+      const { componentId } = await addAward(id, await subjectOf(id), "NoRule", 0);
+      for (const path of ["/preview", ""]) {
+        const { status, html } = await site().post(`${members}/${id}/adjust${path}`, { ...goodwill, points: "-1", bookingId: componentId, formId: randomUUID() });
+        expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "This booking does not have that many points."]);
       }
       expect(await count("entries")).toBe(1);
     });
