@@ -11,8 +11,8 @@ How staff pay out travel points, and what to do when something goes wrong. The r
 Payouts are off unless `PAYOUTS_ENABLED` and `REWARDS_ENABLED` are both `true`. Both are `false` in `server/wrangler.jsonc`, and on only in the local setup (`deploy/local/start.sh`). Switching them on for customers needs the approvals in the [review register](../decisions/review-register.md), and proof with the real business accounts that each kind of recipient can be paid.
 
 - Staff need the `payout-officer` role to handle payouts, and `rewards-manager` to open a channel.
-- Run migration 0028 before deploying the code, at a quiet time. Points pages wait while it checks the ledger, for about 0.6 seconds for every 2 million entries.
-- Nobody can ask for a payout until a channel is open, under **Points**, **Settings**, **Change a channel**. Each has its own smallest number of points and its own fee. There are no defaults.
+- Run migrations 0028 and 0029 before deploying the code, at a quiet time. Points pages wait while it checks the ledger, for about 0.6 seconds for every 2 million entries.
+- Then switch both on and open a channel, under **Points**, **Settings**, **Change a channel**. A channel cannot be opened while payouts are off, and nobody can ask for a payout until one is open. Each has its own smallest number of points and its own fee. There are no defaults.
 - Set `RETENTION_ENABLED` to `true`. Recipients are not erased without it.
 
 To roll back, set `PAYOUTS_ENABLED` to `false` first, and finish every open payout before deploying code from before payouts. That code cannot show or finish them, and their points stay held.
@@ -21,7 +21,7 @@ To roll back, set `PAYOUTS_ENABLED` to `false` first, and finish every open payo
 
 The customer chooses a channel, points and a recipient, accepts the terms, and confirms with a code sent to their email address. The code works for 10 minutes. A customer can ask for 5 codes an hour and 10 a day, and can have one open payout at a time.
 
-The points are held at once. The amount, the fee and the recipient are fixed from then on. The fee is taken from the amount. Customers can cancel until staff approve, and get an email when the payout is approved, paid, rejected or failed.
+The points are held at once. The amount, the fee and the recipient are fixed from then on. The fee is taken from the amount. Customers can cancel until staff approve, and get an email when it is requested, paid, rejected or failed. There is no email for the approval.
 
 A customer who left the programme can still have their points paid out.
 
@@ -29,27 +29,35 @@ A customer who left the programme can still have their points paid out.
 
 1. **Check.** Open the payout. Look at the customer's balance, their cancelled bookings and the history. **Approve** it, or **Reject** it with a reason.
 2. **Claim.** Choose **Claim for payment** when you are about to pay. From then on only you can pay it, and the customer cannot close their account.
-3. **Show recipient.** Every look is recorded. Copy the name and account from the page, and do not keep them anywhere else.
+3. **Show recipient**, immediately before you pay. If you were away, load the page again first. If the payout is no longer yours, stop. Every look is recorded, and the page hides the recipient again after 2 minutes. Do not keep the name or account anywhere else.
 4. **Pay** exactly the amount shown, once, in the provider's own site or app.
-5. **Record as paid** with the provider's ID, the amount and the date in Sydney. Copy only the ID, exactly as the provider writes it. A reference can be used for one payout only, whatever its spacing or capitals.
+5. **Record as paid** with the provider's ID, the amount and the date in Sydney. Copy only the ID, exactly as the provider writes it. A reference can be used once for each channel, whatever its spacing or capitals.
 
 The same person may approve and pay. Nobody can handle their own payout.
+
+Look at **Approved** and **Paying** every day. Staff get one email when a payout is requested, and nothing reminds them of one that was left. Until it ends, its points are held, and a customer whose payout is **Paying** cannot close their account.
 
 Never write personal details in a reason. Customers do not see it.
 
 ## When Something Goes Wrong
 
+**Never record a payout as failed while any of the money is gone.** The points go back, the customer can ask again, and would be paid twice.
+
 | What you see | What to do |
 | --- | --- |
+| Too little was paid | Send the rest to the same recipient. Then record it as paid, with the amount of the payout and the reference of the first payment. |
+| Too much was paid | Record it as paid, with the amount of the payout. Ask the customer for the difference, or have it taken from their points under **Points**, **Members**. |
+| The wrong person was paid | Try to get the money back from the provider. If all of it came back, record the payout as failed. Otherwise mark it as unclear and ask the person responsible for payouts before you pay again. |
+| A payment was recorded on the wrong payout | The payout it was meant for is still open and has been paid; the other is recorded as paid and has not. Pay the other one now, and record the open one with the reference of that second payment. Note both references outside this system, because they are swapped here. |
 | You do not know whether the payment went through | **Mark as unclear**. Do not pay again. Look for it in the provider's activity, then record it as paid or as failed. |
 | The payment was refused, or came back | **Record as failed**, only once you are sure that no money was sent or all of it came back. The points go back, and the customer can ask again. |
-| The person who claimed it is away | **Take over**, with a reason. **A payment may already have been made**: look in the provider's activity before you pay. The warning stays until the result is recorded. |
+| The person who claimed it is away | Ask them first, if you can reach them. **Take over**, with a reason. **A payment may already have been made**: look in the provider's activity before you pay. The warning stays until the result is recorded. |
 | **This reference was already used for another payout** | Find that payout by the reference. Perhaps the wrong ID was copied, or one payment was recorded for the wrong payout. |
 | **The payout has changed** | Somebody else did something first. Read the page again before going on. |
 | It cannot be approved or claimed because the balance is below zero | Bookings were cancelled, and their points are going back. Reject it, or wait if the customer may still earn them back. |
 | A booking was cancelled after the claim | The payout goes on. The customer's balance may fall below zero, and what they earn next fills it first. |
-| The date is refused although it is right | The payout was claimed within seconds of midnight in Sydney. Use the day of the claim. |
-| The recipient cannot be shown | It was erased, or its key is missing: see `PREVIOUS_DATA_KEY` in [Cloudflare deployment](../deployment/cloudflare.md). |
+| The date is refused although it is right | Providers may show UTC, which is still the day before until 10 or 11 in the morning in Sydney. Enter the date in Sydney. If the payout was claimed within seconds of midnight, use the day of the claim. |
+| **The recipient cannot be opened with the present key** | `DATA_KEY` was changed without keeping the old one: see `PREVIOUS_DATA_KEY` in [Cloudflare deployment](../deployment/cloudflare.md). If the old key is gone, record the payout as failed if nothing was paid, so that the customer can ask again. |
 | The same alert about a new payout comes every minute | The mail service answers too slowly to confirm that the alert was sent. Check the mail service. |
 
 A payout that was recorded as paid cannot be changed here. If the money comes back later, correct the points under **Points**, **Members**, without a booking.
@@ -60,11 +68,13 @@ A payout that was recorded as paid cannot be changed here. If the money comes ba
 
 ## Erasing Recipients
 
-The name and account are encrypted, and are erased 90 days after the payout ended. The amount, the history and the reference stay. A legal hold on the customer stops the erasure. After `DATA_KEY` changes, keep `PREVIOUS_DATA_KEY` until the recipients of all older payouts were erased.
+The name and account are encrypted, and are erased 90 days after the payout ended. The amount, the history and the reference stay. A legal hold for **Recipients of points payouts** stops the erasure; a hold for other records does not. After `DATA_KEY` changes, keep `PREVIOUS_DATA_KEY` until every payout requested before the change has ended. If a key became known to others and must go at once, reject or fail the open payouts first, and let the customers ask again.
 
 ## Switching Off
 
 Close one channel, or set `PAYOUTS_ENABLED` to `false` for all. Nobody can then ask for a new payout. Customers still see theirs and can cancel one that is not approved, and staff can finish those that are open.
+
+`REWARDS_ENABLED` set to `false` hides all points pages, so customers can neither see nor cancel an open payout. Switch payouts off first and finish the open ones.
 
 ## Localhost Test (2027-01-01)
 
@@ -88,6 +98,8 @@ Run with `deploy/local/start.sh` in a headless desktop browser, as a customer an
 | Cancel a booking whose points are held in a payout | The balance fell to 548 below zero, and the payout could not be approved. |
 | `PAYOUTS_ENABLED` left out | No new payouts. The customer still saw theirs, and staff could open it with its steps. |
 | Look for recipients in the server's output and in the payout tables | None in plain text. Emails showed the masked form only. |
+| Raise the fee while the customer is confirming | "The amount has changed", with the new amount to confirm. That amount was saved. |
+| Change the method while a slow connection answers | Not possible. The form is locked meanwhile. |
 | Staff pages at 360 px | Nothing is cut off. |
 
 Not tried here, and covered by automated tests only: closing an account while a payout is being paid, erasing recipients, and a new data key. Not tried at all: real payments, real phones, a real screen reader, and texts read by native speakers.
