@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
-import { findOffer, limitDetail, parseBinding, replaceOffer } from "../search/offers.ts";
+import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer } from "../search/offers.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
@@ -68,7 +68,7 @@ export async function preparePayment(
     return "offer_changed";
   }
   // The customer never saw it, so a new one is not another price to accept.
-  if (JSON.stringify(breakdown) !== JSON.stringify(offer.breakdown ?? null)) await replaceOffer(db, { ...offer, breakdown });
+  if (JSON.stringify(breakdown) !== JSON.stringify(offer.breakdown ?? null)) await replaceBreakdown(db, offer, breakdown);
   if (toCents(hold.charged) !== toCents(accepted)) {
     console.error(JSON.stringify({ message: "supplier would charge another total", checkoutId, accepted, charged: hold.charged }));
     // Without a voucher, another checkout has just been given a new price for this offer.

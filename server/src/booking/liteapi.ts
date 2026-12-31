@@ -136,11 +136,12 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         })),
       }, operation), "data"), operation);
       const total = need(number(data, "price"), operation);
+      const currency = text(data, "currency") ?? offer.currency;
       return {
         prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-        paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, flightCharges(data)), charged: total,
+        paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, flightCharges(at(data, "booking", "journey"), currency)), charged: total,
         // Fare wording is only published on the search offer, so a changed fare shows up as price.
-        currency: text(data, "currency") ?? offer.currency, terms: offer.terms,
+        currency, terms: offer.terms,
       };
     },
 
