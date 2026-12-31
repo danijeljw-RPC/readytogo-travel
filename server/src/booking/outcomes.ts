@@ -1,7 +1,9 @@
 import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { changeCase, gaveUpCategory } from "./cases.ts";
-import { type Checkout, type Component, type BookingReport, endDoubt, inDoubt, isNeverSent, lastPayment, recordFoundBooking, recordPaymentFate, unknownPayment } from "./checkout.ts";
+import { hasEnded } from "./checks.ts";
+import { type Checkout, type Component, type BookingReport, endDoubt, inDoubt, isNeverSent, lastPayment, notMade, recordFoundBooking, recordPaymentFate, unknownPayment } from "./checkout.ts";
+import { endOfTrip } from "../rewards/earn.ts";
 import { enqueuePaymentChecked } from "./customer-messages.ts";
 import { foundCategory } from "./lost-orders.ts";
 import { isOurs } from "./matching.ts";
@@ -152,7 +154,7 @@ async function settleAsNotBooked(services: BookingServices, staff: string, check
   }
   const fate = await fateOf(services, payment);
   const now = services.now();
-  const code = endDoubt(checkout, component, { status: "Failed", reference: null, errorCode: "booking_not_made" }, now, fate);
+  const code = endDoubt(checkout, component, { status: "Failed", reference: null, errorCode: notMade }, now, fate);
   if (code) return code;
   await db.transaction(async (tx) => {
     await saveCheckout(tx, checkout);
@@ -162,23 +164,27 @@ async function settleAsNotBooked(services: BookingServices, staff: string, check
   return null;
 }
 
-/** Ends a booking that its supplier never confirmed. A final answer from the supplier decides. Without one, what staff say does. */
+/**
+ * Ends a booking that its supplier never confirmed. A final answer from the supplier decides. One that is still pending may be confirmed until its trip is over.
+ * Without an answer, what staff say does. It is checked again whatever they say.
+ */
 async function settleUnconfirmed(services: BookingServices, staff: string, checkout: Checkout, component: Component, isBooked: boolean, note: string): Promise<string | null> {
   const { db, suppliers } = services;
   const reference = component.providerBookingReference!;
   const payment = lastPayment(checkout)!;
   const found = await foundNow(supplierCheckout(suppliers, parseBinding(component.providerBinding)?.provider ?? "").retrieve(component.product, reference));
-  if (found?.status === "Confirmed" && !isBooked) return "booking_found";
+  if ((found?.status === "Confirmed" || found?.isCharged) && !isBooked) return "booking_found";
   if (found?.status === "Failed" && isBooked) return "booking_not_active";
-  const fate = isBooked ? "Taken" : await fateOf(services, payment);
   const now = services.now();
-  const report: BookingReport = isBooked ? { status: "Confirmed", reference, errorCode: null } : { status: "Failed", reference, errorCode: "booking_not_made" };
+  if (found?.status === "Pending" && !isBooked && !hasEnded(endOfTrip(checkout, component.id), now)) return "booking_still_pending";
+  const fate = isBooked ? "Taken" : await fateOf(services, payment);
+  const report: BookingReport = isBooked ? { status: "Confirmed", reference, errorCode: null } : { status: "Failed", reference, errorCode: notMade };
   const code = endDoubt(checkout, component, report, now, fate);
   if (code) return code;
   await db.transaction(async (tx) => {
     await saveCheckout(tx, checkout);
     await releaseOrder(tx, payment.providerPaymentReference, fate !== "Unknown");
-    if (isBooked && found) await enqueueCheck(tx, component, "Staff", `checkout:${checkout.id.replaceAll("-", "")}`, now);
+    await enqueueCheck(tx, component, "Staff", `checkout:${checkout.id.replaceAll("-", "")}`, now);
     await closeCases(tx, now, staff, checkout, component.id, note);
   });
   return null;

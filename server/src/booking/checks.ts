@@ -6,7 +6,7 @@ import { endOfTrip } from "../rewards/earn.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { applyRetrievedStatus, type Component, endsUnconfirmed, lastPayment, type Product, recordCancellation } from "./checkout.ts";
+import { applyRetrievedStatus, type Checkout, type Component, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
@@ -67,10 +67,13 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     await finish(tx, "Failed", reason, null);
     await openCase(tx, services.now(), { scope: "reconciliation", key: [componentId], componentId, category: gaveUpCategory, reason });
   });
-  const retry = (errorCode: string, exhausted: string) => {
+  const retry = async (errorCode: string, exhausted: string) => {
     const failures = work.consecutive_failures + 1;
-    return failures >= maximumAttempts ? giveUp(exhausted)
-      : db.transaction((tx) => finish(tx, "Retrying", errorCode, retryAt(failures, services.now())));
+    if (failures < maximumAttempts) return db.transaction((tx) => finish(tx, "Retrying", errorCode, retryAt(failures, services.now())));
+    const { checkout, component } = await load(db, componentId);
+    // Staff have decided without the supplier, and only want to hear of an answer.
+    if (isRecordedAsNotMade(component)) return db.transaction((tx) => finish(tx, "Failed", exhausted, untilEnded(checkout, component, services.now())));
+    return giveUp(exhausted);
   };
 
   const booked = await db.one<{ product: Product; provider_binding: string; provider_booking_reference: string | null }>(
@@ -86,13 +89,13 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     logSupplierFailure(error);
     return retry("supplier_retrieval_failed", "supplier_retrieval_retry_exhausted");
   }
-  const { state } = found;
+  const { state, isCharged } = found;
   if (found.reference !== reference) return giveUp("booking_reference_mismatch");
   if (!state) return retry("supplier_state_unavailable", "supplier_state_retry_exhausted");
   if (state.product !== booked.product) return giveUp("booking_product_mismatch");
 
   const asked = await load(db, componentId);
-  const fate = endsUnconfirmed(asked.component, state.status) ? await fateOf(services, lastPayment(asked.checkout)!, found) : undefined;
+  const fate = endsUnconfirmed(asked.component, state.status, isCharged) ? await fateOf(services, lastPayment(asked.checkout)!, found) : undefined;
 
   await db.transaction(async (tx) => {
     const { checkout, component } = await load(tx, componentId);
@@ -100,12 +103,14 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
     const now = services.now();
-    if (isStale(state, component, previous?.effective_at ?? null)) {
-      // It may stand and be charged, although the customer was told that it was not made.
-      if (state.status === "Confirmed" && state.supplierObservedAt === null && (component.status === "Failed" || component.status === "RefundRequired")) {
-        await openCase(tx, now, { scope: "reconciliation", key: [componentId], componentId, category: gaveUpCategory, reason: "booking_confirmed_after_it_ended" });
-      }
-      return finish(tx, "IgnoredStale", "supplier_state_stale", nextCheck(component, work.created_at, now));
+    const isNotMade = isRecordedAsNotMade(component);
+    // It stands or was charged, although the customer was told that it was not made.
+    const wasMade = (component.status === "Failed" || component.status === "RefundRequired")
+      && (isCharged || (state.status === "Confirmed" && (isNotMade || state.supplierObservedAt === null)));
+    if (wasMade || isNotMade || isStale(state, component, previous?.effective_at ?? null)) {
+      if (wasMade) await openCase(tx, now, { scope: "reconciliation", key: [componentId], componentId, category: gaveUpCategory, reason: "booking_confirmed_after_it_ended" });
+      const next = isNotMade && state.status === "Pending" ? untilEnded(checkout, component, now) : nextCheck(component, work.created_at, now);
+      return finish(tx, "IgnoredStale", "supplier_state_stale", next);
     }
 
     const snapshot = canonicalSnapshot(state);
@@ -119,9 +124,9 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     const before = component.status;
     const isOwnCancellation = state.status === "Cancelled" && isCustomersOwn(await readCancellation(tx, componentId), now);
-    const isNeverMade = endsUnconfirmed(component, state.status);
+    const isNeverMade = endsUnconfirmed(component, state.status, isCharged);
     if (isOwnCancellation) recordCancellation(checkout, component, now);
-    else applyRetrievedStatus(checkout, component, state.status, now, fate);
+    else applyRetrievedStatus(checkout, component, state.status, now, { fate, isCharged });
     await saveCheckout(tx, checkout);
     const payment = lastPayment(checkout);
     if (payment && component.status !== "BookingPending" && payment.status !== "OutcomeUnknown") await forgetDetails(tx, payment.providerPaymentReference);
@@ -144,7 +149,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       // The first description of a booking changes nothing, unless it says the booking is gone.
       const hasStopped = isStopped(component.status) && !isStopped(before);
       const statusDiff: Difference[] = [{ path: "status", changeType: "replaced", oldValue: before, newValue: state.status }];
-      if (!isOwnCancellation && isBooked(before) && (previous ? change.tellCustomer : hasStopped)) {
+      if (!isOwnCancellation && !isNeverMade && (isBooked(before) || hasStopped) && (previous ? change.tellCustomer : hasStopped)) {
         await enqueueBookingChange(tx, now, checkout, componentId, versionId, previous ? change.severity : "TravelBlocking", {
           componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous?.id ?? null, versionId,
           flags: previous ? change.flags : ["status"], diff: previous ? change.diff : statusDiff,
@@ -185,6 +190,10 @@ export const resolveCase = (db: Db, now: Date, id: string, staffSubject: string,
 });
 
 const neverConfirmed = "booking_never_confirmed";
+/** The day after the last one of a trip has begun. A trip without known dates counts as over, so that staff can still decide. */
+export const hasEnded = (lastDay: string | null, now: Date): boolean => lastDay === null || now.getTime() >= Date.parse(lastDay) + day;
+/** Tomorrow, or null once the trip is over. */
+const untilEnded = (checkout: Checkout, { id }: Component, now: Date): Date | null => (hasEnded(endOfTrip(checkout, id), now) ? null : new Date(now.getTime() + day));
 /** A supplier that still has not confirmed a stay a week after its check-out never will. Of a flight, only its last day counts. */
 const hasLongEnded = (product: Product, lastDay: string | null, now: Date): boolean =>
   lastDay !== null && now.getTime() >= Date.parse(lastDay) + (product === "Hotel" ? 7 : 1) * day;

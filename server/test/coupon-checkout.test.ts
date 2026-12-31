@@ -741,7 +741,7 @@ describe("a coupon at checkout", () => {
         if (supplier > 0) expect(codeOf(await cancel(supplier))).toEqual([409, "cancellation_quote_changed"]);
         const cancelled = await cancel(refundAmount);
         expect(cancelled.status).toBe(200);
-        expect(cancelled.body).toMatchObject({ status: "Cancelled", components: [{ refund: { amount: refundAmount, fee: cancellationFee, currency: "AUD" } }] });
+        expect(cancelled.body).toMatchObject({ status: "Cancelled", components: [{ refund: refundAmount === 0 ? null : { amount: refundAmount, fee: cancellationFee, currency: "AUD" } }] });
       });
 
     it("never records more paid back than was charged", async () => {

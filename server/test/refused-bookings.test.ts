@@ -8,6 +8,7 @@ import { findPrebookByBooking, readDetails } from "../src/booking/prebooks.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { enqueueCheck, loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
+import { getBooking } from "../src/booking/views.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { testServices, useDatabase } from "./harness.ts";
@@ -108,7 +109,7 @@ describe("bookings that were not made", () => {
     });
 
     it.each([
-      ["canceled", { status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", refund: { amount: 0 } }] }, [{ reason: "payment_outcome_unknown", open: false }]],
+      ["canceled", { status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", refund: null }] }, [{ reason: "payment_outcome_unknown", open: false }]],
       ["succeeded", { status: "RequiresSupport", payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: 734.81 } }] },
         [{ reason: "payment_outcome_unknown", open: false }, { reason: "refund_required", open: true }]],
     ])("is looked at again until it is %s", async (later, expected, cases) => {
@@ -134,7 +135,10 @@ describe("bookings that were not made", () => {
       app.supplier.paymentStatus = "succeeded";
       app.advance(16);
       await sweepCheckouts(app.services);
-      expect((await app.get(checkout)).components[0].refund).toMatchObject({ amount: null, paidAmount: 0 });
+      expect((await loadCheckout(database.db, checkout.id))!.refunds).toMatchObject([{ amount: null, paidAmount: 0 }]);
+      // The customer sees no refund, and staff what was recorded.
+      expect((await app.get(checkout)).components[0].refund).toBeNull();
+      expect((await getBooking(database.db, checkout.id))!.components[0]!.refund).toMatchObject({ amount: null, paidAmount: 0 });
     });
   });
 
@@ -147,6 +151,7 @@ describe("bookings that were not made", () => {
       await app.ok("POST", `${page}/complete`);
       expect(await app.get(opening.checkout)).toMatchObject({ status: "RequiresSupport", components: [{ status: "RequiresSupport", failureCode: "booking_outcome_unknown" }] });
       app.supplier.reply(findHotel, { data: isMade ? [{ bookingId: "hotel-booking-1" }] : [] });
+      showHotel(opening);
       return opening;
     };
     const settle = ({ app, checkout }: { app: App; checkout: JourneyCheckout }, reference: string | null, note = "Asked the hotel", staff = "staff-1") =>
@@ -162,17 +167,32 @@ describe("bookings that were not made", () => {
     });
 
     it.each([
-      ["the one with our reference", (ours: string) => [{ bookingId: "someone-elses", clientReference: "rtgt-another" }, { bookingId: "unnamed" }, { bookingId: "hotel-booking-1", clientReference: ours }], undefined, "Completed"],
-      ["none when all have another", () => [{ bookingId: "hotel-booking-1", clientReference: "rtgt-another" }], undefined, "RequiresSupport"],
-      ["none when the booking itself has another", () => [{ bookingId: "hotel-booking-1" }], "rtgt-another", "RequiresSupport"],
+      ["the one with our reference", (ours: string) => [{ bookingId: "someone-elses", clientReference: "rtgt-another" }, { bookingId: "unnamed" }, { bookingId: "hotel-booking-1", clientReference: ours }], (ours: string) => ours, "Completed"],
+      ["one that only shows our reference itself", () => [{ bookingId: "hotel-booking-1" }], (ours: string) => ours, "Completed"],
+      ["none when all have another", () => [{ bookingId: "hotel-booking-1", clientReference: "rtgt-another" }], (ours: string) => ours, "RequiresSupport"],
+      ["none when the booking itself has another", () => [{ bookingId: "hotel-booking-1" }], () => "rtgt-another", "RequiresSupport"],
+      ["none when the booking itself shows none", (ours: string) => [{ bookingId: "hotel-booking-1", clientReference: ours }], () => undefined, "RequiresSupport"],
     ] as const)("takes from the supplier's list %s", async (_, list, shown, status) => {
       const { app, checkout } = await lost();
       app.supplier.reply(findHotel, { data: list(referenceOf(checkout)) });
-      const { data } = JSON.parse(recording("hotel-booking"));
-      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, clientReference: shown } });
+      showHotel({ app, checkout }, { clientReference: shown(referenceOf(checkout)) });
       app.advance(1);
       await findLostOrders(app.services);
       expect((await app.get(checkout)).status).toBe(status);
+    });
+
+    it.each(["the search", "staff"])("was made when it was cancelled with charges since, as %s finds", async (by) => {
+      const booking = await lost();
+      const { app, checkout } = booking;
+      showHotel(booking, { status: "CANCELLED_WITH_CHARGES" });
+      app.advance(1);
+      if (by === "the search") await findLostOrders(app.services);
+      else {
+        expect(await settle(booking, null)).toBe("booking_found");
+        expect(await settle(booking, "hotel-booking-1")).toBeNull();
+      }
+      await checkBookings(app.services);
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "Captured" }], components: [{ status: "Cancelled", refund: { amount: null, paidAmount: null } }] });
     });
 
     describe("a flight, which the supplier shows without our reference,", () => {
@@ -193,7 +213,7 @@ describe("bookings that were not made", () => {
       const flights = (...segments: object[]) => ({ journey: { segments: segments.map((change) => ({ ...segment, ...change })) } });
 
       it.each([
-        ["another traveller", { passengers: [other] }], ["one traveller more", { passengers: [traveller, other] }], ["another first name of a family", { passengers: [{ ...traveller, firstName: "Mar" }] }],
+        ["another traveller", { passengers: [{ firstName: "Robin", lastName: "Fairweather" }] }], ["one traveller more", { passengers: [traveller, other] }], ["a namesake of another family", { passengers: [{ ...traveller, lastName: "Fairweather" }] }],
         ["another flight number", flights({ flight: { marketingNumber: "615" } })], ["another airline", flights({ carrier: { marketingCode: "QF" } })],
         ["another day", flights({ departureTime: "2027-02-12T21:45:00", arrivalTime: "2027-02-12T23:15:00" })], ["another way", flights({ originCode: "AVV", destinationCode: "SYD" })],
         ["one flight more", flights({}, { departureTime: "2027-02-13T21:45:00", arrivalTime: "2027-02-13T23:15:00" })],
@@ -207,14 +227,15 @@ describe("bookings that were not made", () => {
 
       it.each([
         ["no travellers", { passengers: undefined }], ["a traveller without a name", { passengers: [{ lastName: "Pemberton" }] }], ["no flights", { journey: { segments: [] } }],
-        ["a flight without a number", flights({ flight: {} })],
+        ["a flight without a number", flights({ flight: {} })], ["another first name of the family", { passengers: [other] }], ["a short piece of the first name", { passengers: [{ ...traveller, firstName: "Mar" }] }],
       ])("is not taken for ours with %s", async (_, change) => {
         const booking = await lostFlight();
         show(booking.app, change);
         expect(await settle(booking, "flight-booking-1")).toBe("booking_reference_unclear");
       });
 
-      it.each([["", {}], [" without a total", { pricing: undefined }], [" with its time moved", flights({ departureTime: "2027-02-11T22:05:00" })]])("is ours with the same travellers and flights%s", async (_, change) => {
+      it.each([["", {}], [" without a total", { pricing: undefined }], [" with its time moved", flights({ departureTime: "2027-02-11T22:05:00" })],
+        [" with a title", { passengers: [{ firstName: "MARLOWEMR", lastName: "PEMBERTON" }] }]])("is ours with the same travellers and flights%s", async (_, change) => {
         const booking = await lostFlight();
         show(booking.app, change);
         expect(await settle(booking, "flight-booking-1")).toBeNull();
@@ -313,11 +334,11 @@ describe("bookings that were not made", () => {
         return { data: [{ booking: { ...booking, status } }] };
       } },
     };
-    const pending = async (product: keyof typeof products) => {
+    const pending = async (product: keyof typeof products, answered = "PENDING") => {
       const app = startJourney(database.db);
       app.supplier.paymentStatus = "requires_capture";
       const { book, get, says, total } = products[product];
-      for (const route of [book, get]) app.supplier.reply(route, says("PENDING"));
+      for (const route of [book, get]) app.supplier.reply(route, says(answered));
       const checkout = await app.acceptOffer(product === "Hotel");
       await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
       expect(await app.get(checkout)).toMatchObject({ status: "BookingPending", payments: [{ status: "Authorised" }] });
@@ -345,6 +366,18 @@ describe("bookings that were not made", () => {
       expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: total } }] });
       expect((await listProblemCases(database.db, { checkoutId: checkout.id })).map(({ reason }) => reason)).toEqual(["refund_required"]);
       expect(await kept()).toBeNull();
+    });
+
+    it.each([["Hotel", "check"], ["Flight", "check"], ["Hotel", "customer"], ["Hotel", "answer"], ["Flight", "answer"]] as const)("was made when a %s is cancelled with charges, as the %s finds", async (product, by) => {
+      const { app, checkout, ends } = await pending(product, by === "answer" ? "CANCELLED_WITH_CHARGES" : "PENDING");
+      app.supplier.reply(products[product].get, products[product].says("CANCELLED_WITH_CHARGES"));
+      if (by === "customer") await app.ok("POST", `/checkouts/${checkout.id}/recover`, {});
+      await ends("CANCELLED_WITH_CHARGES", "succeeded");
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "Captured" }], components: [{ status: "Cancelled", refund: { amount: null, paidAmount: null } }] });
+      expect((await listProblemCases(database.db, { checkoutId: checkout.id })).map(({ reason }) => reason)).toEqual(["customer_action_required"]);
+      // It says that the booking was cancelled, not that there never was one.
+      expect([await templates(), await kept()]).toEqual([["booking-change-v1"], null]);
+      expect(await payRefund(app.services, checkout.id, checkout.componentId, 50, "staff-1")).toBeNull();
     });
 
     it("is dealt with in the same way when it was with staff meanwhile", async () => {
@@ -396,7 +429,7 @@ describe("bookings that were not made", () => {
       /** Its checks have given up: a week after check-out, or once the flight has left. */
       const abandoned = async (product: keyof typeof products) => {
         const booking = await pending(product);
-        await until(booking.app, product === "Hotel" ? "2027-02-20T00:00:00Z" : "2027-02-11T12:00:00Z");
+        await until(booking.app, product === "Hotel" ? "2027-02-20T00:00:00Z" : "2027-02-12T00:00:00Z");
         return booking;
       };
       const cases = async (checkout: JourneyCheckout, isResolved = false) => (await listProblemCases(database.db, { checkoutId: checkout.id, isResolved })).map(({ reason }) => reason);
@@ -456,6 +489,84 @@ describe("bookings that were not made", () => {
         expect(await cases(checkout)).toEqual(["supplier_retrieval_retry_exhausted"]);
         expect(await settle({ app, checkout }, null)).toBeNull();
         expect((await app.get(checkout)).components[0].status).toBe("RefundRequired");
+      });
+
+      /** Its checks gave up because the supplier did not answer, weeks before the trip. */
+      const unanswered = async (product: keyof typeof products) => {
+        const booking = await pending(product);
+        await booking.ends("PENDING", "requires_capture");
+        booking.app.supplier.fail(products[product].get);
+        for (let look = 0; look < 8; look++) {
+          booking.app.advance(60);
+          await checkBookings(booking.app.services);
+        }
+        expect(await cases(booking.checkout)).toEqual(["supplier_retrieval_retry_exhausted"]);
+        return booking;
+      };
+      const daily = async (app: App, days: number) => {
+        for (let day = 0; day < days; day++) {
+          app.advance(24 * 60);
+          await checkBookings(app.services);
+        }
+      };
+
+      it.each(["Hotel", "Flight"] as const)("cannot be recorded as not booked while the supplier calls a %s pending before the trip is over", async (product) => {
+        const { app, checkout } = await unanswered(product);
+        answer(app, product, "PENDING");
+        expect(await settle({ app, checkout }, null)).toBe("booking_still_pending");
+        expect((await app.get(checkout)).status).toBe("BookingPending");
+        answer(app, product, "CANCELLED_WITH_CHARGES");
+        expect(await settle({ app, checkout }, null)).toBe("booking_found");
+        // Closing the case has it checked again.
+        const [{ id }] = await listProblemCases(database.db, { checkoutId: checkout.id }) as [ProblemCase];
+        await resolveCase(database.db, app.services.now(), id, "staff-1", "Asked");
+        answer(app, product, "CONFIRMED");
+        await checkBookings(app.services);
+        expect((await app.get(checkout)).status).toBe("Completed");
+      });
+
+      it.each([["Hotel", "CONFIRMED"], ["Flight", "CONFIRMED"], ["Hotel", "CANCELLED_WITH_CHARGES"]] as const)("goes on being checked after staff recorded a %s as not booked, and tells them when it is %s after all", async (product, status) => {
+        const { app, checkout } = await unanswered(product);
+        app.supplier.paymentStatus = "canceled";
+        expect(await settle({ app, checkout }, null)).toBeNull();
+        const failed = { status: "Failed", components: [{ status: "Failed", failureCode: "booking_not_made", refund: null }] };
+        await daily(app, 3);
+        answer(app, product, "PENDING");
+        await daily(app, 3);
+        expect(await app.get(checkout)).toMatchObject(failed);
+        expect(await cases(checkout)).toEqual([]);
+        answer(app, product, status);
+        await daily(app, 2);
+        expect(await app.get(checkout)).toMatchObject(failed);
+        expect(await cases(checkout)).toEqual(["booking_confirmed_after_it_ended"]);
+        const [{ id }] = await listProblemCases(database.db, { checkoutId: checkout.id }) as [ProblemCase];
+        await resolveCase(database.db, app.services.now(), id, "staff-1", "Cancelled at the supplier");
+        await daily(app, 2);
+        expect(await cases(checkout)).toEqual([]);
+      });
+
+      it.each([["Hotel", "FAILED"], ["Flight", "CANCELLED"], ["Hotel", "PENDING"], ["Hotel", "down"]] as const)("is no longer checked after staff recorded a %s as not booked, once it is %s or the trip is over", async (product, status) => {
+        const { app, checkout } = await unanswered(product);
+        expect(await settle({ app, checkout }, null)).toBeNull();
+        if (status !== "down") answer(app, product, status);
+        if (status === "PENDING" || status === "down") {
+          await until(app, "2027-02-14T00:00:00Z");
+          for (let look = 0; look < 8; look++) await until(app, new Date(app.services.now().getTime() + 60 * 60_000).toISOString());
+        } else await daily(app, 1);
+        const asked = app.supplier.count(products[product].get);
+        await daily(app, 2);
+        expect(app.supplier.count(products[product].get)).toBe(asked);
+        expect(await cases(checkout)).toEqual(["payment_outcome_unknown"]);
+      });
+
+      it("is checked again after staff recorded it as booked while the supplier did not answer", async () => {
+        const { app, checkout } = await unanswered("Hotel");
+        expect(await settle({ app, checkout }, "any")).toBeNull();
+        expect((await app.get(checkout)).status).toBe("Completed");
+        answer(app, "Hotel", "FAILED");
+        await daily(app, 1);
+        expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", components: [{ status: "Failed", refund: { amount: null } }] });
+        expect(await cases(checkout)).toEqual(["customer_action_required"]);
       });
 
       it("has a form on the staff site that asks for no reference, also with its case closed", async () => {

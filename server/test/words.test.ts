@@ -18,7 +18,7 @@ const terms = (name: string, bags: FlightFare["bags"], refund: boolean | null, c
   flightTerms({ name, bags, refund: { allowed: refund, isFree: false, fee: null }, change: { allowed: change, isFree: false, fee: null } });
 const [checked, cabin] = [{ kind: "checked" as const, pieces: 1, weightKg: null }, { kind: "cabin" as const, pieces: 2, weightKg: null }];
 const booked = {
-  product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Sam Taylor"], trip: null,
+  product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Sam Taylor"], refundPaid: null, trip: null,
   detail: `ZZ437 SYD to MEL, 11 Feb 2027 14:00. ${terms("Saver", [checked, cabin], true, false)}`,
 };
 

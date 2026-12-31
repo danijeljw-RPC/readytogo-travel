@@ -24,7 +24,7 @@ export async function oweRefunds(db: Db, checkout: Checkout, before: ReadonlyMap
     } else {
       // A booking that was never made is owed in full, once the money is known to be taken. What a supplier's own cancellation gives back is not known yet.
       const isTaken = payment.status === "Captured" || payment.status === "RefundRequired";
-      oweRefund(checkout, component.id, { amount: isBooked(earlier) || !isTaken ? null : chargedFor(checkout, component.id) || null, fee: null, currency, isEstimate: false }, now);
+      oweRefund(checkout, component.id, { amount: isBooked(earlier) || component.status === "Cancelled" || !isTaken ? null : chargedFor(checkout, component.id) || null, fee: null, currency, isEstimate: false }, now);
     }
   }
 }

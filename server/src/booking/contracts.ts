@@ -27,12 +27,15 @@ export const emptyBody = z.strictObject({});
 /** The customer sends back the quoted refund, so a changed quote is shown again, never silently applied. */
 export const cancellationBody = z.strictObject({ acceptedRefundAmount: z.number().nullish() });
 
-/** A refund without who recorded it. */
+/** A refund without who recorded it, for staff. */
 export const refundResponse = (refund: Refund | undefined) => {
   if (!refund) return null;
   const { amount, fee, currency, isEstimate, createdAt, paidAmount, paidAt } = refund;
   return { amount, fee, currency, isEstimate, createdAt, paidAmount, paidAt };
 };
+
+/** What the customer gets back. Null when that is nothing. */
+const customerRefund = (refund: Refund | undefined) => ((refund?.paidAmount ?? refund?.amount) === 0 ? null : refundResponse(refund));
 
 /** A flight as separate details. Null for hotels, and for flights booked before those were kept. */
 const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null : {
@@ -68,7 +71,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel }) =>
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
-      id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
+      id, product, offerId, status, failureCode, refund: customerRefund(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
       itinerary: changedFacts(checkout, id, revision.components.find((component) => component.offerId === offerId)?.facts),
     })),
     payments: checkout.payments.map((payment) => {

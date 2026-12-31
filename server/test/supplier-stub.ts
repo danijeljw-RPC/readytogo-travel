@@ -38,7 +38,12 @@ export class SupplierStub {
     this.reply("GET /v3.0/data/flights/airports/iatas/AVV", { data: [{ iata: "AVV", name: "Avalon", tz: "Australia/Melbourne" }] });
     this.reply("POST /v3.0/rates/prebook", recording("hotel-prebook"));
     this.reply("POST /v3.0/rates/book", recording("hotel-booking"));
-    this.reply("GET /v3.0/bookings/hotel-booking-1", recording("hotel-booking"));
+    this.routes.set("GET /v3.0/bookings/hotel-booking-1", () => {
+      const { data } = JSON.parse(recording("hotel-booking"));
+      const lookup = this.last("GET /v3.0/bookings");
+      const clientReference = lookup ? new URL(lookup.url).searchParams.get("clientReference") : this.last("POST /v3.0/rates/book")?.body.clientReference;
+      return Response.json({ data: { ...data, clientReference } });
+    });
     this.reply("GET /v3.0/data/hotel", recording("hotel-details"));
     this.reply("POST /v3.0/flights/prebooks", recording("flight-prebook"));
     this.reply("POST /v3.0/flights/bookings/", recording("flight-booking"));

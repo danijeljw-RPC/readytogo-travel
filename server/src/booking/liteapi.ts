@@ -50,7 +50,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const travellers = items(booking, "passengers").map((passenger) => ({
       givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
     }));
-    return { travellers, ...executionOf(reference, status, segments.length === 0 || segments.length !== found.length ? null : {
+    return { travellers, ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
@@ -82,7 +82,8 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const listed = items(reply, "data").map((item) => ({ reference: text(item, "bookingId"), ours: text(item, "clientReference") }));
     const { reference } = listed.find(({ ours }) => ours === clientReference) ?? listed.find(({ ours }) => ours === null) ?? { reference: null };
     const found = reference === null ? null : mapHotel(await getHotel(reference));
-    return (found?.clientReference ?? clientReference) === clientReference ? found : null;
+    // The booking itself always shows our reference.
+    return found?.clientReference === clientReference ? found : null;
   };
 
   const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {
@@ -237,7 +238,7 @@ function mapHotel(data: Json): Execution {
   const day = (name: string) => /^\d{4}-\d\d-\d\d/.exec(text(data, name) ?? "")?.[0];
   const [checkIn, checkOut] = [day("checkin"), day("checkout")];
   const clientReference = text(data, "clientReference");
-  return { ...(clientReference === null ? {} : { clientReference }), ...executionOf(reference, status, !checkIn || !checkOut ? null : {
+  return { ...(clientReference === null ? {} : { clientReference }), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
     product: "Hotel", status, customerConfirmation: text(data, "hotelConfirmationCode") ?? reference,
     hotel: {
       propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
@@ -249,6 +250,8 @@ function mapHotel(data: Json): Execution {
 }
 
 const isCancelled = (status: string | null): boolean => status?.toUpperCase().startsWith("CANCELLED") ?? false;
+/** Any cancellation that is not a plain one. The booking was made before, and not all of its price comes back. */
+const isCharged = (status: string | null): boolean => isCancelled(status) && status!.toUpperCase() !== "CANCELLED";
 const statusOf = (value: string | null): RetrievedStatus => {
   const status = value?.toUpperCase() ?? "";
   if (status === "CONFIRMED") return "Confirmed";

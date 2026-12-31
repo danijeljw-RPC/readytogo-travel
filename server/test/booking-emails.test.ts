@@ -4,6 +4,7 @@ import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { recordBounces } from "../src/email/bounces.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
+import { getBooking } from "../src/booking/views.ts";
 import { renderText } from "../src/email/layout.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { addEntry } from "../src/rewards/ledger.ts";
@@ -52,7 +53,7 @@ describe("emails about a booking", () => {
         await checkBookings(app.services);
       },
       subjects: () => mail.emails.map((item) => item.subject),
-      text: () => renderText(mail.emails.at(-1)!),
+      text: (index = -1) => renderText(mail.emails.at(index)!),
       cases: () => database.db.query<{ reason: string }>("select reason from booking.operational_cases"),
     };
   };
@@ -262,6 +263,16 @@ describe("emails about a booking", () => {
       await settled(booking, "canceled");
       expect(booking.subjects()).toEqual(["Your booking was not made"]);
       expect(booking.text()).toContain("You have not been charged.");
+    });
+
+    it.each([[0, "You have not been charged."], [734.81, "We have paid your refund."]])("is told of in the first email when staff have recorded %s before it was sent", async (amount, says) => {
+      const booking = await refused();
+      booking.app.advance(0.1);
+      expect(await payRefund(booking.app.services, booking.checkout.id, booking.checkout.componentId, amount, "staff-1")).toBeNull();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["Your booking was not made", ...(amount ? ["Your refund has been paid"] : [])]);
+      expect(booking.text(0)).toContain(says);
+      expect(booking.text(0)).not.toContain("We are checking your payment");
     });
 
     it("is told of when staff record that nothing was taken", async () => {
@@ -483,7 +494,8 @@ describe("emails about a booking", () => {
       const hotel = await booked(true);
       hotel.app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", { data: { bookingId: "hotel-booking-1", status: "CANCELLED_WITH_CHARGES" } });
       await hotel.app.ok("POST", hotel.path, { acceptedRefundAmount: 0 });
-      expect(await refundOf(hotel)).toMatchObject({ amount: 0, fee: 734.81 });
+      expect(await refundOf(hotel)).toBeNull();
+      expect((await getBooking(database.db, hotel.checkout.id))!.components[0]!.refund).toMatchObject({ amount: 0, fee: 734.81 });
       expect(await pay(hotel, 1)).toBe("refund_not_owed");
     });
 

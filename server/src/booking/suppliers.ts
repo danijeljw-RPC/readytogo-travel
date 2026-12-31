@@ -52,6 +52,8 @@ export interface RetrievedState {
 }
 export type Execution = BookingReport & {
   state: RetrievedState | null;
+  /** It was cancelled with charges, so it was made before. */
+  isCharged?: boolean;
   /** Our own reference, when the supplier repeats it. */
   clientReference?: string;
   /** Only from a supplier that does not repeat our reference. Never stored or logged. */
@@ -105,9 +107,10 @@ export const notBooked = (status: "Failed" | "Unknown", errorCode: string): Exec
 export const notCancellable = (reasonCode: string): CancellationQuote =>
   ({ canCancel: false, isEstimate: false, refundAmount: null, cancellationFee: null, currency: null, reasonCode });
 
-export const executionOf = (reference: string, status: RetrievedStatus, state: RetrievedState | null): Execution => ({
-  status: status === "Confirmed" || status === "Completed" ? "Confirmed" : status === "Pending" ? "Pending" : "Failed",
-  reference, state,
+/** A booking that was cancelled with charges is kept as pending at first. The check that follows ends it as one that was made. */
+export const executionOf = (reference: string, status: RetrievedStatus | "charged", state: RetrievedState | null): Execution => ({
+  status: status === "Confirmed" || status === "Completed" ? "Confirmed" : status === "Pending" || status === "charged" ? "Pending" : "Failed",
+  reference, state, ...(status === "charged" ? { isCharged: true } : {}),
   errorCode: status === "Cancelled" || status === "Failed" ? "supplier_booking_not_active" : null,
 });
 

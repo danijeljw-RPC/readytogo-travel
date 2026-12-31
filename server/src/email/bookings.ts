@@ -21,6 +21,8 @@ export interface Booked {
   /** False when the supplier had no payment form, so the customer was not charged. */
   isCollected: boolean;
   travellers: string[];
+  /** What staff have recorded as refunded, or null when nothing yet. */
+  refundPaid: number | null;
   /** As the supplier last described it. */
   trip: Trip | null;
 }
@@ -99,16 +101,17 @@ export function bookingPendingEmail(to: string, booked: Booked, words = english)
 
 export function bookingFailedEmail(to: string, booked: Booked, words = english): Email {
   const { t, money } = words;
-  const isOwed = booked.isCollected && booked.paymentStatus !== "Failed";
+  const { refundPaid } = booked;
+  const isOwed = booked.isCollected && booked.paymentStatus !== "Failed" && refundPaid !== 0;
   const isUnknown = isOwed && booked.paymentStatus === "OutcomeUnknown";
   return {
     to, words, subject: t`Your booking was not made`,
     paragraphs: [
       choose(booked.product, t`We could not complete your booking with the hotel. You do not have a booking for this trip.`,
         t`We could not complete your booking with the airline. You do not have a booking for this trip.`),
-      !isOwed ? t`You have not been charged.` : isUnknown ? t`We are checking your payment. If it was taken, you will get a refund of the full amount.` : t`You are owed a refund of the full amount.`,
+      !isOwed ? t`You have not been charged.` : refundPaid !== null ? t`We have paid your refund. Your bank may take a few days to show it.` : isUnknown ? t`We are checking your payment. If it was taken, you will get a refund of the full amount.` : t`You are owed a refund of the full amount.`,
     ],
-    facts: [chosen(words, booked), ...(isOwed && !isUnknown ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
+    facts: [chosen(words, booked), ...(refundPaid ? [{ label: t`Refund paid`, value: money(booked.currency, refundPaid) }] : isOwed && !isUnknown ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
     closing: [help(words)],
   };
 }
@@ -250,6 +253,7 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), true) as "isCollected",
+            (select f.paid_amount from booking.refunds f where f.component_booking_id = c.id) as "refundPaid",
             array(select t.given_name || ' ' || t.family_name from booking.traveller_snapshots t
                    where t.checkout_session_id = c.checkout_session_id and t.offer_id = c.offer_id order by t.id) as travellers,
             (select b.metadata_json from booking.booking_versions b where b.component_booking_id = c.id

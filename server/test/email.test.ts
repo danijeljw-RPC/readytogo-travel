@@ -85,7 +85,7 @@ describe("the messages", () => {
 
   const booked: Booked = {
     product: "Flight", detail: "ZZ0605 SYD to MEL, 11 Feb 2027 08:10. Basic fare. Non-refundable.", amount: 119.36, currency: "AUD",
-    paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton"], trip: null,
+    paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton"], refundPaid: null, trip: null,
   };
 
   it("say what changed in a booking, even without its times", () => {

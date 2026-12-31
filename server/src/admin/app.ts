@@ -237,8 +237,8 @@ const outcomeRefusals: Record<string, string> = {
   booking_note_required: "Say how you know, in up to 2,000 characters.", booking_not_in_doubt: "This booking is no longer in doubt.",
   booking_is_your_own: "Someone else has to settle your own booking.", booking_never_sent: "This booking was never sent to the supplier.",
   booking_reference_not_found: "The supplier has no booking with this reference.", booking_reference_used: "This reference belongs to another booking.",
-  booking_reference_of_another: "This reference belongs to another booking.", booking_reference_unclear: "The supplier shows too little to tell whether this is the booking.", booking_not_active: "The supplier's booking is cancelled or failed.",
-  booking_found: "The supplier has this booking. Record it as booked.", supplier_unavailable: "The supplier did not answer. Try again later.",
+  booking_reference_of_another: "This reference belongs to another booking.", booking_reference_unclear: "What the supplier shows does not tell whether this is the booking.", booking_not_active: "The supplier's booking is cancelled or failed.",
+  booking_found: "The supplier has this booking. Record it as booked.", booking_still_pending: "The supplier may still confirm this booking until the trip is over.", supplier_unavailable: "The supplier did not answer. Try again later.",
 };
 interface OutcomeDraft { componentId?: string; outcome?: string; reference?: string; note?: string }
 /** For the bookings that this case is about, also once it is closed. */

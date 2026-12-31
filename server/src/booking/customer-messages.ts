@@ -151,7 +151,7 @@ async function progressOf(
   db: Db, { id, status }: Component, before: ComponentStatus, wasPaying: boolean, now: Date,
 ): Promise<Pick<NewMessage, "template" | "payload" | "dueAt"> | null> {
   if (isBooked(status) && !isBooked(before)) return { template: "booking-confirmed-v1", dueAt: new Date(now.getTime() + referenceWaitMs) };
-  if (isStopped(status) && unsettled.includes(before) && wasPaying) return { template: "booking-failed-v1" };
+  if (isStopped(status) && status !== "Cancelled" && unsettled.includes(before) && wasPaying) return { template: "booking-failed-v1" };
   if (status !== "Cancelled" || !isBooked(before)) return null;
   // Any other cancellation is the supplier's, and is reported with the rest of its changes.
   const request = await readCancellation(db, id);
