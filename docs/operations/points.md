@@ -9,19 +9,37 @@ How staff run the RTGT travel points programme, and what to do when something go
 Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wrangler.jsonc`, and on only in the local setup (`deploy/local/start.sh`). Switching them on for customers needs the approvals in the [review register](../decisions/review-register.md).
 
 - Staff need the `rewards-manager` role.
-- Run migration 0025 at a quiet time, with a short lock timeout. New bookings wait while it runs.
+- Run migrations 0023 to 0026 before deploying the code. Closing an account reads their tables even while points are off, and fails without them. Run 0025 at a quiet time, with a short lock timeout: new bookings wait while it runs.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
+
+To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned.
+
+## What Earns Points
+
+- Hotels and flights booked with Nuitée, by the rule for the product or the provider's own rule. Duffel collects no payment from customers, so its flights earn nothing and it takes no rules.
+- Only what was paid in AUD.
+- Points are rounded once for each booking, to the nearest whole point. Exactly half goes up.
 
 ## How Points Move
 
 | Step | When |
 | --- | --- |
-| Earned, pending | About ten minutes after payment, if the customer was a member and the programme was running when the payment was opened. Counted on what the customer paid in AUD, after any coupon. |
+| Earned, pending | About ten minutes after payment, if the booking is confirmed, and the customer was a member and the programme was running when the payment was opened. Counted on what the customer paid in AUD, after any coupon. |
 | Available | 12:00 UTC two days after check-out or the last arrival. |
 | Reversed | The booking was cancelled or failed. All its points go, whatever fee was kept, even when the balance falls below zero. |
-| Adjusted | Staff corrected the balance, with a reason. |
+| Adjusted | Staff corrected the points, with a reason. |
 
 Rules, point values and terms are never edited: publish a new one. A new rule counts for payments opened after it starts. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
+
+## Correcting Points
+
+Name the booking to correct what it earned. The correction then belongs to that booking: while its points are pending it changes those first, it cannot take more than the booking still holds, and it goes back when the booking is cancelled.
+
+Leave the booking out for goodwill. The points are available at once, and stay whatever happens to a booking.
+
+- A booking that has no result yet, or that was cancelled or failed, cannot be named.
+- Points given to a booking that earned nothing, or whose points already became available or were reversed, are available at once, also before the trip.
+- Staff cannot adjust their own points.
 
 ## When Something Goes Wrong
 
@@ -29,17 +47,19 @@ Rules, point values and terms are never edited: publish a new one. A new rule co
 | --- | --- | --- |
 | Points stay pending after the trip | The booking has an open problem case. | Resolve the case. The points follow within a day. |
 | Points stay pending, with no open case | The supplier accepted a cancellation and has not finished it ([#164](https://github.com/danijeljw-RPC/readytogo-travel/issues/164)). | Settle the booking with the supplier. Do not also adjust the points: they are released or reversed once the booking is settled. |
-| A booking earned nothing | **Result**, under **Paid bookings**, says why. | Adjust the points if the customer should have them. |
-| A cancelled booking was reinstated | Its points do not come back by themselves. | Adjust the points and name the booking. |
-| A form was already used | One form makes one change. | Check the entries first, then open a new form. |
+| Points stay pending, and the trip has no known end date | Nobody can tell when the trip is over. It is looked at again every day. | Check the dates with the supplier. |
+| A booking earned nothing | **Result**, under **Paid bookings**, says why. | Adjust the points and name the booking, if the customer should have them. |
+| A booking is not under **Paid bookings** | It is not judged: it was paid before the programme first started or less than about ten minutes ago, is not confirmed, or its supplier collects no payment. Nothing is judged while points are switched off. | Wait if it was just paid or is not confirmed. Otherwise adjust the points without the booking, if the customer should have them. |
+| A cancelled booking was reinstated | Its points do not come back by themselves. | Adjust the points and name the booking. They go back if it is cancelled again. |
+| A form was already saved | One form makes one change. | Check the entries first, then open a new form. |
 
 Never write personal details in a reason. Customers see an adjustment, but not its reason or who made it.
 
 ## Pause Or Switch Off
 
-**Pause** when bookings must stop earning. Nobody can join, and bookings paid meanwhile earn nothing. Points already earned go on as usual.
+**Pause** when bookings must stop earning. Nobody can join, and bookings whose payment is opened meanwhile earn nothing. What counts is when the payment was opened, not when it was finished: one opened just before the pause still earns, and one opened during it does not, even if it is paid after the restart. Points already earned go on as usual.
 
-Setting `REWARDS_ENABLED` to `false` hides the programme from customers and stops new awards. It does not replace a pause: if the programme was still running, bookings that members paid for meanwhile earn points once it is switched on again. Points already earned are still released and reversed, and staff can still correct balances.
+Setting `REWARDS_ENABLED` to `false` hides the programme from customers and stops new awards. It does not replace a pause: if the programme was still running, bookings that members paid for meanwhile earn points once it is switched on again. Points already earned still become available or are reversed, and staff can still correct them. Customers cannot leave the programme while it is switched off, but they can close their account, which also ends the membership.
 
 ## Localhost Test (2026-12-31)
 
