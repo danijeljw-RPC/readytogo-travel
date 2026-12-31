@@ -216,11 +216,11 @@ class FakeApi {
       };
 
   static Map<String, Object?> stay({
-    String id = 'o1', String name = 'Harbour Hotel', String? freeUntil, num price = 450.5, num stars = 4, num? score = 8.6, bool hasBreakfast = true,
+    String id = 'o1', String name = 'Harbour Hotel', String? freeUntil, String? freeUntilLocal, num price = 450.5, num stars = 4, num? score = 8.6, bool hasBreakfast = true,
   }) => {
         'offerId': id, 'propertyName': name, 'roomName': 'Queen room', 'rateName': hasBreakfast ? 'Breakfast included' : 'Room only', 'breakfastIncluded': hasBreakfast, 'refundable': freeUntil != null,
         'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'}, 'address': '1 Quay Street', 'imageUrl': null, 'starRating': stars, 'guestRating': score,
-        'freeCancellationUntil': freeUntil, 'payAtProperty': 0,
+        'freeCancellationUntil': freeUntil, 'freeCancellationUntilLocal': ?freeUntilLocal, 'payAtProperty': 0,
       };
 
   static Map<String, Object?> bag(String kind, {int pieces = 1, num? weight}) => {'kind': kind, 'pieces': pieces, 'weightKg': weight};

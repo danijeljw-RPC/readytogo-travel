@@ -508,6 +508,22 @@ void main() {
       expect(find.text('Nothing found for those details'), findsOneWidget);
     });
 
+    // The hotel's date is days from the UTC one, so no device's time zone could turn one into the other.
+    for (final (server, local, date, time) in [
+      ('gives the hotel\'s time', '2027-01-16T09:59', 'Sat 16 Jan 2027', '9:59\u202fam'),
+      ('gives only the moment', null, 'Tue 5 Jan 2027 UTC', '11:30\u202fpm UTC'),
+    ]) {
+      testWidgets('shows the free cancellation deadline unconverted when the server $server', (tester) async {
+        final stay = FakeApi.stay(freeUntil: '2027-01-05T23:30:00Z', freeUntilLocal: local);
+        final api = signedIn()..stays = [stay]..hotelPage = FakeApi.hotelWith([FakeApi.room([stay])]);
+        await open(tester, api, at: '/trips/a/stays', size: desktop);
+        await press(tester, 'Search');
+        expect(find.text('Free cancellation until $date'), findsOneWidget);
+        await press(tester, 'See rooms');
+        expect(find.text('Free cancellation until ${date.replaceFirst(' UTC', '')}, $time'), findsOneWidget);
+      });
+    }
+
     testWidgets('lists each hotel once, by its lowest price that fits the filters', (tester) async {
       final api = signedIn()..stays = [
         FakeApi.stay(id: 'a', price: 300, hasBreakfast: true), FakeApi.stay(id: 'b', price: 200, hasBreakfast: false), {...FakeApi.stay(id: 'c', price: 250), 'address': 'Another city'}];
@@ -523,13 +539,13 @@ void main() {
     testWidgets('shows a hotel\'s rooms, pictures and reviews, and books the rate that was picked', (tester) async {
       const photo = 'https://static.cupid.travel/rooms-large-pictures';
       final api = signedIn()..hotelPage = FakeApi.hotelWith(
-        [FakeApi.room([FakeApi.stay(id: 'cheap', hasBreakfast: false), FakeApi.stay(id: 'dear', price: 520, freeUntil: '2027-01-05T09:30:00')], photos: ['$photo/1.jpg', '$photo/2.jpg', '$photo/3.jpg']),
+        [FakeApi.room([FakeApi.stay(id: 'cheap', hasBreakfast: false), FakeApi.stay(id: 'dear', price: 520, freeUntil: '2027-01-05T09:30:00Z')], photos: ['$photo/1.jpg', '$photo/2.jpg', '$photo/3.jpg']),
           FakeApi.room([FakeApi.stay(id: 'suite', price: 900)], name: 'Suite')],
         photos: [for (var i = 0; i < 6; i++) '$photo/$i.jpg'], adults: 3, roomCount: 2,
         reviews: [{'name': 'Ana', 'date': '2026-12-26', 'score': 9, 'headline': null, 'liked': 'The view', 'disliked': 'The lift'}]);
       await open(tester, api, at: '/trips/a/stays/o1', size: desktop);
       expect(api.asked.last.queryParameters, {'locale': 'en-AU'});
-      for (final text in ['Sat 9 Jan 2027 – Tue 12 Jan 2027 · 3 adults, 2 rooms', '4 stars · Guest score 8.6 · 6812 reviews', '1 × Queen bed · 28 m² · Sleeps 2', 'Room only', 'AUD 520.00', 'Free cancellation until Tue 5 Jan 2027, 9:30\u202fam', 'Suite', '1 Quay Street, Hobart 7000, Australia', 'The view', 'The lift']) {
+      for (final text in ['Sat 9 Jan 2027 – Tue 12 Jan 2027 · 3 adults, 2 rooms', '4 stars · Guest score 8.6 · 6812 reviews', '1 × Queen bed · 28 m² · Sleeps 2', 'Room only', 'AUD 520.00', 'Free cancellation until Tue 5 Jan 2027, 9:30\u202fam UTC', 'Suite', '1 Quay Street, Hobart 7000, Australia', 'The view', 'The lift']) {
         expect(find.text(text), findsWidgets, reason: text);
       }
       expect(find.text('Sat 26 Dec 2026'), findsNothing);
