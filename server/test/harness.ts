@@ -36,6 +36,7 @@ export const testServices = (db: Db): Services => ({
   authenticate: async () => null,
   allow: async (_: LimitName) => true,
   registrationOpen: false,
+  couponsEnabled: true,
   payments: testPayments,
   support: { linkKeys: ["test-only-link-key"], send: null },
   files: new MemoryFiles(),

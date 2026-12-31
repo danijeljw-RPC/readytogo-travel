@@ -29,6 +29,8 @@
     "REGISTRATION_OPEN": "false",
     // Duffel has no payment form: its flights are booked from our balance without charging the customer.
     "SELL_DUFFEL_FLIGHTS": "false",
+    // Staff can give customers coupons, and customers can use them.
+    "COUPONS_ENABLED": "false",
     // Only deploy/local/start.sh turns this on.
     "LOCAL_DEMO": "false"
   },

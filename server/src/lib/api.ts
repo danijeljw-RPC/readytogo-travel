@@ -70,6 +70,8 @@ export interface Services {
   webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; duffelSecret: string | null };
   /** Whether new customers can create an account here. */
   registrationOpen: boolean;
+  /** Whether coupons can be issued and used. Bookings that already used one keep working without it. */
+  couponsEnabled: boolean;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }
