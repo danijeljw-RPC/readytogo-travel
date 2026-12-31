@@ -7,6 +7,8 @@ import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import type { AwardOutcome } from "../rewards/earn.ts";
 import { adjust, type Adjustment, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind, planAdjustment, reservedAudOf, worthOf } from "../rewards/ledger.ts";
+import { type Channel, type ChannelInput, channelProblem, channels, channelsAt, publishChannel } from "../rewards/payout-settings.ts";
+import { arePayoutsOpen } from "../rewards/payouts.ts";
 import { audFor, pointsFor } from "../rewards/points.ts";
 import {
   currentTerms, isPublished, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, type RuleInput, ruleProblem, type RunningInput,
@@ -25,19 +27,19 @@ import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, not
 // Where staff run the points programme. The role is checked where these pages are mounted.
 
 const area = "/staff/rewards";
-const pageSize = 50;
-const none = "–";
+export const pageSize = 50;
+export const none = "–";
 
 const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
-const pointsText = (points: number): string => `${points < 0 ? "−" : ""}${whole.format(Math.abs(points))}`;
-const signedText = (points: number): string => `${points > 0 ? "+" : ""}${pointsText(points)}`;
-const aud = (amount: number | null): string => (amount === null ? none : `${amount < 0 ? "−" : ""}${displayMoney("AUD", Math.abs(amount))}`);
+export const pointsText = (points: number): string => `${points < 0 ? "−" : ""}${whole.format(Math.abs(points))}`;
+export const signedText = (points: number): string => `${points > 0 ? "+" : ""}${pointsText(points)}`;
+export const aud = (amount: number | null): string => (amount === null ? none : `${amount < 0 ? "−" : ""}${displayMoney("AUD", Math.abs(amount))}`);
 const worth = (points: number, pointsPerAud: number | null): number | null => (pointsPerAud === null ? null : audFor(points, pointsPerAud));
 const withWorth = (points: number, pointsPerAud: number | null): string =>
   (pointsPerAud === null ? pointsText(points) : `${pointsText(points)} (${aud(worth(points, pointsPerAud))})`);
 
 /** Typed text in a table, which breaks anywhere rather than widen it. */
-const written = (text: string) => html`<p class="body">${text}</p>`;
+export const written = (text: string) => html`<p class="body">${text}</p>`;
 
 const areaViews = (shown: "" | "/members" | "/settings") => html`<nav class="views" aria-label="Points">
 ${([["", "Overview"], ["/members", "Members"], ["/settings", "Settings"]] as const).map(([path, name]) =>
@@ -74,13 +76,13 @@ ${table(["Figure", "Points", "AUD"], (Object.entries(amountsOf(found)) as [Amoun
 }
 
 /** A page or entry number from the address, or null without one. */
-const numberIn = (c: Ctx, name: string): number | null => {
+export const numberIn = (c: Ctx, name: string): number | null => {
   const typed = c.req.query(name);
   if (typed === undefined) return null;
   if (!/^[1-9]\d{0,9}$/.test(typed)) throw requestFailed(404);
   return Number(typed);
 };
-const pageLinks = (address: (page: number) => string, shown: number, hasMore: boolean) => (shown === 1 && !hasMore ? "" : html`<nav class="actions" aria-label="Pages">
+export const pageLinks = (address: (page: number) => string, shown: number, hasMore: boolean) => (shown === 1 && !hasMore ? "" : html`<nav class="actions" aria-label="Pages">
 ${shown > 1 ? html`<a class="button" href="${address(shown - 1)}">Previous</a>` : ""}
 ${hasMore ? html`<a class="button" href="${address(shown + 1)}">Next</a>` : ""}</nav>`);
 
@@ -119,7 +121,7 @@ ${pageLinks((number) => `${area}/members?show=${show}&page=${number}`, shown, co
 
 /** What the pages answer to each code of the points functions, and to what only a form can get wrong. */
 export const messages: Record<string, string> = {
-  rewards_off: "Points are switched off",
+  rewards_off: "Points are switched off", payouts_off: "Payouts are switched off",
   rewards_reason_required: "Enter the reason.", rewards_reason_too_long: "Shorten the reason to 500 characters.", rewards_reason_invalid: "Type the reason again.",
   rewards_terms_required: "Enter the terms.", rewards_terms_too_long: "Shorten the terms to 10,000 characters.", rewards_terms_invalid: "Type the terms again.",
   rewards_action_required: "Choose to set or withdraw the rule.", rewards_product_unknown: "Choose hotels or flights.", rewards_provider_unknown: "Choose a provider.",
@@ -133,20 +135,29 @@ export const messages: Record<string, string> = {
   rewards_booking_not_found: "This customer has no booking with this ID.", rewards_balance_too_low: "There are not enough available points.",
   rewards_own_points: "You cannot adjust your own points.", rewards_booking_points_too_low: "This booking does not have that many points.",
   rewards_booking_not_adjustable: "Points for this booking cannot be corrected.",
+  payout_channel_unknown: "Choose a channel.", payout_action_required: "Choose to open or close the channel.", payout_minimum_invalid: "Enter the smallest number of points, above zero.",
+  payout_fee_invalid: "Enter the fee from 0 to 10,000, such as 1.50.", payout_settings_not_needed: "Remove the number of points and the fee, or open the channel.",
+  payout_own: "You cannot handle your own payout.", payout_status_changed: "The payout has changed. Check it before you go on.",
+  payout_balance_below_zero: "The customer's balance is below zero.", payout_claimed_by_other: "Somebody else is paying this payout.",
+  payout_claimed_by_you: "You are already paying this payout.", payout_claimer_changed: "Somebody else took over this payout.", payout_already_unclear: "This payout is already marked as unclear.",
+  payout_reference_required: "Enter the payment reference.", payout_reference_invalid: "Enter the reference in plain letters, numbers and signs, up to 100.",
+  payout_reference_used: "This reference was already used for another payout.", payout_amount_wrong: "Enter the exact amount of the payout, such as 1234.50.",
+  payout_date_invalid: "Enter the date it was paid.", payout_date_before_claim: "The date is before the payout was claimed.", payout_date_in_future: "The date is in the future.",
   rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was already saved. Open a new one for another change.",
 };
 /** What is wrong with the state of things and not with what was typed. */
 const conflicts = new Set([
   "rewards_not_ready", "rewards_request_reused", "rewards_member_not_found", "rewards_balance_too_low", "rewards_own_points", "rewards_booking_points_too_low", "rewards_booking_not_adjustable",
+  "payout_reference_used",
 ]);
 
-const showOff = (c: Ctx) => page(c, "Points", html`<p><a href="${area}">Points</a></p>
-<h1>${messages.rewards_off}</h1>`, 409);
+const showOff = (c: Ctx, off: string) => page(c, "Points", html`<p><a href="${area}">Points</a></p>
+<h1>${messages[off]}</h1>`, 409);
 
-type Form = Record<string, string>;
-type Facts = [name: string, value: Html | string][];
+export type Form = Record<string, string>;
+export type Facts = [name: string, value: Html | string][];
 /** A change that staff type in, see in full and then confirm. `path` is where its form is, and the pages after it. */
-interface Change<I extends object> {
+export interface Change<I extends object> {
   title: string;
   checkTitle: string;
   confirm: string;
@@ -158,7 +169,10 @@ interface Change<I extends object> {
   done: (c: Ctx) => string;
   /** The names of its fields, with what they start as. */
   start: Form;
-  fields: (form: Form) => Html;
+  /** Without any, its page starts with the preview. */
+  fields?: (form: Form) => Html;
+  /** The names of what its form knows of the state of things, and what they are now, or why there is nothing to change. */
+  seen?: { names: string[]; now: (c: Ctx) => Promise<Form | string> };
   /** Reads what was typed, or says what is missing. */
   read: (form: Form, c: Ctx) => I | string;
   /** The same checks as `save` makes. */
@@ -167,7 +181,11 @@ interface Change<I extends object> {
   /** Whether a request ID was already saved. */
   isUsed: (c: Ctx, requestId: string) => Promise<boolean>;
   save: (c: Ctx, input: I, requestId: string) => Promise<{ ok: true } | { ok: false; code: string }>;
+  /** Answers a refusal with a page of its own, or with null to show the form again. */
+  refused?: (c: Ctx, form: Form, code: string) => Promise<Response> | null;
   worksWhileOff?: boolean;
+  /** Needs payouts to be switched on, besides points. */
+  isForPayouts?: boolean;
 }
 
 const newForm = (c: Ctx, start: Form): Form => ({ formId: uuidv7(c.get("services").now()), ...start });
@@ -177,49 +195,66 @@ ${fields}
 <button class="primary" type="submit">Preview</button>
 </form>`;
 
-function changePages<I extends object>(change: Change<I>) {
-  const names = ["formId", ...Object.keys(change.start)];
+export function changePages<I extends object>(change: Change<I>) {
+  const unseen = change.seen?.names ?? [];
+  const offCode = (c: Ctx): string | null => {
+    const services = c.get("services");
+    return change.worksWhileOff ? null : !services.rewardsEnabled ? "rewards_off" : change.isForPayouts && !arePayoutsOpen(services) ? "payouts_off" : null;
+  };
+  const names = ["formId", ...unseen, ...Object.keys(change.start)];
   const top = (c: Ctx, title: string) => html`<p><a href="${change.back(c).path}">${change.back(c).name}</a></p>
 <h1>${title}</h1>`;
   const savedLink = (c: Ctx) => html`<a class="button" href="${change.saved(c).path}">${change.saved(c).name}</a>`;
   const newLink = (c: Ctx) => html`<a class="button" href="${change.path(c)}">${change.title}</a>`;
   // Without the values, so that going back and changing them does not make a second change.
   const requestId = (c: Ctx, form: Form) => requestIdFor(form.formId!, signedIn(c).subject, {});
-  const showForm = async (c: Ctx, form: Form, problem: string | null = null) => {
+  const showForm = async (c: Ctx, form: Form, problem: string | null = null): Promise<Response> => {
+    const refused = problem && change.refused?.(c, form, problem);
+    if (refused) return refused;
     // Only what is missing right now is worth naming.
     const missing = problem === "rewards_not_ready" ? await missingAt(c.get("services").db, c.get("services").now()) : [];
     const text = problem && [messages[problem] ?? words(problem), ...(missing.length > 0 ? [`Missing: ${partsText(missing)}.`] : [])].join(" ");
     return page(c, change.title, html`${top(c, change.title)}
 ${text ? notice([text, true]) : ""}
 ${problem === "rewards_request_reused" ? html`<div class="actions">${savedLink(c)}${newLink(c)}</div>` : ""}
-${formPanel(change.path(c), form, change.fields(form))}`, !problem ? 200 : conflicts.has(problem) ? 409 : 400);
+${formPanel(change.path(c), form, html`${unseen.map((name) => html`<input type="hidden" name="${name}" value="${form[name]}">`)}${change.fields?.(form)}`)}`, !problem ? 200 : conflicts.has(problem) ? 409 : 400);
   };
-  /** Runs `show` with what was sent, unless points are off or the form has no ID of its own, with which it could change things twice. */
+  const showPreview = async (c: Ctx, form: Form): Promise<Response> => {
+    if (await change.isUsed(c, requestId(c, form))) return showForm(c, form, "rewards_request_reused");
+    const input = change.read(form, c);
+    const problem = typeof input === "string" ? input : await change.check(c, input);
+    if (typeof input === "string" || problem) return showForm(c, form, problem);
+    return page(c, change.checkTitle, html`${top(c, change.checkTitle)}
+<section class="panel">
+${await change.preview(c, input)}
+<form class="actions" method="post" action="${change.path(c)}">
+${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+<button class="primary" type="submit">${change.confirm}</button>
+${change.fields ? html`<button type="submit" formaction="${change.path(c)}/form">Change</button>` : ""}
+</form>
+</section>`);
+  };
+  const showFirst = change.fields ? (c: Ctx, form: Form) => showForm(c, form) : showPreview;
+  const open = async (c: Ctx) => {
+    const seen = await change.seen?.now(c) ?? {};
+    return typeof seen === "string" ? showForm(c, newForm(c, change.start), seen) : showFirst(c, { ...newForm(c, change.start), ...seen });
+  };
+  /** Runs `show` with what was sent, unless what it needs is off or the form has no ID of its own, with which it could change things twice. */
   const withForm = (show: (c: Ctx, form: Form) => Promise<Response>) => async (c: Ctx) => {
-    if (!change.worksWhileOff && !c.get("services").rewardsEnabled) return showOff(c);
+    const off = offCode(c);
+    if (off) return showOff(c, off);
     const form = await readForm(c, names);
     return isUuid(form.formId!) ? show(c, form) : page(c, change.title, html`${top(c, change.title)}
 ${notice(["This form cannot be used. Open a new one.", true])}
 ${newLink(c)}`, 400);
   };
   return new Hono<AppEnv>()
-    .get("/", (c) => (!change.worksWhileOff && !c.get("services").rewardsEnabled ? showOff(c) : showForm(c, newForm(c, change.start))))
-    .post("/form", withForm((c, form) => showForm(c, form)))
-    .post("/preview", withForm(async (c, form) => {
-      if (await change.isUsed(c, requestId(c, form))) return showForm(c, form, "rewards_request_reused");
-      const input = change.read(form, c);
-      const problem = typeof input === "string" ? input : await change.check(c, input);
-      if (typeof input === "string" || problem) return showForm(c, form, problem);
-      return page(c, change.checkTitle, html`${top(c, change.checkTitle)}
-<section class="panel">
-${await change.preview(c, input)}
-<form class="actions" method="post" action="${change.path(c)}">
-${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
-<button class="primary" type="submit">${change.confirm}</button>
-<button type="submit" formaction="${change.path(c)}/form">Change</button>
-</form>
-</section>`);
-    }))
+    .get("/", (c) => {
+      const off = offCode(c);
+      return off ? showOff(c, off) : open(c);
+    })
+    .post("/form", withForm(showFirst))
+    .post("/preview", withForm(showPreview))
     .post("/", withForm(async (c, form) => {
       const input = change.read(form, c);
       const result = typeof input === "string" ? { ok: false as const, code: input }
@@ -228,13 +263,13 @@ ${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${
     }));
 }
 
-const inputField = (form: Form, name: string, label: string, attributes: Html) =>
+export const inputField = (form: Form, name: string, label: string, attributes: Html) =>
   html`<div><label for="${name}">${label}</label><input id="${name}" name="${name}" ${attributes} value="${form[name]}" autocomplete="off"></div>`;
 const choices = (form: Form, name: string, legend: string, options: [value: string, label: string][]) => html`<fieldset class="wide"><legend>${legend}</legend><div class="actions">${
   options.map(([value, label]) => html`<label class="choice"><input type="radio" name="${name}" value="${value}"${form[name] === value ? html` checked` : ""}>${label}</label>`)}</div></fieldset>`;
 const textArea = (form: Form, name: string, label: string, longest: number, rows = 3) =>
   html`<div class="wide"><label for="${name}">${label}</label><textarea id="${name}" name="${name}" rows="${rows}" maxlength="${longest}" required>${form[name]}</textarea></div>`;
-const reasonField = (form: Form) => textArea(form, "reason", "Reason (no personal details)", 500);
+export const reasonField = (form: Form) => textArea(form, "reason", "Reason (no personal details)", 500);
 
 const settingsArea = `${area}/settings`;
 const settingsChange = (kind: string, table: SettingsTable) => ({
@@ -243,7 +278,7 @@ const settingsChange = (kind: string, table: SettingsTable) => ({
   saved: () => ({ path: `${settingsArea}#history`, name: "History" }), done: () => `${settingsArea}?done=${kind}`,
 });
 const savedNotices: Record<string, Notice> = {
-  rule: ["The rule is saved."], value: ["The point value is saved."], terms: ["The terms are published."], start: ["The change is saved."], pause: ["The change is saved."],
+  rule: ["The rule is saved."], value: ["The point value is saved."], terms: ["The terms are published."], start: ["The change is saved."], pause: ["The change is saved."], channel: ["The payout channel is saved."],
 };
 
 const parts: Record<Part, string> = { value: "point value", terms: "terms", rule: "rule" };
@@ -382,11 +417,46 @@ const runningChange = (isRunning: boolean): Change<RunningInput> => ({
   save: (c, input, requestId) => setRunning(c.get("services"), signedIn(c).subject, input, requestId),
 });
 
+const channelText = (settings: ChannelInput | undefined): string =>
+  (settings ? `${settings.minimumPoints === 1 ? "At least 1 point" : `At least ${pointsText(settings.minimumPoints)} points`}, fee ${aud(settings.fee)}` : "Closed");
+const channelChange: Change<{ channel: Channel; settings: ChannelInput | null; reason: string }> = {
+  ...settingsChange("channel", "payout_channels"), title: "Change a payout channel", checkTitle: "Check the payout channel", confirm: "Publish", isForPayouts: true,
+  start: { channel: "", action: "", minimumPoints: "", fee: "", reason: "" },
+  fields: (form) => html`${choices(form, "channel", "Channel", channels.map((channel) => [channel, channel]))}
+${choices(form, "action", "Change", [["open", "Open or change"], ["close", "Close"]])}
+${inputField(form, "minimumPoints", "Smallest number of points", html`inputmode="numeric" maxlength="16"`)}
+${inputField(form, "fee", "Fee (AUD)", html`inputmode="decimal" maxlength="8"`)}
+${reasonField(form)}`,
+  read(form) {
+    const channel = channels.find((name) => name === form.channel);
+    if (!channel) return "payout_channel_unknown";
+    if (form.action !== "open" && form.action !== "close") return "payout_action_required";
+    if (form.action === "close" && (form.minimumPoints || form.fee)) return "payout_settings_not_needed";
+    return { channel, settings: form.action === "close" ? null : { minimumPoints: wholeOf(form.minimumPoints!), fee: amountOf(form.fee!) }, reason: form.reason! };
+  },
+  check: (_, { channel, settings, reason }) => channelProblem(channel, settings, reason),
+  async preview(c, { channel, settings, reason }) {
+    const { db, now } = c.get("services");
+    const at = now();
+    const start = await nextTime(db, "payout_channels", at);
+    return facts([
+      ["Channel", channel], ["Smallest number of points", settings ? pointsText(settings.minimumPoints) : "Closed"], ["Fee", aud(settings?.fee ?? null)],
+      ["Before", channelText((await channelsAt(db, start)).find((open) => open.channel === channel))], ["Starts", startText(start, at)], ["Reason", lines(reason)],
+    ]);
+  },
+  save: (c, { channel, settings, reason }, requestId) => publishChannel(c.get("services"), signedIn(c).subject, channel, settings, reason, requestId),
+};
+
 const changeText = (change: SettingsChange): Html | string => {
   // Written out by kind, because each one has values of its own.
   if (change.kind === "Programme") return `Programme: ${runningText(change.values.is_running).toLowerCase()}`;
   if (change.kind === "Point value") return `Point value: ${valueText(change.values.points_per_aud)}`;
   if (change.kind === "Terms") return html`<details><summary>Terms: version ${change.values.version}</summary><p class="body">${change.values.body}</p></details>`;
+  if (change.kind === "Payout channel") {
+    const { channel, minimum_points: minimumPoints, fee } = change.values;
+    const text = channelText(minimumPoints === null || fee === null ? undefined : { minimumPoints, fee });
+    return `Payout channel: ${channel}, ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+  }
   const { product, provider, percentage, maximum_points: maximumPoints, starts_at: startsAt } = change.values;
   return `Rule: ${products[product]}, ${provider === null ? "any provider" : providerText(provider)}, ${rateText(percentage, maximumPoints)}${
     new Date(startsAt) > change.createdAt ? ` From ${time(startsAt)}` : ""}`;
@@ -396,9 +466,9 @@ async function showSettings(c: Ctx) {
   const { db, now, rewardsEnabled } = c.get("services");
   const at = now();
   const shown = numberIn(c, "page") ?? 1;
-  const [isRunning, nextRunning, pointsPerAud, nextValue, rules, terms, missing, history] = await Promise.all([
+  const [isRunning, nextRunning, pointsPerAud, nextValue, rules, terms, missing, history, open] = await Promise.all([
     isRunningAt(db, at), upcomingRunning(db, at), valueAt(db, at), upcomingValue(db, at), listRules(db, at), currentTerms(db), missingAt(db, at),
-    settingsHistory(db, (shown - 1) * pageSize, pageSize + 1)]);
+    settingsHistory(db, (shown - 1) * pageSize, pageSize + 1), channelsAt(db, at)]);
   const missingText = partsText(missing);
   const saved = noticeIn(c, savedNotices);
   const button = (kind: string, label: string) => (rewardsEnabled || kind === "pause" ? html`<a class="button" href="${settingsArea}/${kind}">${label}</a>` : "");
@@ -417,6 +487,11 @@ ${rules.length === 0 ? html`<p>No rules.</p>` : table(["Product", "Provider", "P
     [products[product], providerText(provider), rateText(percentage, maximumPoints), time(startsAt)]))}
 <section class="panel"><div class="title"><h2>Terms</h2>${button("terms", "New terms")}</div>
 ${terms ? facts([["Version", String(terms.version)], ["Terms", lines(terms.body)]]) : html`<p>No terms.</p>`}</section>
+<div class="title"><h2>Payout channels</h2>${arePayoutsOpen(c.get("services")) ? button("channel", "Change a channel") : ""}</div>
+${table(["Channel", "Smallest number of points", "Fee"], channels.map((channel) => {
+    const settings = open.find((each) => each.channel === channel);
+    return [channel, settings ? pointsText(settings.minimumPoints) : "Closed", aud(settings?.fee ?? null)];
+  }))}
 <h2 id="history">History</h2>
 ${history.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Reason", "By", "Time"], history.slice(0, pageSize).map((change) =>
     [changeText(change), written(change.reason), written(change.actor), time(change.createdAt)]))}
@@ -434,13 +509,14 @@ const adjustment: Change<Adjustment> = {
   title: "Adjust points", checkTitle: "Check the adjustment", confirm: "Adjust", worksWhileOff: true,
   path: (c) => `${memberPath(c)}/adjust`, back: (c) => ({ path: memberPath(c), name: "Member" }),
   saved: (c) => ({ path: `${memberPath(c)}#entries`, name: "Entries" }), done: (c) => `${memberPath(c)}?done=adjusted`,
-  start: { points: "", bookingId: "", reason: "" },
+  start: { points: "", bookingId: "", belowZero: "", reason: "" },
   fields: (form) => html`${inputField(form, "points", "Points (+ or -)", html`maxlength="8" required`)}
 ${inputField(form, "bookingId", "Booking ID (optional)", html`maxlength="36" spellcheck="false"`)}
+<div class="wide"><label class="choice"><input type="checkbox" name="belowZero" value="yes"${form.belowZero === "yes" ? html` checked` : ""}>Below zero</label></div>
 ${reasonField(form)}`,
   read: (form, c) => ({
     customerId: pathId(c, "id"), points: /^[+−-]?\d{1,7}$/.test(form.points!) ? Number(form.points!.replace("−", "-")) : Number.NaN,
-    reason: form.reason!, componentBookingId: form.bookingId!.toLowerCase() || null,
+    reason: form.reason!, componentBookingId: form.bookingId!.toLowerCase() || null, mayGoBelowZero: form.belowZero === "yes",
   }),
   isUsed: (c, requestId) => isAdjusted(c.get("services").db, requestId),
   async check(c, input) {
@@ -459,7 +535,7 @@ ${reasonField(form)}`,
       ["Email", email ?? "None"], ["Customer ID", code(customerId)], ["Points", `${signedText(points)}${pointsPerAud === null ? "" : ` (${aud(worth(points, pointsPerAud))})`}`],
       ["Pending before", withWorth(before.pending, pointsPerAud)], ["Pending after", withWorth(before.pending + pending, pointsPerAud)],
       ["Available before", withWorth(before.available, pointsPerAud)], ["Available after", withWorth(before.available + available, pointsPerAud)],
-      ["Booking", componentBookingId ? names.get(componentBookingId)?.title ?? none : "None"], ["Booking ID", componentBookingId ? code(componentBookingId) : "None"],
+      ["Below zero", input.mayGoBelowZero ? "Yes" : "No"], ["Booking", componentBookingId ? names.get(componentBookingId)?.title ?? none : "None"], ["Booking ID", componentBookingId ? code(componentBookingId) : "None"],
       ["Reason", lines(reason)],
     ]);
   },
@@ -497,7 +573,7 @@ ${c.req.query("done") === "adjusted" ? notice(["The balance is corrected."]) : "
     ["Available", withWorth(balance.available, pointsPerAud)], ["Pending", withWorth(balance.pending, pointsPerAud)], ["Reserved", pointsPerAud === null ? pointsText(balance.reserved) : `${pointsText(balance.reserved)} (${aud(reservedAud)})`],
   ])}</section>
 ${hasJoined ? html`<h2>Adjust points</h2>
-${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields(adjustment.start))}` : ""}
+${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields!(adjustment.start))}` : ""}
 <h2 id="entries">Entries</h2>
 ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
     String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), bookingLink(entry.componentId),
@@ -531,5 +607,6 @@ export const rewardsPages = new Hono<AppEnv>()
   .route("/settings/rule", changePages(ruleChange))
   .route("/settings/value", changePages(valueChange))
   .route("/settings/terms", changePages(termsChange))
+  .route("/settings/channel", changePages(channelChange))
   .route("/settings/start", changePages(runningChange(true)))
   .route("/settings/pause", changePages(runningChange(false)));

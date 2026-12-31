@@ -1380,8 +1380,10 @@ describe("asking for a payout", () => {
         const { id } = await inSituation("Paying");
         expect([await pay(id, { paidOn: "2027-07-09" }), await pay(id, { paidOn: "2027-07-11" })]).toEqual(["payout_date_before_claim", "payout_date_in_future"]);
         now = new Date("2027-07-10T14:00:00.000Z");
+        const since = () => payoutReport(database.db, { channel: null, status: null, from: "2027-07-11", to: null });
+        expect((await since()).lines).toEqual([]);
         expect(await pay(id, { paidOn: "2027-07-11" })).toBe("ok");
-        expect(await payoutReport(database.db, { channel: null, status: null, from: "2027-07-11", to: null })).toMatchObject({ lines: [] });
+        expect((await since()).lines).toMatchObject([{ status: "Paid", count: 1 }]);
       });
 
       it("counts days in Sydney, from the first claim", async () => {
@@ -1922,6 +1924,11 @@ describe("asking for a payout", () => {
         expect((await report({ from: "2027-01-11", to: "2027-01-11" })).lines).toEqual([paying, failed]);
         expect((await report({ from: "2027-01-12" })).lines).toEqual([]);
         expect(JSON.stringify(whole)).not.toMatch(/M•|pemberton/);
+        // One that is paid later than it was asked for counts when it was paid.
+        const late = await inSituation("Paying");
+        now = new Date("2027-01-12T00:00:00.000Z");
+        await expectOk(recordPaid(services(), ana, late.id, { ...settlement, reference: "Ref-late", paidOn: "2027-01-12" }, randomUUID()));
+        expect([(await report({ from: "2027-01-12" })).lines, (await report({ to: "2027-01-11" })).total]).toEqual([[{ ...paid, count: 1, points: 1234, fee: 1, amount: 11.34 }], whole.total]);
       });
     });
 

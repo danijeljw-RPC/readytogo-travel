@@ -32,7 +32,7 @@ describe("the staff points pages", () => {
     now = start;
     for (const log of logs) log.mockClear();
     await database.db.run(`truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, rewards.programme_changes, rewards.point_values, rewards.terms,
-      rewards.earning_rules, rewards.members, consumer.customers, auth."user" cascade`);
+      rewards.earning_rules, rewards.payout_channels, rewards.members, consumer.customers, auth."user" cascade`);
     services = { ...testServices(database.db), now: () => now };
   });
 
@@ -53,6 +53,7 @@ describe("the staff points pages", () => {
   const shown = (page: string): Record<string, string> => Object.fromEntries([
     ...[...page.matchAll(/<input id="(\w+)" name="\1"[^>]*? value="([^"]*)"/g)].map(([, name, value]) => [name!, plain(value!)]),
     ...[...page.matchAll(/<input type="radio" name="(\w+)" value="(\w+)" checked>/g)].map(([, name, value]) => [name!, value!]),
+    ...[...page.matchAll(/<input type="checkbox" name="(\w+)" value="(\w+)"( checked)?>/g)].map(([, name, value, checked]) => [name!, checked ? value! : ""]),
     ...[...page.matchAll(/<textarea id="(\w+)"[^>]*>([^<]*)<\/textarea>/g)].map(([, name, value]) => [name!, plain(value!)]),
   ]);
   const text = (html: string) => plain(html.replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
@@ -287,6 +288,7 @@ describe("the staff points pages", () => {
     rule: { table: "earning_rules", form: ruleForm },
     value: { table: "point_values", form: { pointsPerAud: "100", reason: "Launch <b>" } },
     terms: { table: "terms", form: { terms: "One <i>\ntwo", reason: "Launch <b>" } },
+    channel: { table: "payout_channels", form: { channel: "Wise", action: "open", minimumPoints: "1000", fee: "1.50", reason: "Launch <b>" } },
     start: { table: "programme_changes", form: { reason: "Launch <b>" } },
     pause: { table: "programme_changes", form: { reason: "Launch <b>" } },
   };
@@ -402,6 +404,16 @@ describe("the staff points pages", () => {
       ["value", { pointsPerAud: "0" }, "Enter a whole number of points from 1 to 10,000."],
       ["value", { pointsPerAud: "10001" }, "Enter a whole number of points from 1 to 10,000."],
       ["value", { pointsPerAud: "1.5" }, "Enter a whole number of points from 1 to 10,000."],
+      ["channel", { channel: "" }, "Choose a channel."],
+      ["channel", { channel: "Bank" }, "Choose a channel."],
+      ["channel", { action: "" }, "Choose to open or close the channel."],
+      ["channel", { minimumPoints: "" }, "Enter the smallest number of points, above zero."],
+      ["channel", { minimumPoints: "0" }, "Enter the smallest number of points, above zero."],
+      ["channel", { minimumPoints: "1.5" }, "Enter the smallest number of points, above zero."],
+      ["channel", { fee: "" }, "Enter the fee from 0 to 10,000, such as 1.50."],
+      ["channel", { fee: "10000.01" }, "Enter the fee from 0 to 10,000, such as 1.50."],
+      ["channel", { action: "close" }, "Remove the number of points and the fee, or open the channel."],
+      ["channel", { action: "close", minimumPoints: "" }, "Remove the number of points and the fee, or open the channel."],
       ["terms", { terms: " " }, "Enter the terms."],
       ["terms", { terms: "x".repeat(10_001) }, "Shorten the terms to 10,000 characters."],
     ] as [string, Record<string, string>, string][])("refuses the same in the preview and on confirming: %s %j", async (kind, change, message) => {
@@ -551,6 +563,49 @@ describe("the staff points pages", () => {
     expect((await site().get(settings)).html).toContain('<span class="body">One &lt;i&gt;\ntwo</span>');
   });
 
+  describe("a payout channel", () => {
+    const listed = async () => rows((await site().get(settings)).html, "<h2>Payout channels</h2>");
+    const closed = { minimumPoints: "", fee: "", action: "close" };
+
+    it("is opened, changed and closed, with nothing filled in beforehand", async () => {
+      const [paypal, wise, revolut] = ["PayPal", "Wise", "Revolut"].map((channel) => ({ "Channel": channel, "Smallest number of points": "Closed", "Fee": "–" }));
+      expect(await listed()).toEqual([paypal, wise, revolut]);
+      expect(shown((await site().get(`${settings}/channel`)).html)).toEqual({ minimumPoints: "", fee: "", reason: "" });
+      const { html } = await preview("channel");
+      expect(["Channel", "Smallest number of points", "Fee", "Before", "Starts"].map((name) => fact(html, name))).toEqual(["Wise", "1,000", "AUD 1.50", "Closed", "At once"]);
+      expect((await site().post(`${settings}/channel`, hidden(html))).status).toBe(303);
+      expect(await listed()).toEqual([paypal, { "Channel": "Wise", "Smallest number of points": "1,000", "Fee": "AUD 1.50" }, revolut]);
+      later(1);
+      const free = (await preview("channel", { minimumPoints: "500", fee: "0" })).html;
+      expect([fact(free, "Fee"), fact(free, "Before")]).toEqual(["AUD 0.00", "At least 1,000 points, fee AUD 1.50"]);
+      await site().post(`${settings}/channel`, hidden(free));
+      later(1);
+      const last = (await preview("channel", closed)).html;
+      expect(["Smallest number of points", "Fee", "Before"].map((name) => fact(last, name))).toEqual(["Closed", "–", "At least 500 points, fee AUD 0.00"]);
+      await site().post(`${settings}/channel`, hidden(last));
+      expect(await listed()).toEqual([paypal, wise, revolut]);
+      expect(rows((await site().get(settings)).html, '<h2 id="history">History</h2>').map((row) => [row.Change, row.Reason, row.By])).toEqual([
+        ["Payout channel: Wise, closed", "Launch <b>", "staff-1"], ["Payout channel: Wise, at least 500 points, fee AUD 0.00", "Launch <b>", "staff-1"], ["Payout channel: Wise, at least 1,000 points, fee AUD 1.50", "Launch <b>", "staff-1"],
+      ]);
+    });
+
+    it("cannot be changed while payouts are switched off", async () => {
+      await publish("channel");
+      services.payoutsEnabled = false;
+      const path = `${settings}/channel`;
+      const sent = { ...forms.channel!.form, formId: randomUUID() };
+      for (const { status, html } of [await site().get(path), await site().post(path, sent), await site().post(`${path}/preview`, sent), await site().post(`${path}/form`, sent)]) {
+        expect([status, html.includes("<h1>Payouts are switched off</h1>")]).toEqual([409, true]);
+      }
+      const page = (await site().get(settings)).html;
+      expect([page.includes(`href="${path}"`), page.includes(`href="${settings}/rule"`), (await listed())[1]!.Fee, await count("payout_channels")]).toEqual([false, true, "AUD 1.50", 1]);
+      // With points off, so are payouts.
+      services.payoutsEnabled = true;
+      services.rewardsEnabled = false;
+      expect([(await site().post(path, sent)).status, (await site().get(settings)).html.includes(`href="${path}"`)]).toEqual([409, false]);
+    });
+  });
+
   describe("starting and pausing", () => {
     it("names what is missing", async () => {
       const problem = async (path: string) => {
@@ -642,7 +697,7 @@ describe("the staff points pages", () => {
     });
   });
 
-  const goodwill = { points: "+500", bookingId: "", reason: "Late <b>" };
+  const goodwill = { points: "+500", bookingId: "", belowZero: "", reason: "Late <b>" };
   const members = `${area}/members`;
   const adjusted = (id: string, change: Record<string, string> = {}, roles = manager, subject = "staff-1") =>
     site(roles, subject).post(`${members}/${id}/adjust/preview`, { ...goodwill, formId: randomUUID(), ...change });
@@ -911,7 +966,7 @@ describe("the staff points pages", () => {
       await addEntry(database.db, { ...ofAward, kind: "Available", available: 1_000, dedupeKey: "b" });
       await database.db.run("insert into rewards.due_awards (award_id, due_at) values ($1, $2)", [awardId, now]);
       const page = (await site().get(`${members}/${id}`)).html;
-      expect(shown(page)).toEqual({ points: "", bookingId: "", reason: "" });
+      expect(shown(page)).toEqual({ points: "", bookingId: "", belowZero: "", reason: "" });
       for (const [, name] of page.matchAll(/<(?:input|textarea) id="(\w+)"/g)) expect(page, name).toContain(`<label for="${name}">`);
 
       const sent = { ...goodwill, points: "-300", bookingId: componentId, formId: hidden(page).formId! };
@@ -923,7 +978,7 @@ describe("the staff points pages", () => {
       expect([hidden(seen.html), seen.html.includes("<b>"), await count("entries")]).toEqual([sent, false, 2]);
 
       const back = await site().post(`${members}/${id}/adjust/form`, hidden(seen.html));
-      expect([shown(back.html), hidden(back.html)]).toEqual([{ points: "-300", bookingId: componentId, reason: "Late <b>" }, { formId: sent.formId }]);
+      expect([shown(back.html), hidden(back.html)]).toEqual([{ points: "-300", bookingId: componentId, belowZero: "", reason: "Late <b>" }, { formId: sent.formId }]);
 
       const together = await Promise.all([1, 2, 3].map(() => site().post(`${members}/${id}/adjust`, hidden(seen.html))));
       const again = await site().post(`${members}/${id}/adjust`, { ...hidden(seen.html), points: "−300", bookingId: componentId.toUpperCase() });
@@ -973,6 +1028,23 @@ describe("the staff points pages", () => {
       expect(await count("entries")).toBe(1);
     });
 
+    it("goes below zero only when that is ticked, and shows it first", async () => {
+      await launch();
+      const id = await addMember();
+      await add(id, "Available", { available: 100 });
+      const path = `${members}/${id}/adjust`;
+      const sent = { ...goodwill, points: "-350", formId: randomUUID() };
+      for (const belowZero of ["", "no"]) {
+        for (const address of ["/preview", ""]) expect((await site().post(path + address, { ...sent, belowZero })).status).toBe(409);
+      }
+      const { html } = await site().post(`${path}/preview`, { ...sent, belowZero: "yes" });
+      expect(["Below zero", "Available before", "Available after"].map((name) => fact(html, name))).toEqual(["Yes", "100 (AUD 1.00)", "−250 (−AUD 2.50)"]);
+      expect(shown((await site().post(`${path}/form`, hidden(html))).html).belowZero).toBe("yes");
+      expect((await site().post(path, hidden(html))).status).toBe(303);
+      expect((await balanceOf(database.db, id)).available).toBe(-250);
+      expect(fact((await adjusted(id)).html, "Below zero")).toBe("No");
+    });
+
     it("is refused to whom the points belong, in the preview and on confirming", async () => {
       await launch();
       const id = await addMember();
@@ -1010,8 +1082,8 @@ describe("the staff points pages", () => {
   describe("who may use them", () => {
     const pages = (id: string) => [area, members, `${members}/${id}`, `${members}/${id}/adjust`, settings, ...Object.keys(forms).map((kind) => `${settings}/${kind}`)];
     const posts = (id: string) => [members, ...[`${members}/${id}/adjust`, ...Object.keys(forms).map((kind) => `${settings}/${kind}`)].flatMap((path) => [path, `${path}/preview`, `${path}/form`])];
-    const everything = { ...ruleForm, pointsPerAud: "50", terms: "x", points: "5", bookingId: "", formId: randomUUID(), query: "ada@example.com" };
-    const saved = async () => Promise.all(["earning_rules", "point_values", "terms", "programme_changes", "entries"].map(count));
+    const everything = { ...ruleForm, pointsPerAud: "50", channel: "PayPal", minimumPoints: "5", fee: "1", belowZero: "yes", terms: "x", points: "5", bookingId: "", formId: randomUUID(), query: "ada@example.com" };
+    const saved = async () => Promise.all(["earning_rules", "point_values", "terms", "payout_channels", "programme_changes", "entries"].map(count));
 
     it("is only a rewards manager, on every page and form", async () => {
       await launch();
@@ -1098,6 +1170,6 @@ describe("the staff points pages", () => {
     expect(new Set(codes).size).toBeGreaterThan(22);
     expect([...new Set(codes)].filter((code) => !Object.hasOwn(messages, code))).toEqual([]);
     // And none that nothing answers.
-    expect(Object.keys(messages).filter((code) => !codes.includes(code) && code !== "rewards_off")).toEqual([]);
+    expect(Object.keys(messages).filter((code) => code.startsWith("rewards_") && !codes.includes(code) && code !== "rewards_off")).toEqual([]);
   });
 });

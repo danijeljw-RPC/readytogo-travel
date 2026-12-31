@@ -55,13 +55,15 @@ export const balanceOf = async (db: Db, customerId: string): Promise<Balance> =>
   return balance;
 };
 
-/** The available points that awards still hold and are about to lose: their booking has stopped, or the supplier has accepted its cancellation and not finished it. */
+/** Whether a booking's points go back: it has stopped, or the supplier has accepted its cancellation and not finished it. */
+export const isGoing = (status: ComponentStatus, request: CancellationRequest | null): boolean => isStopped(status) || isUnfinished(status, request);
+/** The available points that awards still hold and are about to lose, because their booking is going. */
 export const goingBack = async (db: Db, customerId: string): Promise<number> => {
   const held = await db.query<{ available: number; status: ComponentStatus; request: CancellationRequest | null }>(
     `select e.available, c.status, c.cancellation_request as request
        from (select award_id, sum(available) as available from rewards.entries where customer_id = $1 and award_id is not null group by award_id having sum(available) <> 0) e
        join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id`, [customerId]);
-  return held.filter(({ status, request }) => isStopped(status) || isUnfinished(status, request)).reduce((sum, { available }) => sum + available, 0);
+  return held.filter(({ status, request }) => isGoing(status, request)).reduce((sum, { available }) => sum + available, 0);
 };
 
 const payoutKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed"];

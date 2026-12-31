@@ -415,19 +415,27 @@ export interface Settlement {
   /** The day in Sydney, such as "2027-01-10". */
   paidOn: string;
 }
+/** A payment reference as it is saved, or what is wrong with it. */
+export const readReference = (typed: string): { ok: true; reference: string } | StaffRefused => {
+  // Letters that look alike, or cannot be seen, would let one reference pass for two. So would spaces and the "#" that some people copy too.
+  if (!/^[ -~]*$/.test(typed)) return denied("payout_reference_invalid");
+  const reference = typed.replaceAll(" ", "").replace(/^#/, "");
+  return !reference ? denied("payout_reference_required") : reference.length > 100 ? denied("payout_reference_invalid") : { ok: true, reference };
+};
 const sydneyDay = (at: Date): string => localTime(at, "Australia/Sydney")!.slice(0, 10);
+/** What is wrong with the amount or the date. The staff pages ask the same before a preview. */
+export const settlementProblem = (payout: Pick<Held, "amount" | "claimedAt">, { amount, paidOn }: Omit<Settlement, "reference">, at: Date): string | null =>
+  (amount !== payout.amount ? "payout_amount_wrong" : !isDate(paidOn) ? "payout_date_invalid"
+    : paidOn < sydneyDay(payout.claimedAt!) ? "payout_date_before_claim" : paidOn > sydneyDay(at) ? "payout_date_in_future" : null);
 /** Staff saw at the provider that it was paid. Takes the points out for good. */
 export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, ...typed }: Settlement, requestId: string): Promise<StaffResult> => {
-  // Letters that look alike, or cannot be seen, would let one reference pass for two. So would spaces and the "#" that some people copy too.
-  if (!/^[ -~]*$/.test(typed.reference)) return denied("payout_reference_invalid");
-  const reference = typed.reference.replaceAll(" ", "").replace(/^#/, "");
-  if (!reference) return denied("payout_reference_required");
-  if (reference.length > 100) return denied("payout_reference_invalid");
+  const read = readReference(typed.reference);
+  if (!read.ok) return read;
+  const { reference } = read;
   return take(services, staffSubject, payoutId, requestId, {
     action: "Paid", from: "Paying", isClaimers: true,
     isSame: (earlier) => earlier.reference === reference && earlier.amount === amount && earlier.paidOn === paidOn,
-    problem: (_, payout, at) => (amount !== payout.amount ? "payout_amount_wrong" : !isDate(paidOn) ? "payout_date_invalid"
-      : paidOn < sydneyDay(payout.claimedAt!) ? "payout_date_before_claim" : paidOn > sydneyDay(at) ? "payout_date_in_future" : null),
+    problem: (_, payout, at) => settlementProblem(payout, { amount, paidOn }, at),
     change: async (tx, payout, at) => {
       await tx.run("update rewards.payouts set status = 'Paid', ended_at = $2, settled_reference = $3, settled_amount = $4, settled_on = $5 where id = $1", [payout.id, at, reference, amount, paidOn]);
       await settle(tx, payout, "Redeemed", at);
@@ -473,11 +481,11 @@ export interface ReportFilter {
   /** Null for any. */
   channel: Channel | null;
   status: PayoutStatus | null;
-  /** Days in Sydney on which payouts were asked for, both included, such as "2027-01-10". Null for no limit. */
+  /** Days in Sydney, both included, such as "2027-01-10": on which `Paid` ones were paid, and others were asked for. Null for no limit. */
   from: string | null;
   to: string | null;
 }
-interface ReportSum { count: number; points: number; fee: number; amount: number }
+export interface ReportSum { count: number; points: number; fee: number; amount: number }
 export interface PayoutReport {
   lines: (ReportSum & { channel: Channel; status: PayoutStatus })[];
   total: ReportSum;
@@ -485,18 +493,19 @@ export interface PayoutReport {
   held: ReportSum;
 }
 const statuses: readonly PayoutStatus[] = ["Requested", "Approved", "Paying", "Paid", "Cancelled", "Rejected", "Failed"];
+export const addUp = (some: readonly ReportSum[]): ReportSum => {
+  const add = (part: (line: ReportSum) => number) => some.reduce((sum, line) => sum + part(line), 0);
+  const sum = { count: add(({ count }) => count), points: add(({ points }) => points), fee: fromCents(add(({ fee }) => toCents(fee))), amount: fromCents(add(({ amount }) => toCents(amount))) };
+  if (![sum.points, toCents(sum.fee), toCents(sum.amount)].every(Number.isSafeInteger)) throw new RangeError("not an exact sum");
+  return sum;
+};
 /** Payouts added up by channel and status. */
 export const payoutReport = async (db: Db, { channel, status, from, to }: ReportFilter): Promise<PayoutReport> => {
   const lines = await db.query<PayoutReport["lines"][number]>(
-    `select channel, status, count(*) as count, sum(points) as points, sum(fee) as fee, sum(amount) as amount from rewards.payouts
+    `select channel, status, count(*) as count, sum(points) as points, sum(fee) as fee, sum(amount) as amount
+       from (select *, coalesce(settled_on, (requested_at at time zone 'Australia/Sydney')::date) as day from rewards.payouts) p
       where ($1::text is null or channel = $1) and ($2::text is null or status = $2)
-        and ($3::date is null or (requested_at at time zone 'Australia/Sydney')::date >= $3) and ($4::date is null or (requested_at at time zone 'Australia/Sydney')::date <= $4)
+        and ($3::date is null or day >= $3) and ($4::date is null or day <= $4)
       group by channel, status order by channel, array_position($5::text[], status::text)`, [channel, status, from, to, statuses]);
-  const sumOf = (some: ReportSum[]): ReportSum => {
-    const add = (part: (line: ReportSum) => number) => some.reduce((sum, line) => sum + part(line), 0);
-    const sum = { count: add(({ count }) => count), points: add(({ points }) => points), fee: fromCents(add(({ fee }) => toCents(fee))), amount: fromCents(add(({ amount }) => toCents(amount))) };
-    if (![sum.points, toCents(sum.fee), toCents(sum.amount)].every(Number.isSafeInteger)) throw new RangeError("not an exact sum");
-    return sum;
-  };
-  return { lines, total: sumOf(lines), held: sumOf(lines.filter((line) => ["Requested", "Approved", "Paying"].includes(line.status))) };
+  return { lines, total: addUp(lines), held: addUp(lines.filter((line) => ["Requested", "Approved", "Paying"].includes(line.status))) };
 };

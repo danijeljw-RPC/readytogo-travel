@@ -29,7 +29,8 @@ import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
 import { cancellationNotices, cancellationPages, declinePath } from "./cancellations.ts";
 import { couponPages } from "./coupons.ts";
-import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
+import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
+import { payoutPages } from "./payouts.ts";
 import { rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
@@ -530,11 +531,12 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/", (c) => showHolds(c))
     .post("/", placeHoldFromForm)
     .post("/:id/release", releaseHoldFromForm);
-  const forManagers = (pages: Hono<AppEnv>) => new Hono<AppEnv>().use(requireAccess(isRewardsManager), limited("SUPPORT")).route("/", pages);
+  const only = (has: (c: Ctx) => boolean, pages: Hono<AppEnv>) => new Hono<AppEnv>().use(requireAccess(has), limited("SUPPORT")).route("/", pages);
   // Before the agents' pages, whose check would otherwise apply to them too.
   app.route("/staff/legal-holds", officers);
-  app.route("/staff/coupons", forManagers(couponPages));
-  app.route("/staff/rewards", forManagers(rewardsPages));
+  app.route("/staff/coupons", only(isRewardsManager, couponPages));
+  app.route("/staff/rewards", only(isRewardsManager, rewardsPages));
+  app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff", agents);
   return app;
 };

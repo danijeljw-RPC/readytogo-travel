@@ -1,10 +1,15 @@
-import { currentRevision } from "../booking/checkout.ts";
+import type { CancellationRequest } from "../booking/cancellations.ts";
+import { type ComponentStatus, currentRevision } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
+import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import type { AwardOutcome } from "./earn.ts";
-import type { EntryKind } from "./ledger.ts";
+import { type EntryKind, isGoing } from "./ledger.ts";
+import type { MaskedRecipient } from "./payout-recipient.ts";
+import type { Channel } from "./payout-settings.ts";
+import { type PayoutAction, type PayoutStatus, readReference } from "./payouts.ts";
 import type { Product } from "./settings.ts";
 
 // What staff see of the points programme and customers do not.
@@ -29,15 +34,17 @@ export type SettingsChange = { reason: string; actor: string; createdAt: Date } 
   | { kind: "Programme"; values: { is_running: boolean } }
   | { kind: "Point value"; values: { points_per_aud: number } }
   | { kind: "Terms"; values: { version: number; body: string } }
-  | { kind: "Rule"; values: { product: Product; provider: string | null; percentage: number | null; maximum_points: number | null; starts_at: string } });
+  | { kind: "Rule"; values: { product: Product; provider: string | null; percentage: number | null; maximum_points: number | null; starts_at: string } }
+  | { kind: "Payout channel"; values: { channel: Channel; minimum_points: number | null; fee: number | null } });
 /** Who signed a change, as staff know them. */
-const actorSql = (subject: string) => `coalesce(nullif(trim(u.name), ''), u.email, ${subject})`;
+const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
 export const settingsHistory = (db: Db, offset: number, limit: number): Promise<SettingsChange[]> => db.query<SettingsChange>(
   `select h.kind, h.values, h.reason, ${actorSql("h.created_by")} as actor, h.created_at as "createdAt" from (
      select 'Programme' as kind, id, to_jsonb(p) as values, reason, created_by, created_at from rewards.programme_changes p
      union all select 'Point value', id, to_jsonb(v), reason, created_by, created_at from rewards.point_values v
      union all select 'Terms', id, to_jsonb(t), reason, created_by, created_at from rewards.terms t
      union all select 'Rule', id, to_jsonb(r), reason, created_by, created_at from rewards.earning_rules r
+     union all select 'Payout channel', id, to_jsonb(c), reason, created_by, created_at from rewards.payout_channels c
    ) h left join auth."user" u on u.id = h.created_by order by h.created_at desc, h.kind, h.id desc offset $1 limit $2`, [offset, limit]);
 
 export interface Customer {
@@ -109,3 +116,67 @@ export const bookingNames = async (db: Db, customerId: string, componentIds: rea
     return checkout ? [[id, { checkoutId, title: titleOf({ ...checkout, customerLocale: "en-AU" }, id), currency: currentRevision(checkout).transactionCurrency }] as const] : [];
   }));
 };
+
+export interface ListedPayout {
+  id: string; requestedAt: Date; email: string | null; channel: Channel; amount: number; status: PayoutStatus; claimedBy: string | null; endedAt: Date | null;
+  /** Being paid, and nobody knows whether money left. */
+  isUnclear: boolean;
+}
+const listedPayouts = `select p.id, p.requested_at as "requestedAt", u.email, p.channel, p.amount, p.status, ${actorSql("p.claimed_by", "s")} as "claimedBy",
+    p.ended_at as "endedAt", p.status = 'Paying' and p.unclear_at is not null as "isUnclear"
+  from rewards.payouts p join consumer.customers c on c.id = p.customer_id left join auth."user" u on u.id = c.subject left join auth."user" s on s.id = p.claimed_by`;
+/** The payouts of one status: those that wait oldest first, and those that ended newest first. */
+export const listPayouts = (db: Db, status: PayoutStatus, offset: number, limit: number): Promise<ListedPayout[]> => db.query<ListedPayout>(
+  `${listedPayouts} where p.status = $1 order by p.ended_at desc, p.requested_at, p.id offset $2 limit $3`, [status, offset, limit]);
+export const countPayouts = async (db: Db): Promise<Map<PayoutStatus, number>> =>
+  new Map((await db.query<{ status: PayoutStatus; count: number }>("select status, count(*) as count from rewards.payouts group by status")).map(({ status, count }) => [status, count]));
+/** The payout with this ID, and those paid with this reference: at most one for each channel. */
+export const findPayouts = async (db: Db, query: string): Promise<ListedPayout[]> => {
+  const read = readReference(query);
+  return read.ok ? db.query<ListedPayout>(`${listedPayouts} where p.id = $1 or upper(p.settled_reference) = upper($2) order by p.channel`, [isUuid(query) ? query : null, read.reference]) : [];
+};
+
+export interface StaffPayout {
+  id: string; status: PayoutStatus; channel: Channel; points: number; pointsPerAud: number; fee: number; amount: number; termsVersion: number; recipient: MaskedRecipient;
+  customerId: string; email: string | null;
+  /** Of the customer. */
+  subject: string;
+  requestedAt: Date; claimedAt: Date | null; unclearAt: Date | null; endedAt: Date | null;
+  claimedBy: string | null; claimerName: string | null;
+  reference: string | null; paidOn: string | null;
+  /** Changes with every step, and not when somebody only looks at the recipient. */
+  version: number;
+}
+export const findStaffPayout = (db: Db, id: string): Promise<StaffPayout | undefined> => db.one<StaffPayout>(
+  `select p.id, p.status, p.channel, p.points, p.points_per_aud as "pointsPerAud", p.fee, p.amount, p.terms_version as "termsVersion",
+          json_build_object('name', p.masked_name, 'account', p.masked_account) as recipient, p.customer_id as "customerId", u.email, c.subject,
+          p.requested_at as "requestedAt", p.claimed_at as "claimedAt", p.unclear_at as "unclearAt", p.ended_at as "endedAt",
+          p.claimed_by as "claimedBy", ${actorSql("p.claimed_by", "s")} as "claimerName", p.settled_reference as reference, p.settled_on as "paidOn",
+          (select max(e.id) from rewards.payout_events e where e.payout_id = p.id and e.action not in ('RecipientViewed', 'RecipientErased')) as version
+     from rewards.payouts p join consumer.customers c on c.id = p.customer_id left join auth."user" u on u.id = c.subject left join auth."user" s on s.id = p.claimed_by
+    where p.id = $1`, [id]);
+
+export interface StaffPayoutEvent { action: PayoutAction; actor: string; reason: string | null; createdAt: Date }
+/** What happened to a payout, oldest first. The customer is not named. */
+export const payoutHistory = (db: Db, id: string): Promise<StaffPayoutEvent[]> => db.query<StaffPayoutEvent>(
+  `select e.action, case when e.actor_subject is null then 'System' when e.actor_subject = c.subject then 'Customer' else ${actorSql("e.actor_subject")} end as actor, e.reason, e.created_at as "createdAt"
+     from rewards.payout_events e join rewards.payouts p on p.id = e.payout_id join consumer.customers c on c.id = p.customer_id left join auth."user" u on u.id = e.actor_subject
+    where e.payout_id = $1 order by e.id`, [id]);
+
+export interface CancelledBooking { componentId: string; status: ComponentStatus | "CancellationAccepted"; takenBack: number; toTakeBack: number }
+/** The bookings that gave a customer available points and are cancelled or about to be, newest first. */
+export const cancelledBookings = async (db: Db, customerId: string): Promise<CancelledBooking[]> => {
+  const booked = await db.query<{ componentId: string; status: ComponentStatus; request: CancellationRequest | null; takenBack: number; toTakeBack: number }>(
+    `select c.id as "componentId", c.status, c.cancellation_request as request, e."takenBack", e."toTakeBack"
+       from (select award_id, sum(available) as "toTakeBack", coalesce(-sum(available) filter (where kind = 'Reversed'), 0) as "takenBack"
+               from rewards.entries where customer_id = $1 and award_id is not null group by award_id) e
+       join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id
+      where e."toTakeBack" <> 0 or e."takenBack" <> 0 order by a.id desc`, [customerId]);
+  return booked.filter(({ status, request }) => isGoing(status, request))
+    .map(({ request: _, status, ...booking }) => ({ ...booking, status: isStopped(status) ? status : "CancellationAccepted" }));
+};
+
+/** Whether a request ID already took a step, whatever its values. */
+export const isStepTaken = async (db: Db, requestId: string): Promise<boolean> => await db.one("select 1 from rewards.payout_events where request_id = $1", [requestId]) !== undefined;
+export const isReferenceUsed = async (db: Db, channel: Channel, reference: string): Promise<boolean> =>
+  await db.one("select 1 from rewards.payouts where channel = $1 and upper(settled_reference) = upper($2)", [channel, reference]) !== undefined;

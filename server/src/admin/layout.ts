@@ -6,6 +6,7 @@ export type Html = ReturnType<typeof html>;
 export const isAgent = (c: Ctx): boolean => c.get("principal")?.roles.includes("support-agent") ?? false;
 export const isOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("legal-hold-officer") ?? false;
 export const isRewardsManager = (c: Ctx): boolean => c.get("principal")?.roles.includes("rewards-manager") ?? false;
+export const isPayoutOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("payout-officer") ?? false;
 /** Coupons already given out can be looked after even while no new ones are. */
 export const canIssueCoupons = (c: Ctx): boolean => isRewardsManager(c) && c.get("services").couponsEnabled;
 
@@ -13,6 +14,7 @@ export const canIssueCoupons = (c: Ctx): boolean => isRewardsManager(c) && c.get
 export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isAgent(c) ? [["/staff/support", "Support queue"], ["/staff/bookings", "Bookings"], ["/staff/problem-cases", "Problem cases"]] as const : []),
   ...(isRewardsManager(c) ? [["/staff/rewards", "Points"], ["/staff/coupons", "Coupons"]] as const : []),
+  ...(isPayoutOfficer(c) ? [["/staff/payouts", "Payouts"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 
