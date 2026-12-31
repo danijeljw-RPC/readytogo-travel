@@ -71,8 +71,12 @@ class FakeApi {
               ],
             ]}],
         },
+        'acceptance': status == 'AwaitingAcceptance' ? null : acceptance(revision, total),
         'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
       };
+
+  static Map<String, Object?> acceptance(Object? revision, Object? total) =>
+      {'revisionNumber': revision, 'acceptedTotal': total, 'currency': 'AUD', 'termsHash': 'hash$revision', 'policyVersion': 'checkout-v1'};
 
   static Map<String, Object?> ticket({String id = 'h1', String status = 'WaitingOnSupport', String category = 'General', String latest = 'Late arrival', String? booking, String? archivedAt, String? lockedAt}) => {
         'id': id, 'category': category, 'status': status, 'updatedAt': '2027-01-02T03:04:00Z', 'latestMessage': latest, 'rating': null, 'archivedAt': archivedAt, 'lockedAt': lockedAt,
@@ -263,9 +267,12 @@ class FakeApi {
         bookings.add(booking(product: (body['offerIds'] as List).first == 'f1' ? 'Flight' : 'Hotel'));
         return (201, bookings.last);
       case ['POST v1', 'checkouts', _, 'acceptance']:
+        // The same yes again is fine, however far the booking has come since.
+        if (jsonEncode(bookings.last['acceptance']) == jsonEncode(body)) return (200, bookings.last);
         if (bookings.last['status'] != 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_awaiting_acceptance');
-        if (body['revisionNumber'] != (bookings.last['currentRevision']! as Map)['number']) return refusedWith(409, 'checkout_acceptance_mismatch');
-        bookings.last['status'] = 'ReadyForPayment';
+        final revision = bookings.last['currentRevision']! as Map;
+        if (jsonEncode(acceptance(revision['number'], revision['total'])) != jsonEncode(body)) return refusedWith(409, 'checkout_acceptance_mismatch');
+        bookings.last.addAll({'status': 'ReadyForPayment', 'acceptance': body});
         return (200, bookings.last);
       case ['PUT v1', 'checkouts', _, 'coupon']:
         if (!const {'AwaitingAcceptance', 'ReadyForPayment'}.contains(bookings.last['status'])) return refusedWith(409, 'coupon_change_not_allowed');
@@ -276,6 +283,7 @@ class FakeApi {
         return (200, bookings.last);
       case ['POST v1', 'checkouts', _, 'payment-session']:
         if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
+        if (bookings.last['status'] == 'ReadyForPayment') bookings.last.addAll({'status': 'PaymentPending', 'payments': [{'id': 'p1', 'status': 'ActionRequired'}]});
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
       case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:
         return hotel == null ? refused(404, 'hotel_details_not_found') : (200, hotel);

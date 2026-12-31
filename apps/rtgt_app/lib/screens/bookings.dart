@@ -74,29 +74,38 @@ class BookingDetails extends StatelessWidget {
 
 /// A label and an amount at either end of a line.
 class AmountRow extends StatelessWidget {
-  const AmountRow(this.label, this.amount, {super.key, this.isMain = false});
+  const AmountRow(this.label, this.amount, {super.key, this.isMain = false, this.isLive = false});
 
   final String label;
   final String amount;
   final bool isMain;
 
+  /// Read out whenever it changes.
+  final bool isLive;
+
   @override
   Widget build(BuildContext context) => MergeSemantics(
-        child: SizedBox(
-          width: double.infinity,
-          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, children: [
-            Text(label, style: context.type.titleMedium), Text(amount, style: isMain ? context.type.headlineSmall : context.type.titleMedium),
-          ]),
+        child: Semantics(
+          liveRegion: isLive,
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, children: [
+              Text(label, style: context.type.titleMedium), Text(amount, style: isMain ? context.type.headlineSmall : context.type.titleMedium),
+            ]),
+          ),
         ),
       );
 }
 
 /// What a booking comes to. With a coupon, also the price and what it takes off.
 class BookingAmounts extends StatelessWidget {
-  const BookingAmounts(this.booking, {super.key, required this.totalLabel});
+  const BookingAmounts(this.booking, {super.key, required this.totalLabel, this.isLive = false});
 
   final Booking booking;
   final String totalLabel;
+
+  /// Whether the total can change while it is shown.
+  final bool isLive;
 
   @override
   Widget build(BuildContext context) => Column(spacing: 4, children: [
@@ -104,7 +113,7 @@ class BookingAmounts extends StatelessWidget {
           AmountRow(context.texts.price, moneyText(context, booking.price)),
           AmountRow(context.texts.discount, asWritten(context, '−${moneyText(context, discount)}')),
         ],
-        AmountRow(totalLabel, moneyText(context, booking.total), isMain: true),
+        AmountRow(totalLabel, moneyText(context, booking.total), isMain: true, isLive: isLive),
       ]);
 }
 
@@ -308,7 +317,16 @@ class _BookingViewState extends State<_BookingView> with Sending {
 
   Future<void> _payNow() => send(() async {
         final session = context.session;
-        await session.openPage((await session.api.paymentPage(widget.booking.id)).page);
+        final _BookingView(booking: Booking(:id), :reload) = widget;
+        Future<bool> isUnpaid() async => (await session.api.booking(id)).state == BookingState.unpaid;
+        // The page that was opened is given again even when it has been paid since, so the booking is asked for first.
+        if (!await isUnpaid()) return reload();
+        try {
+          await session.openPage((await session.api.paymentPage(id)).page);
+        } on ApiFailure {
+          if (await isUnpaid()) rethrow;
+          await reload();
+        }
       }, checksForm: false);
 
   Future<void> _cancel() async {

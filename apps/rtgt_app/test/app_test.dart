@@ -960,6 +960,7 @@ void main() {
         expect(tester.widget<TextField>(field('Coupon code')).controller!.text, 'WINTER');
       }
       expect(isTicked(tester), isTrue, reason: 'the price is still the one that was accepted');
+      await type(tester, {'Coupon code': ''});
       api.refusals[payment] = (502, {'code': 'supplier_unavailable', 'checkout': api.bookings.last});
       await press(tester, 'Continue to payment');
       expect(find.text('The coupon can no longer be changed.'), findsNothing);
@@ -1064,10 +1065,88 @@ void main() {
     testWidgets('goes to the booking when its payment was opened somewhere else', (tester) async {
       final api = await toPay(tester);
       await tick(tester, accept);
-      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired');
+      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired', total: 499, revision: 2);
+      opened.clear();
       await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
       expect(find.text('Waiting for payment'), findsOneWidget);
+      expect(find.text('AUD 499.00'), findsOneWidget);
       expect(find.text('Pay now'), findsOneWidget);
+    });
+
+    testWidgets('opens the same payment page when it was opened for this price already', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired');
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(2));
+      expect(opened.toSet(), hasLength(1));
+    });
+
+    testWidgets('applies a coupon that was only typed before paying', (tester) async {
+      final api = await toPay(tester);
+      opened.clear();
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': 'WINTER'});
+      await press(tester, 'Continue to payment');
+      expect(find.text("We can't find that coupon."), findsOneWidget);
+      expect(tester.widget<TextField>(field('Coupon code')).controller!.text, 'WINTER');
+      expect(api.calls.where((call) => call.startsWith('POST v1/checkouts/')), isEmpty);
+
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      await press(tester, 'Continue to payment');
+      expect(find.text('AUD 430.50'), findsOneWidget);
+      expect(isTicked(tester), isFalse);
+      expect(api.calls.where((call) => call.startsWith('POST v1/checkouts/')), isEmpty);
+      expect(opened, isEmpty);
+      await tick(tester, accept);
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('pays as usual once a typed coupon is cleared, or another is on the booking', (tester) async {
+      final api = await toPay(tester);
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': 'WINTER'});
+      await press(tester, 'Apply');
+      // The box is gone once a coupon was put on in another window, and what was typed in it must not count.
+      api.bookings.last = FakeApi.booking(total: 430.5, discount: 20, coupon: FakeApi.couponCode, revision: 2);
+      await press(tester, 'Apply');
+      expect(find.text('Remove'), findsOneWidget);
+      await tick(tester, accept);
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(1));
+
+      await tester.pumpWidget(const SizedBox());
+      await toPay(tester);
+      await tick(tester, accept);
+      await type(tester, {'Coupon code': 'WINTER'});
+      await press(tester, 'Continue to payment');
+      await type(tester, {'Coupon code': ''});
+      opened.clear();
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(1));
+    });
+
+    testWidgets('reads the new total out, and keeps the focus by the coupon', (tester) async {
+      await toPay(tester);
+      List<String> live() => [for (final node in find.semantics.byFlag(SemanticsFlag.isLiveRegion).evaluate()) node.getSemanticsData().label];
+      bool hasFocus(String label) => Focus.of(tester.element(find.text(label))).hasPrimaryFocus;
+      expect(live(), [allOf(contains('Total to pay now'), contains('AUD 450.50'))]);
+      await type(tester, {'Coupon code': 'WINTER'});
+      await press(tester, 'Apply');
+      expect(hasFocus('Apply'), isTrue, reason: 'refused');
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      await press(tester, 'Apply');
+      expect(live(), [allOf(contains('Total to pay now'), contains('AUD 430.50'))]);
+      expect(hasFocus('Remove'), isTrue, reason: 'applied');
+      await press(tester, 'Remove');
+      expect(live(), [allOf(contains('Total to pay now'), contains('AUD 450.50'))]);
+      expect(hasFocus('Apply'), isTrue, reason: 'removed');
+      expect(tester.testTextInput.isVisible, isFalse);
     });
 
     testWidgets('never opens a payment for another total than the one on screen', (tester) async {
@@ -1087,12 +1166,26 @@ void main() {
 
     testWidgets('says that an offer is gone only when it is', (tester) async {
       final api = await toPay(tester);
-      await tick(tester, accept);
       for (final (code, status) in [('checkout_expired', 'AwaitingAcceptance'), ('checkout_not_awaiting_acceptance', 'Expired')]) {
-        api.refusals['POST v1/checkouts/b1/acceptance'] = (409, {'code': code, 'checkout': FakeApi.booking(status: status)});
+        await tick(tester, accept);
+        api.refusals['POST v1/checkouts/b1/acceptance'] = (409, {'code': code, 'checkout': FakeApi.booking(status: status, total: status == 'Expired' ? 499 : 450.5)});
         await press(tester, 'Continue to payment');
         expect(find.textContaining('This offer is no longer available'), findsOneWidget, reason: code);
+        expect(isTicked(tester), isFalse, reason: code);
+        expect(isEnabled(tester, 'Continue to payment'), isFalse, reason: code);
       }
+    });
+
+    testWidgets('says that the price changed when the coupon was taken off somewhere else', (tester) async {
+      final api = await toPay(tester);
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      await press(tester, 'Apply');
+      await tick(tester, accept);
+      api.bookings.last = FakeApi.booking(revision: 3);
+      await press(tester, 'Continue to payment');
+      expect(find.text('AUD 450.50'), findsOneWidget);
+      expect(find.textContaining('The price or conditions have changed'), findsOneWidget);
+      expect(find.textContaining('Coupon no longer valid'), findsNothing);
     });
 
     testWidgets('finds out what became of a coupon when the answer is lost', (tester) async {
@@ -1295,6 +1388,43 @@ void main() {
       opened.clear();
       await press(tester, 'Pay now');
       expect(opened, hasLength(1));
+    });
+
+    testWidgets('shows how a booking stands when it was paid somewhere else', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired'));
+      Future<void> showsBooked() async {
+        expect(find.text('Booked'), findsOneWidget);
+        expect(find.text('Pay now'), findsNothing);
+        expect(find.textContaining('Something went wrong'), findsNothing);
+        expect(opened, isEmpty);
+      }
+
+      await open(tester, api, at: '/bookings/b1');
+      api.bookings.last = FakeApi.booking(status: 'Completed', payment: 'Captured');
+      opened.clear();
+      await press(tester, 'Pay now');
+      await showsBooked();
+
+      // Paid while the page is being asked for.
+      await tester.pumpWidget(const SizedBox());
+      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired');
+      await open(tester, api, at: '/bookings/b1');
+      final wait = api.waits[payment] = Completer<void>();
+      await press(tester, 'Pay now');
+      api.bookings.last = FakeApi.booking(status: 'Completed', payment: 'Captured');
+      api.refusals[payment] = (409, {'code': 'checkout_not_ready_for_payment', 'checkout': api.bookings.last});
+      wait.complete();
+      await tester.pumpAndSettle();
+      await showsBooked();
+
+      // Any other failure is still told.
+      await tester.pumpWidget(const SizedBox());
+      api.waits.clear();
+      api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired');
+      await open(tester, api, at: '/bookings/b1');
+      api.refusals[payment] = (502, {'code': 'supplier_unavailable', 'checkout': api.bookings.last});
+      await press(tester, 'Pay now');
+      expect(find.textContaining('did not answer'), findsOneWidget);
     });
 
     testWidgets('cancels only at the refund that was shown', (tester) async {

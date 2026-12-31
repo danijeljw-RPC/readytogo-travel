@@ -54,6 +54,9 @@ class _CheckoutState extends State<_Checkout> with Sending {
   final _dialCode = TextEditingController();
   final _phone = TextEditingController();
   final _coupon = TextEditingController();
+
+  /// Apply or Remove, whichever is shown.
+  final _couponButton = FocusNode();
   bool _isFilled = false;
 
   /// Shows every contact field, not only the missing ones.
@@ -70,7 +73,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
   /// What went wrong was about the coupon, not the payment.
   bool _isCouponError = false;
 
-  /// The API has the customer's yes to this price, and takes it only once.
+  /// The API has the customer's yes to this price.
   bool _isPriceSettled = false;
 
   @override
@@ -93,6 +96,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
     for (final field in [_given, _family, _email, _dialCode, _phone, _coupon]) {
       field.dispose();
     }
+    _couponButton.dispose();
     super.dispose();
   }
 
@@ -124,38 +128,47 @@ class _CheckoutState extends State<_Checkout> with Sending {
         'returnTo': 'app',
       };
 
-  Future<void> _pay() => send(() async {
-        final session = context.session;
-        _isCouponError = false;
-        try {
-          if (!_isPriceSettled) await session.api.acceptPrice(_booking!);
-          _isPriceSettled = true;
-          final (:page, :booking) = await session.api.paymentPage(_booking!.id, _details);
-          // Another window accepted another price meanwhile, so this one has to be seen first.
-          if (booking.number != _booking!.number) {
-            if (mounted) context.go('/bookings/${booking.id}');
-            return;
-          }
-          await session.openPage(page);
-        } on ApiFailure catch (failure) {
-          final latest = failure.booking;
-          if (latest == null || latest.state == BookingState.expired || !mounted) rethrow;
-          // Its payment was opened somewhere else, so it goes on from there.
-          if (latest.state != BookingState.unfinished) return context.go('/bookings/${latest.id}');
-          if (latest.number != _booking!.number) return _showChanged(latest);
-          if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
+  Future<void> _pay() async {
+    // A code that was only typed is applied first. The box is there only while no coupon is on.
+    if (_booking!.couponCode == null && _coupon.text.trim().isNotEmpty) return _applyCoupon();
+    await send(() async {
+      final session = context.session;
+      _isCouponError = false;
+      try {
+        if (!_isPriceSettled) await session.api.acceptPrice(_booking!);
+        _isPriceSettled = true;
+        final (:page, :booking) = await session.api.paymentPage(_booking!.id, _details);
+        // Another window accepted another price meanwhile, so this one has to be seen first.
+        if (booking.number != _booking!.number) {
+          if (mounted) context.go('/bookings/${booking.id}');
+          return;
+        }
+        await session.openPage(page);
+      } on ApiFailure catch (failure) {
+        final latest = failure.booking;
+        if (latest == null || !mounted) rethrow;
+        if (latest.state == BookingState.expired) {
+          setState(() { _booking = latest; _isAccepted = _isPriceSettled = false; });
           rethrow;
         }
-      }, checksForm: false);
+        // Its payment was opened somewhere else, so it goes on from there.
+        if (latest.state != BookingState.unfinished) return context.go('/bookings/${latest.id}');
+        if (latest.number != _booking!.number) return _showChanged(latest, isCouponDropped: failure.code == 'price_acceptance_required');
+        if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
+        rethrow;
+      }
+    }, checksForm: false);
+  }
 
   /// The API does not have the customer's yes to the price it holds now.
   static const _needsAcceptance = {
-    'price_acceptance_required', 'checkout_not_awaiting_acceptance', 'checkout_not_ready_for_payment', 'checkout_acceptance_mismatch',
+    'price_acceptance_required', 'checkout_not_awaiting_acceptance', 'checkout_not_ready_for_payment', 'checkout_acceptance_mismatch', 'checkout_expired',
   };
 
   /// Shows a booking that is no longer the one on screen, for the customer to accept again.
-  void _showChanged(Booking latest) => setState(() {
-        _isCouponLost = _booking!.couponCode != null && latest.couponCode == null;
+  /// [isCouponDropped] when the API may have taken the coupon off, not the customer in another window.
+  void _showChanged(Booking latest, {bool isCouponDropped = false}) => setState(() {
+        _isCouponLost = isCouponDropped && _booking!.couponCode != null && latest.couponCode == null;
         _booking = latest;
         _isAccepted = _isPriceSettled = false;
         _isChanged = true;
@@ -167,35 +180,42 @@ class _CheckoutState extends State<_Checkout> with Sending {
   }
 
   /// Puts a coupon on, or takes it off with null.
-  Future<void> _changeCoupon(String? code) => send(() async {
-        final api = context.session.api;
-        final shown = _booking!;
-        _isCouponError = true;
-        _isChanged = _isCouponLost = false;
-        Booking latest;
-        try {
-          latest = await api.changeCoupon(shown, code);
-        } on ApiFailure catch (failure) {
-          if (failure.booking case final refused?) {
-            if (mounted && refused.number != shown.number) _showChanged(refused);
-            rethrow;
-          }
-          // It may have been done all the same, so the price has to be accepted again whatever comes of asking.
-          if (mounted) setState(() => _isAccepted = _isPriceSettled = false);
-          try {
-            latest = await api.booking(shown.id);
-          } on ApiFailure {
-            throw failure;
-          }
-          if (latest.couponCode != code?.toUpperCase()) {
-            if (mounted && latest.number != shown.number) _showChanged(latest);
-            rethrow;
-          }
+  Future<void> _changeCoupon(String? code) async {
+    if (isBusy) return;
+    await send(() async {
+      final api = context.session.api;
+      final shown = _booking!;
+      _isCouponError = true;
+      _isChanged = _isCouponLost = false;
+      Booking latest;
+      try {
+        latest = await api.changeCoupon(shown, code);
+      } on ApiFailure catch (failure) {
+        if (failure.booking case final refused?) {
+          if (mounted && refused.number != shown.number) _showChanged(refused);
+          rethrow;
         }
-        if (!mounted) return;
-        _coupon.clear();
-        setState(() { _booking = latest; _isAccepted = _isPriceSettled = false; });
-      }, checksForm: false);
+        // It may have been done all the same, so the price has to be accepted again whatever comes of asking.
+        if (mounted) setState(() => _isAccepted = _isPriceSettled = false);
+        try {
+          latest = await api.booking(shown.id);
+        } on ApiFailure {
+          throw failure;
+        }
+        if (latest.couponCode != code?.toUpperCase()) {
+          if (mounted && latest.number != shown.number) _showChanged(latest);
+          rethrow;
+        }
+      }
+      if (!mounted) return;
+      _coupon.clear();
+      setState(() { _booking = latest; _isAccepted = _isPriceSettled = false; });
+    }, checksForm: false);
+    // Not the box, which would open the keyboard. The button can take the focus once it is enabled again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _couponButton.requestFocus();
+    });
+  }
 
   Future<void> _addTraveller() async {
     if (await showDialog<bool>(context: context, builder: (_) => NewTravellerDialog(api: context.session.api)) ?? false) await widget.reload();
@@ -338,7 +358,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
               _couponRow(context, booking),
               const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             ],
-            BookingAmounts(booking, totalLabel: texts.totalToPay),
+            BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true),
           ]),
         ),
         const SizedBox(height: 12),
@@ -364,23 +384,20 @@ class _CheckoutState extends State<_Checkout> with Sending {
       return SizedBox(
         width: double.infinity,
         child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
-          Semantics(
-            liveRegion: true, container: true,
-            child: MergeSemantics(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(texts.couponCode, style: context.font(16, color: Brand.muted)),
-                Text(code, textDirection: TextDirection.ltr, style: context.font(17, weight: 650)),
-              ]),
-            ),
+          MergeSemantics(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(texts.couponCode, style: context.font(16, color: Brand.muted)),
+              Text(code, textDirection: TextDirection.ltr, style: context.font(17, weight: 650)),
+            ]),
           ),
-          OutlinedButton(onPressed: isBusy ? null : () => _changeCoupon(null), child: Text(texts.remove, semanticsLabel: '${texts.remove} $code')),
+          OutlinedButton(focusNode: _couponButton, onPressed: isBusy ? null : () => _changeCoupon(null), child: Text(texts.remove, semanticsLabel: '${texts.remove} $code')),
         ]),
       );
     }
     final field = LabelledField(
       label: texts.couponCode, controller: _coupon, maxLength: 40, isEnabled: !isBusy, textDirection: TextDirection.ltr, onSubmitted: _applyCoupon);
     final button = OutlinedButton(
-      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : _applyCoupon, child: Text(texts.apply));
+      focusNode: _couponButton, style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : _applyCoupon, child: Text(texts.apply));
     return LayoutBuilder(builder: (context, size) => size.maxWidth < MediaQuery.textScalerOf(context).scale(360)
         ? Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [field, button])
         : Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 12, children: [Expanded(child: field), button]));
