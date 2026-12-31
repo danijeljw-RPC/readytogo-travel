@@ -132,7 +132,7 @@ export const messages: Record<string, string> = {
   rewards_member_not_found: "This customer never joined.", rewards_points_invalid: "Enter whole points up to 1,000,000, such as +500 or -500.",
   rewards_booking_not_found: "This customer has no booking with this ID.", rewards_balance_too_low: "There are not enough available points.",
   rewards_own_points: "You cannot adjust your own points.", rewards_booking_points_too_low: "This booking does not have that many points.",
-  rewards_booking_not_adjustable: "Points for this booking cannot be corrected. Leave it out.",
+  rewards_booking_not_adjustable: "Points for this booking cannot be corrected.",
   rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was already saved. Open a new one for another change.",
 };
 /** What is wrong with the state of things and not with what was typed. */

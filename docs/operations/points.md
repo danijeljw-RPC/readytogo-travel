@@ -12,7 +12,7 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
 - Run migrations 0023 to 0026 before deploying the code. Closing an account reads their tables even while points are off, and fails without them. Run 0025 at a quiet time, with a short lock timeout: new bookings wait while it runs.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
 
-To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned.
+To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account does not end its membership. The first is caught up afterwards; the second is not.
 
 ## What Earns Points
 
@@ -37,7 +37,7 @@ Name the booking to correct what it earned. The correction then belongs to that 
 
 Leave the booking out for goodwill. The points are available at once, and stay whatever happens to a booking.
 
-- A booking that has no result yet, or that was cancelled or failed, cannot be named.
+- A booking that has no result yet, or that was cancelled or failed, cannot be named. The points of a cancelled or failed booking go back by themselves within minutes: wait for that instead of correcting without the booking.
 - Points given to a booking that earned nothing, or whose points already became available or were reversed, are available at once, also before the trip.
 - Staff cannot adjust their own points.
 
@@ -47,7 +47,7 @@ Leave the booking out for goodwill. The points are available at once, and stay w
 | --- | --- | --- |
 | Points stay pending after the trip | The booking has an open problem case. | Resolve the case. The points follow within a day. |
 | Points stay pending, with no open case | The supplier accepted a cancellation and has not finished it ([#164](https://github.com/danijeljw-RPC/readytogo-travel/issues/164)). | Settle the booking with the supplier. Do not also adjust the points: they are released or reversed once the booking is settled. |
-| Points stay pending, and the trip has no known end date | Nobody can tell when the trip is over. It is looked at again every day. | Check the dates with the supplier. |
+| Points stay pending, and the trip has no known end date | Nobody can tell when the trip is over. It is looked at again every day. | Ask the supplier to correct the dates in the booking. Staff cannot enter them here ([#167](https://github.com/danijeljw-RPC/readytogo-travel/issues/167)). |
 | A booking earned nothing | **Result**, under **Paid bookings**, says why. | Adjust the points and name the booking, if the customer should have them. |
 | A booking is not under **Paid bookings** | It is not judged: it was paid before the programme first started or less than about ten minutes ago, is not confirmed, or its supplier collects no payment. Nothing is judged while points are switched off. | Wait if it was just paid or is not confirmed. Otherwise adjust the points without the booking, if the customer should have them. |
 | A cancelled booking was reinstated | Its points do not come back by themselves. | Adjust the points and name the booking. They go back if it is cancelled again. |

@@ -836,7 +836,7 @@ describe("the staff points pages", () => {
     for (const [customerId, bookingId] of [[early, before], [id, cancelled]] as const) {
       for (const path of ["/preview", ""]) {
         const { status, html } = await site(both).post(`${members}/${customerId}/adjust${path}`, { ...goodwill, bookingId, formId: randomUUID() });
-        expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "Points for this booking cannot be corrected. Leave it out."]);
+        expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1]], path).toEqual([409, "Points for this booking cannot be corrected."]);
         expect(html).not.toContain("Novotel");
       }
       // Saved before that was refused.
