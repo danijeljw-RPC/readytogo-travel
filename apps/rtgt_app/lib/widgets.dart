@@ -483,7 +483,9 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   Future<bool> send(Future<void> Function() work, {bool checksForm = true}) async {
     if (isBusy || (checksForm && !(form.currentState?.validate() ?? true))) return false;
     // The button cannot be pressed meanwhile, and its focus would go back to the last box and open the keyboard again.
-    FocusManager.instance.primaryFocus?.unfocus();
+    // Only a box or button gives it up: without the page's own scope, Tab would no longer go anywhere.
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus is! FocusScopeNode) focus?.unfocus();
     setState(() { isBusy = true; error = null; });
     try {
       await work();

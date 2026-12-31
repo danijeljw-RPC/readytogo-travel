@@ -7,7 +7,7 @@ import 'dart:io';
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader, MethodCall, SystemChannels, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey, MethodCall, SystemChannels, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -350,6 +350,10 @@ void main() {
       expect(typed(code, phone), phone, reason: code);
       expect(readRecipientAccount('Revolut', '+$code$phone'), '+$code$phone', reason: 'also for a payout');
     }
+    // Gabon's nine digits at home are eight from abroad, and the eight of before keep their zero.
+    expect(typed('+241', '065 38 18 41'), '65381841');
+    expect(typed('241', '65381841'), '65381841');
+    expect(typed('241', '06763339'), '06763339');
   });
 
   // Flutter's web engine keeps the last scroll offset of a page that stops scrolling, and puts every button's
@@ -3322,6 +3326,25 @@ void main() {
       expect(api.payouts, hasLength(1));
     });
 
+    testWidgets('can still be gone through by keyboard after three tries without a connection', (tester) async {
+      final api = withPayouts();
+      await show(tester, api, at: '/rewards/payout');
+      await fill(tester);
+      for (var time = 1; time <= 3; time++) {
+        api.lost.add(me);
+        await press(tester, 'Continue');
+        expect(find.text(offline), findsOneWidget, reason: 'try $time');
+      }
+      final reached = <FocusNode>{};
+      for (var time = 1; time <= 3; time++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        reached.add(FocusManager.instance.primaryFocus!);
+      }
+      expect(reached, hasLength(3));
+      expect(reached.whereType<FocusScopeNode>(), isEmpty);
+    });
+
     testWidgets('keep what was typed for the same person, and drop it when they leave the page', (tester) async {
       final api = withPayouts();
       await toCode(tester, api);
@@ -3356,9 +3379,10 @@ void main() {
         expect(read(number), number);
       }
       // Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan.
-      for (final number in ['+393123456789', '+390612345678', '+37866661212', '+3780549886377', '+2250123456789', '+22607921370', '+2290195123456', '+24106031234', '+242061234567', '+992099407972']) {
+      for (final number in ['+393123456789', '+390612345678', '+37866661212', '+3780549886377', '+2250123456789', '+22607921370', '+2290195123456', '+24106031234', '+242061234567', '+992099407972', '+24165381841', '+24106763339']) {
         expect(read(number), number);
       }
+      expect(read('+241 065 38 18 41'), isNull);
     });
 
     test('take an email address that the API takes', () {

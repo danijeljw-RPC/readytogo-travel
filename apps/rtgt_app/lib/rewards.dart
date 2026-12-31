@@ -157,10 +157,10 @@ String? readRecipientName(String text) {
 
 final _emails = RegExp(r"^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$");
 
-// A country code and then the zero that is dialled only at home.
+// A country code and then the zero that is dialled only at home. In Gabon only numbers of nine digits have one.
 final _homeZero = RegExp(
-    '^\\+(?!${Contact.keepsZero.join('|')})'
-    r'(?:1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|(?:2[1-689]|3[578]|42|5[09]|6[7-9]|8[035789]|9[679])\d)0');
+    '^\\+(?:2410\\d{8}\$|(?!${Contact.keepsZero.join('|')})'
+    r'(?:1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|(?:2[1-689]|3[578]|42|5[09]|6[7-9]|8[035789]|9[679])\d)0)');
 
 /// Where a recipient is paid as the API reads it, or null when this channel cannot pay there.
 String? readRecipientAccount(String channel, String text) {

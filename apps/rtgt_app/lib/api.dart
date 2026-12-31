@@ -107,12 +107,16 @@ class Contact {
   factory Contact.typed({required String givenName, required String familyName, required String dialCode, required String phone}) {
     String digits(String text) => text.replaceAll(RegExp(r'\D'), '');
     final code = digits(dialCode);
+    final number = digits(phone);
+    // Gabon's numbers of before have eight digits with their zero. With nine, the zero is dialled only at home.
+    final keeps = keepsZero.contains(code) && !(code == '241' && number.length == 9);
     return Contact(
       givenName: givenName.trim(), familyName: familyName.trim(), dialCode: code,
-      phone: keepsZero.contains(code) ? digits(phone) : digits(phone).replaceFirst(RegExp('^0'), ''));
+      phone: keeps ? number : number.replaceFirst(RegExp('^0'), ''));
   }
 
   /// Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan, where the first zero can be part of the number from abroad too.
+  /// The API has the same countries in `homeZero`, in `server/src/rewards/payout-recipient.ts`.
   static const keepsZero = {'39', '378', '225', '226', '229', '241', '242', '992'};
 
   Contact.fromJson(Map<String, dynamic>? json)
