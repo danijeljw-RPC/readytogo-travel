@@ -144,6 +144,17 @@ export function cancellationRequestedEmail(to: string, booked: Booked, request: 
   };
 }
 
+export function cancellationDeclinedEmail(to: string, booked: Booked, words = english): Email {
+  const { t } = words;
+  return {
+    to, words, subject: t`Your booking was not cancelled`,
+    paragraphs: [
+      choose(booked.product, t`The hotel did not accept your request to cancel.`, t`The airline did not accept your request to cancel.`), t`Your booking still stands.`,
+    ],
+    facts: [...referenceOf(words, booked), chosen(words, booked), paid(words, booked)], closing: [seeBooking(words)],
+  };
+}
+
 const supplierCancelledEmail = (to: string, booked: Booked, words: Words): Email => {
   const { t } = words;
   return {
@@ -244,6 +255,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "booking-failed-v1": return bookingFailedEmail(to, booked, words);
     case "booking-cancelled-v1": return bookingCancelledEmail(to, booked, payload as CancellationRequest, words);
     case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest, words);
+    case "cancellation-declined-v1": return cancellationDeclinedEmail(to, booked, words);
     case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);

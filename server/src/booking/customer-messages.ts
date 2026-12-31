@@ -3,7 +3,7 @@ import { withOffset } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { attemptSend, claimNext, type SendResult, settleMessage } from "../lib/queue.ts";
-import { type CancellationRequest, isCustomersOwn, readCancellation } from "./cancellations.ts";
+import { type AcceptedCancellation, type CancellationRequest, isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { openCase } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, hasPaid, lastPayment, refundOf } from "./checkout.ts";
 import type { Severity, Trip } from "./versions.ts";
@@ -12,7 +12,7 @@ import type { Severity, Trip } from "./versions.ts";
 // together with the change it reports, so it can be neither lost nor sent twice.
 
 export type Template =
-  | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1"
+  | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
   | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "account-closed-v1";
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
@@ -51,12 +51,14 @@ export function notBefore(severity: Severity, timeZone: string, now: Date): Date
 
 interface NewMessage {
   customerId: string; checkoutId?: string; componentId?: string; versionId?: string; template: Template; locale: string; timeZone: string;
+  /** What tells this message from an earlier one with the same template. */
+  occasion?: string;
   payload?: object; severity?: Severity; dueAt?: Date;
 }
 /** Asking again for a message that is waiting or was sent does nothing. */
 const enqueue = (db: Db, now: Date, message: NewMessage): Promise<number> => {
-  const { customerId, checkoutId, componentId, versionId, template } = message;
-  const about = [customerId, componentId, versionId].filter(Boolean).join(":");
+  const { customerId, checkoutId, componentId, versionId, occasion, template } = message;
+  const about = [customerId, componentId, versionId, occasion].filter(Boolean).join(":");
   return db.run(
     `insert into ${table}
        (id, customer_id, checkout_id, component_booking_id, booking_version_id, dedupe_key, channel, template, severity, locale, time_zone_id,
@@ -77,9 +79,10 @@ export const enqueueBookingChange = (
   dueAt: notBefore(severity, checkout.notificationTimeZoneId, now),
 });
 
-export const enqueueCancellationRequested = (
-  db: Db, now: Date, checkout: Checkout, componentId: string, request: CancellationRequest,
-): Promise<number> => enqueue(db, now, { ...about(checkout, componentId), template: "cancellation-requested-v1", payload: request });
+export const enqueueCancellationRequested = (db: Db, now: Date, checkout: Checkout, componentId: string, request: AcceptedCancellation): Promise<number> =>
+  enqueue(db, now, { ...about(checkout, componentId), occasion: request.acceptedAt, template: "cancellation-requested-v1", payload: request });
+export const enqueueCancellationDeclined = (db: Db, now: Date, checkout: Checkout, componentId: string, { acceptedAt }: AcceptedCancellation): Promise<number> =>
+  enqueue(db, now, { ...about(checkout, componentId), occasion: acceptedAt, template: "cancellation-declined-v1" });
 
 export const enqueueAccountClosed = (db: Db, now: Date, customerId: string, locale: string): Promise<number> =>
   enqueue(db, now, { customerId, template: "account-closed-v1", locale, timeZone: "Australia/Sydney" });
@@ -90,7 +93,9 @@ export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, compone
 };
 
 /** When the trip begins: the first flight, or the morning of check-in. */
-const startOf = ({ flights, hotel }: Trip, timeZone: string): Date | null => {
+export const startOf = (
+  { flights, hotel }: { flights: readonly Pick<Trip["flights"][number], "scheduledDeparture">[]; hotel: Pick<NonNullable<Trip["hotel"]>, "checkIn"> | null }, timeZone: string,
+): Date | null => {
   const starts = flights.map((flight) => Date.parse(flight.scheduledDeparture));
   const checkIn = hotel && withOffset(`${hotel.checkIn}T09:00:00`, timeZone);
   if (checkIn) starts.push(Date.parse(checkIn));
@@ -153,9 +158,9 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
-  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "booking-reminder-v1": booked, "booking-pending-v1": unsettled,
+  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "booking-pending-v1": unsettled,
 };
-async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone }: Item): Promise<boolean> {
+async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload }: Item): Promise<boolean> {
   const statuses = requiredStatus[template];
   if (!statuses) return true;
   const found = await db.one<{ status: ComponentStatus; payment: string | null }>(
@@ -163,6 +168,10 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
                         order by p.created_at desc, p.id desc limit 1) as payment
        from booking.component_bookings c where c.id = $1`, [componentId]);
   if (!found || !statuses.includes(found.status)) return false;
+  if (template === "cancellation-requested-v1" || template === "cancellation-declined-v1") {
+    const acceptedAt = (await readCancellation(db, componentId!))?.acceptedAt ?? null;
+    return acceptedAt === (template === "cancellation-declined-v1" ? null : (JSON.parse(payload) as CancellationRequest).acceptedAt);
+  }
   if (template === "booking-reminder-v1") {
     const trip = await latestTrip(db, componentId!);
     const start = trip && startOf(trip, timeZone);

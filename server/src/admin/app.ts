@@ -6,6 +6,7 @@ import { bookedHotel } from "../booking/hotel-details.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
+import { describeCancellation } from "../booking/unfinished-cancellations.ts";
 import { findBookings, getBooking } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { english } from "../lib/words.ts";
@@ -25,6 +26,7 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
+import { cancellationNotices, cancellationPages, declinePath } from "./cancellations.ts";
 import { couponPages } from "./coupons.ts";
 import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, time, words } from "./layout.ts";
 import { rewardsPages } from "./rewards.ts";
@@ -94,7 +96,7 @@ const refundForm = (checkoutId: string, componentId: string, { amount, currency,
   : html`<details><summary>Record the refund as paid</summary><form method="post" action="/staff/bookings/${checkoutId}/refunds/${componentId}">
 <label for="refund-${componentId}">Amount paid (${currency})</label><input id="refund-${componentId}" name="amount" value="${amount === null ? "" : formatMoney(amount)}" inputmode="decimal" autocomplete="off" required>
 <button class="primary" type="submit">Record as paid</button></form></details>`);
-const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."] };
+const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
@@ -179,6 +181,8 @@ ${facts([
     ...(component.refund ? refundFacts(component.refund) : []),
   ])}
 ${hotelSection(hotels[index]!)}
+${component.cancellation ? html`<h3>Cancellation</h3>${facts(describeCancellation(component.cancellation, booking.currency))}
+<p><a class="button" href="${declinePath(booking.checkoutId, component.componentBookingId)}">Supplier declined to cancel</a></p>` : ""}
 ${component.refund ? refundForm(booking.checkoutId, component.componentBookingId, component.refund) : ""}
 ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
@@ -492,6 +496,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/bookings", showBookings)
     .get("/bookings/:id", (c) => showBooking(c))
     .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
+    .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))
     .post("/problem-cases/:id/:action", changeProblemCase)

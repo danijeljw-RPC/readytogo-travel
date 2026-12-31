@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
+  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -68,6 +68,8 @@ export const samples: Sample[] = [
   ...group("Other languages", Object.fromEntries(languages.map((language) => [language, bookingConfirmedEmail(to, language === "ar" ? stay : flight, wordsIn(language))]))),
   ...group("Cancellations", {
     "Cancellation requested": cancellationRequestedEmail(to, flight, flightRequest),
+    "Declined by the airline": cancellationDeclinedEmail(to, flight),
+    "Declined by the hotel": cancellationDeclinedEmail(to, stay),
     "Cancelled, with refund": bookingCancelledEmail(to, stay, request),
     "Cancelled, estimated refund": bookingCancelledEmail(to, flight, { ...flightRequest, isEstimate: true }),
     "Cancelled, refund not known": bookingCancelledEmail(to, flight, { ...flightRequest, refundAmount: null, cancellationFee: null }),

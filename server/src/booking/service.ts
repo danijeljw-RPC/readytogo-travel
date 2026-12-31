@@ -7,7 +7,7 @@ import { fromCents, toCents } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
 import { findOffer, type IssuedOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
-import { type CancellationRequest, readCancellation, saveCancellation } from "./cancellations.ts";
+import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
   type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, type Checkout, type CheckoutOffer, type Component,
   confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, recordBooking,
@@ -605,8 +605,7 @@ export async function cancel(
     if (component.status === "Cancelled") return completed(200, checkout);
     if (component.status !== "Confirmed" || !reference) return released(409, checkout, "booking_not_cancellable");
     const checkSoon = (tx = db) => enqueueCheck(tx, component, "CustomerCancellation", `checkout:${compact(checkout.id)}`, now());
-    const earlier = await readCancellation(db, component.id);
-    let request: CancellationRequest;
+    let asked: Awaited<ReturnType<typeof askCancellation>> | undefined;
     let finished: boolean;
     try {
       const { supplier, product } = await bookedWith(services, reference);
@@ -614,22 +613,20 @@ export async function cancel(
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.
-      request = {
-        requestedAt: now().toISOString(), acceptedAt: earlier?.acceptedAt ?? null, refundAmount: quote.refundAmount,
+      asked = await askCancellation(db, component.id, {
+        requestedAt: now().toISOString(), refundAmount: quote.refundAmount,
         cancellationFee: quote.cancellationFee, currency: quote.currency, isEstimate: quote.isEstimate,
-      };
-      await saveCancellation(db, component.id, request);
+      });
       finished = await supplier.cancel(product, reference);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
-      if (error.kind === "Rejected" || error.kind === "Conflict") await saveCancellation(db, component.id, earlier);
+      if (asked && (error.kind === "Rejected" || error.kind === "Conflict")) await withdrawCancellation(db, component.id, asked.request, asked.earlier);
       await checkSoon();
       return released(502, checkout, "supplier_unavailable");
     }
     if (!finished) {
       await db.transaction(async (tx) => {
-        const accepted = { ...request, acceptedAt: now().toISOString() };
-        await saveCancellation(tx, component.id, accepted);
+        const accepted = await acceptCancellation(tx, component.id, asked.request, now());
         await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
         await checkSoon(tx);
       });

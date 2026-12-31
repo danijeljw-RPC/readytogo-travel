@@ -5,7 +5,9 @@ import {
 } from "../src/booking/checkout.ts";
 import type { BookingSegment } from "../src/booking/suppliers.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
+import { declineCancellation, markOf } from "../src/booking/unfinished-cancellations.ts";
 import type { Trip } from "../src/booking/versions.ts";
+import { getBooking } from "../src/booking/views.ts";
 import { issueCoupon } from "../src/coupons/coupons.ts";
 import { changeCase, openCase } from "../src/booking/cases.ts";
 import { runJobs } from "../src/jobs.ts";
@@ -815,6 +817,29 @@ describe("points for bookings", () => {
         expect(await guest.balance()).toEqual(waiting);
         await change(guest.id, "Cancelled");
         guest.app.advance(1);
+        await guest.jobs();
+        expect(await guest.balance()).toEqual(none);
+        expect((await entries(await guest.customer())).map(({ kind }) => kind)).toEqual(["Pending", "Reversed"]);
+      });
+
+      const accepts = (app: Awaited<ReturnType<typeof start>>["app"]) => app.supplier.reply(cancelRoute, { data: { bookingId: "hotel-booking-1", status: "PENDING" } });
+
+      it("come once staff record that the supplier declined it", async () => {
+        const guest = await guestCancelling(accepts);
+        expect(await guest.balance()).toEqual(waiting);
+        const { components: [component] } = (await getBooking(database.db, guest.id))!;
+        expect(await declineCancellation(guest.app.services, guest.id, component!.componentBookingId, markOf(component!.cancellation!), "They said no", "staff-1")).toBeNull();
+        guest.goTo("2027-02-16T12:00:00Z");
+        await guest.jobs();
+        expect(await guest.balance()).toEqual(released);
+        expect((await entries(await guest.customer())).map(({ kind }) => kind)).toEqual(["Pending", "Available"]);
+      });
+
+      it("go once the supplier finishes it", async () => {
+        const guest = await guestCancelling(accepts);
+        expect(await guest.balance()).toEqual(waiting);
+        guest.answerHotel({ status: "CANCELLED" });
+        guest.goTo("2027-02-16T12:01:00Z");
         await guest.jobs();
         expect(await guest.balance()).toEqual(none);
         expect((await entries(await guest.customer())).map(({ kind }) => kind)).toEqual(["Pending", "Reversed"]);

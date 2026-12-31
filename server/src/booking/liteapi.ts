@@ -185,7 +185,13 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return isCancelled(text(need(at(reply, "data"), "hotel cancellation"), "status"));
       }
       await client.postData(`flights/bookings/${encodeURIComponent(reference)}/cancellations`, {}, "flight cancellation");
-      return isCancelled(text(await getFlight(reference), "status"));
+      // Nuitée has taken it by now, so a read that fails says nothing against it.
+      const booking = await getFlight(reference).catch((error: unknown) => {
+        if (!(error instanceof SupplierError)) throw error;
+        logSupplierFailure(error);
+        return undefined;
+      });
+      return isCancelled(text(booking, "status"));
     },
   };
 }
