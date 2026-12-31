@@ -148,8 +148,8 @@ describe("the staff points pages", () => {
 
     it("gives no figure that is not exact", async () => {
       await launch();
-      for (const id of [await addMember(), await addMember()]) await add(id, "Available", { available: Number.MAX_SAFE_INTEGER });
-      await expect(exposure(database.db, now)).rejects.toThrow("not a whole number of points");
+      for (const id of [await addMember(), await addMember()]) await add(id, "Available", { available: 1_000_000_000_000 });
+      await expect(exposure(database.db, now)).rejects.toThrow("not an exact number of points");
     });
   });
 
@@ -192,6 +192,17 @@ describe("the staff points pages", () => {
       const list = async (show: string) => rows((await site().get(`${area}/members?show=${show}`)).html).map((row) => [row.Points, row.AUD]);
       expect([await list("reserved"), await list("owed")]).toEqual([Array(2).fill(["50", "AUD 0.50"]), Array(2).fill(["150", "AUD 33.82"])]);
       expect(fact((await site().get(`${area}/members/${ids[0]}`)).html, "Reserved")).toBe("50 (AUD 0.50)");
+    });
+
+    it("shows fractions of a point, and what whole points are worth", async () => {
+      await launch();
+      const [first, second] = [await addMember(), await addMember()];
+      await add(first, "Available", { available: 25.476, pending: 0.4 });
+      await add(second, "Available", { available: 4.524 });
+      await add(second, "Reversed", { available: -5.024 });
+      expect(await figures()).toMatchObject({ "Available": ["25.476", "AUD 0.25"], "Pending": ["0.4", "AUD 0.00"], "Total owed": ["25.876", "AUD 0.25"], "Below zero": ["0.5", "AUD 0.01"] });
+      const { html } = await site().get(`${area}/members/${second}`);
+      expect([fact(html, "Available"), rows(html, 'id="entries"').map((row) => row.Available)]).toEqual(["−0.5 (−AUD 0.01)", ["−5.024", "+4.524"]]);
     });
 
     it("has a dash for money without a value", async () => {

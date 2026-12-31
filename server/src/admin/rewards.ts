@@ -6,6 +6,7 @@ import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import type { AwardOutcome } from "../rewards/earn.ts";
+import { addPoints } from "../rewards/exact.ts";
 import { adjust, type Adjustment, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind, planAdjustment, reservedAudOf, worthOf } from "../rewards/ledger.ts";
 import { type Channel, type ChannelInput, channelProblem, channels, channelsAt, publishChannel } from "../rewards/payout-settings.ts";
 import { arePayoutsOpen } from "../rewards/payouts.ts";
@@ -30,8 +31,8 @@ const area = "/staff/rewards";
 export const pageSize = 50;
 export const none = "–";
 
-const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
-export const pointsText = (points: number): string => `${points < 0 ? "−" : ""}${whole.format(Math.abs(points))}`;
+const exact = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 3 });
+export const pointsText = (points: number): string => `${points < 0 ? "−" : ""}${exact.format(Math.abs(points))}`;
 export const signedText = (points: number): string => `${points > 0 ? "+" : ""}${pointsText(points)}`;
 export const aud = (amount: number | null): string => (amount === null ? none : `${amount < 0 ? "−" : ""}${displayMoney("AUD", Math.abs(amount))}`);
 const worth = (points: number, pointsPerAud: number | null): number | null => (pointsPerAud === null ? null : audFor(points, pointsPerAud));
@@ -57,7 +58,7 @@ const amountsOf = (found: Exposure): Record<Amount, { points: number; aud: numbe
   const aud = worthOf(found, pointsPerAud);
   return {
     available: { points: available, aud: aud.available }, pending: { points: pending, aud: aud.pending }, reserved: { points: reserved, aud: aud.reserved },
-    owed: { points: available + pending + reserved, aud: aud.owed }, belowZero: { points: belowZero, aud: aud.belowZero },
+    owed: { points: addPoints(available, pending, reserved), aud: aud.owed }, belowZero: { points: belowZero, aud: aud.belowZero },
   };
 };
 const listLink = (figure: Figure, text: string) => html`<a href="${area}/members?show=${figures[figure].show}">${text}</a>`;
@@ -536,8 +537,8 @@ ${reasonField(form)}`,
     const { before, pending, available } = planned.plan;
     return facts([
       ["Email", email ?? "None"], ["Customer ID", code(customerId)], ["Points", `${signedText(points)}${pointsPerAud === null ? "" : ` (${aud(worth(points, pointsPerAud))})`}`],
-      ["Pending before", withWorth(before.pending, pointsPerAud)], ["Pending after", withWorth(before.pending + pending, pointsPerAud)],
-      ["Available before", withWorth(before.available, pointsPerAud)], ["Available after", withWorth(before.available + available, pointsPerAud)],
+      ["Pending before", withWorth(before.pending, pointsPerAud)], ["Pending after", withWorth(addPoints(before.pending, pending), pointsPerAud)],
+      ["Available before", withWorth(before.available, pointsPerAud)], ["Available after", withWorth(addPoints(before.available, available), pointsPerAud)],
       ["Below zero", input.mayGoBelowZero ? "Yes" : "No"], ["Booking", componentBookingId ? names.get(componentBookingId)?.title ?? none : "None"], ["Booking ID", componentBookingId ? code(componentBookingId) : "None"],
       ["Reason", lines(reason)],
     ]);
