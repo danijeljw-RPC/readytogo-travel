@@ -27,6 +27,12 @@ describe("the travellers that a supplier shows", () => {
   it.each([
     ["Pemberton/Robin", "PEMBERTON/JAMIE"], ["Pemberton/Ann", "PEMBERTON/ANNA"], ["Pemberton/Anna", "PEMBERTON/ANN"], ["Lee/Ann Alison", "LEE/ANNA"], ["Pemberton/Robin", "PEMBERTON/ROBIN JAMES"],
     ["Pemberton/Robin", "JAMIE/PEMBERTON"], ["Pemberton/Christiane", "PEMBERTON/CHRISTIAN"], ["Garcia Lopez/Ana", "GARCIA/ANA"], ["Pemberton/Robin", "PEMBERTONMR/ROBIN"], ["Sim/Ana", "SIMMS/ANA"],
+    // Only a whole name of some length can have a title joined to it.
+    ["Smith/Ew", "SMITH/DREW"], ["Tran/Ho", "TRAN/HOMS"], ["Pemberton/Robin James", "PEMBERTON/ROBINMR"],
+    // A long family name does not make a short name a cut one.
+    ["Featherstonehaugh/Anna", "FEATHERSTONEHAUGH/ANN"], ["Featherstone/Maximilian Alexander", "FEATHER/MAXIMILIAN ALEXANDER"],
+    ["Smith/Robin", "SMITH JR/ROBIN"], ["Smith/Robin", "SMITHJR/ROBIN"], ["Smith/Robin", "SMITH/ROBINJR"], ["Garcia/Ana", "GARCIA LOPEZ/ANA"],
+    ["Pemberton/Robin", "Пембертон/Робин"], ["Wang/Fang", "王/芳"], ["राम/अन", "रम/अन"],
   ])("may be others when %s is shown as %s", (ours, theirs) => {
     expect(compare([ours], [theirs])).toBeNull();
   });
@@ -35,6 +41,21 @@ describe("the travellers that a supplier shows", () => {
     ["Alee/Ann", "LEE/ANNA"], ["Pemberton/Robin", "FAIRWEATHER/ROBIN"], ["Pemberton/Robin", "FAIRWEATHER/JAMIE"], ["Muller/Ana", "MOLLER/ANA"],
   ])("are others when %s is shown as %s", (ours, theirs) => {
     expect(compare([ours], [theirs])).toBe(false);
+  });
+
+  it("are the same in another script when nothing differs", () => {
+    expect(compare(["王/芳"], ["王/芳"])).toBe(true);
+  });
+
+  it("are compared at once, however many words a name has", () => {
+    const words = Array(50).fill("a").join(" ");
+    const startedAt = performance.now();
+    expect(compare([`Lee/Al ${words}`], [`LEE/AL ${words}`])).toBe(true);
+    expect(compare([`Lee/Al ${words}`], [`LEE/AL ${words} B`])).toBeNull();
+    expect(compare([`Lee/Al ${words}`], [`LEE/AL${words.replaceAll(" ", "")}B`])).toBeNull();
+    const alike = Array<string>(9).fill(`Lee/Al ${words}`);
+    expect(compare(alike, [...alike.slice(1), "PEMBERTON/ROBIN"])).toBe(false);
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 
   it("are compared one by one, in any order", () => {

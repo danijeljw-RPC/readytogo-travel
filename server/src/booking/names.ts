@@ -14,41 +14,63 @@ const spellingsOf = (name: string): string[] => [...new Set([lettersOf(name, {})
 const joined = (name: string): string => name.replaceAll(" ", "");
 
 const titles = "MSTR|MASTER|MISS|MRS|MR|MS|MX|DR|PROF";
+const [titleBefore, titleAfter] = [new RegExp(`^(?:${titles}) `), new RegExp(` (?:${titles})$`)];
+const [joinedBefore, joinedAfter] = [new RegExp(`^(?:${titles})`), new RegExp(`(?:${titles})$`)];
 /** Names can end like a title too, so the name as it stands always counts as well. */
-const withoutTitle = (name: string): string[] => [name, name.replace(new RegExp(`^(?:${titles}) `), ""), name.replace(new RegExp(` (?:${titles})$`), "")];
-const withoutJoinedTitle = (name: string): string[] => [...withoutTitle(name), name.replace(new RegExp(`^(?:${titles})`), ""), name.replace(new RegExp(`(?:${titles})$`), "").trimEnd()];
+const withoutTitle = (name: string): string[] => [name, name.replace(titleBefore, ""), name.replace(titleAfter, "")];
+const withoutJoinedTitle = (name: string): string[] => [name.replace(joinedBefore, ""), name.replace(joinedAfter, "")].map(joined);
 
-const [longPart, longName] = [12, 20];
-/** Only a long name is taken to be cut: "Ann" is not a short "Anna". */
-const isCut = (ours: string, theirs: string, shownLetters: number): boolean =>
-  theirs !== "" && ours.startsWith(theirs) && (theirs.length >= longPart || shownLetters >= longName);
+/** Pieces shorter than this say little: "Ann" is not a cut "Anna", and "Drew" is not "Dr Ew". */
+const [longPiece, shortPiece, shortName, longRecord] = [12, 5, 3, 20];
+const isCut = (ours: string, theirs: string, enough: number): boolean => theirs.length >= enough && ours.startsWith(theirs);
 
-const anySpaces = (word: string): string => [...word].join(" ?");
-const anyLength = (word: string): string => [...word].reduceRight((rest, letter) => `${letter}(?:${rest})?`, "");
-/** The first name in full. Each middle name in full, cut on its own, or left out. */
-const givenPattern = (name: string): RegExp => {
-  const [first = "", ...middle] = name.split(" ");
-  return new RegExp(`^${anySpaces(first)}${middle.map((word) => `(?: ?${anySpaces(word)}| ${anyLength(word)}(?= |$))?`).join("")}$`);
-};
+/** The first name in full. Each middle name in full, cut on its own, or left out. Spaces can be anywhere between whole names. */
+function fitsGiven(ours: string, theirs: string): boolean {
+  const letters = joined(theirs);
+  const edges = new Set([0]);
+  let end = 0;
+  for (const word of theirs.split(" ")) edges.add(end += word.length);
+  let reached = new Set([0]);
+  for (const [index, word] of ours.split(" ").entries()) {
+    const isMiddle = index > 0;
+    const next = new Set(isMiddle ? reached : []);
+    for (const start of reached) {
+      for (let same = 1; same <= word.length && letters[start + same - 1] === word[same - 1]; same++) {
+        if (same === word.length || (isMiddle && edges.has(start) && edges.has(start + same))) next.add(start + same);
+      }
+    }
+    reached = next;
+  }
+  return reached.has(letters.length);
+}
 
-const isSameGiven = (ours: string, theirs: string, shownLetters: number): boolean => spellingsOf(ours).some((mine) => {
-  const pattern = givenPattern(mine);
-  return spellingsOf(theirs).flatMap(withoutJoinedTitle).some((shown) => pattern.test(shown) || isCut(joined(mine), joined(shown), shownLetters));
+const isSameGiven = (ours: string, theirs: string, enough: number): boolean => spellingsOf(ours).some((mine) => {
+  const whole = joined(mine);
+  return spellingsOf(theirs).some((shown) => withoutTitle(shown).some((name) => fitsGiven(mine, name) || isCut(whole, joined(name), enough))
+    || (whole.length >= shortName && withoutJoinedTitle(shown).includes(whole)));
 });
-const compareFamily = (ours: string, theirs: string, shownLetters: number): "same" | "unclear" | "other" => {
-  const mine = spellingsOf(ours).map(joined);
-  const shown = spellingsOf(theirs).flatMap(withoutTitle).map(joined);
-  if (mine.some((name) => shown.some((other) => name === other || isCut(name, other, shownLetters)))) return "same";
-  const parts = [...shown, ...spellingsOf(theirs).flatMap(withoutJoinedTitle).map(joined)];
-  return mine.some((name) => parts.some((part) => part.length > 2 && name.startsWith(part))) ? "unclear" : "other";
+const compareFamily = (ours: string, theirs: string, enough: number): "same" | "unclear" | "other" => {
+  const mine = spellingsOf(ours);
+  const shown = spellingsOf(theirs);
+  const names = shown.flatMap(withoutTitle);
+  if (mine.some((name) => names.some((other) => joined(name) === joined(other) || isCut(joined(name), joined(other), enough)))) return "same";
+  const parts = [...names.map(joined), ...shown.flatMap(withoutJoinedTitle), ...shown.map((name) => joined(name).replace(/[JS]R$/, ""))].filter((part) => part.length >= shortName);
+  // Cut, or with something after it, such as "JR" or a second family name.
+  return mine.some((name) => parts.some((part) => joined(name).startsWith(part)) || names.some((other) => other.startsWith(`${name} `))) ? "unclear" : "other";
 };
 
-/** Null when only the given names differ, or the family name is too short to tell. */
+const isLatin = ({ givenName, familyName }: PersonName): boolean => /^\p{Script=Latin}*$/u.test((givenName + familyName).normalize("NFKD").replace(/[^\p{L}]/gu, ""));
+const isIdentical = (ours: string, theirs: string): boolean => ours.normalize("NFC").trim() === theirs.normalize("NFC").trim();
+
+/** Null when only the given names differ, or when the names are too short or in another script to tell. */
 function isSamePerson(ours: PersonName, theirs: PersonName): boolean | null {
-  const shownLetters = joined(lettersOf(theirs.givenName + theirs.familyName, {})).length;
-  const ways = [theirs, { givenName: theirs.familyName, familyName: theirs.givenName }].map((shown) => {
-    const family = compareFamily(ours.familyName, shown.familyName, shownLetters);
-    return family === "other" ? false : (family === "same" && isSameGiven(ours.givenName, shown.givenName, shownLetters)) || null;
+  if (!isLatin(ours) || !isLatin(theirs)) return (isIdentical(ours.givenName, theirs.givenName) && isIdentical(ours.familyName, theirs.familyName)) || null;
+  // A record of limited length loses the end of the given name, which comes last.
+  const isLong = joined(lettersOf(theirs.givenName + theirs.familyName, {})).length >= longRecord;
+  const [given, family] = [{ name: theirs.givenName, enough: isLong ? shortPiece : longPiece }, { name: theirs.familyName, enough: longPiece }];
+  const ways = [[given, family], [family, given]].map(([shownGiven, shownFamily]) => {
+    const answer = compareFamily(ours.familyName, shownFamily!.name, shownFamily!.enough);
+    return answer === "other" ? false : (answer === "same" && isSameGiven(ours.givenName, shownGiven!.name, shownGiven!.enough)) || null;
   });
   return ways.includes(true) ? true : ways.includes(null) ? null : false;
 }
@@ -57,7 +79,18 @@ function isSamePerson(ours: PersonName, theirs: PersonName): boolean | null {
 export function areSamePeople(ours: readonly PersonName[], theirs: readonly PersonName[]): boolean | null {
   if (ours.length !== theirs.length) return false;
   const answers = ours.map((one) => theirs.map((other) => isSamePerson(one, other)));
-  const fits = (isEnough: (answer: boolean | null) => boolean, index = 0, taken: readonly number[] = []): boolean => index === ours.length
-    || answers[index]!.some((answer, other) => !taken.includes(other) && isEnough(answer) && fits(isEnough, index + 1, [...taken, other]));
+  const fits = (isEnough: (answer: boolean | null) => boolean): boolean => {
+    const holders = new Map<number, number>();
+    /** Finds one of theirs for ours, and moves those who hold it to another where that is possible. */
+    const place = (index: number, tried: Set<number>): boolean => answers[index]!.some((answer, other) => {
+      if (!isEnough(answer) || tried.has(other)) return false;
+      tried.add(other);
+      const holder = holders.get(other);
+      if (holder !== undefined && !place(holder, tried)) return false;
+      holders.set(other, index);
+      return true;
+    });
+    return ours.every((_, index) => place(index, new Set()));
+  };
   return fits((answer) => answer === true) ? true : fits((answer) => answer !== false) ? null : false;
 }
