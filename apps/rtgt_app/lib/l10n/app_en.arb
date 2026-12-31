@@ -99,6 +99,26 @@
   "closeAccount": "Close account",
   "closeAccountQuestion": "Close your account?",
   "closeAccountDetail": "You will be signed out and won't be able to use this account again.",
+  "closeAccountLosePoints": "Close account and lose points",
+  "losePoints": "You will lose {points}",
+  "@losePoints": {
+    "placeholders": {
+      "points": {
+        "type": "String"
+      }
+    }
+  },
+  "losePointsWorth": "You will lose {points} ({value})",
+  "@losePointsWorth": {
+    "placeholders": {
+      "points": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "pageNotFound": "We can't find that page",
   "goToTrips": "Go to your trips",
   "errorRequired": "Fill this in",

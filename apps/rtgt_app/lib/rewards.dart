@@ -45,6 +45,10 @@ class Rewards {
   bool get showsBalance => isMember || hasPoints;
 }
 
+/// What closing the account takes. The value is null when none is published.
+typedef LostPoints = ({int points, Money? value});
+LostPoints lostPoints(Json json) => (points: json['points'] as int, value: json['value'] == null ? null : _aud(json['value']));
+
 /// Something that changed the points.
 class PointsEntry {
   PointsEntry.fromJson(Json json)

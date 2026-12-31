@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'api.dart';
 import 'files.dart';
 import 'language.dart';
+import 'rewards.dart';
 
 enum SessionStatus { loading, unavailable, signedOut, needsProfile, signedIn }
 
@@ -242,8 +243,15 @@ class Session extends ChangeNotifier {
     _ended();
   }
 
-  Future<void> closeAccount() async {
-    await api.post('v1/me/close');
+  /// Returns the points that would be lost, when there are any and [pointsLost] is not their number. The account is open then.
+  Future<LostPoints?> closeAccount({int? pointsLost}) async {
+    try {
+      await api.post('v1/me/close', {'pointsLost': ?pointsLost});
+    } on ApiFailure catch (failure) {
+      if (failure.code != 'points_would_be_lost') rethrow;
+      return lostPoints(failure.details);
+    }
     await signOut();
+    return null;
   }
 }

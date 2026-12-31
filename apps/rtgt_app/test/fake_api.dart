@@ -321,6 +321,11 @@ class FakeApi {
         locale = body['preferredLocale'] as String;
         return (200, {'status': 'Active', 'preferredLocale': locale});
       case 'POST v1/me/close':
+        final points = (rewards['balance']! as Map).values.fold(0, (sum, part) => sum + (part as int));
+        if (!isClosed && points > 0 && body['pointsLost'] != points) {
+          final pointsPerAud = rewards['pointsPerAud'] as int?;
+          return (409, {'code': 'points_would_be_lost', 'points': points, 'value': pointsPerAud == null ? null : (points * 100 ~/ pointsPerAud) / 100});
+        }
         isClosed = true;
         return (204, null);
       case 'PUT v1/me/contact':

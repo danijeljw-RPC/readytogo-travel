@@ -503,7 +503,8 @@ mixin Sending<T extends StatefulWidget> on State<T> {
 }
 
 /// Asks a question about the page at [context]. It goes when that page does, and then the answer is no.
-Future<bool> confirm(BuildContext context, {required String title, String? detail, Widget? content, required String action, String? keep}) async {
+/// A [warning] says what cannot be undone.
+Future<bool> confirm(BuildContext context, {required String title, String? detail, String? warning, Widget? content, required String action, String? keep}) async {
   final page = ModalRoute.of(context);
   final addresses = GoRouter.of(context).routerDelegate;
   ModalRoute<Object?>? question;
@@ -520,10 +521,13 @@ Future<bool> confirm(BuildContext context, {required String title, String? detai
       builder: (context) {
         question = ModalRoute.of(context);
         return AlertDialog(
-          title: Text(title), content: content ?? (detail == null ? null : Text(detail)),
+          title: Text(title),
+          content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
-            OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
           ],
         );
       },
