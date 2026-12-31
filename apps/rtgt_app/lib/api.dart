@@ -109,11 +109,11 @@ class Contact {
     final code = digits(dialCode);
     return Contact(
       givenName: givenName.trim(), familyName: familyName.trim(), dialCode: code,
-      phone: _keepsZero.contains(code) ? digits(phone) : digits(phone).replaceFirst(RegExp('^0'), ''));
+      phone: keepsZero.contains(code) ? digits(phone) : digits(phone).replaceFirst(RegExp('^0'), ''));
   }
 
-  /// Italy, San Marino, Ivory Coast, the Congo and Benin, where the first zero is part of the number from abroad too.
-  static const _keepsZero = {'39', '378', '225', '242', '229'};
+  /// Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan, where the first zero can be part of the number from abroad too.
+  static const keepsZero = {'39', '378', '225', '226', '229', '241', '242', '992'};
 
   Contact.fromJson(Map<String, dynamic>? json)
       : givenName = json?['givenName'] as String? ?? '', familyName = json?['familyName'] as String? ?? '',

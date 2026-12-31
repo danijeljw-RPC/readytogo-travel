@@ -346,7 +346,10 @@ void main() {
     String typed(String dialCode, String phone) => Contact.typed(givenName: '', familyName: '', dialCode: dialCode, phone: phone).phone;
     expect(typed('+61', '0400 000 000'), '400000000');
     expect(typed('39', '06 1234 5678'), '0612345678');
-    expect(typed('225', '07 12 34 56 78'), '0712345678');
+    for (final (code, phone) in [('378', '0549886377'), ('225', '0712345678'), ('226', '07921370'), ('229', '0195123456'), ('241', '06031234'), ('242', '061234567'), ('992', '099407972')]) {
+      expect(typed(code, phone), phone, reason: code);
+      expect(readRecipientAccount('Revolut', '+$code$phone'), '+$code$phone', reason: 'also for a payout');
+    }
   });
 
   // Flutter's web engine keeps the last scroll offset of a page that stops scrolling, and puts every button's
