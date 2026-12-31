@@ -15,7 +15,7 @@ import {
   confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, priceOf, recordBooking,
   dropPayment, isDropped, type Payment, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
-import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
+import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
@@ -736,4 +736,3 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
   }
 }
 
-export type { CheckoutResponse };

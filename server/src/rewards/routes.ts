@@ -95,7 +95,7 @@ export const rewardsRoutes = new Hono<AppEnv>()
   })
   .get("/activity", async (c) => {
     const before = beforeIn(c);
-    return c.json(await activityOf(c.get("services").db, (await activeCustomer(c)).id, before, pageSize));
+    return c.json(await activityOf(c.get("services").db, (await activeCustomer(c)).id, before, pageSize, c.req.raw.headers));
   })
   .get("/payouts", async (c) => {
     const services = c.get("services");

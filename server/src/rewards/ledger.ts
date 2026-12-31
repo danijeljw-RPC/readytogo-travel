@@ -1,6 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { ComponentStatus } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
+import { wordsFor } from "../lib/words.ts";
 import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import { isUnfinished } from "../booking/unfinished-cancellations.ts";
@@ -118,7 +119,7 @@ export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: n
 };
 
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
-export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number): Promise<{ items: Activity[]; next: number | null }> => {
+export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number, headers?: Headers): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
     `select e.number as id, e.kind, trunc(change) as points, change as "exactPoints",
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
@@ -131,7 +132,7 @@ export const activityOf = async (db: Db, customerId: string, before: number | nu
   const checkouts = await loadCheckouts(db, "where s.id = any($1::uuid[])", [page.flatMap(({ checkoutId }) => checkoutId ?? [])]);
   const items = page.map(({ componentId, checkoutId, ...entry }) => {
     const checkout = checkouts.find(({ id }) => id === checkoutId);
-    return { ...entry, booking: checkout ? { checkoutId: checkout.id, title: titleOf(checkout, componentId!) } : null };
+    return { ...entry, booking: checkout ? { checkoutId: checkout.id, title: titleOf(checkout, componentId!, wordsFor(headers, checkout.customerLocale)) } : null };
   });
   return { items, next: rows.length > limit ? items.at(-1)!.id : null };
 };

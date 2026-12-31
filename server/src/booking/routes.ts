@@ -3,10 +3,10 @@ import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody, requireRole, r
 import { isUuid } from "../lib/ids.ts";
 import { pointsOptions } from "../rewards/checkout-points.ts";
 import { Problem } from "../lib/problem.ts";
-import { wordsIn } from "../lib/words.ts";
+import { wordsFor } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { Checkout, Component } from "./checkout.ts";
-import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, returnBody, toResponse } from "./contracts.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, returnBody, toResponse, worded } from "./contracts.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
@@ -21,21 +21,21 @@ const titles: Record<string, string> = {
   price_acceptance_required: "Price acceptance required",
   idempotency_conflict: "Idempotency conflict",
 };
-const problem = ({ status, value, errorCode, retryAfterSeconds }: CheckoutResult) => {
+const problem = (c: Ctx, { status, value, errorCode, retryAfterSeconds }: CheckoutResult) => {
   const code = errorCode ?? "request_failed";
   return new Problem(status, code, titles[code] ?? "Checkout request could not be completed", {
-    ...(value ? { checkout: value } : {}), ...(retryAfterSeconds === null ? {} : { retryAfterSeconds }),
+    ...(value ? { checkout: worded(value, c.req.raw.headers) } : {}), ...(retryAfterSeconds === null ? {} : { retryAfterSeconds }),
   });
 };
 
 const respond = (c: Ctx, result: CheckoutResult): Response => {
-  if (result.errorCode !== null || !result.value) throw problem(result);
-  return c.json(result.value, result.status as 200, result.status === 201 ? { location: `/api/v1/checkouts/${result.value.id}` } : {});
+  if (result.errorCode !== null || !result.value) throw problem(c, result);
+  return c.json(worded(result.value, c.req.raw.headers), result.status as 200, result.status === 201 ? { location: `/api/v1/checkouts/${result.value.id}` } : {});
 };
 
 async function owned(c: Ctx): Promise<Checkout> {
   const checkout = await service.findOwned(c.get("services"), signedIn(c).subject, pathId(c, "checkoutId"));
-  if (!checkout) throw problem(failure(404, "checkout_not_found"));
+  if (!checkout) throw problem(c, failure(404, "checkout_not_found"));
   return checkout;
 }
 
@@ -43,7 +43,7 @@ async function ownedComponent(c: Ctx): Promise<{ checkout: Checkout; component: 
   const componentId = pathId(c, "componentId");
   const checkout = await service.findOwned(c.get("services"), signedIn(c).subject, pathId(c, "checkoutId"));
   const component = checkout?.components.find((item) => item.id === componentId);
-  if (!checkout || !component) throw problem(failure(404, "booking_not_found"));
+  if (!checkout || !component) throw problem(c, failure(404, "booking_not_found"));
   return { checkout, component };
 }
 
@@ -56,9 +56,9 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/", async (c) => {
     const tripId = c.req.query("tripId") ?? "";
     if (!isUuid(tripId)) throw new Problem(400, "trip_id_required", "Trip ID required");
-    return c.json((await service.listOwned(c.get("services"), signedIn(c).subject, tripId)).map((checkout) => toResponse(checkout)));
+    return c.json((await service.listOwned(c.get("services"), signedIn(c).subject, tripId)).map((checkout) => worded(toResponse(checkout), c.req.raw.headers)));
   })
-  .get("/:checkoutId", async (c) => c.json(toResponse(await owned(c))))
+  .get("/:checkoutId", async (c) => c.json(worded(toResponse(await owned(c)), c.req.raw.headers)))
   .get("/:checkoutId/history", async (c) => c.json(await getHistory(c.get("services").db, await owned(c))))
   .post("/:checkoutId/acceptance", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, acceptanceBody)];
@@ -93,19 +93,19 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/:checkoutId/components/:componentId/hotel", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     try {
-      const hotel = await bookedHotel(c.get("services").suppliers, stayOf(component), wordsIn(checkout.customerLocale));
+      const hotel = await bookedHotel(c.get("services").suppliers, stayOf(component), wordsFor(c.req.raw.headers, checkout.customerLocale));
       if (!hotel) throw new Problem(404, "hotel_details_not_found", "Hotel details not found");
       return c.json(hotel);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
       logSupplierFailure(error);
-      throw problem(failure(502, "supplier_unavailable"));
+      throw problem(c, failure(502, "supplier_unavailable"));
     }
   })
   .get("/:checkoutId/components/:componentId/cancellation-quote", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     const quote = await service.quoteCancellation(c.get("services"), checkout, component);
-    if ("errorCode" in quote) throw problem(failure(502, quote.errorCode));
+    if ("errorCode" in quote) throw problem(c, failure(502, quote.errorCode));
     return c.json(quote);
   })
   .post("/:checkoutId/components/:componentId/cancellation", async (c) => {

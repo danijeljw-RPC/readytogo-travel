@@ -1,6 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import { type ComponentStatus, currentRevision } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
+import { english } from "../lib/words.ts";
 import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import type { Db } from "../lib/db.ts";
@@ -143,7 +144,7 @@ export const bookingNames = async (db: Db, customerId: string, componentIds: rea
   const checkouts = found.length === 0 ? [] : await loadCheckouts(db, "where s.id = any($1::uuid[])", [found.map(({ checkoutId }) => checkoutId)]);
   return new Map(found.flatMap(({ id, checkoutId }) => {
     const checkout = checkouts.find((each) => each.id === checkoutId);
-    return checkout ? [[id, { checkoutId, title: titleOf({ ...checkout, customerLocale: "en-AU" }, id), currency: currentRevision(checkout).transactionCurrency }] as const] : [];
+    return checkout ? [[id, { checkoutId, title: titleOf(checkout, id, english), currency: currentRevision(checkout).transactionCurrency }] as const] : [];
   }));
 };
 

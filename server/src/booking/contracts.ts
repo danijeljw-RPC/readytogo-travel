@@ -5,7 +5,7 @@ import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
 import { describe, type OfferFacts } from "../search/facts.ts";
 import { fareOf } from "../search/terms.ts";
-import { localDetail, wordsIn } from "../lib/words.ts";
+import { localDetail, type Words, wordsFor } from "../lib/words.ts";
 
 export const createBody = z.strictObject({
   tripId: z.guid().toLowerCase(),
@@ -41,30 +41,27 @@ const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "F
 };
 
 /** The hotel, or the airline and route, as the booking stands now. */
-export const titleOf = (checkout: Checkout, componentId: string): string => {
+export const titleOf = (checkout: Checkout, componentId: string, words: Words): string => {
   const offerId = checkout.components.find(({ id }) => id === componentId)?.offerId;
   const booked = currentRevision(checkout).components.find((component) => component.offerId === offerId);
-  const words = wordsIn(checkout.customerLocale);
   const detail = booked?.productDetail ?? "";
   return describe(words, changedFacts(checkout, componentId, booked?.facts) ?? booked?.facts, detail).title ?? localDetail(words, detail);
 };
 
-/** The checkout as customers see it. Supplier names, references and bindings are left out. */
+/**
+ * The checkout as it stands, not worded yet: answers are kept for repeated requests, which may ask for another language.
+ * Supplier names, references and bindings are left out.
+ */
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);
-  const words = wordsIn(checkout.customerLocale);
-  const itinerary = (componentId: string, offerId: string) => {
-    const facts = changedFacts(checkout, componentId, revision.components.find((component) => component.offerId === offerId)?.facts);
-    return facts && { ...describe(words, facts), flight: flightOf(facts) };
-  };
   return {
-    id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
+    customerLocale: checkout.customerLocale, id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
     currentRevision: {
       number: revision.number, price: priceOf(revision), discount: revision.discount, couponCode: revision.couponCode, points: revision.points, total: revision.total, currency: revision.transactionCurrency,
       termsHash: revision.termsHash, expiresAt: revision.expiresAt,
       components: revision.components.map((component) => ({
-        product: component.product, offerId: component.offerId, productDetail: localDetail(words, component.productDetail),
-        ...describe(words, component.facts, component.productDetail), flight: flightOf(component.facts), minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
+        product: component.product, offerId: component.offerId, productDetail: component.productDetail,
+        facts: component.facts ?? null, minimumTotal: component.minimumTotal, currency: revision.transactionCurrency,
       })),
     },
     acceptance: checkout.acceptance,
@@ -72,7 +69,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
       id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
-      itinerary: itinerary(id, offerId),
+      itinerary: changedFacts(checkout, id, revision.components.find((component) => component.offerId === offerId)?.facts),
     })),
     payments: checkout.payments.map((payment) => {
       const { id, amount, currency, failureCode } = payment;
@@ -82,22 +79,42 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     createdAt: checkout.createdAt, updatedAt: checkout.updatedAt, expiresAt: checkout.expiresAt, retryAfterSeconds,
   };
 }
-export type CheckoutResponse = ReturnType<typeof toResponse>;
+export type CheckoutSnapshot = ReturnType<typeof toResponse>;
+
+/** The checkout as customers see it, in the language their request asks for. */
+export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, headers: Headers) {
+  const words = wordsFor(headers, customerLocale);
+  return {
+    ...checkout,
+    currentRevision: {
+      ...checkout.currentRevision,
+      components: checkout.currentRevision.components.map((component) => {
+        // Kept by a server that had already worded it.
+        if (!("facts" in component)) return component as never;
+        const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...describe(words, facts, productDetail), flight: flightOf(facts), minimumTotal, currency };
+      }),
+    },
+    components: checkout.components.map(({ itinerary, ...component }) => (
+      { ...component, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...describe(words, itinerary), flight: flightOf(itinerary) }) })),
+  };
+}
+export type CheckoutResponse = ReturnType<typeof worded>;
 
 /** What a repeated request sees while the first one is still creating the checkout. */
 export const creationPending = (tripId: string) => {
   const never = "0001-01-01T00:00:00.000Z";
   return {
-    id: "00000000-0000-0000-0000-000000000000", tripId, status: "CreationPending",
+    customerLocale: "en-AU", id: "00000000-0000-0000-0000-000000000000", tripId, status: "CreationPending",
     currentRevision: { number: 0, price: 0, discount: 0, couponCode: null, points: null, total: 0, currency: "", termsHash: "", expiresAt: never, components: [] },
     acceptance: null, travellers: [], components: [], payments: [], paymentSession: null, recoveryCaseCount: 0,
     createdAt: never, updatedAt: never, expiresAt: never, retryAfterSeconds: null,
-  } satisfies CheckoutResponse;
+  } satisfies CheckoutSnapshot;
 };
 
 export interface CheckoutResult {
   status: ContentfulStatusCode;
-  value: CheckoutResponse | null;
+  value: CheckoutSnapshot | null;
   errorCode: string | null;
   retryAfterSeconds: number | null;
 }
