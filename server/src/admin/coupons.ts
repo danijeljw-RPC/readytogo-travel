@@ -7,7 +7,7 @@ import {
 import type { Benefit } from "../coupons/discount.ts";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
 import { formatDate } from "../lib/dates.ts";
-import { isUuid, uuidv7 } from "../lib/ids.ts";
+import { isUuid, sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, formatMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { findTicket } from "../support/tickets.ts";
@@ -44,7 +44,9 @@ ${table(["Code", "Status", "Benefit", "Customer", "Uses left", "Ends"], coupons.
 export const messages: Record<string, string> = {
   coupon_who_required: "Choose who can use the coupon.", coupon_customer_required: "Enter the customer ID.",
   coupon_customer_not_needed: "Remove the customer ID, or choose one customer.", coupon_customer_not_found: "No customer has this ID.",
-  coupon_kind_required: "Choose a fixed amount or a percentage.",
+  coupon_kind_required: "Choose a fixed amount or a percentage.", coupon_amount_not_needed: "Remove the fixed amount, or choose a fixed amount.",
+  coupon_percentage_not_needed: "Remove the percentage and its maximum, or choose a percentage.",
+  coupon_amount_too_high: "Enter at most AUD 100,000 for each amount.", coupon_usage_limit_too_high: "Enter at most 100,000 uses.",
   coupon_value_invalid: "Enter an amount above zero, such as 20.00.", coupon_percentage_invalid: "Enter a percentage above 0 and up to 100, such as 12.5.",
   coupon_maximum_invalid: "Enter the most a percentage may take off.", coupon_minimum_spend_invalid: "Enter the minimum spend, or 0.",
   coupon_dates_invalid: "Enter both dates.", coupon_end_before_start: "The end date is before the start date.", coupon_already_ended: "The end date has passed.",
@@ -52,8 +54,9 @@ export const messages: Record<string, string> = {
   coupon_terms_required: "Enter the terms.", coupon_terms_too_long: "Shorten the terms to 500 characters.",
   coupon_reason_required: "Enter the reason.", coupon_reason_too_long: "Shorten the reason to 500 characters.",
   coupon_checkout_not_found: "No checkout has this ID.", coupon_checkout_not_the_customers: "The checkout belongs to another customer.", coupon_support_ticket_not_found: "No support ticket has this ID.",
+  coupon_support_ticket_not_the_customers: "The support ticket belongs to another customer.",
   coupon_request_invalid: "Preview the coupon again.", coupon_supplier_unavailable: "The supplier is not connected.",
-  coupon_supplier_failed: "The supplier did not make the change. Try again.", coupon_not_found: "No coupon has this ID.", coupons_off: "Coupons are switched off",
+  coupon_supplier_failed: "The supplier did not confirm the change. Try again.", coupon_not_found: "No coupon has this ID.", coupons_off: "Coupons are switched off",
   coupon_in_progress: "This coupon is being changed. Try again in 5 minutes.",
   coupon_changed: "The status has changed. Check it, then try again.", coupon_status_conflict: "The status has changed. Check it, then try again.",
 };
@@ -63,9 +66,9 @@ const showOff = (c: Ctx) => page(c, "Coupons", html`<p><a href="${area}">Coupons
 /** For pages that only serve to issue. */
 const whileOn = (show: (c: Ctx) => Promise<Response> | Response) => (c: Ctx) => (c.get("services").couponsEnabled ? show(c) : showOff(c));
 
-const fieldNames = ["who", "customerId", "kind", "amount", "percentage", "maximum", "minimumSpend", "startsOn", "endsOn", "usageLimit", "budget", "terms", "reason",
+const fieldNames = ["formId", "who", "customerId", "kind", "amount", "percentage", "maximum", "minimumSpend", "startsOn", "endsOn", "usageLimit", "budget", "terms", "reason",
   "checkoutId", "supportTicketId"] as const;
-/** A coupon as typed. */
+/** A coupon as typed, with the ID its form was given when it was first shown. */
 type CouponForm = Record<(typeof fieldNames)[number], string>;
 
 /** Browsers send each new line as two characters, which would count against the limits. */
@@ -76,6 +79,18 @@ const readForm = async (c: Ctx): Promise<CouponForm> => {
   return form;
 };
 
+/** One request per form, person and values, so that confirming again never issues a second coupon. Numbers are compared as numbers, not as typed. */
+const requestIdFor = (formId: string, subject: string, input: CouponInput): string => {
+  // An unreadable number would otherwise turn into null, which is an absent budget.
+  const hash = sha256Hex(JSON.stringify([formId.toLowerCase(), subject, input], (_, value: unknown) => (typeof value === "number" ? String(value) : value)));
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+};
+/** A form without its own ID could issue twice, and a new ID would hide that. */
+const showUnusable = (c: Ctx) => page(c, "New coupon", html`<p><a href="${area}">Coupons</a></p>
+<h1>New coupon</h1>
+${notice(["This form cannot be used. Open a new one.", true])}
+<a class="button" href="${area}/new">New coupon</a>`, 400);
+
 const amountOf = (typed: string): number => (/^\d{1,13}(\.\d{1,2})?$/.test(typed) ? Number(typed) : Number.NaN);
 /** Reads what was typed, or says what is missing. The coupon rules check the rest. */
 function inputFrom(form: CouponForm): CouponInput | string {
@@ -84,13 +99,15 @@ function inputFrom(form: CouponForm): CouponInput | string {
   if (form.who === "customer" && !form.customerId) return "coupon_customer_required";
   if (form.who === "anyone" && form.customerId) return "coupon_customer_not_needed";
   if (form.kind !== "fixed_amount" && form.kind !== "percentage") return "coupon_kind_required";
+  if (form.kind === "fixed_amount" && (form.percentage || form.maximum)) return "coupon_percentage_not_needed";
+  if (form.kind === "percentage" && form.amount) return "coupon_amount_not_needed";
   return {
-    customerId: form.who === "anyone" ? null : form.customerId,
+    customerId: form.who === "anyone" ? null : form.customerId.toLowerCase(),
     benefit: form.kind === "fixed_amount" ? { kind: form.kind, value: amountOf(form.amount) }
       : { kind: form.kind, value: amountOf(form.percentage), maximum: amountOf(form.maximum) },
     minimumSpend: amountOf(form.minimumSpend), startsOn: form.startsOn, endsOn: form.endsOn,
     usageLimit: /^\d{1,10}$/.test(form.usageLimit) ? Number(form.usageLimit) : Number.NaN, budget: form.budget ? amountOf(form.budget) : null,
-    reason: form.reason, terms: form.terms, checkoutId: form.checkoutId || null, supportTicketId: form.supportTicketId || null,
+    reason: form.reason, terms: form.terms, checkoutId: form.checkoutId.toLowerCase() || null, supportTicketId: form.supportTicketId.toLowerCase() || null,
   };
 }
 
@@ -101,12 +118,13 @@ const greatestCost = ({ benefit, usageLimit, budget }: CouponInput): number => {
 };
 
 const emptyForm = (now: Date): CouponForm => ({
+  formId: uuidv7(now),
   who: "customer", customerId: "", kind: "fixed_amount", amount: "", percentage: "", maximum: "", minimumSpend: "0.00", startsOn: today(now), endsOn: "",
   usageLimit: "1", budget: "", terms: "", reason: "", checkoutId: "", supportTicketId: "",
 });
 
 /** The same coupon again. Why it is given is new each time. */
-const copyOf = (coupon: Coupon, day: string): CouponForm => {
+const copyOf = (coupon: Coupon, day: string): Omit<CouponForm, "formId"> => {
   const { customerId, benefit, minimumSpend, startsOn, endsOn, usageLimit, budget, terms, checkoutId, supportTicketId } = coupon;
   const discount = benefit.kind === "fixed_amount" ? { amount: formatMoney(benefit.value), percentage: "", maximum: "" }
     : { amount: "", percentage: formatMoney(benefit.value), maximum: formatMoney(benefit.maximum) };
@@ -129,7 +147,7 @@ async function newCoupon(c: Ctx) {
   if (copied) {
     const coupon = await findCoupon(db, copied);
     if (!coupon) throw requestFailed(404);
-    return showForm(c, copyOf(coupon, form.startsOn));
+    return showForm(c, { ...form, ...copyOf(coupon, form.startsOn) });
   }
   if (checkoutId) {
     const checkout = await db.one<{ customerId: string }>(`select customer_id as "customerId" from booking.checkout_sessions where id = $1`, [checkoutId]);
@@ -161,6 +179,7 @@ function showForm(c: Ctx, form: CouponForm, problem = "", status: 200 | 400 | 40
 <h1>New coupon</h1>
 ${problem ? notice([messageFor(problem), true]) : ""}
 <form class="panel grid" method="post" action="${area}/preview">
+<input type="hidden" name="formId" value="${form.formId}">
 <fieldset class="wide"><legend>Who can use it</legend><div class="actions">${choice("who", "customer", "One customer")}${choice("who", "anyone", "Any customer")}</div></fieldset>
 <div class="wide">${customerNote ? pill(customerNote, "wait") : ""}${id("customerId", "Customer ID")}</div>
 <fieldset class="wide"><legend>Discount</legend><div class="actions">${choice("kind", "fixed_amount", "Fixed amount")}${choice("kind", "percentage", "Percentage")}</div></fieldset>
@@ -190,10 +209,10 @@ const termsOf = (coupon: CouponInput): [string, Html | string][] => [
 async function previewCoupon(c: Ctx) {
   const { db, now } = c.get("services");
   const form = await readForm(c);
+  if (!isUuid(form.formId)) return showUnusable(c);
   const input = inputFrom(form);
   const problem = typeof input === "string" ? input : await problemWith(db, now(), input);
   if (typeof input === "string" || problem) return showForm(c, form, problem!, 400);
-  const values = { ...form, requestId: uuidv7(now()) };
   return page(c, "Check the coupon", html`<p><a href="${area}">Coupons</a></p>
 <h1>Check the coupon</h1>
 <section class="panel">
@@ -204,7 +223,7 @@ ${facts([
     ["Terms", lines(input.terms)], ["Reason", lines(input.reason)],
   ])}
 <form class="actions" method="post" action="${area}">
-${Object.entries(values).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
 <button class="primary" type="submit">Issue coupon</button>
 <button type="submit" formaction="${area}/new">Change</button>
 </form>
@@ -213,9 +232,11 @@ ${Object.entries(values).map(([name, value]) => html`<input type="hidden" name="
 
 async function issueFromForm(c: Ctx) {
   const form = await readForm(c);
+  const { subject } = signedIn(c);
+  if (!isUuid(form.formId)) return c.get("services").couponsEnabled ? showUnusable(c) : showOff(c);
   const input = inputFrom(form);
   const result = typeof input === "string" ? { ok: false as const, code: input }
-    : await issueCoupon(c.get("services"), signedIn(c).subject, input, await field(c, "requestId"));
+    : await issueCoupon(c.get("services"), subject, input, requestIdFor(form.formId, subject, input));
   // Asked first, so that a coupon this form already issued is still shown while coupons are off.
   if (!result.ok && !c.get("services").couponsEnabled) return showOff(c);
   if (!result.ok) return showForm(c, form, result.code, result.code === "coupon_supplier_unavailable" ? 409 : 400);
@@ -224,8 +245,8 @@ async function issueFromForm(c: Ctx) {
 
 /** What the status means straight after a change. The change itself may not have gone as asked. */
 const outcomes: Record<CouponStatus, Notice> = {
-  Active: ["The coupon is active."], Inactive: ["The coupon is inactive."], Creating: ["The coupon is still being created.", true],
-  Unconfirmed: ["The supplier has not confirmed the coupon.", true], Refused: ["The supplier refused the coupon.", true],
+  Active: ["The coupon is active."], Inactive: ["The coupon is inactive."], Creating: ["The coupon is still being created. Check it with the supplier before giving another.", true],
+  Unconfirmed: ["The supplier has not confirmed the coupon. Check it with the supplier before giving another.", true], Refused: ["The supplier refused the coupon.", true],
 };
 const outcomeOf = (done: string | undefined, status: CouponStatus): Notice | null =>
   (done === "created" && status === "Active" ? ["The coupon is issued."] : done === "created" || done === "changed" ? outcomes[status] : null);
@@ -253,7 +274,7 @@ async function showCoupon(c: Ctx, shown?: Notice, status: 200 | 400 | 409 = 200,
   const { db } = c.get("services");
   const coupon = await findCoupon(db, pathId(c, "id"));
   if (!coupon) throw requestFailed(404);
-  const [events, { taken, uses }] = await Promise.all([couponEvents(db, coupon.id), couponUses(db, coupon.id)]);
+  const [events, { total, taken, uses }] = await Promise.all([couponEvents(db, coupon.id), couponUses(db, coupon.id)]);
   const message = shown ?? outcomeOf(c.req.query("done"), coupon.status);
   // Only those who can open a page get a link to it.
   const linked = (path: string, id: string | null) => (id === null ? "None" : isAgent(c) ? html`<a href="${path}/${id}">${code(id)}</a>` : code(id));
@@ -272,6 +293,7 @@ ${canIssueCoupons(c) ? html`<a class="button" href="${area}/new?copy=${coupon.id
 </section>
 ${actionsFor(c, coupon, reason)}
 <h2>Uses</h2>
+${total > uses.length ? html`<p class="meta">Newest ${uses.length} of ${total}</p>` : ""}
 ${uses.length === 0 ? html`<p>Not used yet.</p>` : table(["Checkout", "Discount", "Status", "Updated"], uses.map((use) => [
     linked("/staff/bookings", use.checkoutId), aud(use.discount), pill(use.status, useTones[use.status]), time(use.updatedAt),
   ]))}
@@ -295,7 +317,10 @@ const setStatus = (status: "Active" | "Inactive") =>
 export const couponPages = new Hono<AppEnv>()
   .get("/", showCoupons)
   .get("/new", whileOn(newCoupon))
-  .post("/new", whileOn(async (c) => showForm(c, await readForm(c))))
+  .post("/new", whileOn(async (c) => {
+    const form = await readForm(c);
+    return isUuid(form.formId) ? showForm(c, form) : showUnusable(c);
+  }))
   .post("/preview", whileOn(previewCoupon))
   .post("/", issueFromForm)
   .get("/:id", (c) => showCoupon(c))

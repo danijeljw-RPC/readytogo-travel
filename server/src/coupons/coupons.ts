@@ -94,19 +94,22 @@ export const couponEvents = (db: Db, id: string): Promise<CouponEvent[]> => db.q
     where e.coupon_id = $1 order by e.id`, [id]);
 
 export interface CouponUse { checkoutId: string; discount: number; status: "Reserved" | "Used" | "Released"; updatedAt: Date }
-/** The newest checkouts that took a coupon, and how many of all of them count against its limit. */
-export const couponUses = async (db: Db, id: string): Promise<{ taken: number; uses: CouponUse[] }> => {
-  const rows = await db.query<CouponUse & { taken: number }>(
-    `select checkout_session_id as "checkoutId", discount, status, updated_at as "updatedAt", count(*) filter (where status in ('Reserved', 'Used')) over () as taken
+/** The newest checkouts that took a coupon, how many there are, and how many of all of them count against its limit. */
+export const couponUses = async (db: Db, id: string): Promise<{ total: number; taken: number; uses: CouponUse[] }> => {
+  const rows = await db.query<CouponUse & { total: number; taken: number }>(
+    `select checkout_session_id as "checkoutId", discount, status, updated_at as "updatedAt", count(*) over () as total,
+            count(*) filter (where status in ('Reserved', 'Used')) over () as taken
        from booking.coupon_uses where coupon_id = $1 order by created_at desc, checkout_session_id limit ${maximumResults}`, [id]);
-  return { taken: rows[0]?.taken ?? 0, uses: rows };
+  return { total: rows[0]?.total ?? 0, taken: rows[0]?.taken ?? 0, uses: rows };
 };
 
 const hasCents = (amount: number): boolean => Number.isSafeInteger(toCents(amount)) && fromCents(toCents(amount)) === amount;
 const isPositive = (amount: number): boolean => hasCents(amount) && toCents(amount) > 0;
 const isDate = (value: string): boolean =>
   /^2\d{3}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
-const largestInteger = 2_147_483_647;
+/** Generous, and low enough that the uses times the discount always stays exact. */
+const mostUses = 100_000;
+const greatestAmountCents = 100_000_00;
 
 const textProblem = (name: "reason" | "terms", value: string): string | null =>
   value.trim() === "" ? `coupon_${name}_required` : value.trim().length > 500 ? `coupon_${name}_too_long` : null;
@@ -125,8 +128,12 @@ export const problemWith = async (db: Db, now: Date, input: CouponInput): Promis
   if (input.endsOn < input.startsOn) return "coupon_end_before_start";
   if (input.endsOn < today(now)) return "coupon_already_ended";
   if (!hasCents(input.minimumSpend) || toCents(input.minimumSpend) < 0) return "coupon_minimum_spend_invalid";
-  if (!Number.isInteger(input.usageLimit) || input.usageLimit < 1 || input.usageLimit > largestInteger) return "coupon_usage_limit_invalid";
+  if (!Number.isInteger(input.usageLimit) || input.usageLimit < 1) return "coupon_usage_limit_invalid";
+  if (input.usageLimit > mostUses) return "coupon_usage_limit_too_high";
   if (input.budget !== null && !isPositive(input.budget)) return "coupon_budget_invalid";
+  const { benefit } = input;
+  const amounts = [benefit.kind === "fixed_amount" ? benefit.value : benefit.maximum, input.minimumSpend, input.budget ?? 0];
+  if (amounts.some((amount) => toCents(amount) > greatestAmountCents)) return "coupon_amount_too_high";
 
   const find = async <T>(sql: string, id: string) => (isUuid(id) ? db.one<T>(sql, [id]) : undefined);
   const { customerId, checkoutId, supportTicketId } = input;
@@ -136,8 +143,13 @@ export const problemWith = async (db: Db, now: Date, input: CouponInput): Promis
     if (!checkout) return "coupon_checkout_not_found";
     if (customerId !== null && checkout.owner !== customerId.toLowerCase()) return "coupon_checkout_not_the_customers";
   }
-  if (supportTicketId !== null && !(await find("select id from support.support_tickets where id = $1", supportTicketId))) {
-    return "coupon_support_ticket_not_found";
+  if (supportTicketId !== null) {
+    // A ticket names its writer by sign-in, a guest's ticket nobody. A writer without a customer record is still somebody else.
+    const ticket = await find<{ subject: string | null; owner: string | null }>(
+      `select t.customer_subject as subject, u.id as owner from support.support_tickets t left join consumer.customers u on u.subject = t.customer_subject
+        where t.id = $1`, supportTicketId);
+    if (!ticket) return "coupon_support_ticket_not_found";
+    if (customerId !== null && ticket.subject !== null && ticket.owner !== customerId.toLowerCase()) return "coupon_support_ticket_not_the_customers";
   }
   return null;
 };

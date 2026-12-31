@@ -196,8 +196,8 @@ describe("coupons", () => {
        values ($1, $2, $2, 'ReadyForPayment', 'en-AU', 'Australia/Sydney', $3, $3, $3)`, [id, owner, updatedAt]);
     return id;
   };
-  const newTicket = (openedAt = start) => createTicket(database.db, openedAt, {
-    customerSubject: "someone", contactName: "Gale", contactEmail: "gale@example.com", category: "General", bookingReference: null, message: "Hello",
+  const newTicket = (openedAt = start, customerSubject: string | null = null) => createTicket(database.db, openedAt, {
+    customerSubject, contactName: "Gale", contactEmail: "gale@example.com", category: "General", bookingReference: null, message: "Hello",
   });
   const use = async (couponId: string, state: string) => database.db.run(
     `insert into booking.coupon_uses (checkout_session_id, coupon_id, discount, status, created_at, updated_at) values ($1, $2, 20, $3, $4, $4)`,
@@ -334,7 +334,9 @@ describe("coupons", () => {
       ["coupon_percentage_invalid", { benefit: { kind: "percentage", value: 12.345, maximum: 50 } }],
       ["coupon_maximum_invalid", { benefit: { kind: "percentage", value: 10, maximum: 0 } }],
       ["coupon_minimum_spend_invalid", { minimumSpend: -1 }], ["coupon_minimum_spend_invalid", { minimumSpend: 0.001 }],
-      ["coupon_usage_limit_invalid", { usageLimit: 0 }], ["coupon_usage_limit_invalid", { usageLimit: 1.5 }], ["coupon_usage_limit_invalid", { usageLimit: 3e9 }],
+      ["coupon_usage_limit_invalid", { usageLimit: 0 }], ["coupon_usage_limit_invalid", { usageLimit: 1.5 }], ["coupon_usage_limit_too_high", { usageLimit: 100_001 }],
+      ["coupon_amount_too_high", { benefit: { kind: "fixed_amount", value: 100_000.01 } }], ["coupon_amount_too_high", { budget: 100_000.01 }],
+      ["coupon_amount_too_high", { benefit: { kind: "percentage", value: 10, maximum: 100_000.01 } }], ["coupon_amount_too_high", { minimumSpend: 100_000.01 }],
       ["coupon_budget_invalid", { budget: 0 }], ["coupon_budget_invalid", { budget: Infinity }],
       ["coupon_customer_not_found", { customerId: randomUUID() }], ["coupon_customer_not_found", { customerId: "someone" }],
       ["coupon_checkout_not_found", { checkoutId: randomUUID() }], ["coupon_support_ticket_not_found", { supportTicketId: randomUUID() }],
@@ -345,6 +347,23 @@ describe("coupons", () => {
 
     it("refuses a request without a proper id", async () => {
       expect(await issueCoupon(services(), "staff-1", input(), "again")).toEqual({ ok: false, code: "coupon_request_invalid" });
+    });
+
+    it("takes the largest amounts and number of uses", async () => {
+      const largest = { minimumSpend: 100_000, budget: 100_000, usageLimit: 100_000 };
+      expect(await issue({ ...largest, benefit: { kind: "fixed_amount", value: 100_000 } })).toMatchObject(largest);
+      expect(await issue({ ...largest, benefit: { kind: "percentage", value: 100, maximum: 100_000 } })).toMatchObject(largest);
+    });
+
+    it("refuses another customer's support ticket, but takes a guest's for anyone", async () => {
+      const { subject } = (await database.db.one<{ subject: string }>("select subject from consumer.customers where id = $1", [customerId]))!;
+      const [own, theirs, guest] = [await newTicket(start, subject), await newTicket(start, "someone"), await newTicket()];
+      const make = (supportTicketId: string, owner: string | null) => issueCoupon(services(), "staff-1", input({ supportTicketId, customerId: owner }), randomUUID());
+      expect(await make(theirs, customerId)).toEqual({ ok: false, code: "coupon_support_ticket_not_the_customers" });
+      for (const [ticket, owner] of [[own, customerId], [own, customerId.toUpperCase()], [guest, customerId], [guest, null]] as const) {
+        expect(taken(await make(ticket, owner)).supportTicketId).toBe(ticket);
+      }
+      expect(await rows()).toBe(4);
     });
 
     it("refuses another customer's checkout, unless the coupon is for anyone", async () => {

@@ -35,8 +35,8 @@ describe("the staff coupon pages", () => {
     services = { ...testServices(database.db), suppliers: stub.suppliers(), now: () => new Date("2026-12-28T08:00:00Z") };
   });
 
-  const site = (roles: string[] | null = manager) => {
-    const app = createAdminApp({ ...services, authenticate: async () => roles && { subject: "staff-1", email: "staff@example.com", roles } }, {} as StaffSignIn);
+  const site = (roles: string[] | null = manager, subject = "staff-1") => {
+    const app = createAdminApp({ ...services, authenticate: async () => roles && { subject, email: "staff@example.com", roles } }, {} as StaffSignIn);
     const read = async (response: Response) => ({ status: response.status, location: response.headers.get("location"), html: await response.text() });
     return {
       get: async (path: string) => read(await app.request(origin + path)),
@@ -64,7 +64,7 @@ describe("the staff coupon pages", () => {
     usageLimit: "3", budget: "", terms: "One per stay.", reason: "Late <check-in>", checkoutId: "", supportTicketId: "",
   };
   /** A complete form for a real customer. */
-  const filled = async (change: Partial<typeof valid> = {}) => ({ ...valid, customerId: await addCustomer(), ...change });
+  const filled = async (change: Partial<typeof valid> = {}) => ({ ...valid, formId: randomUUID(), customerId: await addCustomer(), ...change });
   const plain = (text: string) => text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&");
   const hidden = (page: string): Record<string, string> =>
     Object.fromEntries([...page.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)">/g)].map(([, name, value]) => [name!, plain(value!)]));
@@ -110,6 +110,8 @@ describe("the staff coupon pages", () => {
       });
       const cookie = signedIn.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
       expect((await app.request(origin + area, { headers: { cookie } })).headers.get("location")).toBe("/set-up-two-step");
+      const posted = await app.request(origin + area, { method: "POST", headers: { origin, cookie }, body: new URLSearchParams(await filled({ who: "anyone", customerId: "" })) });
+      expect([posted.status, posted.headers.get("location"), await couponCount()]).toEqual([303, "/set-up-two-step", 0]);
     });
 
     it("can be given to a new account", () => {
@@ -149,6 +151,8 @@ describe("the staff coupon pages", () => {
       const { status, html } = await site().get(`${area}/new`);
       expect(status).toBe(200);
       expect(shown(html)).toEqual({ ...valid, amount: "", minimumSpend: "0.00", endsOn: "", usageLimit: "1", terms: "", reason: "" });
+      expect(hidden(html).formId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(hidden((await site().get(`${area}/new`)).html).formId).not.toBe(hidden(html).formId);
       const ids = [...html.matchAll(/<(?:input|textarea) id="(\w+)"/g)].map(([, id]) => id!);
       for (const id of ids) expect(html, id).toContain(`<label for="${id}">`);
       expect(html).toContain('<label for="reason">Reason (no personal details)</label>');
@@ -165,15 +169,14 @@ describe("the staff coupon pages", () => {
         "Budget": "None", "Greatest cost": "AUD 60.00", "Terms": "One per stay.", "Reason": "Late &lt;check-in&gt;",
       };
       for (const [name, value] of Object.entries(facts)) expect(fact(html, name), name).toBe(value);
-      const { requestId, ...values } = hidden(html);
-      expect(values).toEqual(form);
-      expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
-      expect(hidden((await site().post(`${area}/preview`, form)).html).requestId).not.toBe(requestId);
+      // The form's own ID and nothing else, however often it is previewed.
+      expect(hidden(html)).toEqual(form);
+      expect(hidden((await site().post(`${area}/preview`, form)).html)).toEqual(form);
       expect([await couponCount(), stub.calls.length]).toEqual([0, 0]);
     });
 
     it.each([
-      [{ kind: "percentage", percentage: "12.5", maximum: "50", usageLimit: "3" }, "12.5% off, up to AUD 50.00", "AUD 150.00"],
+      [{ kind: "percentage", amount: "", percentage: "12.5", maximum: "50", usageLimit: "3" }, "12.5% off, up to AUD 50.00", "AUD 150.00"],
       [{ amount: "20", usageLimit: "3", budget: "59.99" }, "AUD 20.00 off", "AUD 59.99"],
       [{ amount: "20", usageLimit: "3", budget: "60.01" }, "AUD 20.00 off", "AUD 60.00"],
       [{ amount: "0.07", usageLimit: "3" }, "AUD 0.07 off", "AUD 0.21"],
@@ -184,7 +187,7 @@ describe("the staff coupon pages", () => {
 
     it("is for everyone only when that was chosen", async () => {
       const refused = async (change: Partial<typeof valid>, text: string) => {
-        const form = { ...valid, ...change };
+        const form = { ...valid, formId: randomUUID(), ...change };
         const { status, html } = await site().post(`${area}/preview`, form);
         expect([status, html.includes(text), html.includes("Greatest cost")], text).toEqual([400, true, false]);
       };
@@ -192,7 +195,7 @@ describe("the staff coupon pages", () => {
       await refused({ who: "" }, "Choose who can use the coupon.");
       await refused({ who: "everyone" }, "Choose who can use the coupon.");
       await refused({ who: "anyone", customerId: await addCustomer() }, "Remove the customer ID, or choose one customer.");
-      const { html } = await site().post(`${area}/preview`, { ...valid, who: "anyone" });
+      const { html } = await site().post(`${area}/preview`, { ...valid, formId: randomUUID(), who: "anyone" });
       expect(fact(html, "Customer")).toBe("Any customer");
     });
 
@@ -201,8 +204,13 @@ describe("the staff coupon pages", () => {
       [{ amount: "" }, "Enter an amount above zero"],
       [{ amount: "1e2" }, "Enter an amount above zero"],
       [{ amount: "20.001" }, "Enter an amount above zero"],
-      [{ kind: "percentage", percentage: "101", maximum: "5" }, "Enter a percentage above 0"],
-      [{ kind: "percentage", percentage: "10" }, "Enter the most a percentage may take off."],
+      [{ kind: "percentage", amount: "", percentage: "101", maximum: "5" }, "Enter a percentage above 0"],
+      [{ kind: "percentage", amount: "", percentage: "10" }, "Enter the most a percentage may take off."],
+      [{ percentage: "10" }, "Remove the percentage and its maximum, or choose a percentage."],
+      [{ maximum: "50" }, "Remove the percentage and its maximum, or choose a percentage."],
+      [{ kind: "percentage", percentage: "10", maximum: "50" }, "Remove the fixed amount, or choose a fixed amount."],
+      [{ amount: "100000.01" }, "Enter at most AUD 100,000 for each amount."],
+      [{ usageLimit: "100001" }, "Enter at most 100,000 uses."],
       [{ minimumSpend: "" }, "Enter the minimum spend"],
       [{ startsOn: "soon" }, "Enter both dates."],
       [{ endsOn: "2026-12-01" }, "The end date is before the start date."],
@@ -220,7 +228,8 @@ describe("the staff coupon pages", () => {
       const { status, html } = await site().post(`${area}/preview`, form);
       expect(status).toBe(400);
       expect(html).toMatch(new RegExp(`role="alert">${text}`));
-      const { who, kind, ...typed } = form;
+      const { who, kind, formId, ...typed } = form;
+      expect(hidden(html)).toEqual({ formId });
       expect(shown(html)).toEqual({ ...typed, who, ...(kind ? { kind } : {}), reason: form.reason.trim().replaceAll("\r\n", "\n"), terms: form.terms.trim() });
       expect(await couponCount()).toBe(0);
     });
@@ -231,7 +240,8 @@ describe("the staff coupon pages", () => {
       expect(preview).toContain(`formaction="${area}/new"`);
       const { status, html } = await site().post(`${area}/new`, hidden(preview));
       expect(status).toBe(200);
-      expect(shown(html)).toEqual(form);
+      const { formId, ...typed } = form;
+      expect([shown(html), hidden(html)]).toEqual([typed, { formId }]);
       expect(html).not.toContain('role="alert"');
     });
   });
@@ -240,7 +250,7 @@ describe("the staff coupon pages", () => {
 
   describe("confirming", () => {
     it("issues what was shown and leads to its page", async () => {
-      const values = await preview({ kind: "percentage", percentage: "12.5", maximum: "50", budget: "75" });
+      const values = await preview({ kind: "percentage", amount: "", percentage: "12.5", maximum: "50", budget: "75" });
       const { status, location } = await site().post(area, values);
       const [saved] = await database.db.query<{ id: string }>(`select id, customer_id, kind, value, maximum_discount, minimum_spend, starts_on, ends_on, usage_limit,
         budget, status, reason, terms, created_by from booking.coupons`);
@@ -264,10 +274,71 @@ describe("the staff coupon pages", () => {
       expect((await site().post(area, values)).location).toBe(later.location);
     });
 
+    it("leads one form to one coupon, however often it is previewed and confirmed", async () => {
+      const form = await filled({ amount: "20", reason: "Two\r\nlines" });
+      const [first, again] = [hidden((await site().post(`${area}/preview`, form)).html), hidden((await site().post(`${area}/preview`, form)).html)];
+      const one = await site().post(area, first);
+      expect(one.location).toMatch(/\?done=created$/);
+      // The same values written another way are the same.
+      for (const values of [again, { ...again, amount: "20.00", minimumSpend: "100.0", customerId: form.customerId.toUpperCase(), reason: " Two\nlines " }]) {
+        expect((await site().post(area, values)).location).toBe(one.location);
+      }
+      expect([await couponCount(), stub.count("POST /vouchers")]).toEqual([1, 1]);
+      // A budget nobody can read is not the same as none.
+      expect((await site().post(area, { ...first, budget: "none" })).status).toBe(400);
+
+      const changed = await site().post(area, { ...first, amount: "21" });
+      const other = await site().post(area, { ...first, formId: randomUUID() });
+      const colleague = await site(manager, "staff-2").post(area, first);
+      expect(new Set([one, changed, other, colleague].map(({ location }) => location)).size).toBe(4);
+      expect(await couponCount()).toBe(4);
+    });
+
+    it("ignores a request ID sent by a browser", async () => {
+      const values = await preview();
+      const { location } = await site().post(area, { ...values, requestId: randomUUID() });
+      expect((await site().post(area, { ...values, requestId: randomUUID() })).location).toBe(location);
+    });
+
+    it("refuses a form without its ID, and does not give it a new one", async () => {
+      const { formId: _, ...values } = await preview();
+      for (const path of [area, `${area}/preview`, `${area}/new`]) {
+        for (const change of [{}, { formId: "" }, { formId: "1" }] as Record<string, string>[]) {
+          const { status, html } = await site().post(path, { ...values, ...change });
+          expect([status, html.includes("This form cannot be used. Open a new one."), hidden(html)], path).toEqual([400, true, {}]);
+          expect(html).toContain(`href="${area}/new"`);
+        }
+      }
+      expect([await couponCount(), stub.calls.length]).toEqual([0, 0]);
+    });
+
+    it("finds its coupon again after our own database failed halfway", async () => {
+      const form = await filled();
+      const values = hidden((await site().post(`${area}/preview`, form)).html);
+      const { db } = services;
+      let writes = 0;
+      services.db = { ...db, transaction: (work) => (++writes === 2 ? Promise.reject(new Error("connection lost")) : db.transaction(work)) };
+      const lost = await site().post(area, values);
+      expect([lost.status, lost.html.includes("Go back and try again.")]).toEqual([500, true]);
+      services.db = db;
+      const retried = await site().post(area, hidden((await site().post(`${area}/preview`, form)).html));
+      expect((await site().get(retried.location!)).html).toContain("The coupon is still being created. Check it with the supplier before giving another.");
+      expect([await couponCount(), stub.count("POST /vouchers")]).toEqual([1, 1]);
+    });
+
+    it("does not issue for a support ticket of another customer", async () => {
+      await addCustomer("writer");
+      const supportTicketId = (await testClient(database.db).as("writer").send("POST", "/support/tickets",
+        { contactName: "W", contactEmail: "w@example.com", category: "General", message: "Hi" })).body.id;
+      const { status, html } = await site().post(area, { ...await preview(), supportTicketId });
+      expect([status, html.includes("The support ticket belongs to another customer.")]).toEqual([400, true]);
+    });
+
     it.each([
       [{ who: "anyone" }, "Remove the customer ID"], [{ who: "" }, "Choose who can use"], [{ customerId: "" }, "Enter the customer ID."], [{ customerId: randomUUID() }, "No customer has this ID."],
       [{ kind: "free" }, "Choose a fixed amount"], [{ amount: "-20" }, "Enter an amount"], [{ usageLimit: "0" }, "Enter the number of uses"], [{ reason: "" }, "Enter the reason."],
-      [{ endsOn: "2026-12-27", startsOn: "2026-12-01" }, "The end date has passed."], [{ requestId: "1" }, "Preview the coupon again."],
+      [{ endsOn: "2026-12-27", startsOn: "2026-12-01" }, "The end date has passed."],
+      [{ percentage: "10" }, "Remove the percentage"], [{ budget: "x" }, "Enter a budget"],
     ])("checks everything again: %j", async (change: Record<string, string>, text) => {
       const { status, html } = await site().post(area, { ...await preview(), ...change });
       expect([status, html.includes(text)]).toEqual([400, true]);
@@ -294,7 +365,7 @@ describe("the staff coupon pages", () => {
       stub.fail("POST /vouchers");
       const unconfirmed = await outcome();
       expect(unconfirmed.status).toBe("Unconfirmed");
-      expect(unconfirmed.html).toContain('role="alert">The supplier has not confirmed the coupon.');
+      expect(unconfirmed.html).toContain('role="alert">The supplier has not confirmed the coupon. Check it with the supplier before giving another.');
       for (const { html } of [refused, unconfirmed]) expect(html).not.toMatch(/issued/i);
 
       const { id } = await issue();
@@ -353,6 +424,24 @@ describe("the staff coupon pages", () => {
       expect([fact(html, "Uses"), fact(html, "Uses left"), html.includes("Released")]).toEqual(["0", "2 of 2", true]);
     });
 
+    it("says when it lists only the newest uses", async () => {
+      const journey = startJourney(database.db);
+      const checkout = await journey.acceptOffer(true);
+      const { id } = await issue({ usageLimit: 60 });
+      const use = (count: number) => database.db.run(`with made as (
+          insert into booking.checkout_sessions (id, customer_id, trip_id, status, customer_locale, notification_time_zone_id, created_at, updated_at, expires_at)
+          select gen_random_uuid(), s.customer_id, s.trip_id, s.status, s.customer_locale, s.notification_time_zone_id, now(), now(), now()
+            from booking.checkout_sessions s, generate_series(1, $3::int) where s.id = $1 returning id)
+        insert into booking.coupon_uses (checkout_session_id, coupon_id, discount, status, created_at, updated_at) select id, $2, 20, 'Used', now(), now() from made`, [checkout.id, id, count]);
+      await use(50);
+      const full = (await site().get(`${area}/${id}`)).html;
+      expect([full.match(/data-label="Discount"/g)!.length, full.includes("Newest 50 of")]).toEqual([50, false]);
+      await use(3);
+      const { html } = await site().get(`${area}/${id}`);
+      expect(html.match(/data-label="Discount"/g)).toHaveLength(50);
+      expect([fact(html, "Uses"), html.includes("Newest 50 of 53")]).toEqual(["53", true]);
+    });
+
     it("does not exist for an unknown ID", async () => {
       for (const id of [randomUUID(), "nonsense"]) expect((await site().get(`${area}/${id}`)).status).toBe(404);
     });
@@ -397,7 +486,7 @@ describe("the staff coupon pages", () => {
       expect(stub.count(voucherStatus)).toBe(0);
       stub.fail(voucherStatus);
       const { status, html } = await site().post(`${path}/deactivate`, { reason: "Sent twice" });
-      expect([status, html.includes("The supplier did not make the change. Try again."), shown(html).reason]).toEqual([409, true, "Sent twice"]);
+      expect([status, html.includes("The supplier did not confirm the change. Try again."), shown(html).reason]).toEqual([409, true, "Sent twice"]);
       expect(html).toContain('<span class="pill good">Active</span>');
     });
 
@@ -477,7 +566,7 @@ describe("the staff coupon pages", () => {
         who: "customer", customerId, kind: "percentage", amount: "", percentage: "12.50", maximum: "50.00", minimumSpend: "100.00", startsOn: "2026-12-28", endsOn: "2027-06-30",
         usageLimit: "2", budget: "40.00", terms: "One per stay.", reason: "", checkoutId: checkout.id, supportTicketId: "",
       });
-      const confirmed = await site().post(area, hidden((await site().post(`${area}/preview`, { ...shown(html), reason: "Again" })).html));
+      const confirmed = await site().post(area, hidden((await site().post(`${area}/preview`, { ...hidden(html), ...shown(html), reason: "Again" })).html));
       expect(confirmed.location).toMatch(/\?done=created$/);
       expect(confirmed.location).not.toContain(id);
       expect(await couponCount()).toBe(2);
@@ -511,7 +600,7 @@ describe("the staff coupon pages", () => {
         const { html } = await site().get(`${area}/new?request=${id}`);
         expect(shown(html)).toMatchObject({ who: "customer", customerId: "", supportTicketId: id });
         expect(html).toContain("No customer account");
-        const refused = await site().post(`${area}/preview`, { ...valid, ...shown(html), amount: "20", endsOn: "2027-06-30", terms: "x", reason: "x" });
+        const refused = await site().post(`${area}/preview`, { ...valid, ...hidden(html), ...shown(html), amount: "20", endsOn: "2027-06-30", terms: "x", reason: "x" });
         expect([refused.status, refused.html.includes("Enter the customer ID.")]).toEqual([400, true]);
       }
       services.couponsEnabled = false;
