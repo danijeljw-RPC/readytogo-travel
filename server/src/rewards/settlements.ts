@@ -95,19 +95,17 @@ export async function settle(services: RedemptionServices, staffSubject: string,
   const found = await findStaffRedemption(db, redemptionId);
   if (!found) return refused("redemption_not_found");
   const result = await db.transaction(async (tx): Promise<SettleResult> => {
-    // In the order in which every save of a checkout takes them, so whoever comes second sees what the first one did.
+    // Every save of a checkout with points takes this lock first, so whoever comes second sees what the first one did.
     await lockMember(tx, found.customerId);
-    await tx.run("select 1 from booking.checkout_sessions where id = $1 for no key update", [found.checkoutId]);
     const earlier = await tx.one<{ redemptionId: string; pointsBack: number; reason: string; by: string }>(
       `select redemption_id as "redemptionId", points_back as "pointsBack", reason, created_by as by from rewards.redemption_settlements where request_id = $1`, [requestId]);
     if (earlier) {
       return earlier.redemptionId === redemptionId && earlier.pointsBack === pointsBack && earlier.reason === reason && earlier.by === staffSubject ? { ok: true } : refused("rewards_request_reused");
     }
-    const redemption = await lockOpen(tx, found.checkoutId);
     const problem = await settlementProblem(tx, staffSubject, input);
     if (problem) return refused(problem);
-    // Only the open one of a checkout can be settled.
-    if (redemption?.id !== redemptionId) return refused("redemption_decided");
+    // It is Held or Taken, and a checkout has only one such.
+    const redemption = (await lockOpen(tx, found.checkoutId))!;
     const at = now();
     // Points that come back in part were used, as far as the ledger goes. All of them can simply be let go.
     if (redemption.status === "Held" && pointsBack < redemption.points) await take(tx, redemption, at);

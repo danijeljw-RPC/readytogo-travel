@@ -207,8 +207,10 @@ describe("the staff pages about points at checkout", () => {
     it("answers a form that was used, sent again with other values", async () => {
       const member = await unknown();
       const { form } = await settleBy(member, "5");
-      const again = await site(manager, { member }).post(settlePath(member), { ...form, points: "6" });
-      expect([again.status, alert(again.html)]).toEqual([409, "This form was already saved. Open a new one for another change."]);
+      for (const path of [settlePath(member), `${settlePath(member)}/preview`]) {
+        const again = await site(manager, { member }).post(path, { ...form, points: "6" });
+        expect([again.status, alert(again.html)], path).toEqual([409, "This form was already saved. Open a new one for another change."]);
+      }
       expect(await member.moved()).toHaveLength(3);
     });
 

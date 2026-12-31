@@ -4,6 +4,7 @@ import { listProblemCases } from "../src/booking/cases.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
+import { enqueueCheck } from "../src/booking/store.ts";
 import type { Db } from "../src/lib/db.ts";
 import { sweepRedemptions } from "../src/rewards/redemptions.ts";
 import { findStaffRedemption, type Settlement, settle } from "../src/rewards/settlements.ts";
@@ -118,6 +119,13 @@ describe("settling points that nothing else can decide", () => {
       expect(await send(member, 0)).toEqual({ ok: true });
     });
 
+    it("is not possible again once something has its supplier asked", async () => {
+      const member = await abandoned();
+      expect(await problem(member)).toBeNull();
+      await enqueueCheck(database.db, { id: member.checkout.componentId, product: "Hotel" }, "Webhook", "test", member.app.services.now());
+      expect(await send(member, 0)).toEqual(refused("redemption_under_way"));
+    });
+
     it("tells staff when the booking stands after all, and leaves what they decided", async () => {
       for (const pointsBack of [2000, 0]) {
         const member = await abandoned();
@@ -165,6 +173,8 @@ describe("settling points that nothing else can decide", () => {
       // Nothing to pay is known too.
       const other = await undecided();
       await database.db.run("update booking.refunds set amount = 0 where component_booking_id = $1", [other.checkout.componentId]);
+      expect(await send(other, 2000)).toEqual(refused("redemption_decided"));
+      await database.db.run("update booking.refunds set amount = null, paid_amount = 5, paid_by = 'staff-1', paid_at = now() where component_booking_id = $1", [other.checkout.componentId]);
       expect(await send(other, 2000)).toEqual(refused("redemption_decided"));
     });
 
@@ -236,6 +246,23 @@ describe("settling points that nothing else can decide", () => {
       expect(await other.moved()).toHaveLength(2);
     });
 
+    it("when one form comes for the points of two customers at the same moment", async () => {
+      const [one, other] = [await undecided(), await undecided()];
+      const requestId = randomUUID();
+      const marks = [await seenOf(one), await seenOf(other)] as const;
+      let running: Promise<unknown>[] = [];
+      await database.db.transaction(async (tx: Db) => {
+        await tx.run("lock table rewards.redemption_settlements in exclusive mode");
+        running = [send(one, 5, { mark: marks[0] }, { requestId }), send(other, 5, { mark: marks[1] }, { requestId })];
+        await vi.waitFor(async () => expect(await lockWaits(tx)).toHaveLength(2));
+      });
+      const answers = await Promise.all(running);
+      expect(answers).toContainEqual({ ok: true });
+      expect(answers).toContainEqual(refused("rewards_request_reused"));
+      expect(await settlements()).toHaveLength(1);
+      expect([...await one.moved(), ...await other.moved()]).toHaveLength(5);
+    });
+
     it("when two members of staff do it at the same moment", async () => {
       const member = await undecided();
       const mark = await seenOf(member);
@@ -304,6 +331,12 @@ describe("settling points that nothing else can decide", () => {
       const [member, standing] = [await undecided(), await open()];
       await expect(insert(member.redemptionId, 5)).rejects.toThrow("a settlement is not what became of its points");
       await expect(insert(standing.redemptionId, 0)).rejects.toThrow("a settlement is not what became of its points");
+      const returning = await undecided();
+      nuitee.isDown = true;
+      await payRefund(returning.app.services, returning.checkout.id, returning.checkout.componentId, 100, "staff-1");
+      expect(await last(returning)).toMatchObject({ status: "Returning" });
+      await expect(insert(returning.redemptionId, 5)).rejects.toThrow("a settlement is not what became of its points");
+      nuitee.isDown = false;
       await expect(insert(member.redemptionId, 0, " ")).rejects.toThrow("written_text");
       expect(await send(member, 750)).toEqual({ ok: true });
       await expect(insert(member.redemptionId, 750)).rejects.toThrow();
