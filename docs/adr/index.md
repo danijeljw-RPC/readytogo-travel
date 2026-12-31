@@ -7,7 +7,7 @@
 | Status | Count |
 | --- | ---: |
 | Proposed | 0 |
-| Accepted | 15 |
+| Accepted | 17 |
 | Rejected | 0 |
 | Superseded | 0 |
 
@@ -35,6 +35,7 @@ None.
 | [ADR-0014](accepted/ADR-0014-typescript-backend-on-cloudflare-workers.md) | TypeScript Backend on Cloudflare Workers | Product, Architecture |
 | [ADR-0015](accepted/ADR-0015-corporate-site-repository.md) | Corporate Site in Its Own Repository | Product, Architecture |
 | [ADR-0016](accepted/ADR-0016-support-files-without-scanning.md) | Support Files Without Malware Scanning | Product, Architecture |
+| [ADR-0017](accepted/ADR-0017-rtgt-travel-points-programme.md) | RTGT Travel Points Programme | Product, Architecture |
 
 ## Rejected
 

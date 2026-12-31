@@ -87,6 +87,7 @@ Production may launch only when every mandatory item is:
 | Flight ticketing entity/authority confirmed | Supplier Integration, Legal/Compliance | Supplier evidence | Pending |
 | Travel insurance disabled or authorised | Product, Legal/Compliance | Feature flag or AFSL/AR evidence | Pending |
 | No unapproved wallet/remittance/FX/credit | Architecture, Legal/Compliance | Scope review | Pending |
+| Travel points and cash payouts reviewed as stored value or a financial product (ADR-0017) | Product, Finance, Legal/Compliance | Australian legal advice, programme terms | Pending |
 | Package/bundling role approved | Product, Legal/Compliance | Product/legal matrix | Pending |
 | Sanctions/destination control process approved | Legal/Compliance, Operations | Procedure | Pending |
 
