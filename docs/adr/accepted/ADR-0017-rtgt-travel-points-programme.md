@@ -73,6 +73,11 @@ Option C.
 7. Goodwill coupons are separate from points and never change a balance.
 8. Coupons, points and payouts are off by default, with no default rates.
 
+Decided by the product owner on 2027-01-01:
+
+9. The same member of staff may approve a payout and pay it. Both steps are recorded, and nobody handles their own payout.
+10. Customers who close their account lose their points, after a clear warning that shows how many. This holds subject to legal advice, and the programme terms must say so.
+
 Issues #110 and #111 are not built. Neither is the part of #113 that spends Nuitée points.
 
 ## Consequences
@@ -90,6 +95,8 @@ Issues #110 and #111 are not built. Neither is the part of #113 that spends Nuit
 ### Risks
 
 - Points that can be paid out as cash may be regulated as stored value or a financial product.
+- One person who approves and pays has nobody checking the payment.
+- Taking points away when an account is closed may need a notice period or a last chance to be paid out under consumer law.
 - If Nuitée's programme stays switched on, its bookings may also earn points there.
 
 ## Dependencies
@@ -97,7 +104,7 @@ Issues #110 and #111 are not built. Neither is the part of #113 that spends Nuit
 Before customers can use it:
 
 - Legal advice on points and cash payouts, recorded in the [approval checklist](../../australian-market-legal-pack/09-legal-approval-checklist.md).
-- Approved programme terms, and a privacy policy that covers membership and payout details.
+- Approved programme terms, which say that closing an account ends the points, and a privacy policy that covers membership and payout details.
 - The production Nuitée account checked for existing points, and its programme switched off.
 - Product owner approval to switch it on.
 
