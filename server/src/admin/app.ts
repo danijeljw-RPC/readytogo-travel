@@ -1,7 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases } from "../booking/cases.ts";
-import { currentRevision } from "../booking/checkout.ts";
+import { currentRevision, priceOf } from "../booking/checkout.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
@@ -25,7 +25,8 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
-import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, pills, table, time, words } from "./layout.ts";
+import { couponPages } from "./coupons.ts";
+import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, page, pill, pills, table, time, words } from "./layout.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -142,15 +143,29 @@ ${lines("Overview", overview)}
 ${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>${facilities.map((name) => html`<li>${name}</li>`)}</ul></details>`}`;
 };
 
+/** What the customer pays, when a coupon took something off the price. */
+async function couponFacts(c: Ctx, checkoutId: string) {
+  const revision = currentRevision((await loadCheckout(c.get("services").db, checkoutId))!);
+  const { couponId, couponCode, discount, total, transactionCurrency: currency } = revision;
+  if (couponId === null) return "";
+  return facts([
+    ["Price", displayMoney(currency, priceOf(revision))], ["Discount", `−${displayMoney(currency, discount)}`], ["Total", displayMoney(currency, total)],
+    ["Coupon", isRewardsManager(c) ? html`<a href="/staff/coupons/${couponId}">${code(couponCode ?? "")}</a>` : code(couponCode ?? "")],
+  ]);
+}
+const newCouponLink = (c: Ctx, name: "booking" | "request", id: string) =>
+  (canIssueCoupons(c) ? html`<a class="button" href="/staff/coupons/new?${name}=${id}">New coupon</a>` : "");
+
 async function showBooking(c: Ctx, shown = bookingNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const hotels = await Promise.all(booking.components.map((component) => hotelFor(c, component)));
+  const [reduced, hotels] = await Promise.all([couponFacts(c, booking.checkoutId), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
 <p>Started ${time(booking.createdAt)}. Last changed ${time(booking.updatedAt)}.</p>
+${newCouponLink(c, "booking", booking.checkoutId)}
 ${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(booking.problemCases, false)}</section>`}
 ${booking.components.map((component, index) => html`<section class="panel">
 <div class="title"><h2>${component.product}</h2>${pill(component.status)}</div>
@@ -168,6 +183,7 @@ ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${comp
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
 </section>`)}
 <section class="panel"><h2>Payments</h2>
+${reduced}
 ${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
     : table(["Amount", "Status", "Our reference", "Started"], booking.payments.map((payment) => [
       displayMoney(payment.currency, payment.amount), html`${pill(payment.status)} ${words(payment.failureCode)}`,
@@ -303,7 +319,6 @@ ${currentRevision(checkout).components.map((component) => {
 <p><a href="/staff/bookings/${checkout.id}">Open booking</a></p></section>`;
 }
 
-type Notice = [text: string, isError?: boolean];
 const ticketNotices: Record<string, Notice> = {
   replied: ["Your reply was added."],
   closed: ["The ticket is closed."],
@@ -314,8 +329,6 @@ const ticketNotices: Record<string, Notice> = {
   "link-not-sent": ["The old link no longer works, but the new one could not be sent.", true],
   "link-revoked": ["The customer's link no longer works."],
 };
-const notice = ([text, isError]: Notice) =>
-  html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
 
 const staffTicket = async (c: Ctx) => {
   const ticket = await findTicket(c.get("services").db, uuidParam(c));
@@ -341,6 +354,7 @@ ${facts([
     ...(ticket.rating ? [["Customer's rating", starCount(ticket.rating)] as [string, string]] : []),
     ["Ticket ID", code(id)],
   ])}
+${newCouponLink(c, "request", id)}
 ${await bookingOf(c, ticket.bookingReference, customerSubject)}
 <section class="thread"><h2>Messages</h2>
 ${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}${notDelivered(message.id)}</article>`)}
@@ -509,8 +523,10 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/", (c) => showHolds(c))
     .post("/", placeHoldFromForm)
     .post("/:id/release", releaseHoldFromForm);
-  // Before the agents' pages, whose check would otherwise apply to it too.
+  const managers = new Hono<AppEnv>().use(requireAccess(isRewardsManager), limited("SUPPORT")).route("/", couponPages);
+  // Before the agents' pages, whose check would otherwise apply to them too.
   app.route("/staff/legal-holds", officers);
+  app.route("/staff/coupons", managers);
   app.route("/staff", agents);
   return app;
 };

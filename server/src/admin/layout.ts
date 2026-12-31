@@ -5,10 +5,14 @@ export type Html = ReturnType<typeof html>;
 
 export const isAgent = (c: Ctx): boolean => c.get("principal")?.roles.includes("support-agent") ?? false;
 export const isOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("legal-hold-officer") ?? false;
+export const isRewardsManager = (c: Ctx): boolean => c.get("principal")?.roles.includes("rewards-manager") ?? false;
+/** Coupons already given out can be looked after even while no new ones are. */
+export const canIssueCoupons = (c: Ctx): boolean => isRewardsManager(c) && c.get("services").couponsEnabled;
 
 /** The areas this person may open. */
 export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isAgent(c) ? [["/staff/support", "Support queue"], ["/staff/bookings", "Bookings"], ["/staff/problem-cases", "Problem cases"]] as const : []),
+  ...(isRewardsManager(c) ? [["/staff/coupons", "Coupons"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 
@@ -67,10 +71,14 @@ const tones: Record<string, string> = {
   Failed: "bad", RequiresSupport: "bad", OutcomeUnknown: "bad", Urgent: "bad", HasAProblem: "bad",
   BookingPending: "wait", PaymentPending: "wait", RefundRequired: "wait", Authorised: "wait", Processing: "wait", WaitingOnSupport: "wait", Active: "wait",
 };
-export const pill = (status: string) => html`<span class="pill ${tones[status] ?? "plain"}">${words(status)}</span>`;
+export const pill = (status: string, tone = tones[status] ?? "plain") => html`<span class="pill ${tone}">${words(status)}</span>`;
+
+export type Notice = [text: string, isError?: boolean];
+export const notice = ([text, isError]: Notice) =>
+  html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
 
 /** Tags side by side, with a gap that stays when they wrap onto two lines. */
-export const pills = (...statuses: string[]) => html`<div class="pills">${statuses.map(pill)}</div>`;
+export const pills = (...statuses: string[]) => html`<div class="pills">${statuses.map((status) => pill(status))}</div>`;
 
 /** A table that turns into labelled rows on a phone. */
 export const table = (headings: string[], rows: (Html | string)[][]) => html`<div class="table"><table>

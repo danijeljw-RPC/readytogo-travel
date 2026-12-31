@@ -93,6 +93,15 @@ export const couponEvents = (db: Db, id: string): Promise<CouponEvent[]> => db.q
      from booking.coupon_events e left join auth."user" u on u.id = e.actor_subject
     where e.coupon_id = $1 order by e.id`, [id]);
 
+export interface CouponUse { checkoutId: string; discount: number; status: "Reserved" | "Used" | "Released"; updatedAt: Date }
+/** The newest checkouts that took a coupon, and how many of all of them count against its limit. */
+export const couponUses = async (db: Db, id: string): Promise<{ taken: number; uses: CouponUse[] }> => {
+  const rows = await db.query<CouponUse & { taken: number }>(
+    `select checkout_session_id as "checkoutId", discount, status, updated_at as "updatedAt", count(*) filter (where status in ('Reserved', 'Used')) over () as taken
+       from booking.coupon_uses where coupon_id = $1 order by created_at desc, checkout_session_id limit ${maximumResults}`, [id]);
+  return { taken: rows[0]?.taken ?? 0, uses: rows };
+};
+
 const hasCents = (amount: number): boolean => Number.isSafeInteger(toCents(amount)) && fromCents(toCents(amount)) === amount;
 const isPositive = (amount: number): boolean => hasCents(amount) && toCents(amount) > 0;
 const isDate = (value: string): boolean =>
@@ -109,7 +118,7 @@ const benefitProblem = (benefit: Benefit): string | null => {
 };
 
 /** Says what is wrong with a coupon, or null. */
-const problemWith = async (db: Db, now: Date, input: CouponInput): Promise<string | null> => {
+export const problemWith = async (db: Db, now: Date, input: CouponInput): Promise<string | null> => {
   const written = textProblem("reason", input.reason) ?? textProblem("terms", input.terms) ?? benefitProblem(input.benefit);
   if (written) return written;
   if (!isDate(input.startsOn) || !isDate(input.endsOn)) return "coupon_dates_invalid";
