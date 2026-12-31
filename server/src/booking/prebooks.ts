@@ -12,6 +12,8 @@ export interface Prebook {
   paymentReference: string;
   checkoutId: string;
   offerId: string;
+  /** Set for a supplier that takes one order from each search. */
+  supplierSearchId: string | null;
   provider: string;
   product: Product;
   supplierPrebookId: string | null;
@@ -31,7 +33,7 @@ export interface PrebookDetails { browserToken: string; paymentSecret: string | 
 
 const columns = {
   id: "id", operationKey: "operation_key", paymentReference: "payment_reference", checkoutId: "checkout_id", offerId: "offer_id",
-  provider: "provider", product: "product", supplierPrebookId: "supplier_prebook_id", supplierTransactionId: "supplier_transaction_id",
+  supplierSearchId: "supplier_search_id", provider: "provider", product: "product", supplierPrebookId: "supplier_prebook_id", supplierTransactionId: "supplier_transaction_id",
   protectedDetails: "protected_details", browserTokenHash: "browser_token_hash", returnTo: "return_to", amount: "amount",
   currency: "currency", status: "status", bookingReference: "booking_reference", createdAt: "created_at", expiresAt: "expires_at",
 } satisfies Record<keyof Prebook, string>;
@@ -52,6 +54,21 @@ export const addPrebook = async (db: Db, prebook: Prebook): Promise<boolean> => 
   `insert into booking.supplier_prebooks (${names.map((name) => columns[name]).join(", ")})
    values (${names.map((_, index) => `$${index + 1}`).join(", ")}) on conflict (operation_key) do nothing`,
   names.map((name) => prebook[name])) > 0;
+
+/** Whether an order has already been sent for an offer from this supplier search. */
+export const isSearchUsed = async (db: Db, provider: string, supplierSearchId: string): Promise<boolean> => await db.one(
+  "select 1 as used from booking.supplier_prebooks where provider = $1 and supplier_search_id = $2 and ordered_at is not null",
+  [provider, supplierSearchId]) !== undefined;
+/** Call before sending an order. Returns false when an order for another offer from the same search went first. */
+export async function claimSearch(db: Db, prebook: Prebook, now: Date): Promise<boolean> {
+  try {
+    await db.run("update booking.supplier_prebooks set ordered_at = coalesce(ordered_at, $2) where id = $1", [prebook.id, now]);
+    return true;
+  } catch (error) {
+    if ((error as { constraint?: string }).constraint === "supplier_prebooks_one_order_per_search_idx") return false;
+    throw error;
+  }
+}
 
 export const markBooked = (db: Db, id: string, bookingReference: string) => db.run(
   "update booking.supplier_prebooks set status = 'Booked', booking_reference = $2, protected_details = null where id = $1", [id, bookingReference]);

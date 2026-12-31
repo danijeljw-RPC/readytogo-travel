@@ -222,6 +222,7 @@
   "errorSameAirport": "Hãy chọn hai sân bay khác nhau",
   "errorSearch": "Hiện không thể tìm kiếm. Hãy thử lại sau ít phút.",
   "errorOfferGone": "Ưu đãi này không còn. Hãy quay lại chọn ưu đãi khác.",
+  "errorSearchAgain": "Kết quả này đã được dùng cho một lượt đặt. Hãy tìm kiếm lại.",
   "errorSupplier": "Hãng bay hoặc khách sạn chưa phản hồi. Hãy thử lại sau ít phút.",
   "errorParty": "Hành khách không khớp với số người và độ tuổi đã tìm.",
   "errorContact": "Hãy kiểm tra thông tin liên hệ, gồm cả số di động.",

@@ -222,6 +222,7 @@
   "errorSameAirport": "请选择两个不同的机场",
   "errorSearch": "暂时无法搜索，请稍后重试。",
   "errorOfferGone": "此报价已失效，请返回选择其他报价。",
+  "errorSearchAgain": "这些结果已用于预订，请重新搜索。",
   "errorSupplier": "航空公司或酒店没有响应，请稍后重试。",
   "errorParty": "旅客与搜索的人数或年龄不符。",
   "errorContact": "请核对联系信息，包括手机号码。",

@@ -16,7 +16,7 @@ import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creatio
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
-import { eraseDetails, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails } from "./prebooks.ts";
+import { claimSearch, eraseDetails, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails } from "./prebooks.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout, StaleCheckout } from "./store.ts";
 import { type CancellationQuote, type Execution, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
@@ -190,7 +190,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   const changed = await reprice();
   if (changed) return changed;
 
-  let session: PaymentSession | "offer_changed";
+  let session: PaymentSession | "offer_changed" | "search_used";
   try {
     session = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`);
   } catch (error) {
@@ -200,6 +200,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     return error.kind === "NotFound" || error.kind === "Conflict"
       ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
   }
+  if (session === "search_used") return released(409, checkout, "flight_search_already_used");
   if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
   const prebook = await findPrebookByPayment(db, session.paymentReference);
   const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
@@ -317,6 +318,10 @@ async function bookWithSupplier(services: BookingServices, checkout: Checkout, c
   const offer = prebook && await findOffer(db, prebook.offerId);
   const details = prebook && readDetails(payments.dataKeys, prebook);
   if (!prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
+  if (!(await claimSearch(db, prebook, services.now()))) {
+    await eraseDetails(db, prebook.id);
+    return notBooked("Failed", "flight_search_already_used");
+  }
   const execution = await supplierCheckout(suppliers, prebook.provider)
     .book({ prebook, offer, party: details.party, reference: `rtgt-${compact(component.id)}` });
   if (execution.reference) await markBooked(db, prebook.id, execution.reference);

@@ -48,6 +48,7 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'search_supplier_unavailable' || 'search_capability_unavailable' || 'search_rejected_by_supplier' => texts.errorSearch,
       'checkout_offer_not_found' || 'checkout_offer_expired' || 'checkout_offer_unavailable' || 'booking_capability_unavailable' ||
       'checkout_cannot_be_repriced' || 'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' => texts.errorOfferGone,
+      'flight_search_already_used' => texts.errorSearchAgain,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
       'traveller_party_mismatch' || 'invalid_checkout_travellers' => texts.errorParty,

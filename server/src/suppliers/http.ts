@@ -16,6 +16,8 @@ export type SupplierFailureKind = "Rejected" | "NotFound" | "Conflict" | "Unauth
 export class SupplierError extends Error {
   readonly provider: string;
   readonly kind: SupplierFailureKind;
+  /** Null when no answer arrived. */
+  readonly status: number | null;
   readonly supplierCode: string | null;
   readonly supplierDescription: string | null;
 
@@ -26,6 +28,7 @@ export class SupplierError extends Error {
     super(`${provider} ${operation} failed (${kind}, HTTP ${status ?? "none"}, code ${supplierCode ?? "none"}).`, { cause });
     this.provider = provider;
     this.kind = kind;
+    this.status = status;
     this.supplierCode = supplierCode;
     this.supplierDescription = supplierDescription;
   }

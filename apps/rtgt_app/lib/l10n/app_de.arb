@@ -222,6 +222,7 @@
   "errorSameAirport": "Bitte zwei verschiedene Flughäfen wählen",
   "errorSearch": "Die Suche geht gerade nicht. Bitte gleich noch einmal versuchen.",
   "errorOfferGone": "Dieses Angebot gibt es nicht mehr. Bitte zurückgehen und ein anderes wählen.",
+  "errorSearchAgain": "Diese Ergebnisse wurden schon für eine Buchung verwendet. Bitte neu suchen.",
   "errorSupplier": "Fluglinie oder Hotel antwortet nicht. Bitte gleich noch einmal versuchen.",
   "errorParty": "Die Reisenden passen nicht zu Anzahl und Alter in der Suche.",
   "errorContact": "Bitte Kontaktdaten samt Handynummer prüfen.",

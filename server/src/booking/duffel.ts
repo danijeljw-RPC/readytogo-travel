@@ -15,6 +15,11 @@ const creditRefunds = new Set(["airline_credits", "voucher"]);
 export function duffelCheckout(client: DuffelClient): SupplierCheckout {
   const getOffer = (id: string) => client.get(`air/offers/${id}`, "offer check");
   const createCancellation = (reference: string) => client.post("air/order_cancellations", { order_id: reference }, "order cancellation quote");
+  /** Finds the order we made for this booking. Another booking's order for the same offer is not ours. */
+  const findOrder = async ({ offer, reference }: BookingRequest): Promise<Json | null> => {
+    const orders = await client.get(`air/orders?offer_id=${encodeURIComponent(offer.supplierOfferId)}`, "order lookup");
+    return (Array.isArray(orders) ? orders : []).find((order: Json) => text(order, "metadata", "reference") === reference) ?? null;
+  };
   return {
     async hold(offer) {
       // Duffel has no prebook. Reading the offer again is its documented final price check.
@@ -43,6 +48,15 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
       } catch (error) {
         if (!(error instanceof SupplierError)) throw error;
         logSupplierFailure(error);
+        try {
+          const order = await findOrder(request);
+          if (order) return mapOrder(order);
+        } catch (failure) {
+          if (!(failure instanceof SupplierError)) throw failure;
+          logSupplierFailure(failure);
+        }
+        // Duffel turned these away before asking the airline.
+        if (error.status === 429 || error.status === 503) return notBooked("Failed", "supplier_busy");
         // Duffel says not to retry after a 500, 502 or timeout: the airline may have booked it.
         return error.kind === "Rejected" || error.kind === "NotFound"
           ? notBooked("Failed", "supplier_declined_booking") : notBooked("Unknown", "booking_outcome_unknown");

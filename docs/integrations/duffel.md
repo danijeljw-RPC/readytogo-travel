@@ -26,9 +26,12 @@ On 2026-12-31 more journeys ran against the test API, through the adapter's own 
 | Airline error while ordering (HTTP 502) | Ends as outcome unknown, because the airline may have booked it. |
 | Search times out; no flights | Reported as unavailable; an empty list. |
 | Refund as airline credit | Was offered as a refund of money. Such a cancellation now goes to staff. |
-| Second order from one search | Refused, and left as outcome unknown. See [issue #107](https://github.com/danijeljw-RPC/readytogo-travel/issues/107). |
+| Second order from one search | Duffel refuses it (`offer_request_already_booked`). We now refuse it before payment (`flight_search_already_used`). |
+| Order made, but its answer lost | Found by its offer ID and our reference, and confirmed. |
 
-These runs did not go through the app or our database. The late-answer routes (HTTP 200 and 202) are for card payments only, so they were not triggered.
+These runs did not go through the app or our database. Duffel takes one order from each search, so the first order we send claims its search, even if that order then fails. When an order's answer is lost, the adapter looks the order up once, straight away. If it is not there yet, the outcome stays unknown and staff settle it. An order refused with HTTP 429 or 503 was not made and ends as not booked (`supplier_busy`).
+
+The late-answer routes (HTTP 200 and 202) are for card payments only, so they were not triggered.
 
 It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied. `SELL_DUFFEL_FLIGHTS` in `server/wrangler.jsonc` turns its flights on in search. While it is `false`, bookings already made with Duffel can still be checked and cancelled.
 

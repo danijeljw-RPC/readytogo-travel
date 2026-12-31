@@ -19,10 +19,10 @@ export async function searchDuffelFlights(client: DuffelClient, search: FlightSe
   return items(reply, "offers")
     .sort((left, right) => (number(left, "total_amount") ?? Infinity) - (number(right, "total_amount") ?? Infinity))
     .slice(0, maximumFlights)
-    .flatMap((offer) => mapOffer(search, context, offer) ?? []);
+    .flatMap((offer) => mapOffer(search, context, offer, text(reply, "id")) ?? []);
 }
 
-function mapOffer(search: FlightSearch, context: SearchContext, offer: Json): IssuedFlight | null {
+function mapOffer(search: FlightSearch, context: SearchContext, offer: Json, supplierSearchId: string | null): IssuedFlight | null {
   const supplierOfferId = text(offer, "id");
   const total = number(offer, "total_amount");
   const currency = text(offer, "total_currency");
@@ -40,7 +40,7 @@ function mapOffer(search: FlightSearch, context: SearchContext, offer: Json): Is
   const price = supplierPrice({ total, currency, requestedCurrency: search.requestedCurrency, base: total - taxes, taxes, fees: 0 });
   if (!price) return null;
   return issueFlight(search, context, {
-    provider: DUFFEL, supplierOfferId, price, ways, expiresAt, fare: duffelFare(offer),
+    provider: DUFFEL, supplierOfferId, supplierSearchId, price, ways, expiresAt, fare: duffelFare(offer),
     carrierName: text(found[0]![0], "marketing_carrier", "name"),
   });
 }

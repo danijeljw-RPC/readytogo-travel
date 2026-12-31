@@ -383,6 +383,7 @@
   "errorSameAirport": "Choose two different airports",
   "errorSearch": "We could not search just now. Try again shortly.",
   "errorOfferGone": "This offer is no longer available. Go back and choose another.",
+  "errorSearchAgain": "These results have already been used for a booking. Search again.",
   "errorSupplier": "The airline or hotel did not answer. Try again shortly.",
   "errorParty": "The travellers don't match the number and ages you searched for.",
   "errorContact": "Check the contact details, including the mobile number.",

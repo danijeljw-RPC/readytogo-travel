@@ -6,7 +6,7 @@ import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { Db } from "../src/lib/db.ts";
 import { useDatabase } from "./harness.ts";
 import { acceptanceOf, paymentRequest, startJourney } from "./journey.ts";
-import { recording } from "./supplier-stub.ts";
+import { duffelOffer, duffelOrder, recording } from "./supplier-stub.ts";
 
 vi.spyOn(console, "warn").mockImplementation(() => {});
 
@@ -537,6 +537,102 @@ describe("paying and booking", () => {
     expect(await app.get(unpaid)).toMatchObject({ status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", refund: null }], recoveryCaseCount: 0 });
     // Staff recorded real money here, so it is theirs to look at.
     expect(await app.get(paid)).toMatchObject({ status: "RequiresSupport", components: [{ refund: { paidAmount: 119.36 } }], recoveryCaseCount: 1 });
+  });
+
+  describe("with Duffel, when an order's answer is in doubt", () => {
+    const refusal = (code: string) => ({ errors: [{ code, message: "Refused" }] });
+    const twoOffers = (app: ReturnType<typeof start>) => {
+      const second = { ...duffelOffer, id: "off_second", total_amount: "150.00" };
+      app.supplier.reply("POST /air/offer_requests", { data: { id: "orq_example", offers: [duffelOffer, second] } });
+      app.supplier.reply("GET /air/offers/off_second", { data: second });
+    };
+    /** Accepts each of the given results of one search, in its own checkout. */
+    const acceptFromOneSearch = async (app: ReturnType<typeof start>, picks: number[]) => {
+      const input = await app.prepare(false);
+      const { offers } = await app.search(false);
+      const accepted = [];
+      for (const pick of picks) {
+        const checkout = await app.ok("POST", "/checkouts", app.createBody({ ...input, offerId: offers[pick].offerId }));
+        await app.accept(checkout);
+        accepted.push({ id: checkout.id, travellerId: input.travellerId, componentId: checkout.components[0].id });
+      }
+      return accepted;
+    };
+    const confirm = async (app: ReturnType<typeof start>, page: string) => (await app.ok("POST", `${page}/complete?confirmed=true`)).status;
+
+    it("finds an order that was made although its answer was lost", async () => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout, { gender: "M" });
+      app.supplier.fail("POST /air/orders");
+      app.supplier.reply("GET /air/orders", { data: [{ ...duffelOrder, metadata: { reference: `rtgt-${checkout.componentId.replaceAll("-", "")}` } }] });
+      expect(await confirm(app, page)).toBe("confirmed");
+      expect(new URL(app.supplier.last("GET /air/orders").url).searchParams.get("offer_id")).toBe("off_example");
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", recoveryCaseCount: 0, components: [{ status: "Confirmed" }] });
+    });
+
+    it("never takes another booking's order for its own", async () => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout, { gender: "M" });
+      app.supplier.fail("POST /air/orders");
+      app.supplier.reply("GET /air/orders", { data: [{ ...duffelOrder, metadata: { reference: "rtgt-another" } }, duffelOrder] });
+      await confirm(app, page);
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", components: [{ failureCode: "booking_outcome_unknown" }] });
+    });
+
+    it.each([[{ data: [] }, 200], [refusal("internal_server_error"), 500]])("leaves the outcome open when the order is not found (%j)", async (reply, status) => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout, { gender: "M" });
+      app.supplier.reply("POST /air/orders", refusal("airline_internal"), 502);
+      app.supplier.reply("GET /air/orders", reply, status);
+      await confirm(app, page);
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", components: [{ failureCode: "booking_outcome_unknown" }] });
+    });
+
+    it.each([429, 503])("treats an order refused with HTTP %i as not made", async (status) => {
+      const app = start({ duffel: true });
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout, { gender: "M" });
+      app.supplier.reply("POST /air/orders", refusal("rate_limit_exceeded"), status);
+      expect(await confirm(app, page)).toBe("failed");
+      expect(await app.get(checkout)).toMatchObject({ status: "Failed", recoveryCaseCount: 0, components: [{ failureCode: "supplier_busy" }] });
+    });
+
+    it("refuses a second flight from the same results before payment", async () => {
+      const app = start({ duffel: true });
+      twoOffers(app);
+      const [first, second, again] = await acceptFromOneSearch(app, [0, 1, 0]);
+      expect(await confirm(app, await app.openPayment(first!, { gender: "M" }))).toBe("confirmed");
+      for (const checkout of [second!, again!]) {
+        const reply = await app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout, { gender: "M" }));
+        expect([reply.status, reply.body.code]).toEqual([409, "flight_search_already_used"]);
+      }
+      expect(app.supplier.count("POST /air/orders")).toBe(1);
+    });
+
+    it("orders only one of two flights from the same results that are confirmed at once", async () => {
+      const app = start({ duffel: true });
+      twoOffers(app);
+      const checkouts = await acceptFromOneSearch(app, [0, 1]);
+      const pages = [];
+      for (const checkout of checkouts) pages.push(await app.openPayment(checkout, { gender: "M" }));
+      expect((await Promise.all(pages.map((page) => confirm(app, page)))).sort()).toEqual(["confirmed", "failed"]);
+      expect(app.supplier.count("POST /air/orders")).toBe(1);
+      const states = await Promise.all(checkouts.map((checkout) => app.get(checkout)));
+      expect(states.map((state) => state.status).sort()).toEqual(["Completed", "Failed"]);
+      expect(states.flatMap((state) => state.components).map((item: any) => item.failureCode)).toContain("flight_search_already_used");
+    });
+
+    it("books flights from two searches", async () => {
+      const app = start({ duffel: true });
+      for (const id of ["orq_one", "orq_two"]) {
+        app.supplier.reply("POST /air/offer_requests", { data: { id, offers: [duffelOffer] } });
+        app.supplier.reply("POST /air/orders", { data: { ...duffelOrder, id: `ord_${id}` } });
+        expect(await confirm(app, await app.openPayment(await app.acceptOffer(false), { gender: "M" }))).toBe("confirmed");
+      }
+    });
   });
 
   it("reports Duffel's gender limit before payment", async () => {

@@ -9,7 +9,7 @@ import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { PaymentReport, RevisionComponent } from "./checkout.ts";
 import type { Party } from "./party.ts";
-import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, type Prebook, protect, readDetails } from "./prebooks.ts";
+import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 /** What booking code needs from outside. */
@@ -26,11 +26,12 @@ const paymentWindowMs = 30 * 60_000;
 
 /**
  * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",
- * after saving the supplier's new price, when that is not what the customer accepted.
+ * after saving the supplier's new price, when that is not what the customer accepted, and
+ * "search_used" when the supplier would refuse the order because another was made from the same search.
  */
 export async function preparePayment(
   services: BookingServices, checkoutId: string, component: RevisionComponent, party: Party, returnTo: string, operationKey: string,
-): Promise<PaymentSession | "offer_changed"> {
+): Promise<PaymentSession | "offer_changed" | "search_used"> {
   const { db, suppliers, payments } = services;
   const sessionFor = (prebook: Prebook): PaymentSession | null => {
     const token = readDetails(payments.dataKeys, prebook)?.browserToken;
@@ -46,6 +47,8 @@ export async function preparePayment(
   const { provider, offerId } = parseBinding(component.providerBinding)!;
   const offer = await findOffer(db, offerId);
   if (!offer) throw new SupplierError(provider, "offer lookup", "NotFound", null);
+  const supplierSearchId = offer.supplierSearchId ?? null;
+  if (supplierSearchId && await isSearchUsed(db, provider, supplierSearchId)) return "search_used";
   const hold = await supplierCheckout(suppliers, provider).hold(offer, party).catch((error: unknown) => {
     if (error instanceof SupplierError) logSupplierFailure(error);
     throw error;
@@ -69,7 +72,7 @@ export async function preparePayment(
   const browserToken = randomBytes(32).toString("hex");
   const paymentReference = `rtgtpay_${uuidv7(now).replaceAll("-", "")}`;
   const prebook: Prebook = {
-    id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, provider, product: component.product,
+    id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, supplierSearchId, provider, product: component.product,
     supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
     protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
     browserTokenHash: hashToken(browserToken), returnTo, amount: total, currency: hold.currency, status: "AwaitingPayment",
