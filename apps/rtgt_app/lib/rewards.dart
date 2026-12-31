@@ -155,10 +155,17 @@ String? readRecipientName(String text) {
   return name.length <= 100 && _names.hasMatch(name) ? name : null;
 }
 
+final _emails = RegExp(r"^(?:[A-Za-z0-9_'+\-]+\.)*[A-Za-z0-9_'+\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$");
+
+// A country code and then the zero that is dialled only at home. The countries that come first have mobile numbers that really begin with one:
+// Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan.
+final _homeZero = RegExp(
+    r'^\+(?!39|378|225|226|229|241|242|992)(?:1|7|2[07]|3[0-469]|4[013-9]|5[1-8]|6[0-6]|8[1246]|9[0-58]|(?:2[1-689]|3[578]|42|5[09]|6[7-9]|8[035789]|9[679])\d)0');
+
 /// Where a recipient is paid as the API reads it, or null when this channel cannot pay there.
 String? readRecipientAccount(String channel, String text) {
   final account = text.trim();
-  String? email() => RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(account) ? account : null;
+  String? email() => account.length <= 254 && _emails.hasMatch(account) ? account : null;
   // At least one letter and not like an IBAN, so that no card or account number passes for a tag.
   String? tag(int longest) =>
       RegExp('^@(?=.*[a-z])(?![a-z]{2}\\d{2}[a-z0-9]{11})[a-z0-9]{3,$longest}\$', caseSensitive: false).hasMatch(account) ? account.toLowerCase() : null;
@@ -167,7 +174,7 @@ String? readRecipientAccount(String channel, String text) {
     // As in "+44 (0)20": a zero that is not dialled from abroad.
     if (RegExp(r'\(\s*0').hasMatch(number)) return null;
     final digits = number.replaceAll(RegExp(r'[\s().-]'), '');
-    return RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(digits) ? digits : null;
+    return RegExp(r'^\+[1-9]\d{7,14}$').hasMatch(digits) && !_homeZero.hasMatch(digits) ? digits : null;
   }
 
   return switch (channel) { 'PayPal' => email(), 'Wise' => email() ?? tag(30), 'Revolut' => tag(16) ?? mobile(), _ => null };

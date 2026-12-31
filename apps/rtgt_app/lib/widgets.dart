@@ -65,6 +65,7 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'payout_channel_closed' => texts.errorPayoutChannel,
       'payout_recipient_invalid' => texts.errorRecipient,
       'payout_points_invalid' => texts.errorWholeNumber,
+      'payout_points_too_few' => texts.errorPayoutTooFew,
       'payout_points_too_many' => texts.errorPayoutMost,
       'payout_amount_too_small' => texts.errorPayoutAmount,
       'payout_changed' => texts.payoutChanged,
@@ -157,7 +158,7 @@ class _SunPainter extends CustomPainter {
 class LabelledField extends StatelessWidget {
   const LabelledField({
     super.key, required this.label, required this.controller, this.helper, this.validator, this.autofill, this.keyboard,
-    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false, this.isEnabled = true, this.textDirection, this.focus,
+    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false, this.isEnabled = true, this.textDirection, this.focus, this.isPrivate = false,
   });
 
   final String label;
@@ -175,12 +176,15 @@ class LabelledField extends StatelessWidget {
   final TextDirection? textDirection;
   final FocusNode? focus;
 
+  /// Keeps what is typed out of what the keyboard learns.
+  final bool isPrivate;
+
   @override
   Widget build(BuildContext context) => Labelled(
         label: label,
         child: TextFormField(
           controller: controller, focusNode: focus, enabled: isEnabled, textDirection: textDirection, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
-          autocorrect: false, enableSuggestions: false, textCapitalization: capitalise ? TextCapitalization.words : TextCapitalization.none,
+          autocorrect: false, enableSuggestions: false, enableIMEPersonalizedLearning: !isPrivate, textCapitalization: capitalise ? TextCapitalization.words : TextCapitalization.none,
           style: isCode ? context.font(24, weight: 750, spacing: 4) : null,
           decoration: InputDecoration(helperText: helper, counterText: ''),
           validator: (value) => validator?.call(value ?? ''),

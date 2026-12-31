@@ -22,6 +22,7 @@ import 'package:rtgt_app/files.dart';
 import 'package:rtgt_app/language.dart';
 import 'package:rtgt_app/licences.dart';
 import 'package:rtgt_app/photos.dart';
+import 'package:rtgt_app/rewards.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
@@ -2647,7 +2648,7 @@ void main() {
         expect(find.text(german), findsOneWidget, reason: kind);
       }
       await show(tester, withPayouts(payouts: [FakeApi.payout(status: 'Paid', name: '•••', account: 'Tag')])..locale = 'zh-Hans');
-      expect(find.text('标签'), findsOneWidget);
+      expect(find.text('用户名'), findsOneWidget);
     });
 
     testWidgets('have their own words in the activity', (tester) async {
@@ -2875,7 +2876,7 @@ void main() {
         await refuses("Recipient's name", entered, 'Enter a name in letters only');
       }
       await type(tester, {"Recipient's name": "Zoë O'Neil-Đặng"});
-      for (final entered in ['sam@example.com', '0491570156', '+61 (0)491 570 156', '+1234', '@sa', '@123456', '@no9386011117947', '@${'a' * 17}', '@sam t']) {
+      for (final entered in ['sam@example.com', '0491570156', '+61 (0)491 570 156', '+61 0491 570 156', '+1234', '@sa', '@123456', '@no9386011117947', '@${'a' * 17}', '@sam t']) {
         await refuses('Revtag or mobile number', entered, 'Enter a Revtag that starts with @, or a mobile number that starts with + and the country code');
       }
       await choose(tester, 'Wise');
@@ -2886,7 +2887,9 @@ void main() {
       }
       await choose(tester, 'PayPal');
       await type(tester, {'Points': '5000'});
-      await refuses('PayPal email', '@samt', 'Enter an email address');
+      for (final entered in ['@samt', 'sam.@example.com']) {
+        await refuses('PayPal email', entered, 'Enter an email address');
+      }
       expect(count(api, sendCode), 0);
       await type(tester, {'PayPal email': 'zoe@example.com'});
       await press(tester, 'Continue');
@@ -3009,7 +3012,7 @@ void main() {
       api.lost.add(request);
       await confirmWith(tester);
       await press(tester, 'Send a new code');
-      expect(find.text('Another payout is still under way.'), findsOneWidget);
+      expect(find.text('A payout is still under way.'), findsOneWidget);
       expect(find.widgetWithText(Tag, 'Requested'), findsOneWidget);
       expect(find.text('Sam Taylor'), findsNothing);
       expect(find.byType(TextField), findsNothing);
@@ -3274,9 +3277,21 @@ void main() {
       wait.complete();
       await tester.pumpAndSettle();
       expect(find.text(offline), findsOneWidget);
-      expect(find.text('Sam Taylor'), findsNothing);
-      expect(typed(tester, "Recipient's name"), isEmpty);
-      expect(typed(tester, 'PayPal email'), isEmpty);
+      for (final gone in ['Sam Taylor', 'sam@example.com', '6,000 points', '12,000 points']) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+      expect(find.byType(TextField), findsNothing);
+      await press(tester, 'Try again');
+      expect(find.byType(TripsPage), findsOneWidget);
+    });
+
+    testWidgets('begin afresh when the API takes the same person for another', (tester) async {
+      final api = withPayouts();
+      await toCode(tester, api);
+      api.refusals[request] = (409, {'code': 'payout_other_customer'});
+      await confirmWith(tester);
+      expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+      expect([for (final box in ['Points', "Recipient's name", 'PayPal email']) typed(tester, box)], everyElement(isEmpty));
     });
 
     testWidgets('are not sent when nobody can tell who is signed in', (tester) async {
@@ -3321,6 +3336,198 @@ void main() {
         await fill(tester);
       }
       expect(api.asked.map((address) => '$address'), everyElement(isNot(anyOf(contains('Sam'), contains('sam@')))));
+    });
+
+    test('take a mobile number without the zero that is dialled only at home', () {
+      String? read(String number) => readRecipientAccount('Revolut', number);
+      // Australia, Germany, Austria, Switzerland, Spain, Mexico, Portugal, Brazil, Vietnam, China, Taiwan, the Emirates, Saudi Arabia, Egypt, New Zealand, the UK, France and the US.
+      for (final (country, mobile) in [
+        ('61', '491570156'), ('49', '15123456789'), ('43', '664123456'), ('41', '781234567'), ('34', '612345678'), ('52', '12221234567'), ('351', '912345678'), ('55', '11961234567'), ('84', '912345678'),
+        ('86', '13123456789'), ('886', '912345678'), ('971', '501234567'), ('966', '512345678'), ('20', '1001234567'), ('64', '211234567'), ('44', '7400123456'), ('33', '612345678'), ('1', '2015550123'),
+      ]) {
+        expect(read('+$country$mobile'), '+$country$mobile');
+        expect(read('+$country 0$mobile'), isNull, reason: country);
+      }
+      // A zero further on belongs to the number.
+      for (final number in ['+61401234567', '+16505550123', '+447012345678', '+33601020304', '+34600123456', '+4366012345678', '+5510961234567', '+971501234567', '+85250123456', '+96170123456']) {
+        expect(read(number), number);
+      }
+      // Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan.
+      for (final number in ['+393123456789', '+390612345678', '+37866661212', '+3780549886377', '+2250123456789', '+22607921370', '+2290195123456', '+24106031234', '+242061234567', '+992099407972']) {
+        expect(read(number), number);
+      }
+    });
+
+    test('take an email address that the API takes', () {
+      const longest = 254 - '@example.com'.length;
+      for (final account in ['Sam@Example.com', "o'neil+points@mail.example.co.uk", 'a@b-c.example', '_sam-t@example.com', '${'a' * longest}@example.com']) {
+        for (final channel in ['PayPal', 'Wise']) {
+          expect(readRecipientAccount(channel, account), account);
+        }
+      }
+      for (final account in [
+        'sam.@example.com', '.sam@example.com', 'sam..t@example.com', 'sam@example', 'sam@example.c', 'sam@example.c0m', 'sam@-example.com', 'sam@exam_ple.com', 'zoë@example.com', 'sam@bücher.example', 'sam!t@example.com',
+        '${'a' * (longest + 1)}@example.com',
+      ]) {
+        expect(readRecipientAccount('PayPal', account), isNull, reason: account);
+      }
+    });
+
+    testWidgets('say why when the figures cannot be read again', (tester) async {
+      for (final (code, label, message) in [
+        ('payout_points_too_few', 'Points', 'That is less than the smallest payout'), ('payout_points_too_many', 'Points', 'That is more than you have available'),
+        ('payout_recipient_invalid', 'PayPal email', "This recipient can't be used"),
+      ]) {
+        final api = withPayouts();
+        await toCode(tester, api);
+        api.refusals[request] = (409, {'code': code});
+        api.refusals[list] = (500, {'code': 'request_failed'});
+        await confirmWith(tester);
+        expect(isAtBox(tester, label, message), isTrue, reason: code);
+        expect(find.text('Something went wrong. Try again.'), findsOneWidget, reason: code);
+      }
+      final api = withPayouts();
+      await toCode(tester, api);
+      api.refusals[request] = (409, {'code': 'payout_open'});
+      api.refusals[list] = (500, {'code': 'request_failed'});
+      await confirmWith(tester);
+      expect(find.text('A payout is still under way.'), findsOneWidget);
+      expect(find.text('Something went wrong. Try again.'), findsNothing);
+    });
+
+    testWidgets('go back to the details when the points no longer fit the new figures', (tester) async {
+      for (final code in ['payout_changed', 'rewards_terms_changed']) {
+        for (final (change, label, message) in <(void Function(FakeApi), String, String)>[
+          ((api) => api.channels = [FakeApi.channel('PayPal', 7000)], 'Points', 'Enter at least 7,000 points'),
+          ((api) => api.rewards = FakeApi.points(isMember: true, available: 5500), 'Points', 'That is more than you have available'),
+          ((api) => api.channels = [FakeApi.channel('PayPal', 5000, 60)], 'Points', 'Nothing is left after the fee'),
+          ((api) => api.channels = [FakeApi.channel('PayPal', 5000, 75)], 'Points', 'Nothing is left after the fee'),
+        ]) {
+          final api = withPayouts();
+          await toCode(tester, api);
+          api.refusals[request] = (409, {'code': code});
+          change(api);
+          await confirmWith(tester);
+          expect(isAtBox(tester, label, message), isTrue, reason: '$code $message');
+          expect(find.text('Check your payout'), findsNothing);
+          expect(typed(tester, 'PayPal email'), 'sam@example.com');
+        }
+        final api = withPayouts();
+        await toCode(tester, api);
+        api.refusals[request] = (409, {'code': code});
+        api.channels = [FakeApi.channel('Wise')];
+        await confirmWith(tester);
+        expect(find.text('This payout method is not available now'), findsOneWidget);
+        expect(find.text('Check your payout'), findsNothing);
+        expect(find.text('sam@example.com'), findsNothing, reason: 'an account belongs to its channel');
+      }
+    });
+
+    testWidgets('give way to one that is under way already, whatever was refused', (tester) async {
+      for (final code in ['payout_changed', 'rewards_terms_changed', 'idempotency_conflict', 'payout_points_too_many', 'payout_open']) {
+        final api = withPayouts();
+        await toCode(tester, api);
+        api.refusals[request] = (409, {'code': code});
+        api.payouts.add(FakeApi.payout(status: 'Approved', amount: 20));
+        await confirmWith(tester);
+        expect(find.text('A payout is still under way.'), findsOneWidget, reason: code);
+        expect(find.widgetWithText(Tag, 'Approved'), findsOneWidget, reason: code);
+        expect(find.text('AUD 20.00'), findsOneWidget, reason: code);
+        expect(find.byType(TextField), findsNothing, reason: code);
+      }
+      final api = withPayouts();
+      await toCode(tester, api);
+      api.refusals[request] = (409, {'code': 'idempotency_conflict'});
+      await confirmWith(tester);
+      expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+      expect(find.text('Check your email'), findsOneWidget);
+    });
+
+    /// What the page keeps of the review.
+    Object? reviewed(WidgetTester tester) => (tester.state(find.byWidgetPredicate((widget) => '${widget.runtimeType}' == '_Payout')) as dynamic).reviewed as Object?;
+
+    testWidgets('are forgotten when they are asked for, and when none can be any more', (tester) async {
+      final semantics = tester.ensureSemantics();
+      for (final (change, heading) in <(void Function(FakeApi), String?)>[
+        ((_) {}, null), ((api) => api.payoutsEnabled = false, 'Payouts are not available.'),
+        ((api) => api
+          ..refusals[request] = (400, {'code': 'payout_recipient_invalid'})
+          ..channels = [], 'Payouts are not available.'),
+      ]) {
+        final api = withPayouts();
+        await show(tester, api, at: '/rewards/payout');
+        await fill(tester);
+        final memory = [for (final box in tester.widgetList<TextField>(find.byType(TextField))) box.controller!];
+        await press(tester, 'Continue');
+        await tick(tester, accept);
+        await press(tester, 'Send code');
+        memory.add(tester.widget<TextField>(field('Code')).controller!);
+        expect(reviewed(tester), isNotNull);
+        change(api);
+        await confirmWith(tester);
+        if (heading != null) expect(find.text(heading), findsOneWidget);
+        expect([for (final box in memory) box.text], everyElement(isEmpty), reason: heading);
+        expect(reviewed(tester), isNull, reason: heading);
+        expect([for (final node in find.semantics.byFlag(SemanticsFlag.isFocused).evaluate()) node.getSemanticsData().label], ['Payouts'], reason: heading);
+      }
+      semantics.dispose();
+    });
+
+    testWidgets('drop the code and what was wrong with it on the way back, and with a new code', (tester) async {
+      final api = withPayouts();
+      await toCode(tester, api);
+      final code = tester.widget<TextField>(field('Code')).controller!;
+      await confirmWith(tester, '11111111');
+      await press(tester, 'Back');
+      expect(code.text, isEmpty);
+      await press(tester, 'Send code');
+      expect(find.text('That code is wrong or has expired.'), findsNothing);
+      api.refusals[request] = (500, {'code': 'request_failed'});
+      await confirmWith(tester);
+      expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('Something went wrong. Try again.'), findsNothing);
+      await press(tester, 'Send code');
+      await type(tester, {'Code': '1111'});
+      await press(tester, 'Send a new code');
+      expect(typed(tester, 'Code'), isEmpty);
+    });
+
+    testWidgets('name what the account is on the review', (tester) async {
+      for (final (account, kind) in [('@samt', 'Tag'), ('+61491570156', 'Mobile number'), ('sam@example.com', 'Email')]) {
+        final isEmail = kind == 'Email';
+        await show(tester, withPayouts()..channels = channels, at: '/rewards/payout');
+        await choose(tester, isEmail ? 'Wise' : 'Revolut');
+        await fill(tester, label: isEmail ? 'Wise email or Wisetag' : 'Revtag or mobile number', account: account);
+        await press(tester, 'Continue');
+        expect(find.descendant(of: find.widgetWithText(Fact, kind), matching: find.text(account)), findsOneWidget, reason: kind);
+      }
+    });
+
+    testWidgets('offer all points only when there are any, and none without a value', (tester) async {
+      for (final available in [0, -50, 1]) {
+        await show(tester, withPayouts(rewards: FakeApi.points(isMember: true, available: available)), at: '/rewards/payout');
+        expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'All')).onPressed, available < 1 ? isNull : isNotNull, reason: '$available');
+      }
+      await show(tester, withPayouts(rewards: FakeApi.points(isMember: true, available: 9000, value: null)), at: '/rewards/payout');
+      expect(find.text('Payouts are not available.'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('are dated by the day it is here', (tester) async {
+      final isAhead = DateTime(2027, 3, 10).timeZoneOffset > Duration.zero;
+      final moment = DateTime(2027, 3, 10, isAhead ? 0 : 23, isAhead ? 5 : 55).toUtc().toIso8601String();
+      await show(tester, withPayouts(payouts: [FakeApi.payout(at: moment)]));
+      expect(find.text('Wed 10 Mar 2027'), findsOneWidget);
+    });
+
+    testWidgets('are not learnt by the keyboard', (tester) async {
+      final api = withPayouts();
+      await show(tester, api, at: '/rewards/payout');
+      Iterable<bool> learns() => [for (final box in tester.widgetList<TextField>(find.byType(TextField))) box.enableIMEPersonalizedLearning];
+      expect(learns(), [false, false, false]);
+      await toCode(tester, api);
+      expect(learns(), [false]);
     });
 
     testWidgets('leave nothing behind when the page goes while one is asked for', (tester) async {

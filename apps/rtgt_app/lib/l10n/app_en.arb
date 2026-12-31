@@ -716,12 +716,13 @@
       }
     }
   },
+  "errorPayoutTooFew": "That is less than the smallest payout",
   "errorPayoutMost": "That is more than you have available",
   "errorPayoutAmount": "Nothing is left after the fee",
   "errorRecipient": "This recipient can't be used",
   "errorPayoutChannel": "This payout method is not available now",
   "errorPayoutsOff": "Payouts are not available.",
-  "errorPayoutOpen": "Another payout is still under way.",
+  "errorPayoutOpen": "A payout is still under way.",
   "errorNoMoreCodes": "No more codes can be sent right now.",
   "errorCodeNotSent": "The code could not be sent. Try again.",
   "errorPayoutNotCancellable": "This payout can no longer be cancelled.",

@@ -20,7 +20,7 @@ class PayoutPage extends StatelessWidget {
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         BackLink(context.texts.points, () => context.go('/rewards')), const SizedBox(height: 12),
         PageTitle(context.texts.getPaidOut),
-        Loaded(load: () => _read(context.session), builder: (_, standing, _) => _Payout(standing!)),
+        Loaded(load: () => _read(context.session), builder: (_, standing, reload) => _Payout(standing!, reload)),
       ]);
 }
 
@@ -35,10 +35,11 @@ Future<_Standing?> _read(Session session) async {
 enum _Step { details, review, code }
 
 class _Payout extends StatefulWidget {
-  const _Payout(this.standing);
+  const _Payout(this.standing, this.reload);
 
   /// As it was when the page opened.
   final _Standing standing;
+  final Future<void> Function() reload;
 
   @override
   State<_Payout> createState() => _PayoutState();
@@ -67,6 +68,9 @@ class _PayoutState extends State<_Payout> with Sending {
   /// What is on screen after the first step, and what is sent.
   PayoutDetails? _details;
   PayoutSums? _sums;
+
+  @visibleForTesting
+  PayoutDetails? get reviewed => _details;
 
   /// Belongs to [_details], however often they are sent.
   String _key = '';
@@ -198,7 +202,6 @@ class _PayoutState extends State<_Payout> with Sending {
       if (!mounted) return;
       setState(() {
         _notice = sums.isSame(_sums!) ? null : context.texts.payoutChanged;
-        _refusal = null;
         _sums = sums;
         _step = _Step.code;
         _code.clear();
@@ -235,7 +238,9 @@ class _PayoutState extends State<_Payout> with Sending {
     switch (failure.code) {
       case 'payout_other_customer':
         setState(_forget);
-        if (await context.session.isSamePerson()) throw failure;
+        // When nobody can tell who is signed in, this page goes, with the points of whoever it was.
+        await widget.reload();
+        throw failure;
       case 'payout_code_wrong' || 'payout_code_expired':
         _refuse(_codeFocus, message);
         _hasProblem();
@@ -244,15 +249,21 @@ class _PayoutState extends State<_Payout> with Sending {
         _focus(_heading);
         await _readAgain();
         if (!mounted || _payout != null || !_canAsk) return;
-        if (_channels.where((open) => open.name == _details!.channel).firstOrNull case final open?) {
+        final open = _open;
+        if (open == null) {
+          setState(_leaveChannel);
+        } else if (_pointsProblem(_points.text) != null) {
+          setState(() => _step = _Step.details);
+        } else {
           setState(() { _show((
             customerId: _details!.customerId, channel: open.name, points: _details!.points, termsVersion: _rewards.terms!.version,
             name: _details!.name, account: _details!.account,
           ), open); _notice = message; });
+          return;
         }
+        _pointOut();
       case 'payout_channel_closed':
-        _channel = null;
-        _account.clear();
+        setState(_leaveChannel);
         await _returnTo(_channelFocus, message);
       case 'payout_points_invalid' || 'payout_points_too_few' || 'payout_points_too_many' || 'payout_amount_too_small':
         await _returnTo(_pointsFocus, message);
@@ -260,8 +271,14 @@ class _PayoutState extends State<_Payout> with Sending {
         await _returnTo(_accountFocus, message);
       case 'payouts_off':
         setState(() { _forget(); _channels = const []; });
+        _focus(_heading);
       case 'payout_open' || 'idempotency_conflict':
-        await _readAgain();
+        try {
+          await _readAgain();
+        } on ApiFailure {
+          // The first reason says more.
+          throw failure;
+        }
         if (mounted && _payout == null) throw failure;
       default:
         throw failure;
@@ -270,15 +287,25 @@ class _PayoutState extends State<_Payout> with Sending {
 
   void _refuse(FocusNode box, String message) => _refusal = (box: box, message: message);
 
+  /// An account belongs to its channel.
+  void _leaveChannel() {
+    _channel = null;
+    _account.clear();
+    _step = _Step.details;
+    _refuse(_channelFocus, context.texts.errorPayoutChannel);
+  }
+
+  void _pointOut() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && form.currentState != null) _hasProblem();
+      });
+
   /// Shows the details again, with the reason at the box that was refused.
   Future<void> _returnTo(FocusNode box, String message) async {
     setState(() { _step = _Step.details; _refuse(box, message); });
     try {
       await _readAgain();
     } finally {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && form.currentState != null) _hasProblem();
-      });
+      _pointOut();
     }
   }
 
@@ -294,6 +321,7 @@ class _PayoutState extends State<_Payout> with Sending {
         _notice = context.texts.errorPayoutOpen;
       } else if (!_canAsk) {
         _forget();
+        _focus(_heading);
       }
     });
   }
@@ -303,7 +331,7 @@ class _PayoutState extends State<_Payout> with Sending {
   void _goBack(_Step step) => setState(() {
         _step = step;
         _code.clear();
-        error = _notice = _refusal = null;
+        error = _notice = null;
         _focus(_heading);
       });
 
@@ -317,14 +345,14 @@ class _PayoutState extends State<_Payout> with Sending {
         Panel(child: PayoutView(payout)),
       ]);
     }
-    if (!_canAsk) return ErrorNote(texts.errorPayoutsOff);
+    if (!_canAsk) return _Page([Landing(_heading, child: Heading(texts.payouts, style: context.type.titleLarge)), ErrorNote(texts.errorPayoutsOff)]);
     return switch (_step) { _Step.details => _form(context), _Step.review => _summary(context), _Step.code => _codeForm(context) };
   }
 
   Widget _form(BuildContext context) {
     final texts = context.texts;
     final open = _open;
-    final points = LabelledField(label: texts.points, controller: _points, focus: _pointsFocus, validator: _pointsProblem, keyboard: TextInputType.number, textDirection: TextDirection.ltr);
+    final points = LabelledField(label: texts.points, controller: _points, focus: _pointsFocus, isPrivate: true, validator: _pointsProblem, keyboard: TextInputType.number, textDirection: TextDirection.ltr);
     final all = OutlinedButton(
       style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)),
       onPressed: _rewards.available < 1 ? null : () => _points.text = '${_rewards.available}',
@@ -345,10 +373,10 @@ class _PayoutState extends State<_Payout> with Sending {
             AmountRow(texts.payoutMinimum, pointsText(context, open.minimum)), AmountRow(texts.payoutFee, moneyText(context, open.fee)),
           ]),
         Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: points), all]),
-        LabelledField(label: texts.recipientName, controller: _name, focus: _nameFocus, validator: _nameProblem, capitalise: true),
+        LabelledField(label: texts.recipientName, controller: _name, focus: _nameFocus, isPrivate: true, validator: _nameProblem, capitalise: true),
         LabelledField(
           label: switch (_channel) { 'Wise' => texts.accountWise, 'Revolut' => texts.accountRevolut, _ => texts.accountPayPal },
-          controller: _account, focus: _accountFocus, validator: _accountProblem, textDirection: TextDirection.ltr,
+          controller: _account, focus: _accountFocus, isPrivate: true, validator: _accountProblem, textDirection: TextDirection.ltr,
           keyboard: _channel == 'Revolut' ? TextInputType.text : TextInputType.emailAddress, onSubmitted: _review),
         if (error != null) ErrorNote(error),
         SunButton(label: texts.continueLabel, onPressed: _review, isBusy: isBusy),
@@ -403,7 +431,7 @@ class _PayoutState extends State<_Payout> with Sending {
         _facts(context),
         LabelledField(
           // What was wrong with the last code goes with it.
-          key: ObjectKey(_sums), label: texts.code, controller: _code, focus: _codeFocus, isCode: true, keyboard: TextInputType.number, autofill: const [AutofillHints.oneTimeCode],
+          key: ObjectKey(_sums), label: texts.code, controller: _code, focus: _codeFocus, isPrivate: true, isCode: true, keyboard: TextInputType.number, autofill: const [AutofillHints.oneTimeCode],
           validator: _codeProblem, textDirection: TextDirection.ltr, onSubmitted: _confirm),
         if (error != null) ErrorNote(error),
         Wrap(spacing: 12, runSpacing: 12, children: [SunButton(label: texts.confirmPayout, onPressed: _confirm, isBusy: isBusy), _back(_Step.review)]),
