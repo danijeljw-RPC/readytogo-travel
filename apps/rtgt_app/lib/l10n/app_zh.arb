@@ -332,6 +332,7 @@
   "joinPoints": "加入",
   "leavePoints": "退出计划",
   "leavePointsQuestion": "要退出 RTGT 旅行积分吗？",
+  "leftPoints": "您已退出 RTGT 旅行积分",
   "pointsKept": "您将保留",
   "pointsActivity": "积分明细",
   "noActivity": "暂无明细",
@@ -340,6 +341,6 @@
   "activityReversed": "已撤销",
   "activityAdjusted": "已调整",
   "activityOther": "已更新",
-  "errorPointsOff": "积分暂不可用。",
-  "errorPointsNotRunning": "积分计划目前不接受新会员。"
+  "errorPointsOff": "积分不可用。",
+  "errorPointsNotRunning": "积分计划不接受新会员。"
 }

@@ -629,6 +629,9 @@
       "count": {
         "type": "int"
       },
+      "sign": {
+        "type": "String"
+      },
       "shown": {
         "type": "String"
       }
@@ -652,6 +655,7 @@
   "joinPoints": "Join",
   "leavePoints": "Leave",
   "leavePointsQuestion": "Leave RTGT travel points?",
+  "leftPoints": "You left RTGT travel points",
   "pointsKept": "You keep",
   "pointsActivity": "Activity",
   "noActivity": "No activity yet",

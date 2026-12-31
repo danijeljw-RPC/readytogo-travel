@@ -6,7 +6,7 @@ import 'dart:io';
 
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
-import 'package:flutter/services.dart' show FontLoader, SystemChannels, rootBundle;
+import 'package:flutter/services.dart' show FontLoader, MethodCall, SystemChannels, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart' show DateFormat;
@@ -82,6 +82,21 @@ void main() {
   bool isTicked(WidgetTester tester) => tester.widget<Checkbox>(find.byType(Checkbox)).value!;
   bool isEnabled(WidgetTester tester, String label) =>
       tester.widget<ButtonStyleButton>(find.ancestor(of: find.text(label), matching: find.byWidgetPredicate((widget) => widget is ButtonStyleButton)).last).enabled;
+
+  /// As when the person looks at another tab or app, and then at this one again.
+  Future<void> comeBack(WidgetTester tester) async {
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+  }
+
+  /// As the back button of a browser does it.
+  Future<void> browseTo(WidgetTester tester, String path) async {
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(SystemChannels.navigation.name,
+        SystemChannels.navigation.codec.encodeMethodCall(MethodCall('pushRouteInformation', {'location': path, 'state': null})), (_) {});
+    await tester.pumpAndSettle();
+  }
 
   Future<void> suggest(WidgetTester tester, Finder box, String text, String option) async {
     await tester.ensureVisible(box);
@@ -1001,6 +1016,37 @@ void main() {
       await whileRunning(coupon, 'Remove', ['Remove', 'Continue to payment', 'Back']);
     });
 
+    testWidgets('goes on with a payment when the same person comes back, and not when it is somebody else', (tester) async {
+      var api = await toPay(tester);
+      await type(tester, {'Coupon code': FakeApi.couponCode});
+      await press(tester, 'Apply');
+      await tick(tester, accept);
+      api.calls.clear();
+      await comeBack(tester);
+      expect(api.calls, ['GET v1/me']);
+      expect(isTicked(tester), isTrue);
+      expect(find.text('AUD 430.50'), findsOneWidget);
+      opened.clear();
+      final wait = api.waits[payment] = Completer<void>();
+      await press(tester, 'Continue to payment');
+      await comeBack(tester);
+      expect(find.byType(BookingDetails), findsOneWidget);
+      wait.complete();
+      await tester.pumpAndSettle();
+      expect(opened, hasLength(1));
+      expect(api.calls.where((made) => made == payment), hasLength(1));
+      // Back from the payment page, which opens outside the app on a phone.
+      await comeBack(tester);
+      expect(find.byType(BookingDetails), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      api = await toPay(tester);
+      api.customerId = 'c2';
+      await comeBack(tester);
+      expect(find.byType(CheckoutPage), findsNothing);
+      expect(find.byType(TripsPage), findsOneWidget);
+    });
+
     testWidgets('shows nothing about coupons while they are off', (tester) async {
       for (final platform in [{'registrationOpen': true, 'couponsEnabled': false}, {'registrationOpen': true}, {'registrationOpen': true, 'couponsEnabled': 'yes'}]) {
         await toPay(tester, platform: platform);
@@ -1770,6 +1816,12 @@ void main() {
       expect(find.text('Points'), findsOneWidget);
       expect(find.byType(EmptyScene), findsNothing);
       expect(find.text('Something went wrong. Try again.'), findsNothing);
+      await tester.ensureVisible(find.text('Points'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Points'));
+      await tester.pumpAndSettle();
+      expect(find.text('12,000 points'), findsOneWidget);
+      expect(find.text('RTGT travel points'), findsOneWidget);
     });
 
     const accept = 'I accept these terms';
@@ -1816,12 +1868,12 @@ void main() {
       expect(find.text(terms), findsOneWidget);
       expect(isTicked(tester), isFalse);
 
-      // A tick for the old terms while the new ones are on their way does not count either.
+      // Nor does a tick while the new terms are on their way.
       final reading = api.waits[read] = Completer<void>();
       await tick(tester, accept);
       await press(tester, 'Join');
       await tick(tester, accept);
-      expect(isTicked(tester), isTrue);
+      expect(isTicked(tester), isFalse);
       reading.complete();
       await tester.pumpAndSettle();
       expect(api.sent[join], {'termsVersion': 1});
@@ -2000,7 +2052,7 @@ void main() {
       expect(count(api, leave), 1);
       expect(find.text('RTGT travel points'), findsOneWidget);
       expect(find.text('2,000 points'), findsOneWidget);
-      expect(find.text('Activity'), findsNothing);
+      expect(find.text('Activity'), findsOneWidget);
       expect(find.text('Leave'), findsNothing);
       expect(find.textContaining('Member since'), findsNothing);
       expect(isTicked(tester), isFalse);
@@ -2039,6 +2091,7 @@ void main() {
         // Answered before the person signed out, and only now here.
         api.refusals[call] = (200, call == activity ? {'items': api.activity.sublist(20), 'next': null} : member);
         api
+          ..customerId = 'c2'
           ..rewards = FakeApi.points(isMember: true, available: 7, value: null)
           ..activity.clear();
         wait.complete();
@@ -2103,7 +2156,7 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = 2;
       final long = List.filled(60, 'Points are yours to keep until you use them.').join('\n');
       for (final language in [Language.german, Language.arabic]) {
-        final leaves = language == Language.german ? 'Verlassen' : 'مغادرة البرنامج';
+        final leaves = language == Language.german ? 'Programm verlassen' : 'مغادرة البرنامج';
         for (final isMember in [true, false]) {
           final api = FakeApi(isSignedIn: true, locale: language.code)
             ..rewardsEnabled = true
@@ -2153,6 +2206,340 @@ void main() {
         expect(find.text(text), findsOneWidget, reason: text);
         await tester.pumpWidget(const SizedBox());
       }
+    });
+
+    testWidgets('go to nobody else when another account signs in from a second tab', (tester) async {
+      Future<FakeApi> show([Map<String, Object?>? rewards]) async {
+        await tester.pumpWidget(const SizedBox());
+        final api = withPoints(rewards ?? member)..activity.addAll([for (var id = 25; id > 0; id--) FakeApi.entry(id)]);
+        await open(tester, api, at: '/rewards');
+        return api;
+      }
+
+      void becomesTheirs(FakeApi api) => api
+        ..customerId = 'c2'
+        ..rewards = FakeApi.points(isMember: true, available: 7, value: null);
+      final dialog = find.byType(AlertDialog);
+      final sure = find.descendant(of: dialog, matching: find.text('Leave'));
+      Future<void> isTheirs(FakeApi api, String call, String reason) async {
+        expect(count(api, call), 0, reason: reason);
+        expect(find.byType(TripsPage), findsOneWidget, reason: reason);
+        expect(find.textContaining('12,000'), findsNothing, reason: reason);
+        expect(dialog, findsNothing, reason: reason);
+      }
+
+      var api = await show(FakeApi.points(available: 12000, value: 120));
+      await tick(tester, accept);
+      becomesTheirs(api);
+      await press(tester, 'Join');
+      await isTheirs(api, join, 'Join');
+
+      api = await show();
+      becomesTheirs(api);
+      api.calls.clear();
+      await press(tester, 'Load more');
+      await isTheirs(api, activity, 'Load more');
+
+      api = await show();
+      becomesTheirs(api);
+      await press(tester, 'Leave');
+      await isTheirs(api, leave, 'before the question');
+
+      api = await show();
+      await press(tester, 'Leave');
+      expect(dialog, findsOneWidget);
+      becomesTheirs(api);
+      await tester.tap(sure);
+      await tester.pumpAndSettle();
+      await isTheirs(api, leave, 'after the question');
+    });
+
+    testWidgets('stay as they are when nobody can tell who is signed in', (tester) async {
+      const me = 'GET v1/me';
+      final api = withPoints(FakeApi.points(available: 12000, value: 120))..activity.addAll([for (var id = 25; id > 0; id--) FakeApi.entry(id)]);
+      await open(tester, api, at: '/rewards');
+      Future<void> fails(String button, String call) async {
+        api.lost.add(me);
+        await press(tester, button);
+        expect(count(api, call), 0, reason: button);
+        expect(find.textContaining("We can't reach"), findsOneWidget, reason: button);
+        expect(find.text('12,000 points'), findsOneWidget, reason: button);
+      }
+
+      api.calls.clear();
+      await fails('Load more', activity);
+      await press(tester, 'Load more');
+      await tick(tester, accept);
+      await fails('Join', join);
+      await press(tester, 'Join');
+      await fails('Leave', leave);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('can only be joined while the programme is open', (tester) async {
+      await open(tester, withPoints(FakeApi.points(isOpen: false)), at: '/rewards');
+      expect(find.text('Points are not open to new members.'), findsOneWidget);
+      for (final gone in [terms, accept, 'Join']) {
+        expect(find.text(gone), findsNothing, reason: gone);
+      }
+      await press(tester, 'Account');
+      expect(find.text('Points'), findsOneWidget);
+      expect(find.text('Join'), findsNothing);
+      await tester.ensureVisible(find.text('Points'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Points'));
+      await tester.pumpAndSettle();
+      expect(find.text('RTGT travel points'), findsOneWidget);
+      // A member stays one.
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, withPoints(FakeApi.points(isMember: true, isOpen: false)), at: '/rewards');
+      expect(find.text(terms), findsOneWidget);
+      expect(find.text('Points are not open to new members.'), findsNothing);
+      // An older API does not say.
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, withPoints(FakeApi.points(isOpen: null)), at: '/account');
+      expect(find.text('Join'), findsOneWidget);
+    });
+
+    testWidgets('list their activity for those who left, above the way to join again', (tester) async {
+      await open(tester, withPoints(FakeApi.points(available: 2000, value: 20))..activity.add(FakeApi.entry(1)), at: '/rewards');
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      expect(find.text('+500 points'), findsOneWidget);
+      expect([top('Available'), top('Activity'), top('+500 points'), top('Terms'), top('Join')], [...[top('Available'), top('Activity'), top('+500 points'), top('Terms'), top('Join')]..sort()]);
+    });
+
+    testWidgets('keep the tick as it was while joining', (tester) async {
+      final api = withPoints();
+      await open(tester, api, at: '/rewards');
+      await tick(tester, accept);
+      final wait = api.waits[join] = Completer<void>();
+      await press(tester, 'Join');
+      await tick(tester, accept);
+      expect(isTicked(tester), isTrue);
+      wait.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Available'), findsOneWidget);
+    });
+
+    testWidgets('take the question about leaving with them when their page goes', (tester) async {
+      final api = withPoints(member);
+      await open(tester, api, at: '/account');
+      await tester.ensureVisible(find.text('Points'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Points'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Leave');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await browseTo(tester, '/account');
+      expect(find.text('Two-step sign-in'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(count(api, leave), 0);
+
+      // Every question goes with its page, not only this one.
+      await press(tester, 'Close account');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await browseTo(tester, '/trips');
+      expect(find.byType(AlertDialog), findsNothing);
+      await browseTo(tester, '/rewards');
+      await press(tester, 'Leave');
+      api.isSignedIn = false;
+      await comeBack(tester);
+      expect(find.text('Forgot your password?'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(count(api, leave), 0);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('are read again before somebody is asked about leaving, and after', (tester) async {
+      final api = withPoints(FakeApi.points(isMember: true, available: 2000, pending: 500, reserved: 300, value: 20));
+      await open(tester, api, at: '/rewards');
+      final dialog = find.byType(AlertDialog);
+      Finder inDialog(String text) => find.descendant(of: dialog, matching: find.text(text));
+      api.refusals[read] = (500, {'code': 'request_failed'});
+      await press(tester, 'Leave');
+      expect(dialog, findsNothing);
+      expect(find.text('Something went wrong. Try again.'), findsOneWidget);
+
+      api.rewards = FakeApi.points(isMember: true, available: 2500, pending: 600, reserved: 400, value: 25);
+      await press(tester, 'Leave');
+      for (final text in ['2,500 points', '600 points', 'Reserved', '400 points']) {
+        expect(inDialog(text), findsOneWidget, reason: text);
+      }
+      final wait = api.waits[leave] = Completer<void>();
+      await tester.tap(inDialog('Leave'));
+      await tester.pumpAndSettle();
+      api.rewards = FakeApi.points(isMember: true, available: 3100, value: 31);
+      wait.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('3,100 points'), findsOneWidget);
+      expect(find.text('Leave'), findsNothing);
+    });
+
+    testWidgets('are kept on screen when they cannot be read after leaving', (tester) async {
+      final api = withPoints(FakeApi.points(isMember: true, available: 2000, pending: 500, reserved: 300, value: 20));
+      await open(tester, api, at: '/rewards');
+      await press(tester, 'Leave');
+      api.refusals[read] = (500, {'code': 'request_failed'});
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Leave')));
+      await tester.pumpAndSettle();
+      expect(api.refusals, isEmpty);
+      for (final text in ['2,000 points', 'AUD 20.00', '500 points', '300 points', terms, 'Join']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Something went wrong. Try again.'), findsNothing);
+    });
+
+    testWidgets('move the focus on when the button that had it is gone', (tester) async {
+      final semantics = tester.ensureSemantics();
+      List<String> focused() => [for (final node in find.semantics.byFlag(SemanticsFlag.isFocused).evaluate()) node.getSemanticsData().label];
+      final api = withPoints()..activity.addAll([for (var id = 25; id > 0; id--) FakeApi.entry(id, points: 1000 + id)]);
+      await open(tester, api, at: '/rewards');
+      await tick(tester, accept);
+      await press(tester, 'Join');
+      expect(focused(), ['RTGT travel points']);
+      await press(tester, 'Load more');
+      expect(focused(), [allOf(contains('Pending'), contains('+1,005 points'))]);
+      await press(tester, 'Leave');
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('Leave')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(focused(), ['RTGT travel points']);
+      expect(find.text('You left RTGT travel points'), findsOneWidget);
+      expect([for (final node in find.semantics.byFlag(SemanticsFlag.isLiveRegion).evaluate()) node.getSemanticsData().label], contains('You left RTGT travel points'));
+
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, withPoints()..isRunning = false, at: '/rewards');
+      await tick(tester, accept);
+      await press(tester, 'Join');
+      expect(focused(), ['RTGT travel points'], reason: 'refused');
+      semantics.dispose();
+    });
+
+    testWidgets('show days as they are where the customer is', (tester) async {
+      // Half an hour from midnight here, on the side where the day is another one in UTC.
+      final isAhead = DateTime(2027, 3, 10).timeZoneOffset > Duration.zero;
+      final moment = DateTime(2027, 3, 10, isAhead ? 0 : 23, isAhead ? 5 : 55).toUtc().toIso8601String();
+      await open(tester, withPoints(FakeApi.points(isMember: true, joinedAt: moment))..activity.add(FakeApi.entry(1, at: moment)), at: '/rewards');
+      expect(find.text('Wed 10 Mar 2027'), findsOneWidget);
+      expect(find.text('Member since Wed 10 Mar 2027'), findsOneWidget);
+    });
+
+    testWidgets('are there after signing in when they were asked for first', (tester) async {
+      await open(tester, withPoints(member)..isSignedIn = false, at: '/rewards');
+      expect(find.text('Forgot your password?'), findsOneWidget);
+      await signIn(tester);
+      expect(find.text('12,000 points'), findsOneWidget);
+    });
+
+    testWidgets('list each entry once when more arrive between two pages', (tester) async {
+      final api = withPoints(member)..activity.addAll([for (var id = 30; id > 0; id--) FakeApi.entry(id, points: 1000 + id)]);
+      await open(tester, api, at: '/rewards');
+      api.activity.insertAll(0, [for (var id = 33; id > 30; id--) FakeApi.entry(id, points: 1000 + id)]);
+      await press(tester, 'Load more');
+      for (var id = 30; id > 0; id--) {
+        expect(find.text('+${1000 + id} points'.replaceFirst('+1', '+1,')), findsOneWidget, reason: '$id');
+      }
+    });
+
+    testWidgets('read as people say them', (tester) async {
+      for (final (locale, points, text) in [
+        ('ar', 2, 'نقطتان'), ('ar', -2, '−نقطتان'), ('ar', 1, 'نقطة واحدة'), ('ar', -3, '\u2066−3\u2069 نقاط'),
+        ('es', 2000000, '2.000.000 de puntos'), ('es', 2000001, '2.000.001 puntos'), ('it', 1000000, '1.000.000 di punti'), ('pt-BR', 1000000, '1.000.000 de pontos'),
+      ]) {
+        await open(tester, withPoints(FakeApi.points(isMember: true, available: points))..locale = locale, at: '/rewards');
+        expect(find.text(text), findsOneWidget, reason: '$locale $points');
+        await tester.pumpWidget(const SizedBox());
+      }
+      for (final (locale, words) in [
+        ('de', ['Verfügbar geworden', 'Abgezogen', 'Programm verlassen']), ('es', ['Pasaron a disponibles']), ('it', ['Diventati disponibili']),
+        ('pt-BR', ['Ficaram disponíveis', 'Condições']), ('ar', ['مخصومة']),
+      ]) {
+        final api = withPoints(FakeApi.points(isMember: true))..locale = locale..activity.addAll([FakeApi.entry(2, kind: 'Reversed', points: -5), FakeApi.entry(1, kind: 'Available')]);
+        await open(tester, api, at: '/rewards');
+        for (final word in words) {
+          expect(find.text(word), findsOneWidget, reason: '$locale $word');
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+      for (final (locale, text) in [
+        ('de', 'Punkte sind nicht für neue Mitglieder offen.'), ('vi', 'Chương trình điểm không nhận thành viên mới.'), ('zh-Hans', '积分计划不接受新会员。'),
+      ]) {
+        await open(tester, withPoints(FakeApi.points(terms: null))..locale = locale, at: '/rewards');
+        expect(find.text(text), findsOneWidget, reason: locale);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  });
+
+  group('the person who is signed in', () {
+    const me = 'GET v1/me';
+    Map<String, Object?> trip(String title) => {'id': 'a', 'title': title, 'primaryDestination': null, 'startDate': null, 'endDate': null, 'status': 'Planning'};
+
+    testWidgets('is asked for on return, and somebody else starts afresh', (tester) async {
+      for (final path in ['/trips', '/trips/a', '/account']) {
+        final api = FakeApi(isSignedIn: true)..trips.add(trip('Hobart'));
+        await open(tester, api, at: path);
+        if (path == '/account') await type(tester, {'Given names': 'Sam'});
+        api
+          ..customerId = 'c2'
+          ..trips[0] = trip('Perth')
+          ..calls.clear();
+        await comeBack(tester);
+        expect(find.byType(TripsPage), findsOneWidget, reason: path);
+        expect(find.text('Perth'), findsOneWidget, reason: path);
+        expect(find.text('Hobart'), findsNothing, reason: path);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('has to sign in again when nobody is', (tester) async {
+      final api = FakeApi(isSignedIn: true);
+      await open(tester, api, at: '/account');
+      api.isSignedIn = false;
+      await comeBack(tester);
+      expect(find.text('Forgot your password?'), findsOneWidget);
+    });
+
+    testWidgets('keeps the page when it is the same one, or nobody can tell', (tester) async {
+      final api = FakeApi(isSignedIn: true);
+      await open(tester, api, at: '/account');
+      await type(tester, {'Given names': 'Samantha'});
+      for (final (setUp, reason) in [(() {}, 'the same'), (() => api.lost.add(me), 'offline'), (() => api.refusals[me] = (500, {'code': 'request_failed'}), 'broken'), (() => api.refusals[me] = (429, {'code': 'too_many'}), 'too many')]) {
+        api.calls.clear();
+        setUp();
+        await comeBack(tester);
+        expect(api.calls, [me], reason: reason);
+        expect(find.text('Samantha'), findsOneWidget, reason: reason);
+      }
+      // Coming back twice while it is being asked is one question.
+      api.calls.clear();
+      final wait = api.waits[me] = Completer<void>();
+      await comeBack(tester);
+      await comeBack(tester);
+      expect(api.calls, [me]);
+      wait.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Samantha'), findsOneWidget);
+    });
+
+    testWidgets('is not asked for while signing in, and keeps a profile that is being started', (tester) async {
+      final api = FakeApi();
+      await open(tester, api);
+      await type(tester, {'Email': 'half@typed'});
+      api.calls.clear();
+      await comeBack(tester);
+      expect(api.calls, isEmpty);
+      expect(find.text('half@typed'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      final starting = FakeApi(isSignedIn: true, hasProfile: false);
+      await open(tester, starting);
+      await tick(tester, 'I am 18 or older');
+      await comeBack(tester);
+      expect(isTicked(tester), isTrue);
+      starting.hasProfile = true;
+      await comeBack(tester);
+      expect(find.byType(TripsPage), findsOneWidget);
     });
   });
 

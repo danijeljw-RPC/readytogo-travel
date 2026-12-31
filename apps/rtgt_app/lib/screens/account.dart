@@ -157,7 +157,7 @@ class _ContactPanelState extends State<_ContactPanel> with Sending {
   }
 }
 
-/// The points of a member, or a way to join.
+/// The points somebody has, and a way to join while there is one.
 class _PointsPanel extends StatefulWidget {
   const _PointsPanel();
 
@@ -190,7 +190,7 @@ class _PointsPanelState extends State<_PointsPanel> {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final rewards = _rewards;
-    final canJoin = rewards != null && !rewards.isMember;
+    final canJoin = rewards != null && rewards.canJoin;
     void open() => context.go('/rewards');
     final panel = Panel(
       onTap: canJoin ? null : open,

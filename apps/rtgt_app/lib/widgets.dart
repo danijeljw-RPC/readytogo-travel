@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
@@ -479,17 +480,37 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   String? validEmail(String value) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(value.trim()) ? null : context.texts.errorEmail;
 }
 
-Future<bool> confirm(BuildContext context, {required String title, String? detail, Widget? content, required String action, String? keep}) async =>
-    await showDialog<bool>(
+/// Asks a question about the page at [context]. It goes when that page does, and then the answer is no.
+Future<bool> confirm(BuildContext context, {required String title, String? detail, Widget? content, required String action, String? keep}) async {
+  final page = ModalRoute.of(context);
+  final addresses = GoRouter.of(context).routerDelegate;
+  ModalRoute<Object?>? question;
+  bool isPageGone() => !context.mounted || !(page?.isActive ?? true);
+  // The back button of a browser changes the page below and leaves a dialog where it is.
+  void follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final open = question;
+        if (isPageGone() && open != null && open.isActive) open.navigator?.removeRoute(open);
+      });
+  addresses.addListener(follow);
+  try {
+    final answer = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title), content: content ?? (detail == null ? null : Text(detail)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
-          OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
-        ],
-      ),
-    ) ?? false;
+      builder: (context) {
+        question = ModalRoute.of(context);
+        return AlertDialog(
+          title: Text(title), content: content ?? (detail == null ? null : Text(detail)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
+            OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
+          ],
+        );
+      },
+    );
+    return answer == true && !isPageGone();
+  } finally {
+    addresses.removeListener(follow);
+  }
+}
 
 /// The frame around a form in a dialog.
 class FormDialog extends StatelessWidget {
@@ -567,10 +588,11 @@ String moneyText(BuildContext context, Money money, {bool isShort = false}) {
 }
 
 /// "1,234 points", with a sign below zero. [isChange] puts one before what was added, too.
+/// The sign is also handed over by itself, for a language that says "two points" in one word.
 String pointsText(BuildContext context, int points, {bool isChange = false}) {
   final digits = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(points.abs());
   final sign = points < 0 ? '−' : isChange && points > 0 ? '+' : '';
-  return context.texts.pointsCount(points.abs(), sign.isEmpty ? digits : asWritten(context, '$sign$digits'));
+  return context.texts.pointsCount(points.abs(), sign, sign.isEmpty ? digits : asWritten(context, '$sign$digits'));
 }
 
 /// "12.5%", as the customer's language writes it.

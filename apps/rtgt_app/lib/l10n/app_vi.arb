@@ -332,6 +332,7 @@
   "joinPoints": "Tham gia",
   "leavePoints": "Rời chương trình",
   "leavePointsQuestion": "Rời chương trình Điểm du lịch RTGT?",
+  "leftPoints": "Bạn đã rời chương trình Điểm du lịch RTGT",
   "pointsKept": "Bạn giữ lại",
   "pointsActivity": "Hoạt động",
   "noActivity": "Chưa có hoạt động",
@@ -340,6 +341,6 @@
   "activityReversed": "Đã thu hồi",
   "activityAdjusted": "Đã điều chỉnh",
   "activityOther": "Đã cập nhật",
-  "errorPointsOff": "Điểm hiện không khả dụng.",
-  "errorPointsNotRunning": "Chương trình điểm chưa nhận thành viên mới."
+  "errorPointsOff": "Điểm không khả dụng.",
+  "errorPointsNotRunning": "Chương trình điểm không nhận thành viên mới."
 }

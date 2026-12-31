@@ -5,14 +5,17 @@ import 'booking.dart';
 class Rewards {
   Rewards.fromJson(Json json) : this._(json, json['balance'] as Json, json['terms'] as Json?);
   Rewards._(Json json, Json balance, Json? terms)
-      : joinedAt = json['isMember'] == true ? DateTime.parse(json['joinedAt'] as String) : null,
+      : isOpen = json['isOpen'] != false, joinedAt = json['isMember'] == true ? DateTime.parse(json['joinedAt'] as String) : null,
         terms = terms == null ? null : (version: terms['version'] as int, body: terms['body'] as String),
         available = balance['available'] as int, pending = balance['pending'] as int, reserved = balance['reserved'] as int,
         worth = json['value'] == null ? null : Money('AUD', (json['value'] as num).toDouble());
 
   /// Leaving changes nothing else: the points stay.
   Rewards.left(Rewards before)
-      : joinedAt = null, terms = before.terms, available = before.available, pending = before.pending, reserved = before.reserved, worth = before.worth;
+      : isOpen = before.isOpen, joinedAt = null, terms = before.terms, available = before.available, pending = before.pending, reserved = before.reserved, worth = before.worth;
+
+  /// Whether somebody could join now. An older API does not say, and refuses instead.
+  final bool isOpen;
 
   /// Null when not a member now.
   final DateTime? joinedAt;
@@ -29,6 +32,8 @@ class Rewards {
   final Money? worth;
 
   bool get isMember => joinedAt != null;
+
+  bool get canJoin => !isMember && isOpen && terms != null;
 
   /// Members see their balance whatever it is. Others may have points left from before.
   bool get showsBalance => isMember || available != 0 || pending != 0 || reserved != 0;

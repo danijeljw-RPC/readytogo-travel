@@ -330,16 +330,17 @@
   "acceptTerms": "Ich akzeptiere diese Bedingungen",
   "termsChanged": "Die Bedingungen haben sich geändert",
   "joinPoints": "Mitmachen",
-  "leavePoints": "Verlassen",
+  "leavePoints": "Programm verlassen",
   "leavePointsQuestion": "RTGT-Reisepunkte verlassen?",
+  "leftPoints": "Du hast RTGT-Reisepunkte verlassen",
   "pointsKept": "Du behältst",
   "pointsActivity": "Verlauf",
   "noActivity": "Noch keine Einträge",
   "loadMore": "Mehr laden",
-  "activityAvailable": "Jetzt verfügbar",
-  "activityReversed": "Zurückgebucht",
+  "activityAvailable": "Verfügbar geworden",
+  "activityReversed": "Abgezogen",
   "activityAdjusted": "Angepasst",
   "activityOther": "Aktualisiert",
   "errorPointsOff": "Punkte sind nicht verfügbar.",
-  "errorPointsNotRunning": "Punkte sind derzeit nicht für neue Mitglieder offen."
+  "errorPointsNotRunning": "Punkte sind nicht für neue Mitglieder offen."
 }

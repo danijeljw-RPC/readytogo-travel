@@ -34,15 +34,19 @@ class RtgtApp extends StatefulWidget {
 class _RtgtAppState extends State<RtgtApp> {
   late final GoRouter _router = _createRouter(widget.session, widget.initialLocation);
 
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(widget.session.cameBack()));
     useOneKindOfDigits();
     unawaited(widget.session.start());
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _router.dispose();
     super.dispose();
   }
@@ -79,7 +83,7 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       final path = state.uri.path;
       switch (session.status) {
         case SessionStatus.loading || SessionStatus.unavailable:
-          return path == '/loading' ? null : withFrom('/loading', state);
+          return path == '/loading' ? null : session.hasSignedOut ? '/loading' : withFrom('/loading', state);
         case SessionStatus.signedOut:
           if (path == '/confirm-email' && state.extra is! NewAccount) return '/sign-in';
           if (path == '/register' && !session.registrationOpen) return '/sign-in';
@@ -107,7 +111,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
     ),
     routes: [
       GoRoute(path: '/', builder: (_, _) => const LoadingPage()),
-      GoRoute(path: '/loading', builder: (_, _) => const LoadingPage()),
+      // Without a transition, so that the page before is gone once this one shows, and can open again right after.
+      GoRoute(path: '/loading', pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const LoadingPage())),
       GoRoute(path: '/sign-in', builder: (_, state) => SignInPage(passwordChanged: state.uri.queryParameters.containsKey('changed'))),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(path: '/confirm-email', builder: (_, state) => ConfirmEmailPage(account: state.extra! as NewAccount)),
@@ -169,7 +174,7 @@ class LoadingPage extends StatelessWidget {
   }
 }
 
-/// A signed-in page: centred, and scrolling by itself.
+/// A signed-in page: centred, and scrolling by itself. It starts anew for another person.
 class PageBody extends StatelessWidget {
   const PageBody(this.child, {super.key});
 
@@ -177,6 +182,7 @@ class PageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PageScroll(
+        key: ValueKey(context.session.customerId),
         padding: EdgeInsets.symmetric(horizontal: context.isWide ? 32 : 18, vertical: context.isWide ? 40 : 24),
         child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1120), child: SizedBox(width: double.infinity, child: child))),
       );

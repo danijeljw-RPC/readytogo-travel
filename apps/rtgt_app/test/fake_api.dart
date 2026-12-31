@@ -15,6 +15,9 @@ class FakeApi {
   final asked = <Uri>[];
   String? language;
   bool isSignedIn;
+
+  /// Whose session it is. Another tab can change that.
+  String customerId = 'c1';
   bool hasProfile;
   bool registrationOpen;
   bool couponsEnabled = false;
@@ -45,15 +48,16 @@ class FakeApi {
   Map<String, Object?> rewards = points();
   static Map<String, Object?> points({
     bool isMember = false, int available = 0, int pending = 0, int reserved = 0, num? value = 0, String? terms = 'Points are yours.\n\nThey have no cash value.', int version = 1,
+    bool? isOpen = true, String joinedAt = '2027-01-02T03:04:00Z',
   }) => {
-        'isMember': isMember, 'joinedAt': isMember ? '2027-01-02T03:04:00Z' : null, 'terms': terms == null ? null : {'version': version, 'body': terms},
+        'isOpen': ?isOpen, 'isMember': isMember, 'joinedAt': isMember ? joinedAt : null, 'terms': terms == null ? null : {'version': version, 'body': terms},
         'balance': {'available': available, 'pending': pending, 'reserved': reserved}, 'pointsPerAud': value == null ? null : 100, 'value': value,
       };
 
   /// Newest first. The API gives 20 at a time.
   final activity = <Map<String, Object?>>[];
-  static Map<String, Object?> entry(int id, {String kind = 'Pending', int points = 500, String? title}) => {
-        'id': id, 'kind': kind, 'points': points, 'createdAt': '2027-01-02T03:04:00Z', 'booking': title == null ? null : {'checkoutId': 'b1', 'title': title},
+  static Map<String, Object?> entry(int id, {String kind = 'Pending', int points = 500, String? title, String at = '2027-01-02T03:04:00Z'}) => {
+        'id': id, 'kind': kind, 'points': points, 'createdAt': at, 'booking': title == null ? null : {'checkoutId': 'b1', 'title': title},
       };
 
   /// The idempotency keys of the calls that had one.
@@ -238,7 +242,7 @@ class FakeApi {
         isSignedIn = false;
         return (200, const {});
       case 'GET v1/me':
-        return hasProfile ? (200, {'status': isClosed ? 'Closed' : 'Active', 'preferredLocale': locale, 'contact': contact}) : refused(404, 'profile_not_found');
+        return hasProfile ? (200, {'id': customerId, 'status': isClosed ? 'Closed' : 'Active', 'preferredLocale': locale, 'contact': contact}) : refused(404, 'profile_not_found');
       case 'PUT v1/me':
         hasProfile = true;
         locale = body['preferredLocale'] as String;
