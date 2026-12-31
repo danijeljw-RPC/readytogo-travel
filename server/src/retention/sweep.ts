@@ -1,6 +1,7 @@
 import type { FileStore, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
+import { eraseRecipient } from "../rewards/payouts.ts";
 import { deleteAttachment } from "../support/attachments.ts";
 import { policies, policyVersion, type RecordClass, subjectColumns, type SweptClass } from "./policies.ts";
 
@@ -72,6 +73,11 @@ const sweeps: Sweep[] = [
     candidates: `select id, customer_id as subject, updated_at as trigger_at from booking.checkout_sessions
                   where status in ('AwaitingAcceptance', 'ReadyForPayment')`,
     act: (db, id) => db.run("delete from booking.checkout_sessions where id = $1 and status in ('AwaitingAcceptance', 'ReadyForPayment')", [id]),
+  },
+  {
+    recordClass: "PayoutRecipient", scope: "payout-recipient", failure: "minimise_failed",
+    candidates: "select id, customer_id as subject, ended_at as trigger_at from rewards.payouts where recipient is not null",
+    act: (db, id, now) => eraseRecipient(db, now, id),
   },
   {
     // Customers with bookings or tickets still on file keep the link that explains them.

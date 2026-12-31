@@ -46,18 +46,32 @@ export const backupCodeUsedEmail = (to: string, words = english): Email => write
 const recipientFact = ({ t, direction }: Words, { channel, recipient }: PayoutReview): Fact => ({
   label: t`Recipient`, value: [channel, recipient.name, recipient.account].map((line) => (direction === "rtl" ? `\u2068${line}\u2069` : line)),
 });
+const payoutFacts = (words: Words, payout: PayoutReview): Fact[] => [{ label: words.t`Amount`, value: words.money("AUD", payout.amount) }, recipientFact(words, payout)];
 export const payoutCodeEmail = (to: string, code: string, review: PayoutReview, words = english): Email => write(words, (t) => ({
   to, subject: t`Confirm your payout`, paragraphs: [t`Enter this code to have your points paid out as shown here.`],
-  facts: [{ label: t`Amount`, value: words.money("AUD", review.amount) }, recipientFact(words, review)], code,
+  facts: payoutFacts(words, review), code,
   closing: [t`It works for ${codeMinutes} minutes.`, t`If this was not you, reset your password now and reply to this email.`],
 }));
 export const payoutRequestedEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
   to, subject: t`We have your payout request`, paragraphs: [t`We will check it and email you again when it is decided.`],
   facts: [
     { label: t`Points`, value: words.number(payout.points) }, { label: t`Fee`, value: words.money("AUD", payout.fee) },
-    { label: t`Amount`, value: words.money("AUD", payout.amount) }, recipientFact(words, payout),
+    ...payoutFacts(words, payout),
   ],
   closing: [t`If this was not you, reset your password now and reply to this email.`],
+}));
+
+export const payoutPaidEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`Your payout has been paid`, paragraphs: [t`We have paid out your points. The money may take a few days to arrive.`],
+  facts: payoutFacts(words, payout), closing: [t`Reply to this email if you need help.`],
+}));
+export const payoutRejectedEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`We could not approve your payout request`, paragraphs: [t`No money was paid out, and your points are back in your balance.`],
+  facts: payoutFacts(words, payout), closing: [t`Reply to this email if you need help.`],
+}));
+export const payoutFailedEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`Your payout did not go through`, paragraphs: [t`No money was paid out, and your points are back in your balance.`],
+  facts: payoutFacts(words, payout), closing: [t`Reply to this email if you need help.`],
 }));
 
 export function supportEmail({ recipientEmail, template, payload, locale }: SupportMessage, siteUrl: string): Email {
@@ -102,18 +116,21 @@ const total = (items: { count: number }[]) => items.reduce((sum, { count }) => s
 const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
 const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);
 /** Says what is new for staff, never who it is about. */
-export function staffAlertEmail({ requests, problems }: StaffAlert, staffUrl: string): Email {
+export function staffAlertEmail({ requests, problems, payouts }: StaffAlert, staffUrl: string): Email {
   const [requestCount, problemCount] = [total(requests), total(problems)];
-  const subject = [
-    ...(requestCount > 0 ? [newOf(requestCount, "support request")] : []), ...(problemCount > 0 ? [newOf(problemCount, "problem case")] : []),
-  ].join(" and ");
-  const path = problemCount === 0 ? "/staff/support" : requestCount === 0 ? "/staff/problem-cases" : "/";
+  const news = [
+    { count: requestCount, name: "support request", path: "/staff/support" }, { count: problemCount, name: "problem case", path: "/staff/problem-cases" },
+    { count: payouts, name: "payout request", path: "/staff/payouts" },
+  ].filter(({ count }) => count > 0);
+  const subject = new Intl.ListFormat("en-AU").format(news.map(({ count, name }) => newOf(count, name)));
+  const path = news.length === 1 ? news[0]!.path : "/";
   return {
     to: contact, subject, paragraphs: [],
     facts: [
       ...(requestCount > 0 ? [{ label: "Support requests",
         value: requests.map(({ category, isUrgent, count }) => counted(`${plain(category)}${isUrgent ? " (urgent)" : ""}`, count)) }] : []),
       ...(problemCount > 0 ? [{ label: "Problem cases", value: problems.map(({ reason, count }) => counted(plain(reason), count)) }] : []),
+      ...(payouts > 0 ? [{ label: "Payout requests", value: String(payouts) }] : []),
     ],
     button: { label: "Open the staff site", url: staffUrl + path },
   };

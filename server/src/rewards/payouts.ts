@@ -1,10 +1,11 @@
 import { randomInt } from "node:crypto";
-import { enqueuePayoutMessage } from "../booking/customer-messages.ts";
+import { enqueuePayoutMessage, type PayoutTemplate } from "../booking/customer-messages.ts";
 import { codeMinutes } from "../email/messages.ts";
 import type { DataKeys, Services } from "../lib/api.ts";
-import type { Db } from "../lib/db.ts";
-import { secretsMatch, uuidv7 } from "../lib/ids.ts";
-import { hasCents } from "../lib/money.ts";
+import { isDate, localTime } from "../lib/dates.ts";
+import { causeOf, type Db, withoutDetail } from "../lib/db.ts";
+import { isUuid, secretsMatch, uuidv7 } from "../lib/ids.ts";
+import { fromCents, hasCents, toCents } from "../lib/money.ts";
 import { keyedHash, seal, unseal } from "../lib/protect.ts";
 import type { SendResult } from "../lib/queue.ts";
 import { addEntry, balanceOf } from "./ledger.ts";
@@ -12,9 +13,9 @@ import { lockMember } from "./members.ts";
 import { checkRecipient, type MaskedRecipient, maskRecipient, type Recipient } from "./payout-recipient.ts";
 import { type Channel, channelsAt } from "./payout-settings.ts";
 import { payoutFor } from "./points.ts";
-import { currentTerms, pointValueAt } from "./settings.ts";
+import { currentTerms, pointValueAt, textProblem } from "./settings.ts";
 
-// A customer asks for points as cash. Nothing here moves money: staff pay outside this system.
+// A customer asks for points as cash, and staff review it, pay it and record the result. Nothing here moves money: staff pay outside this system.
 // Every change locks the customer when it needs them active, then the member, then the payout.
 
 export type PayoutStatus = "Requested" | "Approved" | "Paying" | "Paid" | "Cancelled" | "Rejected" | "Failed";
@@ -94,6 +95,7 @@ const wrongTriesAllowed = 5;
 const codesPerHour = 5;
 const codesPerDay = 10;
 const hour = 3_600_000;
+const day = 24 * hour;
 /** Binds a code to the customer and to every detail they confirm with it. */
 const hashCode = (key: string, customerId: string, { channel, points, termsVersion }: PayoutDetails, { name, account }: Recipient, code: string): string =>
   keyedHash(key, "payout-code", JSON.stringify([customerId, channel, points, termsVersion, name, account, code]));
@@ -122,7 +124,7 @@ export async function sendCode(
     const at = now();
     const sent = (await tx.one<{ hour: number; day: number }>(
       "select count(*) filter (where sent_at > $2) as hour, count(*) as day from rewards.payout_code_sends where customer_id = $1 and sent_at > $3",
-      [customer.id, new Date(at.getTime() - hour), new Date(at.getTime() - 24 * hour)]))!;
+      [customer.id, new Date(at.getTime() - hour), new Date(at.getTime() - day)]))!;
     if (sent.hour >= codesPerHour || sent.day >= codesPerDay) return refused("too_many_codes");
     await tx.run("insert into rewards.payout_code_sends (customer_id, sent_at) values ($1, $2)", [customer.id, at]);
     const expiresAt = new Date(at.getTime() + codeMinutes * 60_000);
@@ -159,12 +161,22 @@ const useCode = async (tx: Db, keys: DataKeys, at: Date, customerId: string, det
   return null;
 };
 
+/** Deletes codes that no longer work, and the notes of those sent that no longer count. What is in use elsewhere waits for the next run. */
+export const forgetCodes = async ({ db, now }: Pick<Services, "db" | "now">): Promise<void> => {
+  const at = now();
+  const forget = (table: string, isOld: string, before: Date) => db.run(
+    `delete from rewards.${table} where ctid = any(array(select ctid from rewards.${table} where ${isOld} <= $1 limit 1000 for update skip locked))`, [before]);
+  await forget("payout_codes", "expires_at", at);
+  await forget("payout_code_sends", "sent_at", new Date(at.getTime() - day));
+};
+
 export type PayoutAction =
   | "Requested" | "Cancelled" | "Approved" | "Rejected" | "Claimed" | "TakenOver" | "MarkedUnclear" | "Paid" | "Failed" | "RecipientViewed" | "RecipientErased";
 interface PayoutEvent { payoutId: string; action: PayoutAction; actorSubject: string | null; reason?: string | null; requestId?: string | null; at: Date }
-export const addEvent = (tx: Db, { payoutId, action, actorSubject, reason = null, requestId = null, at }: PayoutEvent) => tx.run(
-  "insert into rewards.payout_events (payout_id, action, actor_subject, reason, request_id, created_at) values ($1, $2, $3, $4, $5, $6)",
-  [payoutId, action, actorSubject, reason, requestId, at]);
+/** Returns the event's ID. */
+export const addEvent = async (tx: Db, { payoutId, action, actorSubject, reason = null, requestId = null, at }: PayoutEvent): Promise<number> => (await tx.one<{ id: number }>(
+  "insert into rewards.payout_events (payout_id, action, actor_subject, reason, request_id, created_at) values ($1, $2, $3, $4, $5, $6) returning id",
+  [payoutId, action, actorSubject, reason, requestId, at]))!.id;
 
 type RequestServices = Switches & Pick<Services, "db" | "now" | "payments">;
 /** Holds the points for a payout. Asking again with the same key and details gets the payout that is there already. */
@@ -196,25 +208,47 @@ export const requestPayout = async (services: RequestServices, customerId: strin
   });
 };
 
-interface Held { id: string; customerId: string; status: PayoutStatus; points: number }
-const held = `id, customer_id as "customerId", status, points`;
-/** Ends a payout that was not paid, and gives its points back. The caller has locked the member and the payout, and checked that it may end so. */
-const endUnpaid = async (tx: Db, { id, customerId, points }: Held, event: Omit<PayoutEvent, "payoutId"> & { action: "Cancelled" | "Rejected" | "Failed" }) => {
-  // Never before what came earlier: this Worker's clock may be behind the one that wrote it.
-  const { at } = (await tx.one<{ at: Date }>(
-    "update rewards.payouts set status = $2, ended_at = greatest($3, requested_at, claimed_at, unclear_at) where id = $1 returning ended_at as at", [id, event.action, event.at]))!;
-  await addEvent(tx, { ...event, payoutId: id, at });
-  await addEntry(tx, { customerId, kind: "Released", available: points, reserved: -points, payoutId: id, dedupeKey: `payout:${id}:released`, createdAt: at });
+interface Held {
+  id: string; customerId: string; status: PayoutStatus; points: number; amount: number; recipient: string | null;
+  claimedBy: string | null; claimedAt: Date | null; unclearAt: Date | null;
+  /** Of the customer. */
+  subject: string; locale: string;
+  /** The latest time that is saved for it. */
+  lastAt: Date;
+}
+/** Reads a payout and makes other changes to it wait. Lock the member first, in a statement of its own, so that this reads what the one before left. */
+const lockPayout = (tx: Db, where: string, values: unknown[]) => tx.one<Held>(
+  `select p.id, p.customer_id as "customerId", p.status, p.points, p.amount, p.recipient, p.claimed_by as "claimedBy", p.claimed_at as "claimedAt", p.unclear_at as "unclearAt",
+          c.subject, c.preferred_locale as locale,
+          greatest(p.requested_at, p.claimed_at, p.unclear_at, (select max(e.created_at) from rewards.payout_events e where e.payout_id = p.id)) as "lastAt"
+     from rewards.payouts p join consumer.customers c on c.id = p.customer_id where ${where} for no key update of p`, values);
+/** Never before what came earlier: this Worker's clock may be behind the one that wrote it. */
+const timeFor = ({ lastAt }: Held, now: Date): Date => (now < lastAt ? lastAt : now);
+
+/** Takes the held points out, or gives them back. */
+const settle = async (tx: Db, { id, customerId, points }: Held, kind: "Released" | "Redeemed", at: Date) => {
+  const entry = await addEntry(tx, {
+    customerId, kind, available: kind === "Released" ? points : 0, reserved: -points, payoutId: id, dedupeKey: `payout:${id}:${kind.toLowerCase()}`, createdAt: at,
+  });
+  if (entry === null) throw new Error(`points of payout ${id} were settled before it ended`);
 };
-const subjectOf = async (tx: Db, customerId: string): Promise<string> =>
-  (await tx.one<{ subject: string }>("select subject from consumer.customers where id = $1", [customerId]))!.subject;
+/** Ends a payout that was not paid, and gives its points back. The caller has locked the member and the payout, and checked that it may end so. */
+const endUnpaid = async (tx: Db, payout: Held, status: "Cancelled" | "Rejected" | "Failed", at: Date) => {
+  await tx.run("update rewards.payouts set status = $2, ended_at = $3 where id = $1", [payout.id, status, at]);
+  await settle(tx, payout, "Released", at);
+};
+const cancel = async (tx: Db, payout: Held, now: Date, reason?: string) => {
+  const at = timeFor(payout, now);
+  await endUnpaid(tx, payout, "Cancelled", at);
+  await addEvent(tx, { payoutId: payout.id, action: "Cancelled", actorSubject: payout.subject, reason, at });
+};
 
 /** The customer changes their mind before staff have approved it. Cancelling again changes nothing. */
 export const cancelPayout = ({ db, now }: Pick<Services, "db" | "now">, customerId: string, payoutId: string): Promise<PayoutResult> => db.transaction(async (tx) => {
   await lockMember(tx, customerId);
-  const payout = await tx.one<Held>(`select ${held} from rewards.payouts where customer_id = $1 and id = $2 for no key update`, [customerId, payoutId]);
+  const payout = await lockPayout(tx, "p.customer_id = $1 and p.id = $2", [customerId, payoutId]);
   if (!payout) return refused("payout_not_found");
-  if (payout.status === "Requested") await endUnpaid(tx, payout, { action: "Cancelled", actorSubject: await subjectOf(tx, customerId), at: now() });
+  if (payout.status === "Requested") await cancel(tx, payout, now());
   else if (payout.status !== "Cancelled") return refused("payout_not_cancellable");
   return { ok: true, payout: (await payoutOf(tx, customerId, payoutId))! };
 });
@@ -222,9 +256,9 @@ export const cancelPayout = ({ db, now }: Pick<Services, "db" | "now">, customer
 /** Before an account is closed: cancels its payout. False when that is being paid, and the account has to stay. The caller has locked the customer. */
 export const cancelForClosing = async (tx: Db, at: Date, customerId: string): Promise<boolean> => {
   await lockMember(tx, customerId);
-  const payout = await tx.one<Held>(`select ${held} from rewards.payouts where customer_id = $1 and ended_at is null for no key update`, [customerId]);
+  const payout = await lockPayout(tx, "p.customer_id = $1 and p.ended_at is null", [customerId]);
   if (payout?.status === "Paying") return false;
-  if (payout) await endUnpaid(tx, payout, { action: "Cancelled", actorSubject: await subjectOf(tx, customerId), reason: "Account closed", at });
+  if (payout) await cancel(tx, payout, at, "Account closed");
   await tx.run("delete from rewards.payout_codes where customer_id = $1", [customerId]);
   return true;
 };
@@ -244,4 +278,222 @@ const askedBefore = async (tx: Db, keys: DataKeys, customerId: string, { key, ch
     // Once it is erased, nothing is left to compare.
     && (earlier.recipient === null || isSame(earlier.recipient, asked));
   return isRepeat ? { ok: true, payout: (await payoutOf(tx, customerId, earlier.id))! } : refused("idempotency_conflict");
+};
+
+export type StaffRefused = { ok: false; code: string };
+/** The ID is that of the event, and the same when a request is sent again. */
+export type StaffResult = { ok: true; id: number } | StaffRefused;
+type StaffServices = Pick<Services, "db" | "now">;
+const denied = (code: string): StaffRefused => ({ ok: false, code });
+
+/** What a request ID did before. */
+interface Earlier {
+  id: number; payoutId: string; action: PayoutAction; actorSubject: string; reason: string | null;
+  /** How the payout was until then. */
+  wasApproved: boolean; claimedBy: string | null;
+  reference: string | null; amount: number | null; paidOn: string | null;
+}
+const earlierWith = (tx: Db, requestId: string) => tx.one<Earlier>(
+  `select e.id, e.payout_id as "payoutId", e.action, e.actor_subject as "actorSubject", e.reason,
+          exists (select 1 from rewards.payout_events a where a.payout_id = e.payout_id and a.id < e.id and a.action = 'Approved') as "wasApproved",
+          (select c.actor_subject from rewards.payout_events c where c.payout_id = e.payout_id and c.id < e.id and c.action in ('Claimed', 'TakenOver') order by c.id desc limit 1) as "claimedBy",
+          p.settled_reference as reference, p.settled_amount as amount, p.settled_on as "paidOn"
+     from rewards.payout_events e join rewards.payouts p on p.id = e.payout_id where e.request_id = $1`, [requestId]);
+
+interface Step {
+  action: PayoutAction;
+  /** The status that staff saw. */
+  from: PayoutStatus;
+  /** Typed by staff. Steps without one do not ask for it. */
+  reason?: string;
+  /** Only for whoever claimed it. */
+  isClaimers?: boolean;
+  /** Sent again, it is done again. */
+  isRepeated?: boolean;
+  /** Compares what the event does not say with what was asked for before. */
+  isSame?: (earlier: Earlier) => boolean;
+  /** Why it cannot be done as things stand. */
+  problem?: (tx: Db, payout: Held, at: Date) => string | null | Promise<string | null>;
+  change: (tx: Db, payout: Held, at: Date) => unknown;
+}
+/** One step of staff, with its event, in one transaction. A request ID makes one change: sending it again gets the first answer, also after later steps. */
+const take = async ({ db, now }: StaffServices, staffSubject: string, payoutId: string, requestId: string, step: Step): Promise<StaffResult> => {
+  if (!isUuid(requestId)) return denied("rewards_request_invalid");
+  if (!isUuid(payoutId)) return denied("payout_not_found");
+  const { action, from } = step;
+  const problem = step.reason === undefined ? null : textProblem("reason", step.reason, 500);
+  if (problem) return denied(problem);
+  const reason = step.reason?.trim() ?? null;
+  const attempt = () => db.transaction(async (tx): Promise<StaffResult> => {
+    const owner = await tx.one<{ customerId: string }>(`select customer_id as "customerId" from rewards.payouts where id = $1`, [payoutId]);
+    if (!owner) return denied("payout_not_found");
+    await lockMember(tx, owner.customerId);
+    const payout = (await lockPayout(tx, "p.id = $1", [payoutId]))!;
+    const earlier = await earlierWith(tx, requestId);
+    if (earlier) {
+      const isSame = earlier.payoutId === payout.id && earlier.action === action && earlier.actorSubject === staffSubject && earlier.reason === reason && (step.isSame?.(earlier) ?? true);
+      if (!isSame) return denied("rewards_request_reused");
+      if (!step.isRepeated) return { ok: true, id: earlier.id };
+    }
+    if (payout.subject === staffSubject) return denied("payout_own");
+    if (payout.status !== from) return denied("payout_status_changed");
+    if (step.isClaimers && payout.claimedBy !== staffSubject) return denied("payout_claimed_by_other");
+    const at = timeFor(payout, now());
+    const code = await step.problem?.(tx, payout, at);
+    if (code) return denied(code);
+    await step.change(tx, payout, at);
+    return { ok: true, id: await addEvent(tx, { payoutId: payout.id, action, actorSubject: staffSubject, reason, requestId: earlier ? null : requestId, at }) };
+  });
+  return attempt().catch((error: unknown) => {
+    const { constraint } = causeOf(error);
+    if (constraint === "payouts_reference_idx") return denied("payout_reference_used");
+    // The same request for another payout, whose row is another lock, came first.
+    if (constraint === "payout_events_request_id_key") return attempt();
+    throw error;
+  }).catch(withoutDetail);
+};
+
+const belowZero = async (tx: Db, { customerId }: Held) => ((await balanceOf(tx, customerId)).available < 0 ? "payout_balance_below_zero" : null);
+const tell = (tx: Db, { id, customerId, locale }: Held, at: Date, template: PayoutTemplate) => enqueuePayoutMessage(tx, at, customerId, locale, id, template);
+
+export const approve = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    action: "Approved", from: "Requested", problem: belowZero, change: (tx, { id }) => tx.run("update rewards.payouts set status = 'Approved' where id = $1", [id]),
+  });
+
+export interface Rejection {
+  /** The status that staff saw. */
+  seen: "Requested" | "Approved";
+  reason: string;
+}
+export const reject = (services: StaffServices, staffSubject: string, payoutId: string, { seen, reason }: Rejection, requestId: string): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    action: "Rejected", from: seen, reason, isSame: ({ wasApproved }) => wasApproved === (seen === "Approved"),
+    change: async (tx, payout, at) => {
+      await endUnpaid(tx, payout, "Rejected", at);
+      await tell(tx, payout, at, "payout-rejected-v1");
+    },
+  });
+
+/** One person says that they will pay it now. From here on money may have left. */
+export const claim = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    action: "Claimed", from: "Approved", problem: belowZero,
+    change: (tx, { id }, at) => tx.run("update rewards.payouts set status = 'Paying', claimed_by = $2, claimed_at = $3 where id = $1", [id, staffSubject, at]),
+  });
+
+export interface TakeOver {
+  /** Who had claimed it when staff looked, so that two who take over do not both think it is theirs. */
+  from: string;
+  reason: string;
+}
+/** Somebody else goes on with it. When it was first claimed, and whether it is unclear, stay. */
+export const takeOver = (services: StaffServices, staffSubject: string, payoutId: string, { from, reason }: TakeOver, requestId: string): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    action: "TakenOver", from: "Paying", reason, isSame: ({ claimedBy }) => claimedBy === from,
+    problem: (_, { claimedBy }) => (claimedBy === staffSubject ? "payout_claimed_by_you" : claimedBy !== from ? "payout_claimer_changed" : null),
+    change: (tx, { id }) => tx.run("update rewards.payouts set claimed_by = $2 where id = $1", [id, staffSubject]),
+  });
+
+/** Nobody knows whether money left. Only recording the result ends that. */
+export const markUnclear = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    action: "MarkedUnclear", from: "Paying", reason, isClaimers: true, problem: (_, { unclearAt }) => (unclearAt ? "payout_already_unclear" : null),
+    change: (tx, { id }, at) => tx.run("update rewards.payouts set unclear_at = $2 where id = $1", [id, at]),
+  });
+
+export interface Settlement {
+  /** The provider's own. */
+  reference: string;
+  /** In AUD, as staff typed it. */
+  amount: number;
+  /** The day in Sydney, such as "2027-01-10". */
+  paidOn: string;
+}
+const sydneyDay = (at: Date): string => localTime(at, "Australia/Sydney")!.slice(0, 10);
+/** Staff saw at the provider that it was paid. Takes the points out for good. */
+export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, ...typed }: Settlement, requestId: string): Promise<StaffResult> => {
+  const reference = typed.reference.trim();
+  if (!reference) return denied("payout_reference_required");
+  // Nothing that cannot be seen, or one reference could pass for two.
+  if (reference.length > 100 || /\p{C}/u.test(reference)) return denied("payout_reference_invalid");
+  return take(services, staffSubject, payoutId, requestId, {
+    action: "Paid", from: "Paying", isClaimers: true,
+    isSame: (earlier) => earlier.reference === reference && earlier.amount === amount && earlier.paidOn === paidOn,
+    problem: (_, payout, at) => (amount !== payout.amount ? "payout_amount_wrong" : !isDate(paidOn) ? "payout_date_invalid"
+      : paidOn < sydneyDay(payout.claimedAt!) ? "payout_date_before_claim" : paidOn > sydneyDay(at) ? "payout_date_in_future" : null),
+    change: async (tx, payout, at) => {
+      await tx.run("update rewards.payouts set status = 'Paid', ended_at = $2, settled_reference = $3, settled_amount = $4, settled_on = $5 where id = $1", [payout.id, at, reference, amount, paidOn]);
+      await settle(tx, payout, "Redeemed", at);
+      await tell(tx, payout, at, "payout-paid-v1");
+    },
+  });
+};
+
+/** Staff are sure that no money left. Gives the points back, whatever else happened. */
+export const recordFailed = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    action: "Failed", from: "Paying", reason, isClaimers: true,
+    change: async (tx, payout, at) => {
+      await endUnpaid(tx, payout, "Failed", at);
+      await tell(tx, payout, at, "payout-failed-v1");
+    },
+  });
+
+/** The recipient in full, once it is saved that they were seen. Asking again is another view, also with the same request ID. */
+export const revealRecipient = async (
+  services: StaffServices & Pick<Services, "payments">, staffSubject: string, payoutId: string, requestId: string,
+): Promise<{ ok: true; recipient: Recipient } | StaffRefused> => {
+  let recipient: Recipient;
+  const seen = await take(services, staffSubject, payoutId, requestId, {
+    action: "RecipientViewed", from: "Paying", isClaimers: true, isRepeated: true,
+    change: (_, payout) => { recipient = openRecipient(services.payments.dataKeys, payout.id, payout.recipient!); },
+  });
+  return seen.ok ? { ok: true, recipient: recipient! } : seen;
+};
+
+/** Erases the recipient of a payout that ended, and all of the masked form but its kind. Returns how many it erased. */
+export const eraseRecipient = async (tx: Db, now: Date, payoutId: string): Promise<number> => {
+  const owner = await tx.one<{ customerId: string }>(`select customer_id as "customerId" from rewards.payouts where id = $1`, [payoutId]);
+  if (!owner) return 0;
+  await lockMember(tx, owner.customerId);
+  const payout = (await lockPayout(tx, "p.id = $1", [payoutId]))!;
+  if (payout.recipient === null) return 0;
+  const at = timeFor(payout, now);
+  await addEvent(tx, { payoutId: payout.id, action: "RecipientErased", actorSubject: null, at });
+  return tx.run(
+    `update rewards.payouts set recipient = null, recipient_erased_at = $2, masked_name = '•••', masked_account = rewards.recipient_kind(masked_account)
+      where id = $1`, [payout.id, at]);
+};
+
+export interface ReportFilter {
+  /** Null for any. */
+  channel: Channel | null;
+  status: PayoutStatus | null;
+  /** Days in Sydney on which payouts were asked for, both included, such as "2027-01-10". Null for no limit. */
+  from: string | null;
+  to: string | null;
+}
+interface ReportSum { count: number; points: number; fee: number; amount: number }
+export interface PayoutReport {
+  lines: (ReportSum & { channel: Channel; status: PayoutStatus })[];
+  total: ReportSum;
+  /** Of the lines, what has not ended: its points are still held. */
+  held: ReportSum;
+}
+const statuses: readonly PayoutStatus[] = ["Requested", "Approved", "Paying", "Paid", "Cancelled", "Rejected", "Failed"];
+/** Payouts added up by channel and status. */
+export const payoutReport = async (db: Db, { channel, status, from, to }: ReportFilter): Promise<PayoutReport> => {
+  const lines = await db.query<PayoutReport["lines"][number]>(
+    `select channel, status, count(*) as count, sum(points) as points, sum(fee) as fee, sum(amount) as amount from rewards.payouts
+      where ($1::text is null or channel = $1) and ($2::text is null or status = $2)
+        and ($3::date is null or (requested_at at time zone 'Australia/Sydney')::date >= $3) and ($4::date is null or (requested_at at time zone 'Australia/Sydney')::date <= $4)
+      group by channel, status order by channel, array_position($5::text[], status::text)`, [channel, status, from, to, statuses]);
+  const sumOf = (some: ReportSum[]): ReportSum => {
+    const add = (part: (line: ReportSum) => number) => some.reduce((sum, line) => sum + part(line), 0);
+    const sum = { count: add(({ count }) => count), points: add(({ points }) => points), fee: fromCents(add(({ fee }) => toCents(fee))), amount: fromCents(add(({ amount }) => toCents(amount))) };
+    if (![sum.points, toCents(sum.fee), toCents(sum.amount)].every(Number.isSafeInteger)) throw new RangeError("not an exact sum");
+    return sum;
+  };
+  return { lines, total: sumOf(lines), held: sumOf(lines.filter((line) => ["Requested", "Approved", "Paying"].includes(line.status))) };
 };

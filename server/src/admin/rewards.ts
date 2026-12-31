@@ -6,7 +6,7 @@ import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import type { AwardOutcome } from "../rewards/earn.ts";
-import { adjust, type Adjustment, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind, planAdjustment } from "../rewards/ledger.ts";
+import { adjust, type Adjustment, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind, planAdjustment, reservedAudOf, worthOf } from "../rewards/ledger.ts";
 import { audFor, pointsFor } from "../rewards/points.ts";
 import {
   currentTerms, isPublished, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, type RuleInput, ruleProblem, type RunningInput,
@@ -50,13 +50,13 @@ const figures: Record<Figure, { name: string; show: string }> = {
   members: { name: "Members", show: "members" }, available: { name: "Available", show: "available" }, pending: { name: "Pending", show: "pending" },
   reserved: { name: "Reserved", show: "reserved" }, owed: { name: "Total owed", show: "owed" }, belowZero: { name: "Below zero", show: "below-zero" },
 };
-/** Each figure is rounded once. The total is the sum of the three that are shown. */
 const amountsOf = (found: Exposure): Record<Amount, { points: number; aud: number | null }> => {
   const { available, pending, reserved, belowZero, pointsPerAud } = found;
-  const amount = (points: number) => ({ points, aud: worth(points, pointsPerAud) });
-  const parts = [amount(available), amount(pending), amount(reserved)] as const;
-  const owed = pointsPerAud === null ? null : fromCents(parts.reduce((sum, part) => sum + toCents(part.aud!), 0));
-  return { available: parts[0], pending: parts[1], reserved: parts[2], owed: { points: available + pending + reserved, aud: owed }, belowZero: amount(belowZero) };
+  const aud = worthOf(found, pointsPerAud);
+  return {
+    available: { points: available, aud: aud.available }, pending: { points: pending, aud: aud.pending }, reserved: { points: reserved, aud: aud.reserved },
+    owed: { points: available + pending + reserved, aud: aud.owed }, belowZero: { points: belowZero, aud: aud.belowZero },
+  };
 };
 const listLink = (figure: Figure, text: string) => html`<a href="${area}/members?show=${figures[figure].show}">${text}</a>`;
 
@@ -112,8 +112,8 @@ ${areaViews("/members")}
 ${finder()}
 ${figure === "members" ? "" : html`<h2>${figures[figure].name}</h2>`}
 ${facts([...(amount ? [["Points", pointsText(amount.points)], ["AUD", aud(amount.aud)]] as [string, Html | string][] : []), ["Members", pointsText(count)], ["As at", time(found.asOf)]])}
-${members.length === 0 ? empty("No members.") : table(["Customer ID", "Email", "Points"], members.map(({ customerId, email, points }) =>
-    [html`<a href="${area}/members/${customerId}">${code(customerId)}</a>`, code(email ?? "None"), pointsText(points)]))}
+${members.length === 0 ? empty("No members.") : table(["Customer ID", "Email", "Points", "AUD"], members.map(({ customerId, email, points, aud: value }) =>
+    [html`<a href="${area}/members/${customerId}">${code(customerId)}</a>`, code(email ?? "None"), pointsText(points), aud(value)]))}
 ${pageLinks((number) => `${area}/members?show=${show}&page=${number}`, shown, count > shown * pageSize)}`);
 }
 
@@ -475,8 +475,8 @@ async function showMember(c: Ctx) {
   const { id, email, hasJoined } = await customerIn(c);
   console.info(JSON.stringify({ message: "staff member viewed points member", subject: signedIn(c).subject, customerId: id }));
   const [entriesPage, bookingsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1];
-  const [balance, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
-    balanceOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
+  const [balance, reservedAud, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
+    balanceOf(db, id), reservedAudOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
     // What somebody booked who never joined is no business of the programme.
     hasJoined ? judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1) : []]);
   const [shownEntries, shownBookings] = [entries.slice(0, pageSize), bookings.slice(0, pageSize)];
@@ -494,7 +494,7 @@ async function showMember(c: Ctx) {
 ${c.req.query("done") === "adjusted" ? notice(["The balance is corrected."]) : ""}
 <section class="panel">${facts([
     ["Email", email ?? "None"], ["Customer ID", code(id)], ...(newest ? [[newest.action === "Joined" ? "Member since" : "Left", time(newest.createdAt)]] as Facts : []),
-    ["Available", withWorth(balance.available, pointsPerAud)], ["Pending", withWorth(balance.pending, pointsPerAud)], ["Reserved", withWorth(balance.reserved, pointsPerAud)],
+    ["Available", withWorth(balance.available, pointsPerAud)], ["Pending", withWorth(balance.pending, pointsPerAud)], ["Reserved", pointsPerAud === null ? pointsText(balance.reserved) : `${pointsText(balance.reserved)} (${aud(reservedAud)})`],
   ])}</section>
 ${hasJoined ? html`<h2>Adjust points</h2>
 ${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields(adjustment.start))}` : ""}

@@ -6,6 +6,8 @@ import { type Category, isUrgent } from "./tickets.ts";
 export interface StaffAlert {
   requests: { category: Category; isUrgent: boolean; count: number }[];
   problems: { reason: string; count: number }[];
+  /** Payouts that customers asked for and that have not ended. */
+  payouts: number;
 }
 export type SendStaffAlert = (alert: StaffAlert) => Promise<SendResult>;
 
@@ -22,11 +24,16 @@ export async function alertStaff({ db, now, sendAlert }: Pick<Services, "db" | "
       ...await markIn<{ reason: string }>("booking.booking_recovery_cases", "reason"),
       ...await markIn<{ reason: string }>("booking.operational_cases", "reason"),
     ];
-    if (tickets.length + cases.length === 0) return;
+    // One that somebody is changing now is left for the next run.
+    const payouts = await tx.run(
+      `update rewards.payouts set alerted_at = $1 where id = any(array(
+         select id from rewards.payouts where alerted_at is null and ended_at is null for no key update skip locked))`, [now()]);
+    if (tickets.length + cases.length + payouts === 0) return;
     const result = await sendAlert({
       requests: countOf(tickets.map(({ category }) => category)).map(([category, count]) => ({ category, isUrgent: isUrgent(category), count }))
         .sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent)),
       problems: countOf(cases.map(({ reason }) => reason)).map(([reason, count]) => ({ reason, count })),
+      payouts,
     });
     // Undoes the marks, so the next run tries again.
     if (!result.sent) throw new Error(`Staff alert not sent: ${result.errorCode}`);

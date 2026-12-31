@@ -11,7 +11,7 @@ import type { Severity, Trip } from "./versions.ts";
 // Everything we tell customers about their bookings and account waits here. Each message is saved
 // together with the change it reports, so it can be neither lost nor sent twice.
 
-export type PayoutTemplate = "payout-requested-v1";
+export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
   | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "account-closed-v1" | PayoutTemplate;

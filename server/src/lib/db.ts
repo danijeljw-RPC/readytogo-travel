@@ -49,6 +49,12 @@ export const fromPool = (pool: pg.Pool): Db =>
 export const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Error && (error as Error & { code?: string }).code === "23505";
 
+/** Throws it again without the values that Postgres repeats in its detail. */
+export const withoutDetail = (error: unknown): never => {
+  if (error instanceof pg.DatabaseError) error.detail = undefined;
+  throw error;
+};
+
 /** What went wrong, for a log. An error's message and detail are left out, because they can hold what is in a row. */
 export const causeOf = (error: unknown): { error: string; code?: string; constraint?: string; table?: string } => {
   const name = error instanceof Error ? error.name : "unknown";

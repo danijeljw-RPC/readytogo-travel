@@ -7,7 +7,7 @@ import type { Db } from "../lib/db.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
 import { payoutOf } from "../rewards/payouts.ts";
-import { payoutRequestedEmail } from "./messages.ts";
+import { payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail } from "./messages.ts";
 import type { SendAnEmail } from "./send.ts";
 
 /** A booking as its emails describe it. */
@@ -264,18 +264,24 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
   }
 }
 
+const payoutEmails = {
+  "payout-requested-v1": payoutRequestedEmail, "payout-paid-v1": payoutPaidEmail, "payout-rejected-v1": payoutRejectedEmail, "payout-failed-v1": payoutFailedEmail,
+} satisfies Record<PayoutTemplate, unknown>;
+const isPayouts = (template: Template): template is PayoutTemplate => Object.hasOwn(payoutEmails, template);
+
 /** Customers are written to at the address they signed up with. */
 export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMessage => async (message) => {
   const account = await db.one<{ email: string }>(
     `select u.email from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
   const words = wordsIn(message.locale);
-  if (message.template === "account-closed-v1") return send(accountClosedEmail(account.email, words));
-  if (message.template === "payout-requested-v1") {
+  const { template } = message;
+  if (template === "account-closed-v1") return send(accountClosedEmail(account.email, words));
+  if (isPayouts(template)) {
     const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);
-    return payout ? send(payoutRequestedEmail(account.email, payout, words)) : { sent: false, retryable: false, errorCode: "payout_unavailable" };
+    return payout ? send(payoutEmails[template](account.email, payout, words)) : { sent: false, retryable: false, errorCode: "payout_unavailable" };
   }
   const booked = message.componentBookingId ? await findBooked(db, message.componentBookingId) : undefined;
   if (!booked) return { sent: false, retryable: false, errorCode: "booking_unavailable" };
-  return send(bookingEmail(account.email, message.template, message.payload, booked, words));
+  return send(bookingEmail(account.email, template, message.payload, booked, words));
 };

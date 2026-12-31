@@ -8,7 +8,7 @@ import {
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutRequestedEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import { languages } from "../src/lib/translations.ts";
 import { wordsIn } from "../src/lib/words.ts";
@@ -98,11 +98,15 @@ export const samples: Sample[] = [
   ...group("Payouts", {
     "Confirm a payout": payoutCodeEmail(to, "48213907", payout),
     "Payout requested": payoutRequestedEmail(to, payout),
+    "Payout paid": payoutPaidEmail(to, payout),
+    "Payout not approved": payoutRejectedEmail(to, payout),
+    "Payout failed": payoutFailedEmail(to, payout),
   }),
   ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to),
     "New for support": staffAlertEmail({
       requests: [{ category: "TravelWithin24Hours", isUrgent: true, count: 1 }, { category: "General", isUrgent: false, count: 2 }],
       problems: [{ reason: "refund_required", count: 1 }],
+      payouts: 2,
     }, "https://admin.readytogo.travel"),
   }),
   ...group("Support", {

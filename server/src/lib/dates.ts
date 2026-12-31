@@ -1,5 +1,9 @@
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+/** Whether it is a day of the calendar in this millennium, such as "2027-02-11". */
+export const isDate = (value: string): boolean =>
+  /^2\d{3}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+
 /** "2027-02-11" becomes "11 Feb 2027". */
 export const formatDate = (isoDate: string): string =>
   `${Number(isoDate.slice(8, 10))} ${months[Number(isoDate.slice(5, 7)) - 1]} ${isoDate.slice(0, 4)}`;

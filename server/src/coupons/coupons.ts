@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { Services } from "../lib/api.ts";
-import { localTime } from "../lib/dates.ts";
+import { isDate, localTime } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { hasCents, toCents } from "../lib/money.ts";
@@ -104,8 +104,6 @@ export const couponUses = async (db: Db, id: string): Promise<{ total: number; t
 };
 
 const isPositive = (amount: number): boolean => hasCents(amount) && toCents(amount) > 0;
-const isDate = (value: string): boolean =>
-  /^2\d{3}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 /** Generous, and low enough that the uses times the discount always stays exact. */
 const mostUses = 100_000;
 const greatestAmountCents = 100_000_00;

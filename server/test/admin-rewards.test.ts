@@ -112,7 +112,7 @@ describe("the staff points pages", () => {
   };
 
   describe("what is owed", () => {
-    const figures = { members: 3, available: 8_500_000, pending: 2_400_000, reserved: 125_000, belowZero: 0, pointsPerAud: 100 };
+    const figures = { members: 3, available: 8_500_000, pending: 2_400_000, reserved: 125_000, reservedAud: 1_250, belowZero: 0, pointsPerAud: 100 };
 
     it("adds up all members in one statement", async () => {
       const { first } = await addFixture();
@@ -142,7 +142,7 @@ describe("the staff points pages", () => {
     });
 
     it("is zero, without a value, at first", async () => {
-      expect(await exposure(database.db, now)).toEqual({ asOf: now, members: 0, available: 0, pending: 0, reserved: 0, belowZero: 0, pointsPerAud: null });
+      expect(await exposure(database.db, now)).toEqual({ asOf: now, members: 0, available: 0, pending: 0, reserved: 0, reservedAud: 0, belowZero: 0, pointsPerAud: null });
     });
 
     it("gives no figure that is not exact", async () => {
@@ -181,12 +181,16 @@ describe("the staff points pages", () => {
       await launch();
       now = new Date(start.getTime() + minute);
       await value(3);
-      // Two members with 50 points each have 33.33 together, not twice 16.66.
-      for (const id of [await addMember(), await addMember()]) {
+      // Two members with 50 points each have 33.33 together, not twice 16.66. The payouts keep the value of 100 that they were saved with.
+      const ids = [await addMember(), await addMember()];
+      for (const id of ids) {
         await add(id, "Available", { available: 100, pending: 50 });
         await add(id, "Reserved", { available: -50, reserved: 50 });
       }
-      expect(await figures()).toMatchObject({ "Available": ["100", "AUD 33.33"], "Pending": ["100", "AUD 33.33"], "Reserved": ["100", "AUD 33.33"], "Total owed": ["300", "AUD 99.99"] });
+      expect(await figures()).toMatchObject({ "Available": ["100", "AUD 33.33"], "Pending": ["100", "AUD 33.33"], "Reserved": ["100", "AUD 1.00"], "Total owed": ["300", "AUD 67.66"] });
+      const list = async (show: string) => rows((await site().get(`${area}/members?show=${show}`)).html).map((row) => [row.Points, row.AUD]);
+      expect([await list("reserved"), await list("owed")]).toEqual([Array(2).fill(["50", "AUD 0.50"]), Array(2).fill(["150", "AUD 33.82"])]);
+      expect(fact((await site().get(`${area}/members/${ids[0]}`)).html, "Reserved")).toBe("50 (AUD 0.50)");
     });
 
     it("has a dash for money without a value", async () => {
@@ -236,7 +240,7 @@ describe("the staff points pages", () => {
       const members = (await site().get(`${area}/members?show=members`)).html;
       expect([fact(members, "Members"), rows(members).length]).toEqual(["3", 3]);
       expect(members).toContain(`href="${area}/members/${first}"`);
-      expect(rows(members)[0]).toEqual({ "Customer ID": first, "Email": "first@example.com", "Points": "6,000,000" });
+      expect(rows(members)[0]).toEqual({ "Customer ID": first, "Email": "first@example.com", "Points": "6,000,000", "AUD": "AUD 60,000.00" });
     });
 
     it("leaves out who left from the members, and not from what is owed", async () => {
@@ -532,8 +536,8 @@ describe("the staff points pages", () => {
     expect(rows(html)).toEqual([
       { "Figure": "Available", "Points": "8,500,000", "Before": "AUD 85,000.00", "After": "AUD 42,500.00" },
       { "Figure": "Pending", "Points": "2,400,000", "Before": "AUD 24,000.00", "After": "AUD 12,000.00" },
-      { "Figure": "Reserved", "Points": "125,000", "Before": "AUD 1,250.00", "After": "AUD 625.00" },
-      { "Figure": "Total owed", "Points": "11,025,000", "Before": "AUD 110,250.00", "After": "AUD 55,125.00" },
+      { "Figure": "Reserved", "Points": "125,000", "Before": "AUD 1,250.00", "After": "AUD 1,250.00" },
+      { "Figure": "Total owed", "Points": "11,025,000", "Before": "AUD 110,250.00", "After": "AUD 55,750.00" },
     ]);
   });
 
