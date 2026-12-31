@@ -10,9 +10,10 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
 
 - Staff need the `rewards-manager` role.
 - Run migrations 0023 to 0026 before deploying the code. Closing an account reads their tables even while points are off, and fails without them. Run 0025 at a quiet time, with a short lock timeout: new bookings wait while it runs.
+- Run migration 0030 right before deploying the code that comes with it. Without it, closing an account that has points fails. With it and older code, closing one that has a payout under way fails, and other points of a closed account stay owed. Everything that reads or changes points waits while it checks the ledger.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
 
-To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account does not end its membership. The first is caught up afterwards; the second is not.
+To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
 
 ## What Earns Points
 
@@ -29,8 +30,20 @@ To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from 
 | Reversed | The booking was cancelled or failed. All its points go, whatever fee was kept, even when the balance falls below zero. |
 | Adjusted | Staff corrected the points, with a reason. |
 | Held, then paid out or given back | The customer asked for a payout. |
+| Forfeited | The customer closed the account. |
 
 Rules, point values and terms are never edited: publish a new one. A new rule counts for payments opened after it starts. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
+
+## Closing An Account
+
+Closing an account takes all its points, also while points are switched off. The customer is first shown how many they lose and what those are worth, and has to confirm that number. If it changed meanwhile, they are asked again. An app from before this cannot close an account that has points.
+
+- A payout that is not being paid yet is cancelled, and its points are lost too. While one is being paid, the account cannot be closed.
+- A balance below zero stays as it is, and needs no confirmation. Pending points first make up for what is missing.
+- The points are no longer counted under **Total owed**. The entry is **Forfeited**, and the email about the closed account names the points.
+- Nothing changes the points afterwards: bookings earn nothing, a cancellation takes nothing back, and staff cannot adjust them.
+
+Accounts closed before migration 0030 keep the points they had, and those still count under **Total owed**.
 
 ## Correcting Points
 
@@ -40,7 +53,7 @@ Leave the booking out for goodwill. The points are available at once, and stay w
 
 - A booking that has no result yet, or that was cancelled or failed, cannot be named. The points of a cancelled or failed booking go back by themselves within minutes: wait for that instead of correcting without the booking.
 - Points given to a booking that earned nothing, or whose points already became available or were reversed, are available at once, also before the trip.
-- Staff cannot adjust their own points.
+- Staff cannot adjust their own points, or those of a closed account.
 
 ## When Something Goes Wrong
 
@@ -50,7 +63,7 @@ Leave the booking out for goodwill. The points are available at once, and stay w
 | Points stay pending after a cancellation was asked for | The supplier accepted the cancellation and has not finished it. A problem case, **Cancellation not finished**, opens 48 hours after it was accepted, or 24 hours before the trip starts if that is sooner. | Ask the supplier. If it cancels, the case closes and the points go back by themselves. If it declines, open the booking, choose **Supplier declined to cancel** and give the reason. That closes the case and emails the customer, and the points follow within a day once the trip is over. Do not also adjust the points. |
 | Points stay pending, and the trip has no known end date | Nobody can tell when the trip is over. It is looked at again every day. | Ask the supplier to correct the dates in the booking. Staff cannot enter them here ([#167](https://github.com/danijeljw-RPC/readytogo-travel/issues/167)). |
 | A booking earned nothing | **Result**, under **Paid bookings**, says why. | Adjust the points and name the booking, if the customer should have them. |
-| A booking is not under **Paid bookings** | It is not judged: it was paid before the programme first started or less than about ten minutes ago, is not confirmed, or its supplier collects no payment. Nothing is judged while points are switched off. | Wait if it was just paid or is not confirmed. Otherwise adjust the points without the booking, if the customer should have them. |
+| A booking is not under **Paid bookings** | It is not judged: it was paid before the programme first started or less than about ten minutes ago, is not confirmed, its supplier collects no payment, or the account was closed. Nothing is judged while points are switched off. | Wait if it was just paid or is not confirmed. Otherwise adjust the points without the booking, if the customer should have them and the account is open. |
 | A cancelled booking was reinstated | Its points do not come back by themselves. | Adjust the points and name the booking. They go back if it is cancelled again. |
 | A form was already saved | One form makes one change. | Check the entries first, then open a new form. |
 
@@ -60,7 +73,7 @@ Never write personal details in a reason. Customers see an adjustment, but not i
 
 **Pause** when bookings must stop earning. Nobody can join, and bookings whose payment is opened meanwhile earn nothing. What counts is when the payment was opened, not when it was finished: one opened just before the pause still earns, and one opened during it does not, even if it is paid after the restart. Points already earned go on as usual.
 
-Setting `REWARDS_ENABLED` to `false` hides the programme from customers and stops new awards. It does not replace a pause: if the programme was still running, bookings that members paid for meanwhile earn points once it is switched on again. Points already earned still become available or are reversed, and staff can still correct them. Customers cannot leave the programme while it is switched off, but they can close their account, which also ends the membership.
+Setting `REWARDS_ENABLED` to `false` hides the programme from customers and stops new awards. It does not replace a pause: if the programme was still running, bookings that members paid for meanwhile earn points once it is switched on again. Points already earned still become available or are reversed, and staff can still correct them. Customers cannot leave the programme while it is switched off, but they can close their account, which also ends the membership and takes the points.
 
 ## Localhost Test (2026-12-31)
 
