@@ -195,9 +195,11 @@ export const adjust = async (
       const isRepeat = Object.entries(asked).every(([name, value]) => earlier[name] === value);
       return isRepeat ? { ok: true, id: earlier.id } : refused("rewards_request_reused");
     };
-    if (isUuid(customerId)) await lockMember(tx, customerId);
+    const isLocked = isUuid(customerId) && await lockMember(tx, customerId);
     const answer = await answerBefore();
     if (answer) return answer;
+    // Somebody may be joining. Without the lock, what is planned could change before it is saved.
+    if (!isLocked) return refused("rewards_member_not_found");
     const planned = await planAdjustment(tx, staffSubject, { customerId, points, reason, componentBookingId, mayGoBelowZero: input.mayGoBelowZero });
     if (!planned.ok) return planned;
     const { awardId, pending, available } = planned.plan;
