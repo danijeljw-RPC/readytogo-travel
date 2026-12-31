@@ -303,6 +303,9 @@ export const knownRefund = ({ amount, paidAmount, currency }: Refund): string | 
 /** Whether staff have decided how many points of this checkout come back. */
 const isSettled = async (db: Db, checkoutId: string): Promise<boolean> => await db.one(
   "select 1 from rewards.redemption_settlements t join rewards.redemptions d on d.id = t.redemption_id where d.checkout_session_id = $1", [checkoutId]) !== undefined;
+/** Whether the points used at this checkout stay used, all of them. */
+export const arePointsKept = async (db: Db, checkoutId: string): Promise<boolean> =>
+  await db.one("select 1 from rewards.redemptions where checkout_session_id = $1 having bool_or(status = 'Taken') and not bool_or(status in ('Returning', 'Returned') and points_back > 0)", [checkoutId]) !== undefined;
 /** Whether points of this booking can still come back when it is cancelled. */
 export const canComeBack = async (db: Db, checkoutId: string): Promise<boolean> =>
   await db.one("select 1 from rewards.redemptions where checkout_session_id = $1 and status = 'Taken'", [checkoutId]) !== undefined && !(await isSettled(db, checkoutId));

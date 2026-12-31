@@ -481,6 +481,20 @@ describe("emails about a booking", () => {
       expect(JSON.stringify(await booking.app.get(booking.checkout))).not.toContain("staff-1");
     });
 
+    it("tells the customer once when nothing comes back after all", async () => {
+      const booking = await booked(true);
+      booking.app.supplier.reply(getHotel, recording("hotel-booking").replace("CONFIRMED", "CANCELLED_WITH_CHARGES"));
+      await booking.check();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(["The hotel has cancelled your booking"]);
+      expect(await pay(booking, 0)).toBeNull();
+      expect(await pay(booking, 0)).toBe("refund_already_paid");
+      for (const _ of [1, 2]) await booking.deliver();
+      expect(booking.subjects()).toEqual(["The hotel has cancelled your booking", "You will not get a refund"]);
+      expect(booking.text()).toContain("We have checked what you are owed for this booking. Nothing is refunded.");
+      expect(booking.text()).not.toContain("points");
+    });
+
     it("keeps one found later by a check, with its fee", async () => {
       const booking = await confirmed();
       quote(booking, false);

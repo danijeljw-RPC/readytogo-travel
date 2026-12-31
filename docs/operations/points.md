@@ -138,7 +138,7 @@ Points can wait for good when nobody finds out what became of a booking, or what
    - Nuitée is still asked every day until the trip is over, whatever you record. If it says after **Not booked** that the booking was made, a case **Booking confirmed after it ended** opens.
    - If Nuitée cancelled it with charges, it was made before. It ends as cancelled with an unknown refund: go on with step 2.
    - After **Not booked**, a case **Payment outcome unknown** can stay open. Ask Nuitée whether the card was charged, and record the refund on the booking's page: 0 if it was not.
-2. **The booking is cancelled, and its refund is unknown.** Ask Nuitée. Then record the refund on the booking's page. It can be 0 only while the amount owed is unknown or an estimate. The points follow by themselves, and with 0 none come back.
+2. **The booking is cancelled, and its refund is unknown.** Ask Nuitée. Then record the refund on the booking's page. It can be 0 only while the amount owed is unknown or an estimate. The points follow by themselves, and with 0 none come back. The customer gets an email either way.
 3. **Nobody can find out, or the refund is in another currency.** Resolve all open cases of the booking, also **Points held for long**. A rewards manager then decides how many points come back, from none to all: **Settle**, beside the points on the member's page.
 
 **Settle** is not there yet while something may still decide it:

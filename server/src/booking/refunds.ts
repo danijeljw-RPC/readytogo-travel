@@ -1,8 +1,9 @@
 import type { Db } from "../lib/db.ts";
 import type { Services } from "../lib/api.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { chargedFor, type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid } from "./checkout.ts";
-import { enqueuePaymentChecked, enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
+import { chargedFor, type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid, refundOf } from "./checkout.ts";
+import { enqueuePaymentChecked, enqueueRefundNone, enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
+import { arePointsKept } from "../rewards/redemptions.ts";
 import { StaleCheckout } from "./stale.ts";
 import { loadCheckout, saveCheckout } from "./store.ts";
 
@@ -43,6 +44,11 @@ export async function payRefund(
         await saveCheckout(tx, checkout);
         if (amount > 0) await enqueueRefundPaid(tx, now(), checkout, componentId);
         else if (lastPayment(checkout)?.status === "OutcomeUnknown") await enqueuePaymentChecked(tx, now(), checkout, componentId, false);
+        else {
+          // Staff still decide about the points of a refund in another currency.
+          const isDecided = refundOf(checkout, componentId)?.currency === currentRevision(checkout).transactionCurrency;
+          await enqueueRefundNone(tx, now(), checkout, componentId, isDecided && await arePointsKept(tx, checkoutId));
+        }
       });
       return null;
     } catch (error) {

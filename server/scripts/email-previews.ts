@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, paymentCheckedEmail, refundPaidEmail, type Booked,
+  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, paymentCheckedEmail, refundNoneEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -78,6 +78,8 @@ export const samples: Sample[] = [
     "Cancelled, refund not known": bookingCancelledEmail(to, flight, { ...flightRequest, refundAmount: null, cancellationFee: null }),
     "Cancelled, no refund": bookingCancelledEmail(to, stay, { ...request, refundAmount: 0, cancellationFee: 734.81 }),
     "Refund paid": refundPaidEmail(to, stay, { amount: 634.81, currency: "AUD" }),
+    "Nothing refunded": refundNoneEmail(to, flight, { arePointsKept: false }),
+    "Nothing refunded, points kept": refundNoneEmail(to, stay, { arePointsKept: true }),
     "Cancelled by the airline": bookingChangeEmail(to, flight, cancelled),
     "Cancelled by the hotel": bookingChangeEmail(to, stay, cancelled),
   }),

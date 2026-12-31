@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import type { AccountClosedPayload, CheckedPayment, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
+import type { AccountClosedPayload, CheckedPayment, NoRefund, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
@@ -236,6 +236,15 @@ export function refundPaidEmail(to: string, booked: Booked, { amount, currency }
   };
 }
 
+export function refundNoneEmail(to: string, booked: Booked, { arePointsKept }: NoRefund, words = english): Email {
+  const { t } = words;
+  return {
+    to, words, subject: t`You will not get a refund`,
+    paragraphs: [t`We have checked what you are owed for this booking. Nothing is refunded.`, ...(arePointsKept ? [t`The points you used are not returned either.`] : [])],
+    facts: [...referenceOf(words, booked), chosen(words, booked), paid(words, booked)], closing: [help(words)],
+  };
+}
+
 export const accountClosedEmail = (to: string, { pointsLost }: AccountClosedPayload, words = english): Email => {
   const { t } = words;
   return {
@@ -278,6 +287,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
     case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
+    case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
 }

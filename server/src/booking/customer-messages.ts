@@ -14,7 +14,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "payment-checked-v1" | "account-closed-v1" | PayoutTemplate;
+  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | PayoutTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -98,6 +98,11 @@ export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, compone
   const { paidAmount: amount, currency } = refundOf(checkout, componentId)!;
   return enqueue(db, now, { ...about(checkout, componentId), template: "refund-paid-v1", payload: { amount, currency } });
 };
+
+export interface NoRefund { arePointsKept: boolean }
+/** For a refund that was unknown and turned out to be nothing. */
+export const enqueueRefundNone = (db: Db, now: Date, checkout: Checkout, componentId: string, arePointsKept: boolean): Promise<number> =>
+  enqueue(db, now, { ...about(checkout, componentId), template: "refund-none-v1", payload: { arePointsKept } satisfies NoRefund });
 
 export interface CheckedPayment { isTaken: boolean }
 /** The end of the email that says that a payment is being checked. One that is still to be sent will say it itself. */

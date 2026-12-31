@@ -846,6 +846,8 @@ describe("points at checkout", () => {
       await sweepRedemptions(app.services);
       expect((await app.get(checkout)).components[0].points).toMatchObject({ returned: back });
       expect((await moved()).length - waiting.length).toBe(back ? 1 : 0);
+      expect(await database.db.query("select template, payload_json::json as payload from booking.notification_outbox where template in ('refund-paid-v1', 'refund-none-v1')"))
+        .toEqual([back ? { template: "refund-paid-v1", payload: { amount: refund, currency: "AUD" } } : { template: "refund-none-v1", payload: { arePointsKept: true } }]);
     });
 
     it("tells staff when a booking stands although its points went back", async () => {

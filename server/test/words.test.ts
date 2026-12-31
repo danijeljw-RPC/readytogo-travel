@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { locales } from "../src/consumer/rules.ts";
-import { bookingConfirmedEmail, bookingPendingEmail } from "../src/email/bookings.ts";
+import { bookingConfirmedEmail, bookingPendingEmail, refundNoneEmail } from "../src/email/bookings.ts";
 import { renderHtml, renderText } from "../src/email/layout.ts";
 import { supportEmail } from "../src/email/messages.ts";
 import { languages, translations } from "../src/lib/translations.ts";
@@ -54,6 +54,14 @@ describe("customers' languages", () => {
     const reply = { dedupeKey: "k", recipientEmail: "a@b.co", template: "SupportTicketMessageAdded" as const,
       payload: { contactName: "Sam", ticketId: "t", category: "General", isFromSupport: true } };
     expect(supportEmail({ ...reply, locale: "it" }, "https://api.example.com").subject).toBe("Abbiamo risposto alla tua richiesta");
+  });
+
+  it("say in every language that nothing comes back, neither money nor points", () => {
+    for (const language of languages) {
+      const [money, both] = [false, true].map((arePointsKept) => refundNoneEmail("a@b.co", booked, { arePointsKept }, wordsIn(language)));
+      expect([money!.paragraphs!.length, both!.paragraphs!.length], language).toEqual([1, 2]);
+      expect([both!.subject, ...both!.paragraphs!].join(" "), language).not.toMatch(/You will|We have|The points/);
+    }
   });
 
   it("explain the conditions, and leave English as it was accepted", () => {
