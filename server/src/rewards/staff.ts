@@ -16,10 +16,11 @@ import type { Product } from "./settings.ts";
 // What staff see of the points programme and customers do not.
 
 /** A row that counts from later than now, because the clock that added it was ahead. */
-const upcoming = <T>(db: Db, table: "programme_changes" | "point_values", column: string, now: Date) => db.one<{ value: T; from: Date }>(
+const upcoming = <T>(db: Db, table: "programme_changes" | "point_values" | "redemption_settings", column: string, now: Date) => db.one<{ value: T; from: Date }>(
   `select ${column} as value, created_at as "from" from rewards.${table} where created_at > $1 order by created_at desc, id desc limit 1`, [now]);
 export const upcomingRunning = (db: Db, now: Date) => upcoming<boolean>(db, "programme_changes", "is_running", now);
 export const upcomingValue = (db: Db, now: Date) => upcoming<number>(db, "point_values", "points_per_aud", now);
+export const upcomingSmallestUse = (db: Db, now: Date) => upcoming<number | null>(db, "redemption_settings", "minimum_points", now);
 
 export interface ListedRule { product: Product; provider: string | null; percentage: number | null; maximumPoints: number | null; startsAt: Date }
 /** The rules that apply now, and every one still to start. */
@@ -36,7 +37,8 @@ export type SettingsChange = { reason: string; actor: string; createdAt: Date } 
   | { kind: "Point value"; values: { points_per_aud: number } }
   | { kind: "Terms"; values: { version: number; body: string } }
   | { kind: "Rule"; values: { product: Product; provider: string | null; percentage: number | null; maximum_points: number | null; starts_at: string } }
-  | { kind: "Earning"; values: { product: Product | null; provider: string | null; basis: Basis | null; rounding: Rounding; without_breakdown: EarningChoices["withoutBreakdown"]; starts_at: string } }
+  | { kind: "Earning"; values: { product: Product | null; provider: string | null; basis: Basis | null; rounding: Rounding; without_breakdown: EarningChoices["withoutBreakdown"]; paid_with_points: EarningChoices["paidWithPoints"]; starts_at: string } }
+  | { kind: "Points at checkout"; values: { minimum_points: number | null } }
   | { kind: "Payout channel"; values: { channel: Channel; minimum_points: number | null; fee: number | null } });
 /** Who signed a change, as staff know them. */
 const actorSql = (subject: string, user = "u") => `coalesce(nullif(trim(${user}.name), ''), ${user}.email, ${subject})`;
@@ -47,6 +49,7 @@ export const settingsHistory = (db: Db, offset: number, limit: number): Promise<
      union all select 'Terms', id, to_jsonb(t), reason, created_by, created_at from rewards.terms t
      union all select 'Rule', id, to_jsonb(r), reason, created_by, created_at from rewards.earning_rules r
      union all select 'Earning', id, to_jsonb(s), reason, created_by, created_at from rewards.earning_settings s
+     union all select 'Points at checkout', id, to_jsonb(m), reason, created_by, created_at from rewards.redemption_settings m
      union all select 'Payout channel', id, to_jsonb(c), reason, created_by, created_at from rewards.payout_channels c
    ) h left join auth."user" u on u.id = h.created_by order by h.created_at desc, h.kind, h.id desc offset $1 limit $2`, [offset, limit]);
 

@@ -7,21 +7,23 @@ import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import type { AwardOutcome } from "../rewards/earn.ts";
 import {
-  type Basis, bases, countedOf, type EarningChoices, earningSettingsAt, type EarningSettingsInput, earningSettingsProblem, listEarningSettings, proposed, publishEarningSettings,
-  type Rounding, roundings, withoutBreakdowns,
+  type Basis, bases, countedOf, type EarningChoices, earningSettingsAt, type EarningSettingsInput, earningSettingsProblem, listEarningSettings, paidWithPointsChoices, proposed,
+  publishEarningSettings, type Rounding, roundings, withoutBreakdowns,
 } from "../rewards/earning-settings.ts";
 import { addPoints } from "../rewards/exact.ts";
 import { adjust, type Adjustment, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind, planAdjustment, reservedAudOf, worthOf } from "../rewards/ledger.ts";
 import { type Channel, type ChannelInput, channelProblem, channels, channelsAt, publishChannel } from "../rewards/payout-settings.ts";
 import { arePayoutsOpen } from "../rewards/payouts.ts";
+import { arePointsUsable } from "../rewards/checkout-points.ts";
 import { audFor, pointsFor } from "../rewards/points.ts";
+import { publishSmallestUse, smallestUseAt, smallestUseProblem } from "../rewards/redemption-settings.ts";
 import {
   currentTerms, isPublished, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, ruleAt, type RuleInput, ruleProblem, type RunningInput,
   runningProblem, setRunning, type SettingsTable, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
 } from "../rewards/settings.ts";
 import {
   bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, type SettingsChange, settingsHistory,
-  upcomingRunning, upcomingValue,
+  upcomingRunning, upcomingSmallestUse, upcomingValue,
 } from "../rewards/staff.ts";
 import { paidSellersOf } from "../search/capabilities.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
@@ -133,7 +135,7 @@ export const messages: Record<string, string> = {
   rewards_percentage_invalid: "Enter a percentage from 0 to 100, such as 2.5.", rewards_maximum_invalid: "Enter a whole number of points above zero, or leave it empty.",
   rewards_settings_action_required: "Choose to set or withdraw the settings.", rewards_scope_unknown: "Choose all products, hotels or flights.",
   rewards_provider_needs_product: "Choose a product for this provider.", rewards_basis_unknown: "Choose what earns points.", rewards_rounding_unknown: "Choose the rounding.",
-  rewards_without_breakdown_unknown: "Choose what counts without a breakdown.", rewards_paid_with_points_unknown: "Open a new form.",
+  rewards_without_breakdown_unknown: "Choose what counts without a breakdown.", rewards_paid_with_points_unknown: "Choose whether the part paid with points counts.",
   rewards_settings_not_needed: "Remove the choices, or set the settings.",
   rewards_percentage_not_needed: "Remove the percentage and the maximum, or set a rule.",
   rewards_start_required: "Choose when it starts.", rewards_start_invalid: "Enter the date and time it starts.", rewards_start_in_past: "The start has passed.",
@@ -153,6 +155,8 @@ export const messages: Record<string, string> = {
   payout_reference_required: "Enter the payment reference.", payout_reference_invalid: "Enter the reference in plain letters, numbers and signs, up to 100.",
   payout_reference_used: "This reference was already used for another payout.", payout_amount_wrong: "Enter the exact amount of the payout, such as 1234.50.",
   payout_date_invalid: "Enter the date it was paid.", payout_date_before_claim: "The date is before the payout was claimed.", payout_date_in_future: "The date is in the future.",
+  redemption_action_required: "Choose to set or withdraw the number.", redemption_minimum_invalid: "Enter the smallest number of points, above zero.",
+  redemption_minimum_not_needed: "Remove the number of points, or set it.",
   rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was already saved. Open a new one for another change.",
 };
 /** What is wrong with the state of things and not with what was typed. */
@@ -291,6 +295,7 @@ const settingsChange = (kind: string, table: SettingsTable) => ({
 });
 const savedNotices: Record<string, Notice> = {
   rule: ["The rule is saved."], earning: ["The earning settings are saved."], value: ["The point value is saved."], terms: ["The terms are published."], start: ["The change is saved."], pause: ["The change is saved."], channel: ["The payout channel is saved."],
+  checkout: ["The smallest number of points is saved."],
 };
 
 const parts: Record<Part, string> = { value: "point value", terms: "terms", rule: "rule" };
@@ -388,39 +393,41 @@ const roundingNames: Record<Rounding, string> = { Down: "Down to whole points", 
 const withoutBreakdownNames: Record<EarningChoices["withoutBreakdown"], string> = { Gross: "Whole price", Nothing: "No points" };
 const scopeText = (product: Product | null): string => (product === null ? "All products" : products[product]);
 const namedChoices = <T extends string>(all: readonly T[], names: Record<T, string>): [T, string][] => all.map((choice) => [choice, names[choice]]);
+const paidWithPointsNames: Record<EarningChoices["paidWithPoints"], string> = { LeaveOut: "Left out", Count: "Counted" };
 /** Settings in words, one for each column. */
-const choiceTexts = (settings: Omit<EarningChoices, "paidWithPoints"> | null): [string, string, string] =>
-  (settings ? [basisNames[settings.basis], roundingNames[settings.rounding], withoutBreakdownNames[settings.withoutBreakdown]] : ["Withdrawn", none, none]);
-const choicesText = (settings: Omit<EarningChoices, "paidWithPoints"> | null): string => {
-  const [basis, rounding, withoutBreakdown] = choiceTexts(settings);
-  return settings ? `${basis}, ${rounding.toLowerCase()}, without a breakdown: ${withoutBreakdown.toLowerCase()}` : basis;
+const choiceTexts = (settings: EarningChoices | null): [string, string, string, string] => (settings
+  ? [basisNames[settings.basis], roundingNames[settings.rounding], withoutBreakdownNames[settings.withoutBreakdown], paidWithPointsNames[settings.paidWithPoints]] : ["Withdrawn", none, none, none]);
+const choiceHeadings = ["Earns points", "Rounding", "Without a breakdown", "Part paid with points"];
+const choicesText = (settings: EarningChoices | null): string => {
+  const [basis, rounding, withoutBreakdown, paidWithPoints] = choiceTexts(settings);
+  return settings ? `${basis}, ${rounding.toLowerCase()}, without a breakdown: ${withoutBreakdown.toLowerCase()}, paid with points: ${paidWithPoints.toLowerCase()}` : basis;
 };
 /** The booking by which the ways to earn are compared. */
 const example = { price: 254.76, breakdown: { base: 220, taxes: 22, fees: 12.76 } };
 
 const earningChange: Change<EarningSettingsInput> = {
   ...settingsChange("earning", "earning_settings"), title: "New earning settings", checkTitle: "Check the earning settings", confirm: "Publish",
-  start: { action: "set", product: "", provider: "", basis: "", rounding: "", withoutBreakdown: "", start: "now", startsAt: "", reason: "" },
+  start: { action: "set", product: "", provider: "", basis: "", rounding: "", withoutBreakdown: "", paidWithPoints: "", start: "now", startsAt: "", reason: "" },
   fields: (form) => html`${choices(form, "action", "Change", [["set", "Set"], ["withdraw", "Withdraw"]])}
 ${choices(form, "product", "Product", [["all", "All products"], ...Object.entries(products)])}
 ${choices(form, "provider", "Provider", [["any", "Any provider"], ...Object.entries(providers).filter(([provider]) => payable.has(provider))])}
 ${choices(form, "basis", "Earns points", namedChoices(bases, basisNames))}
 ${choices(form, "rounding", "Rounding", namedChoices(roundings, roundingNames))}
 ${choices(form, "withoutBreakdown", "Without a breakdown", namedChoices(withoutBreakdowns, withoutBreakdownNames))}
+${choices(form, "paidWithPoints", "Part paid with points", namedChoices(paidWithPointsChoices, paidWithPointsNames))}
 ${startFields(form)}
 ${reasonField(form)}`,
   read(form) {
     if (form.action !== "set" && form.action !== "withdraw") return "rewards_settings_action_required";
     if (form.product !== "all" && form.product !== "Hotel" && form.product !== "Flight") return "rewards_scope_unknown";
     if (form.provider !== "any" && !Object.hasOwn(providers, form.provider!)) return "rewards_provider_unknown";
-    if (form.action === "withdraw" && (form.basis || form.rounding || form.withoutBreakdown)) return "rewards_settings_not_needed";
+    if (form.action === "withdraw" && (form.basis || form.rounding || form.withoutBreakdown || form.paidWithPoints)) return "rewards_settings_not_needed";
     const start = readStart(form);
     if (typeof start === "string") return start;
     return {
       product: form.product === "all" ? null : form.product, provider: form.provider === "any" ? null : form.provider!, ...start, reason: form.reason!,
-      // Points cannot pay for a booking yet, so nobody is asked about that part.
       choices: form.action === "withdraw" ? null
-        : { basis: form.basis, rounding: form.rounding, withoutBreakdown: form.withoutBreakdown, paidWithPoints: proposed.paidWithPoints } as EarningChoices,
+        : { basis: form.basis, rounding: form.rounding, withoutBreakdown: form.withoutBreakdown, paidWithPoints: form.paidWithPoints } as EarningChoices,
     };
   },
   check: async (c, input) => earningSettingsProblem(input, await nextTime(c.get("services").db, "earning_settings", c.get("services").now())),
@@ -435,7 +442,7 @@ ${reasonField(form)}`,
     const afterwards = (of: Product | null, by: string | null) => (of === product && by === provider ? input.choices : inForce(of, by));
     const scheduled = listed.filter((each) => each.startsAt > start);
     const replaced = inForce(product, provider);
-    const [basis, rounding, withoutBreakdown] = choiceTexts(input.choices);
+    const texts = choiceTexts(input.choices);
     const sold = (Object.keys(products) as Product[]).filter((each) => product === null || each === product)
       .flatMap((each) => paidSellersOf(each).filter((seller) => provider === null || seller === provider).map((seller) => ({ product: each, seller })));
     const sellers = await Promise.all(sold.map(async ({ product, seller }) => ({
@@ -444,11 +451,11 @@ ${reasonField(form)}`,
       settings: afterwards(product, seller) ?? afterwards(product, null) ?? afterwards(null, null) ?? proposed,
     })));
     return html`${facts([
-      ["Product", scopeText(product)], ["Provider", providerText(provider)], ["Earns points", basis], ["Rounding", rounding], ["Without a breakdown", withoutBreakdown],
+      ["Product", scopeText(product)], ["Provider", providerText(provider)], ...choiceHeadings.map((heading, index): Facts[number] => [heading, texts[index]!]),
       ["Starts", startText(start, at)], ["Replaces", replaced ? choicesText(replaced) : "None"], ["Reason", lines(input.reason)],
     ])}
 <h2>After the change</h2>
-${table(["Product", "Provider", "Earns points", "Rounding", "Without a breakdown"], sellers.map(({ product, seller, settings }) => [products[product], providerText(seller), ...choiceTexts(settings)]))}
+${table(["Product", "Provider", ...choiceHeadings], sellers.map(({ product, seller, settings }) => [products[product], providerText(seller), ...choiceTexts(settings)]))}
 <h2>Example</h2>
 ${facts([["Price", aud(example.price)], ["Taxes", aud(example.breakdown.taxes)], ["Fees", aud(example.breakdown.fees)], ["Points for AUD 1", pointsPerAud === null ? none : pointsText(pointsPerAud)]])}
 ${table(["Product", "Provider", "Rule", "Earns points", "Amount", "Points"], sellers.flatMap(({ product, seller, rule, settings }) => bases.map((basis) => {
@@ -462,7 +469,7 @@ ${earningTable(scheduled)}`}`;
   save: (c, input, requestId) => publishEarningSettings(c.get("services"), signedIn(c).subject, input, requestId),
 };
 const earningTable = (listed: Awaited<ReturnType<typeof listEarningSettings>>, isProposed = false) =>
-  table(["Product", "Provider", "Earns points", "Rounding", "Without a breakdown", "From"], [
+  table(["Product", "Provider", ...choiceHeadings, "From"], [
     ...(isProposed ? [[scopeText(null), providerText(null), ...choiceTexts(proposed), "Proposed"]] : []),
     ...listed.map(({ product, provider, choices: settings, startsAt }) => [scopeText(product), providerText(provider), ...choiceTexts(settings), time(startsAt)])]);
 
@@ -549,6 +556,32 @@ ${reasonField(form)}`,
   save: (c, { channel, settings, reason }, requestId) => publishChannel(c.get("services"), signedIn(c).subject, channel, settings, reason, requestId),
 };
 
+const smallestText = (minimumPoints: number | null): string => (minimumPoints === null ? "Not set" : pointsText(minimumPoints));
+const smallestChange: Change<{ minimumPoints: number | null; reason: string }> = {
+  ...settingsChange("checkout", "redemption_settings"), title: "Points at checkout", checkTitle: "Check the smallest number", confirm: "Publish",
+  start: { action: "", minimumPoints: "", reason: "" },
+  fields: (form) => html`${choices(form, "action", "Change", [["set", "Set the number"], ["withdraw", "Withdraw the number"]])}
+${inputField(form, "minimumPoints", "Smallest number of points", html`inputmode="numeric" maxlength="16"`)}
+${reasonField(form)}`,
+  read(form) {
+    if (form.action !== "set" && form.action !== "withdraw") return "redemption_action_required";
+    if (form.action === "withdraw" && form.minimumPoints) return "redemption_minimum_not_needed";
+    return { minimumPoints: form.action === "withdraw" ? null : wholeOf(form.minimumPoints!), reason: form.reason! };
+  },
+  check: (_, { minimumPoints, reason }) => smallestUseProblem(minimumPoints, reason),
+  async preview(c, { minimumPoints, reason }) {
+    const { db, now } = c.get("services");
+    const at = now();
+    const start = await nextTime(db, "redemption_settings", at);
+    const [before, pointsPerAud] = await Promise.all([smallestUseAt(db, start), valueAt(db, start)]);
+    return facts([
+      ["Smallest number of points", smallestText(minimumPoints)], ["AUD", aud(minimumPoints === null ? null : worth(minimumPoints, pointsPerAud))],
+      ["Before", smallestText(before)], ["Starts", startText(start, at)], ["Reason", lines(reason)],
+    ]);
+  },
+  save: (c, { minimumPoints, reason }, requestId) => publishSmallestUse(c.get("services"), signedIn(c).subject, minimumPoints, reason, requestId),
+};
+
 const fromText = (startsAt: string, createdAt: Date): string => (new Date(startsAt) > createdAt ? ` From ${time(startsAt)}` : "");
 const changeText = (change: SettingsChange): Html | string => {
   // Written out by kind, because each one has values of its own.
@@ -560,9 +593,13 @@ const changeText = (change: SettingsChange): Html | string => {
     const text = channelText(minimumPoints === null || fee === null ? undefined : { minimumPoints, fee });
     return `Payout channel: ${channel}, ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
   }
+  if (change.kind === "Points at checkout") {
+    const { minimum_points: minimumPoints } = change.values;
+    return `Points at checkout: ${minimumPoints === null ? "withdrawn" : `at least ${pointsText(minimumPoints)} point${minimumPoints === 1 ? "" : "s"}`}`;
+  }
   if (change.kind === "Earning") {
-    const { product, provider, basis, rounding, without_breakdown: withoutBreakdown, starts_at: startsAt } = change.values;
-    const text = [scopeText(product), provider === null ? "any provider" : providerText(provider), choicesText(basis && { basis, rounding, withoutBreakdown }).replace(/^./, (first) => first.toLowerCase())];
+    const { product, provider, basis, rounding, without_breakdown: withoutBreakdown, paid_with_points: paidWithPoints, starts_at: startsAt } = change.values;
+    const text = [scopeText(product), provider === null ? "any provider" : providerText(provider), choicesText(basis && { basis, rounding, withoutBreakdown, paidWithPoints }).replace(/^./, (first) => first.toLowerCase())];
     return `Earning: ${text.join(", ")}${fromText(startsAt, change.createdAt)}`;
   }
   const { product, provider, percentage, maximum_points: maximumPoints, starts_at: startsAt } = change.values;
@@ -573,9 +610,9 @@ async function showSettings(c: Ctx) {
   const { db, now, rewardsEnabled } = c.get("services");
   const at = now();
   const shown = numberIn(c, "page") ?? 1;
-  const [isRunning, nextRunning, pointsPerAud, nextValue, rules, terms, missing, history, open, earning] = await Promise.all([
+  const [isRunning, nextRunning, pointsPerAud, nextValue, rules, terms, missing, history, open, earning, smallest, nextSmallest] = await Promise.all([
     isRunningAt(db, at), upcomingRunning(db, at), valueAt(db, at), upcomingValue(db, at), listRules(db, at), currentTerms(db), missingAt(db, at),
-    settingsHistory(db, (shown - 1) * pageSize, pageSize + 1), channelsAt(db, at), listEarningSettings(db, at)]);
+    settingsHistory(db, (shown - 1) * pageSize, pageSize + 1), channelsAt(db, at), listEarningSettings(db, at), smallestUseAt(db, at), upcomingSmallestUse(db, at)]);
   const missingText = partsText(missing);
   const saved = noticeIn(c, savedNotices);
   const button = (kind: string, label: string) => (rewardsEnabled || kind === "pause" ? html`<a class="button" href="${settingsArea}/${kind}">${label}</a>` : "");
@@ -596,6 +633,8 @@ ${rules.length === 0 ? html`<p>No rules.</p>` : table(["Product", "Provider", "P
 ${earningTable(earning, !earning.some(({ product, startsAt }) => product === null && startsAt <= at))}
 <section class="panel"><div class="title"><h2>Terms</h2>${button("terms", "New terms")}</div>
 ${terms ? facts([["Version", String(terms.version)], ["Terms", lines(terms.body)]]) : html`<p>No terms.</p>`}</section>
+<section class="panel"><div class="title"><h2>Points at checkout</h2>${rewardsEnabled && !arePointsUsable(c.get("services")) ? pill("Switched off", "plain") : ""}${button("checkout", "Change the number")}</div>
+${facts([["Smallest number of points", smallestText(smallest)], ...(nextSmallest ? [[`From ${time(nextSmallest.from)}`, smallestText(nextSmallest.value)]] as Facts : [])])}</section>
 <div class="title"><h2>Payout channels</h2>${arePayoutsOpen(c.get("services")) ? button("channel", "Change a channel") : ""}</div>
 ${table(["Channel", "Smallest number of points", "Fee"], channels.map((channel) => {
     const settings = open.find((each) => each.channel === channel);
@@ -720,5 +759,6 @@ export const rewardsPages = new Hono<AppEnv>()
   .route("/settings/value", changePages(valueChange))
   .route("/settings/terms", changePages(termsChange))
   .route("/settings/channel", changePages(channelChange))
+  .route("/settings/checkout", changePages(smallestChange))
   .route("/settings/start", changePages(runningChange(true)))
   .route("/settings/pause", changePages(runningChange(false)));

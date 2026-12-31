@@ -9,6 +9,7 @@ import type { Services } from "../src/lib/api.ts";
 import type { Db } from "../src/lib/db.ts";
 import { addEntry, adjust, balanceOf, exposure } from "../src/rewards/ledger.ts";
 import { join, leave } from "../src/rewards/members.ts";
+import { smallestUseAt } from "../src/rewards/redemption-settings.ts";
 import { isRunningAt, publishRule, publishTerms, publishValue, ruleAt, type RuleInput, setRunning } from "../src/rewards/settings.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
@@ -32,7 +33,7 @@ describe("the staff points pages", () => {
     now = start;
     for (const log of logs) log.mockClear();
     await database.db.run(`truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, rewards.programme_changes, rewards.point_values, rewards.terms,
-      rewards.earning_rules, rewards.earning_settings, rewards.payout_channels, rewards.members, consumer.customers, auth."user" cascade`);
+      rewards.earning_rules, rewards.earning_settings, rewards.payout_channels, rewards.redemption_settings, rewards.members, consumer.customers, auth."user" cascade`);
     services = { ...testServices(database.db), now: () => now };
   });
 
@@ -297,10 +298,11 @@ describe("the staff points pages", () => {
   const ruleForm = { action: "set", product: "Hotel", provider: "LiteAPI", percentage: "2.5", maximumPoints: "", start: "now", startsAt: "", reason: "Launch <b>" };
   const forms: Record<string, { table: string; form: Record<string, string> }> = {
     rule: { table: "earning_rules", form: ruleForm },
-    earning: { table: "earning_settings", form: { action: "set", product: "all", provider: "any", basis: "WithoutTaxes", rounding: "Nearest", withoutBreakdown: "Nothing", start: "now", startsAt: "", reason: "Launch <b>" } },
+    earning: { table: "earning_settings", form: { action: "set", product: "all", provider: "any", basis: "WithoutTaxes", rounding: "Nearest", withoutBreakdown: "Nothing", paidWithPoints: "Count", start: "now", startsAt: "", reason: "Launch <b>" } },
     value: { table: "point_values", form: { pointsPerAud: "100", reason: "Launch <b>" } },
     terms: { table: "terms", form: { terms: "One <i>\ntwo", reason: "Launch <b>" } },
     channel: { table: "payout_channels", form: { channel: "Wise", action: "open", minimumPoints: "1000", fee: "1.50", reason: "Launch <b>" } },
+    checkout: { table: "redemption_settings", form: { action: "set", minimumPoints: "1000", reason: "Launch <b>" } },
     start: { table: "programme_changes", form: { reason: "Launch <b>" } },
     pause: { table: "programme_changes", form: { reason: "Launch <b>" } },
   };
@@ -420,7 +422,10 @@ describe("the staff points pages", () => {
       ["earning", { basis: "" }, "Choose what earns points."],
       ["earning", { rounding: "Up" }, "Choose the rounding."],
       ["earning", { withoutBreakdown: "" }, "Choose what counts without a breakdown."],
+      ["earning", { paidWithPoints: "" }, "Choose whether the part paid with points counts."],
+      ["earning", { paidWithPoints: "Half" }, "Choose whether the part paid with points counts."],
       ["earning", { action: "withdraw" }, "Remove the choices, or set the settings."],
+      ["earning", { action: "withdraw", basis: "", rounding: "", withoutBreakdown: "" }, "Remove the choices, or set the settings."],
       ["earning", { start: "later" }, "Enter the date and time it starts."],
       ["earning", { start: "later", startsAt: "2026-12-28T18:59" }, "The start has passed."],
       ["value", { pointsPerAud: "" }, "Enter a whole number of points from 1 to 10,000."],
@@ -437,6 +442,13 @@ describe("the staff points pages", () => {
       ["channel", { fee: "10000.01" }, "Enter the fee from 0 to 10,000, such as 1.50."],
       ["channel", { action: "close" }, "Remove the number of points and the fee, or open the channel."],
       ["channel", { action: "close", minimumPoints: "" }, "Remove the number of points and the fee, or open the channel."],
+      ["checkout", { action: "" }, "Choose to set or withdraw the number."],
+      ["checkout", { action: "close" }, "Choose to set or withdraw the number."],
+      ["checkout", { minimumPoints: "" }, "Enter the smallest number of points, above zero."],
+      ["checkout", { minimumPoints: "0" }, "Enter the smallest number of points, above zero."],
+      ["checkout", { minimumPoints: "1.5" }, "Enter the smallest number of points, above zero."],
+      ["checkout", { minimumPoints: "9007199254740992" }, "Enter the smallest number of points, above zero."],
+      ["checkout", { action: "withdraw" }, "Remove the number of points, or set it."],
       ["terms", { terms: " " }, "Enter the terms."],
       ["terms", { terms: "x".repeat(10_001) }, "Shorten the terms to 10,000 characters."],
     ] as [string, Record<string, string>, string][])("refuses the same in the preview and on confirming: %s %j", async (kind, change, message) => {
@@ -576,21 +588,21 @@ describe("the staff points pages", () => {
 
   describe("the earning settings", () => {
     const allProducts = { "Product": "All products", "Provider": "Any provider" };
-    const proposedRow = { ...allProducts, "Earns points": "Without taxes and fees", "Rounding": "Fractions of a point", "Without a breakdown": "Whole price", "From": "Proposed" };
+    const proposedRow = { ...allProducts, "Earns points": "Without taxes and fees", "Rounding": "Fractions of a point", "Without a breakdown": "Whole price", "Part paid with points": "Left out", "From": "Proposed" };
     const listed = async () => rows((await site().get(settings)).html, "<h2>Earning</h2>");
 
     it("are shown as proposed until some are published for all products", async () => {
       expect(await listed()).toEqual([proposedRow]);
       await publish("earning", { product: "Hotel" });
-      const hotels = { "Product": "Hotels", "Provider": "Any provider", "Earns points": "Without taxes", "Rounding": "To the nearest whole point", "Without a breakdown": "No points", "From": "28 Dec 2026, 19:00 Sydney" };
+      const hotels = { "Product": "Hotels", "Provider": "Any provider", "Earns points": "Without taxes", "Rounding": "To the nearest whole point", "Without a breakdown": "No points", "Part paid with points": "Counted", "From": "28 Dec 2026, 19:00 Sydney" };
       expect(await listed()).toEqual([proposedRow, hotels]);
       later(1);
-      await publish("earning", { start: "later", startsAt: "2027-01-10T09:00", basis: "Gross", rounding: "Down", withoutBreakdown: "Gross" });
-      const all = { ...allProducts, "Earns points": "Whole price", "Rounding": "Down to whole points", "Without a breakdown": "Whole price", "From": "10 Jan 2027, 09:00 Sydney" };
+      await publish("earning", { start: "later", startsAt: "2027-01-10T09:00", basis: "Gross", rounding: "Down", withoutBreakdown: "Gross", paidWithPoints: "LeaveOut" });
+      const all = { ...allProducts, "Earns points": "Whole price", "Rounding": "Down to whole points", "Without a breakdown": "Whole price", "Part paid with points": "Left out", "From": "10 Jan 2027, 09:00 Sydney" };
       expect(await listed()).toEqual([proposedRow, all, hotels]);
       now = new Date("2027-01-10T00:00:00Z");
       expect(await listed()).toEqual([all, hotels]);
-      expect(await database.db.query("select distinct paid_with_points as choice from rewards.earning_settings")).toEqual([{ choice: "LeaveOut" }]);
+      expect(await database.db.query("select paid_with_points as choice from rewards.earning_settings order by id")).toEqual([{ choice: "Count" }, { choice: "LeaveOut" }]);
     });
 
     it("show the example of the plan with the present rule and value", async () => {
@@ -615,23 +627,58 @@ describe("the staff points pages", () => {
 
     it("show what applies afterwards, what they replace and what is scheduled", async () => {
       await launch();
-      const own = { product: "Hotel", provider: "LiteAPI", basis: "Gross", rounding: "Down", withoutBreakdown: "Gross" };
+      const own = { product: "Hotel", provider: "LiteAPI", basis: "Gross", rounding: "Down", withoutBreakdown: "Gross", paidWithPoints: "LeaveOut" };
       await publish("earning", own);
       later(1);
       const after = "<h2>After the change</h2>";
-      const row = (product: string, basis: string, rounding: string, without: string) => ({ "Product": product, "Provider": "Nuitée", "Earns points": basis, "Rounding": rounding, "Without a breakdown": without });
-      const kept = row("Hotels", "Whole price", "Down to whole points", "Whole price");
+      const row = (product: string, basis: string, rounding: string, without: string, paid: string) =>
+        ({ "Product": product, "Provider": "Nuitée", "Earns points": basis, "Rounding": rounding, "Without a breakdown": without, "Part paid with points": paid });
+      const kept = row("Hotels", "Whole price", "Down to whole points", "Whole price", "Left out");
       const general = (await preview("earning")).html;
       expect([fact(general, "Product"), fact(general, "Provider"), fact(general, "Earns points"), fact(general, "Replaces")]).toEqual(["All products", "Any provider", "Without taxes", "None"]);
-      expect(rows(general, after)).toEqual([kept, row("Flights", "Without taxes", "To the nearest whole point", "No points")]);
-      const withdrawal = (await preview("earning", { ...own, action: "withdraw", basis: "", rounding: "", withoutBreakdown: "", start: "later", startsAt: "2027-01-10T09:00" })).html;
-      expect([fact(withdrawal, "Earns points"), fact(withdrawal, "Replaces")]).toEqual(["Withdrawn", "Whole price, down to whole points, without a breakdown: whole price"]);
-      expect(rows(withdrawal, after)).toEqual([row("Hotels", "Without taxes and fees", "Fractions of a point", "Whole price")]);
+      expect(rows(general, after)).toEqual([kept, row("Flights", "Without taxes", "To the nearest whole point", "No points", "Counted")]);
+      expect(fact(general, "Part paid with points")).toBe("Counted");
+      const withdrawal = (await preview("earning", { ...own, action: "withdraw", basis: "", rounding: "", withoutBreakdown: "", paidWithPoints: "", start: "later", startsAt: "2027-01-10T09:00" })).html;
+      expect([fact(withdrawal, "Earns points"), fact(withdrawal, "Replaces")]).toEqual(["Withdrawn", "Whole price, down to whole points, without a breakdown: whole price, paid with points: left out"]);
+      expect(rows(withdrawal, after)).toEqual([row("Hotels", "Without taxes and fees", "Fractions of a point", "Whole price", "Left out")]);
       expect((await site().post(`${settings}/earning`, hidden(withdrawal))).status).toBe(303);
       const next = (await preview("earning")).html;
-      expect(rows(next, "<h2>Scheduled</h2>")).toEqual([{ "Product": "Hotels", "Provider": "Nuitée", "Earns points": "Withdrawn", "Rounding": "–", "Without a breakdown": "–", "From": "10 Jan 2027, 09:00 Sydney" }]);
+      expect(rows(next, "<h2>Scheduled</h2>")).toEqual([{ "Product": "Hotels", "Provider": "Nuitée", "Earns points": "Withdrawn", "Rounding": "–", "Without a breakdown": "–", "Part paid with points": "–", "From": "10 Jan 2027, 09:00 Sydney" }]);
       const history = rows((await site().get(settings)).html, '<h2 id="history">History</h2>').map((change) => change.Change).filter((change) => change!.startsWith("Earning"));
-      expect(history).toEqual(["Earning: Hotels, Nuitée, withdrawn From 10 Jan 2027, 09:00 Sydney", "Earning: Hotels, Nuitée, whole price, down to whole points, without a breakdown: whole price"]);
+      expect(history).toEqual(["Earning: Hotels, Nuitée, withdrawn From 10 Jan 2027, 09:00 Sydney", "Earning: Hotels, Nuitée, whole price, down to whole points, without a breakdown: whole price, paid with points: left out"]);
+    });
+  });
+
+  describe("the smallest number of points at checkout", () => {
+    const shownNumber = async () => fact((await site().get(settings)).html, "Smallest number of points");
+    const withdrawn = { action: "withdraw", minimumPoints: "" };
+
+    it("is not set at first, then set, changed and withdrawn, each with a preview", async () => {
+      await value(100);
+      expect(await shownNumber()).toBe("Not set");
+      const { html } = await preview("checkout");
+      expect(["Smallest number of points", "AUD", "Before", "Starts"].map((name) => fact(html, name))).toEqual(["1,000", "AUD 10.00", "Not set", "At once"]);
+      expect(await smallestUseAt(database.db, now)).toBeNull();
+      await site().post(`${settings}/checkout`, hidden(html));
+      expect([await shownNumber(), await smallestUseAt(database.db, now)]).toEqual(["1,000", 1000]);
+      later(1);
+      const last = (await preview("checkout", withdrawn)).html;
+      expect(["Smallest number of points", "AUD", "Before"].map((name) => fact(last, name))).toEqual(["Not set", "–", "1,000"]);
+      await site().post(`${settings}/checkout`, hidden(last));
+      expect([await shownNumber(), await smallestUseAt(database.db, now)]).toEqual(["Not set", null]);
+      expect(rows((await site().get(settings)).html, '<h2 id="history">History</h2>').filter((row) => row.Change!.startsWith("Points at"))).toEqual([
+        { "Change": "Points at checkout: withdrawn", "Reason": "Launch <b>", "By": "staff-1", "Time": "28 Dec 2026, 19:01 Sydney" },
+        { "Change": "Points at checkout: at least 1,000 points", "Reason": "Launch <b>", "By": "staff-1", "Time": "28 Dec 2026, 19:00 Sydney" },
+      ]);
+    });
+
+    it("can be set before points are switched on at checkout, and says that they are not", async () => {
+      services.pointsAtCheckoutEnabled = false;
+      expect((await publish("checkout")).status).toBe(303);
+      const { html } = await site().get(settings);
+      expect(html).toMatch(/<h2>Points at checkout<\/h2><span class="pill plain">Switched off<\/span>/);
+      services.pointsAtCheckoutEnabled = true;
+      expect((await site().get(settings)).html).not.toContain("Switched off");
     });
   });
 
@@ -750,8 +797,13 @@ describe("the staff points pages", () => {
       expect(fact((await preview("value", { pointsPerAud: "50" })).html, "Starts")).toBe("28 Dec 2026, 19:30 Sydney");
       expect(fact((await preview("rule")).html, "Starts")).toBe("28 Dec 2026, 19:30 Sydney");
       await publish("value", { pointsPerAud: "50" });
+      await publish("checkout");
+      now = new Date(start.getTime() + 31 * minute);
+      await publish("checkout", { minimumPoints: "500" });
+      now = start;
       await publish("pause");
       const page = (await site().get(`${settings}?done=pause`)).html;
+      expect([fact(page, "Smallest number of points"), fact(page, "From 28 Dec 2026, 19:31 Sydney")]).toEqual(["1,000", "500"]);
       expect(page).toMatch(/<dt>From 28 Dec 2026, 19:30 Sydney<\/dt><dd>Paused<\/dd>/);
       expect(page).toMatch(/<dt>From 28 Dec 2026, 19:30 Sydney<\/dt><dd>50 points for AUD 1<\/dd>/);
       now = new Date(start.getTime() + 31 * minute);
@@ -1235,7 +1287,7 @@ describe("the staff points pages", () => {
     const pages = (id: string) => [area, members, `${members}/${id}`, `${members}/${id}/adjust`, settings, ...Object.keys(forms).map((kind) => `${settings}/${kind}`)];
     const posts = (id: string) => [members, ...[`${members}/${id}/adjust`, ...Object.keys(forms).map((kind) => `${settings}/${kind}`)].flatMap((path) => [path, `${path}/preview`, `${path}/form`])];
     const everything = { ...forms.earning!.form, ...ruleForm, pointsPerAud: "50", channel: "PayPal", minimumPoints: "5", fee: "1", belowZero: "yes", terms: "x", points: "5", bookingId: "", formId: randomUUID(), query: "ada@example.com" };
-    const saved = async () => Promise.all(["earning_rules", "earning_settings", "point_values", "terms", "payout_channels", "programme_changes", "entries"].map(count));
+    const saved = async () => Promise.all(["earning_rules", "earning_settings", "point_values", "terms", "payout_channels", "redemption_settings", "programme_changes", "entries"].map(count));
 
     it("is only a rewards manager, on every page and form", async () => {
       await launch();
@@ -1289,9 +1341,9 @@ describe("the staff points pages", () => {
       services.rewardsEnabled = false;
       for (const path of [area, members, settings, `${members}/${id}`, `${settings}/pause`]) expect((await site().get(path)).status, path).toBe(200);
       const page = (await site().get(settings)).html;
-      expect(["rule", "earning", "value", "terms", "start", "pause"].filter((kind) => page.includes(`href="${settings}/${kind}"`))).toEqual(["pause"]);
+      expect(["rule", "earning", "value", "terms", "checkout", "start", "pause"].filter((kind) => page.includes(`href="${settings}/${kind}"`))).toEqual(["pause"]);
 
-      const kinds = ["rule", "earning", "value", "terms", "start"];
+      const kinds = ["rule", "earning", "value", "terms", "checkout", "start"];
       const counts = () => Promise.all(kinds.map((kind) => count(forms[kind]!.table)));
       const before = await counts();
       for (const kind of kinds) {
