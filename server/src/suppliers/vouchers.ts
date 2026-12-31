@@ -1,4 +1,5 @@
 import type { Benefit } from "../coupons/discount.ts";
+import { fromCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "./http.ts";
 import { at, type Json, number, text } from "./json.ts";
 import { LITEAPI, type LiteApiClient } from "./liteapi.ts";
@@ -32,8 +33,14 @@ const idOf = (voucher: Json, operation: string): number => {
   return id;
 };
 
+const daysFrom = (date: string, days: number): string =>
+  new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+
 export const createVoucher = async (client: LiteApiClient, voucher: VoucherInput): Promise<number> => {
   const { benefit, budget } = voucher;
+  if (benefit.kind === "percentage" && fromCents(toCents(benefit.value)) !== benefit.value) {
+    throw new Error("A voucher percentage has at most two decimals.");
+  }
   const reply = await client.postVouchers({
     voucher_code: voucher.code,
     discount_type: benefit.kind,
@@ -41,8 +48,9 @@ export const createVoucher = async (client: LiteApiClient, voucher: VoucherInput
     minimum_spend: voucher.minimumSpend,
     maximum_discount_amount: benefit.kind === "percentage" ? benefit.maximum : benefit.value,
     currency: voucher.currency,
-    validity_start: voucher.startsOn,
-    validity_end: voucher.endsOn,
+    // Nuitée reads these as midnight UTC, late morning here, so a day is added at each end; we enforce the real dates.
+    validity_start: daysFrom(voucher.startsOn, -1),
+    validity_end: daysFrom(voucher.endsOn, 1),
     usages_limit: voucher.usageLimit,
     ...(budget === null ? {} : { budget }),
     status: "active",
@@ -56,6 +64,7 @@ export const createVoucher = async (client: LiteApiClient, voucher: VoucherInput
 /** Null only once every page has been read: there is no proven filter by code. */
 export const findVoucher = async (client: LiteApiClient, code: string): Promise<VoucherState | null> => {
   const wanted = code.toUpperCase();
+  let unnamed = false;
   for (let page = 1; ; page++) {
     const reply = await client.getVouchers(page, "voucher lookup");
     const vouchers = at(reply, "vouchers");
@@ -63,12 +72,18 @@ export const findVoucher = async (client: LiteApiClient, code: string): Promise<
     if (!Array.isArray(vouchers) || totalPages === null) throw unreadable("voucher lookup");
     const found = vouchers.find((voucher: Json) => text(voucher, "voucher_code")?.toUpperCase() === wanted);
     if (found !== undefined) {
-      return {
-        id: idOf(found, "voucher lookup"), status: text(found, "status") ?? "",
-        remainingUses: number(found, "remaining_uses") ?? 0, budgetUsed: number(found, "budget_used") ?? 0,
-      };
+      const status = text(found, "status");
+      const remainingUses = number(found, "remaining_uses");
+      const budgetUsed = number(found, "budget_used");
+      if (status === null || remainingUses === null || budgetUsed === null) throw unreadable("voucher lookup");
+      return { id: idOf(found, "voucher lookup"), status, remainingUses, budgetUsed };
     }
-    if (page >= totalPages) return null;
+    // An entry without a code could be the one wanted.
+    unnamed ||= vouchers.some((voucher: Json) => text(voucher, "voucher_code") === null);
+    if (page >= totalPages) {
+      if (unnamed) throw unreadable("voucher lookup");
+      return null;
+    }
   }
 };
 

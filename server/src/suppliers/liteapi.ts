@@ -24,7 +24,9 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
       explain: (status, reply) => ({
         kind: classify(status),
         code: text(reply, "error", "code"),
-        description: text(at(reply, "error"), "description") ?? text(at(reply, "error"), "message"),
+        description: text(at(reply, "error"), "description") ?? text(at(reply, "error"), "message")
+          // The voucher host has no "error" object.
+          ?? text(reply, "message"),
       }),
     });
   return {

@@ -13,7 +13,7 @@ const voucher: VoucherInput = {
 };
 const body = {
   voucher_code: "RTGT-ABCDE23456", discount_type: "fixed_amount", discount_value: 20, minimum_spend: 100, maximum_discount_amount: 20,
-  currency: "AUD", validity_start: "2027-01-01", validity_end: "2027-06-30", usages_limit: 2, budget: 40, status: "active",
+  currency: "AUD", validity_start: "2026-12-31", validity_end: "2027-07-01", usages_limit: 2, budget: 40, status: "active",
   description: "RTGT coupon", terms_and_conditions: "One per stay.",
 };
 
@@ -34,7 +34,8 @@ describe("coupon discount", () => {
     [740.15, { kind: "percentage", value: 10, maximum: 1000 }, 74.02],
     [0.05, { kind: "percentage", value: 10, maximum: 1 }, 0.01],
     [100.04, { kind: "percentage", value: 12.5, maximum: 1000 }, 12.51],
-    [100, { kind: "percentage", value: 33.3333, maximum: 1000 }, 33.33],
+    // Nuitée keeps two decimals, so 12.3456 is 12.35 there.
+    [1000, { kind: "percentage", value: 12.3456, maximum: 1000 }, 123.5],
     [5, { kind: "percentage", value: 0.7, maximum: 1000 }, 0.04],
   ] satisfies [number, Benefit, number][])("takes %s with %j off as %s", (price, benefit, discount) => {
     expect(discountOn(price, benefit)).toBe(discount);
@@ -62,6 +63,16 @@ describe("Nuitée vouchers", () => {
     expect(stub.last("POST /vouchers").body).not.toHaveProperty("budget");
   });
 
+  it("will not send a percentage that Nuitée would round", async () => {
+    const { stub, client } = setUp();
+    stub.reply("POST /vouchers", { voucher: listed(1, voucher.code) });
+    const failure = await createVoucher(client, { ...voucher, benefit: { kind: "percentage", value: 12.345, maximum: 50 } })
+      .catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(SupplierError);
+    expect(stub.calls).toHaveLength(0);
+  });
+
   it("does not know the outcome when the reply has no id", async () => {
     const { stub, client } = setUp();
     stub.reply("POST /vouchers", { voucher: { voucher_code: voucher.code } });
@@ -70,7 +81,7 @@ describe("Nuitée vouchers", () => {
 
   it("reports a refusal as rejected", async () => {
     const { stub, client } = setUp();
-    stub.reply("POST /vouchers", { error: { code: 400, message: "Voucher code already exists" } }, 400);
+    stub.reply("POST /vouchers", { message: "Voucher code already exists" }, 400);
     const failure = await createVoucher(client, voucher).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SupplierError);
     expect(failure).toMatchObject({ kind: "Rejected", status: 400, supplierDescription: "Voucher code already exists" });
@@ -99,6 +110,19 @@ describe("Nuitée vouchers", () => {
   ])("does not call a voucher absent after the reply %j", async (reply) => {
     const { stub, client } = setUp();
     stub.reply("GET /vouchers", reply);
+    await expect(findVoucher(client, voucher.code)).rejects.toMatchObject(incomplete);
+  });
+
+  it.each([{ id: 3 }, { id: 3, voucher_code: "" }])("does not call a voucher absent when a page lists %j", async (entry) => {
+    const { stub, client } = setUp();
+    stub.reply("GET /vouchers?page=1&limit=100", page(1, 2, entry));
+    stub.reply("GET /vouchers?page=2&limit=100", page(2, 2, listed(4, "OTHER")));
+    await expect(findVoucher(client, voucher.code)).rejects.toMatchObject(incomplete);
+  });
+
+  it.each(["status", "remaining_uses", "budget_used"])("does not guess a missing %s", async (field) => {
+    const { stub, client } = setUp();
+    stub.reply("GET /vouchers", page(1, 1, { ...listed(5, voucher.code), [field]: undefined }));
     await expect(findVoucher(client, voucher.code)).rejects.toMatchObject(incomplete);
   });
 
