@@ -4,6 +4,7 @@
 #        journey.sh cancel CHECKOUT_ID    Show the refund on a confirmed booking, then cancel it.
 # REFUNDABLE=1 picks only refundable offers. CARRIER=ZZ picks one airline (ZZ is Duffel's test airline).
 # RTGT_API=http://localhost:8787 runs it against another copy of the API.
+# COUPON=CODE uses a coupon on a hotel.
 # NO_WAIT=1 stops once the payment link is printed.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -70,6 +71,7 @@ for offer in $(jq -r --arg refundable "${REFUNDABLE:-}" --arg carrier "${CARRIER
   checkout="$(call POST /checkouts "$(jq -n --arg trip "$trip" --arg o "$offer" --arg t "$traveller" \
     '{tripId:$trip,offerIds:[$o],travellerAssignments:[{travellerId:$t}]}')")" || continue
   id="$(jq -r .id <<< "$checkout")"
+  [ -z "${COUPON:-}" ] || call PUT "/checkouts/$id/coupon" "$(jq -n --arg c "$COUPON" '{code:$c}')" > /dev/null || continue
   for _ in 1 2; do
     call POST "/checkouts/$id/acceptance" "$(call GET "/checkouts/$id" | jq '.currentRevision|{revisionNumber:.number,acceptedTotal:.total,currency,termsHash,policyVersion:"checkout-v1"}')" > /dev/null || break
     session="$(call POST "/checkouts/$id/payment-session" "$details")" && { url="$(jq -r .paymentSession.paymentUrl <<< "$session")"; break 2; }
