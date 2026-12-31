@@ -1716,6 +1716,12 @@ describe("asking for a payout", () => {
         }
       });
 
+      it("loses nothing that no payout gave back", async () => {
+        const person = await someone(1234);
+        await closeAsBefore(person.id);
+        await expect(give(person.id, { kind: "Forfeited", available: -1234 })).rejects.toThrow("the account is closed");
+      });
+
       it.each([["Requested", "reject as requested", true], ["Paying", "recordFailed", true], ["Paying", "recordPaid", false]] as const)("%s: tells the customer after %s what became of the points", async (situation, action, isLost) => {
         const { person, id } = await inSituation(situation);
         await signUp(person);
