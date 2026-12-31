@@ -67,7 +67,7 @@ Option C.
 1. The RTGT travel points programme is the only points programme. Membership, earning rules, balances and transactions are kept in our own database.
 2. Customers join by choice. Nobody is enrolled by booking or by having an account.
 3. Suppliers only provide discounts. We do not enrol customers in a supplier's programme, show a supplier's balance or spend a supplier's points.
-4. Points are whole numbers in an append-only ledger. A correction is a new entry.
+4. Points are kept in an append-only ledger. A correction is a new entry. The ledger counts thousandths of a point since the decision of 2027-01-01, and customers see and spend whole points.
 5. A booking we took no money for earns nothing.
 6. Points are first redeemed as a cash payout that staff make. Spending points at checkout waits for the research in issue #116 and a separate approval.
 7. Goodwill coupons are separate from points and never change a balance.
@@ -77,7 +77,7 @@ Decided by the product owner on 2027-01-01:
 
 9. The same member of staff may approve a payout and pay it. Both steps are recorded, and nobody handles their own payout.
 10. Customers who close their account lose their points, after a clear warning that shows how many. This holds subject to legal advice, and the programme terms must say so.
-11. Points are earned on what the customer spends before taxes, with our commission in it. Staff set the rate and the value of a point.
+11. Points are earned on the travel service, with our commission in the price, and not on taxes, fees that the supplier lists by themselves, or what was paid with points. Staff set the basis, the rounding, the rate and the value of a point, for all products or for one.
 12. Nuitée may charge vouchers to our account card, for goodwill coupons and for points that members exchange. This is an approved cost and an exception to issue #150.
 13. How to give a discount on products where we take the payment ourselves is decided when they are sold.
 
