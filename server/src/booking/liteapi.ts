@@ -249,9 +249,10 @@ function mapHotel(data: Json): Execution {
   }) };
 }
 
-const isCancelled = (status: string | null): boolean => status?.toUpperCase().startsWith("CANCELLED") ?? false;
+/** Nuitée's documentation has both spellings. */
+const isCancelled = (status: string | null): boolean => /^CANCELL?ED/i.test(status ?? "");
 /** Any cancellation that is not a plain one. The booking was made before, and not all of its price comes back. */
-const isCharged = (status: string | null): boolean => isCancelled(status) && status!.toUpperCase() !== "CANCELLED";
+const isCharged = (status: string | null): boolean => isCancelled(status) && !/^CANCELL?ED$/i.test(status!);
 const statusOf = (value: string | null): RetrievedStatus => {
   const status = value?.toUpperCase() ?? "";
   if (status === "CONFIRMED") return "Confirmed";

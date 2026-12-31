@@ -360,9 +360,9 @@ describe("bookings that were not made", () => {
       expect([await templates(), await kept()]).toEqual([["booking-failed-v1"], null]);
     });
 
-    it.each(["Hotel", "Flight"] as const)("owes the full amount when the payment of a %s was taken", async (product) => {
+    it.each([["Hotel", "CANCELLED"], ["Flight", "CANCELLED"], ["Hotel", "CANCELED"]] as const)("owes the full amount when the payment of a %s was taken, and it is %s", async (product, status) => {
       const { app, checkout, ends, total } = await pending(product);
-      await ends("CANCELLED", "succeeded");
+      await ends(status, "succeeded");
       expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: total } }] });
       expect((await listProblemCases(database.db, { checkoutId: checkout.id })).map(({ reason }) => reason)).toEqual(["refund_required"]);
       expect(await kept()).toBeNull();
