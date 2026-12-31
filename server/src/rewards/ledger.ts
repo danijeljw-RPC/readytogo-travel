@@ -1,7 +1,9 @@
+import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { ComponentStatus } from "../booking/checkout.ts";
 import { titleOf } from "../booking/contracts.ts";
 import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
+import { isUnfinished } from "../booking/unfinished-cancellations.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
@@ -51,6 +53,15 @@ export const balanceOf = async (db: Db, customerId: string): Promise<Balance> =>
        from rewards.entries where customer_id = $1`, [customerId]))!;
   if (!Object.values(balance).every(Number.isSafeInteger)) throw new RangeError("not a whole number of points");
   return balance;
+};
+
+/** The available points that awards still hold and are about to lose: their booking has stopped, or the supplier has accepted its cancellation and not finished it. */
+export const goingBack = async (db: Db, customerId: string): Promise<number> => {
+  const held = await db.query<{ available: number; status: ComponentStatus; request: CancellationRequest | null }>(
+    `select e.available, c.status, c.cancellation_request as request
+       from (select award_id, sum(available) as available from rewards.entries where customer_id = $1 and award_id is not null group by award_id having sum(available) <> 0) e
+       join rewards.awards a on a.id = e.award_id join booking.component_bookings c on c.id = a.component_booking_id`, [customerId]);
+  return held.filter(({ status, request }) => isStopped(status) || isUnfinished(status, request)).reduce((sum, { available }) => sum + available, 0);
 };
 
 const payoutKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed"];

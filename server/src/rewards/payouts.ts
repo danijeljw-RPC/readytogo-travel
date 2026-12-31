@@ -8,7 +8,7 @@ import { isUuid, secretsMatch, uuidv7 } from "../lib/ids.ts";
 import { fromCents, hasCents, toCents } from "../lib/money.ts";
 import { keyedHash, seal, unseal } from "../lib/protect.ts";
 import type { SendResult } from "../lib/queue.ts";
-import { addEntry, balanceOf } from "./ledger.ts";
+import { addEntry, balanceOf, goingBack } from "./ledger.ts";
 import { lockMember } from "./members.ts";
 import { checkRecipient, type MaskedRecipient, maskRecipient, type Recipient } from "./payout-recipient.ts";
 import { type Channel, channelsAt } from "./payout-settings.ts";
@@ -222,6 +222,11 @@ const lockPayout = (tx: Db, where: string, values: unknown[]) => tx.one<Held>(
           c.subject, c.preferred_locale as locale,
           greatest(p.requested_at, p.claimed_at, p.unclear_at, (select max(e.created_at) from rewards.payout_events e where e.payout_id = p.id)) as "lastAt"
      from rewards.payouts p join consumer.customers c on c.id = p.customer_id where ${where} for no key update of p`, values);
+/** Locks the member whose payout it is. False when there is no such payout. */
+export const lockOwner = async (tx: Db, payoutId: string): Promise<boolean> => {
+  const owner = await tx.one<{ customerId: string }>(`select customer_id as "customerId" from rewards.payouts where id = $1`, [payoutId]);
+  return owner !== undefined && await lockMember(tx, owner.customerId);
+};
 /** Never before what came earlier: this Worker's clock may be behind the one that wrote it. */
 const timeFor = ({ lastAt }: Held, now: Date): Date => (now < lastAt ? lastAt : now);
 
@@ -325,9 +330,7 @@ const take = async ({ db, now }: StaffServices, staffSubject: string, payoutId: 
   if (problem) return denied(problem);
   const reason = step.reason?.trim() ?? null;
   const attempt = () => db.transaction(async (tx): Promise<StaffResult> => {
-    const owner = await tx.one<{ customerId: string }>(`select customer_id as "customerId" from rewards.payouts where id = $1`, [payoutId]);
-    if (!owner) return denied("payout_not_found");
-    await lockMember(tx, owner.customerId);
+    if (!(await lockOwner(tx, payoutId))) return denied("payout_not_found");
     const payout = (await lockPayout(tx, "p.id = $1", [payoutId]))!;
     const earlier = await earlierWith(tx, requestId);
     if (earlier) {
@@ -353,7 +356,9 @@ const take = async ({ db, now }: StaffServices, staffSubject: string, payoutId: 
   }).catch(withoutDetail);
 };
 
-const belowZero = async (tx: Db, { customerId }: Held) => ((await balanceOf(tx, customerId)).available < 0 ? "payout_balance_below_zero" : null);
+/** Points that are about to go back count as gone, because a payout cannot be undone. */
+const belowZero = async (tx: Db, { customerId }: Held) =>
+  ((await balanceOf(tx, customerId)).available - await goingBack(tx, customerId) < 0 ? "payout_balance_below_zero" : null);
 const tell = (tx: Db, { id, customerId, locale }: Held, at: Date, template: PayoutTemplate) => enqueuePayoutMessage(tx, at, customerId, locale, id, template);
 
 export const approve = (services: StaffServices, staffSubject: string, payoutId: string, requestId: string): Promise<StaffResult> =>
@@ -403,7 +408,7 @@ export const markUnclear = (services: StaffServices, staffSubject: string, payou
   });
 
 export interface Settlement {
-  /** The provider's own. */
+  /** The provider's own. It is saved without spaces and a leading "#". */
   reference: string;
   /** In AUD, as staff typed it. */
   amount: number;
@@ -413,10 +418,11 @@ export interface Settlement {
 const sydneyDay = (at: Date): string => localTime(at, "Australia/Sydney")!.slice(0, 10);
 /** Staff saw at the provider that it was paid. Takes the points out for good. */
 export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, ...typed }: Settlement, requestId: string): Promise<StaffResult> => {
-  const reference = typed.reference.trim();
+  // Letters that look alike, or cannot be seen, would let one reference pass for two. So would spaces and the "#" that some people copy too.
+  if (!/^[ -~]*$/.test(typed.reference)) return denied("payout_reference_invalid");
+  const reference = typed.reference.replaceAll(" ", "").replace(/^#/, "");
   if (!reference) return denied("payout_reference_required");
-  // Nothing that cannot be seen, or one reference could pass for two.
-  if (reference.length > 100 || /\p{C}/u.test(reference)) return denied("payout_reference_invalid");
+  if (reference.length > 100) return denied("payout_reference_invalid");
   return take(services, staffSubject, payoutId, requestId, {
     action: "Paid", from: "Paying", isClaimers: true,
     isSame: (earlier) => earlier.reference === reference && earlier.amount === amount && earlier.paidOn === paidOn,
@@ -452,13 +458,10 @@ export const revealRecipient = async (
   return seen.ok ? { ok: true, recipient: recipient! } : seen;
 };
 
-/** Erases the recipient of a payout that ended, and all of the masked form but its kind. Returns how many it erased. */
+/** Erases the recipient of a payout that ended, and all of the masked form but its kind. Returns how many it erased. The caller has locked the owner. */
 export const eraseRecipient = async (tx: Db, now: Date, payoutId: string): Promise<number> => {
-  const owner = await tx.one<{ customerId: string }>(`select customer_id as "customerId" from rewards.payouts where id = $1`, [payoutId]);
-  if (!owner) return 0;
-  await lockMember(tx, owner.customerId);
-  const payout = (await lockPayout(tx, "p.id = $1", [payoutId]))!;
-  if (payout.recipient === null) return 0;
+  const payout = await lockPayout(tx, "p.id = $1 and p.recipient is not null", [payoutId]);
+  if (!payout) return 0;
   const at = timeFor(payout, now);
   await addEvent(tx, { payoutId: payout.id, action: "RecipientErased", actorSubject: null, at });
   return tx.run(

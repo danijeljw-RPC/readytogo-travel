@@ -11,6 +11,14 @@ export interface StaffAlert {
 }
 export type SendStaffAlert = (alert: StaffAlert) => Promise<SendResult>;
 
+/** The marked rows stay locked until the email is sent, so it may not take for ever. */
+const sendWithinMs = 10_000;
+const inTime = async (sending: Promise<SendResult>): Promise<SendResult> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<SendResult>((resolve) => { timer = setTimeout(() => resolve({ sent: false, retryable: true, errorCode: "timed_out" }), sendWithinMs); });
+  return Promise.race([sending, late]).finally(() => clearTimeout(timer));
+};
+
 const countOf = <T>(items: T[]): [T, number][] => [...Map.groupBy(items, (item) => item)].map(([item, same]) => [item, same.length]);
 
 /** Tells the support mailbox what has arrived since the last run, in one email however much there is. */
@@ -29,13 +37,13 @@ export async function alertStaff({ db, now, sendAlert }: Pick<Services, "db" | "
       `update rewards.payouts set alerted_at = $1 where id = any(array(
          select id from rewards.payouts where alerted_at is null and ended_at is null for no key update skip locked))`, [now()]);
     if (tickets.length + cases.length + payouts === 0) return;
-    const result = await sendAlert({
+    const result = await inTime(sendAlert({
       requests: countOf(tickets.map(({ category }) => category)).map(([category, count]) => ({ category, isUrgent: isUrgent(category), count }))
         .sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent)),
       problems: countOf(cases.map(({ reason }) => reason)).map(([reason, count]) => ({ reason, count })),
       payouts,
-    });
-    // Undoes the marks, so the next run tries again.
+    }));
+    // Undoes the marks, so the next run tries again. After a late answer staff may get it twice, which is better than never.
     if (!result.sent) throw new Error(`Staff alert not sent: ${result.errorCode}`);
   });
 }

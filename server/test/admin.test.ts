@@ -514,6 +514,10 @@ describe("the staff site", () => {
       "select l.id, s.customer_id, l.authorized_owner_subject as owner from retention.legal_holds l join retention.legal_hold_scopes s on s.legal_hold_id = l.id");
     expect(hold).toMatchObject({ customer_id: subject, owner: "staff-1" });
     expect((await officer().get("/staff/legal-holds")).html).toContain("Unfinished checkouts");
+    const payouts = randomUUID();
+    expect((await officer().post("/staff/legal-holds", { ...form, records: "PayoutRecipient", subject: payouts })).location).toBe("/staff/legal-holds?done=placed");
+    expect(await database.db.query("select customer_id from retention.legal_hold_scopes where record_class = 'PayoutRecipient'")).toEqual([{ customer_id: payouts }]);
+    expect((await officer().get("/staff/legal-holds")).html).toContain("Recipients of points payouts");
     expect((await officer().post(`/staff/legal-holds/${hold!.id}/release`, { reason: "" })).status).toBe(400);
     await officer().post(`/staff/legal-holds/${hold!.id}/release`, { reason: "Settled" });
     expect((await officer().get("/staff/legal-holds")).html).toMatch(/Released .* Sydney: Settled/);

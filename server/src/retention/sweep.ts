@@ -1,7 +1,7 @@
 import type { FileStore, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
-import { eraseRecipient } from "../rewards/payouts.ts";
+import { eraseRecipient, lockOwner } from "../rewards/payouts.ts";
 import { deleteAttachment } from "../support/attachments.ts";
 import { policies, policyVersion, type RecordClass, subjectColumns, type SweptClass } from "./policies.ts";
 
@@ -14,6 +14,8 @@ interface Sweep {
   candidates: string;
   /** Classes whose holds also protect these records, because the action removes them too. */
   alsoHeldBy?: RecordClass[];
+  /** Makes others who change the record wait. It comes before the last look at holds, which then sees one saved during the wait. */
+  lock?: (db: Db, id: string) => Promise<unknown>;
   /** Returns how many records changed. */
   act: (db: Db, id: string, now: Date, files: FileStore) => Promise<number>;
 }
@@ -77,6 +79,7 @@ const sweeps: Sweep[] = [
   {
     recordClass: "PayoutRecipient", scope: "payout-recipient", failure: "minimise_failed",
     candidates: "select id, customer_id as subject, ended_at as trigger_at from rewards.payouts where recipient is not null",
+    lock: lockOwner,
     act: (db, id, now) => eraseRecipient(db, now, id),
   },
   {
@@ -124,6 +127,7 @@ async function run(db: Db, files: FileStore, now: Date, sweep: Sweep): Promise<v
     for (const { id } of items) {
       try {
         done += await db.transaction(async (tx) => {
+          await sweep.lock?.(tx, id);
           // Checked again right before acting: the record may be in use again, or a hold just placed.
           const stillFree = await tx.one(`select c.id ${free} and c.id = $3`, [now, classes, id]);
           return stillFree ? sweep.act(tx, id, now, files) : 0;

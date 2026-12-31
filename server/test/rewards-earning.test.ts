@@ -815,6 +815,11 @@ describe("points for bookings", () => {
         guest.goTo("2027-02-16T12:00:00Z");
         await guest.jobs();
         expect(await guest.balance()).toEqual(waiting);
+        // Also when staff have closed their case about it.
+        await database.db.run("update booking.operational_cases set resolved_at = $1 where resolved_at is null", [new Date("2027-02-16T12:00:00Z")]);
+        guest.goTo("2027-02-17T12:00:00Z");
+        await guest.jobs();
+        expect(await guest.balance()).toEqual(waiting);
         await change(guest.id, "Cancelled");
         guest.app.advance(1);
         await guest.jobs();

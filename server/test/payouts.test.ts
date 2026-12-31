@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type Prebook, readDetails } from "../src/booking/prebooks.ts";
+import { acceptCancellation, type AcceptedCancellation, askCancellation, type CancellationRequest, readCancellation } from "../src/booking/cancellations.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { declineCancellation, markOf } from "../src/booking/unfinished-cancellations.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import { alertSender, payoutCodeSender } from "../src/email/messages.ts";
@@ -16,7 +18,7 @@ import { type Channel, type ChannelInput, channelsAt, publishChannel } from "../
 import { settlePoints } from "../src/rewards/earn.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry, exposure, membersBehind, reservedAudOf, worthOf } from "../src/rewards/ledger.ts";
-import { approve, claim, markUnclear, payoutReport, recordFailed, recordPaid, reject, type ReportFilter, revealRecipient, takeOver } from "../src/rewards/payouts.ts";
+import { approve, claim, eraseRecipient, forgetCodes, markUnclear, payoutReport, recordFailed, recordPaid, reject, type ReportFilter, revealRecipient, takeOver } from "../src/rewards/payouts.ts";
 import { join, joinedAtOf, leave } from "../src/rewards/members.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
 import { alertStaff } from "../src/support/alerts.ts";
@@ -598,6 +600,18 @@ describe("asking for a payout", () => {
       for (const sendPayoutCode of [null, failed, broken]) expect(answer(await person.askCode({}, { sendPayoutCode }))).toEqual([503, "payout_code_not_sent"]);
     });
 
+    it("forgets only the one that could not be sent", async () => {
+      const [person, other] = [await someone(), await someone()];
+      await person.codeFor();
+      now = after(1000);
+      for (const each of [other, person, person]) await each.codeFor();
+      const sends = () => database.db.query("select customer_id, sent_at from rewards.payout_code_sends order by customer_id, sent_at");
+      const before = await sends();
+      expect(before).toHaveLength(4);
+      expect((await person.askCode({}, { sendPayoutCode: async () => { throw new Error("down"); } })).status).toBe(503);
+      expect(await sends()).toEqual(before);
+    });
+
     it("does not count when it could not be sent", async () => {
       const person = await someone();
       const failed = payoutCodeSender(async () => ({ sent: false, retryable: true, errorCode: "email_down" }));
@@ -780,15 +794,23 @@ describe("asking for a payout", () => {
     return Promise.all(all);
   };
 
-  /** Somebody whose 5,000 points all come from one booking, and what stops that booking. */
-  const withBooking = async () => {
-    const person = await someone(0);
-    const { componentId } = await startJourney(database.db, { subject: person.subject }).acceptOffer(true);
+  /** Somebody whose 5,000 points all come from one booking, and what becomes of that booking. */
+  const withBooking = async (person?: Person) => {
+    person ??= await someone(0);
+    const { id: checkoutId, componentId } = await startJourney(database.db, { subject: person.subject }).acceptOffer(true);
     const award = (await database.db.one<{ id: number }>(
       `insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, paid, points, created_at)
        values ($1, $2, 'Earned', (select min(id) from rewards.earning_rules), (select min(id) from rewards.point_values), 2500, 5000, $3) returning id`, [componentId, person.id, now]))!;
     await give(person.id, { available: 5000, awardId: award.id, componentBookingId: componentId });
-    return { person, stop: () => database.db.run("update booking.component_bookings set status = 'Cancelled' where id = $1", [componentId]) };
+    const become = (status: string) => database.db.run("update booking.component_bookings set status = $2 where id = $1", [componentId, status]);
+    await become("Confirmed");
+    return {
+      person, awardId: award.id, become, stop: () => become("Cancelled"),
+      ask: () => askCancellation(database.db, componentId, { requestedAt: now.toISOString(), refundAmount: null, cancellationFee: null, currency: null, isEstimate: true }),
+      /** The supplier takes the cancellation, and has not finished it. */
+      accept: (request: CancellationRequest, db = database.db) => db.transaction((tx) => acceptCancellation(tx, componentId, request, now)),
+      decline: async () => declineCancellation(settings(), checkoutId, componentId, markOf((await readCancellation(database.db, componentId)) as AcceptedCancellation), "They said no", "staff-1"),
+    };
   };
 
   describe("at the same moment", () => {
@@ -1121,6 +1143,19 @@ describe("asking for a payout", () => {
       }
     });
 
+    it("gives the first answer to each of two take-overs", async () => {
+      const { id } = await inSituation("Paying");
+      const [first, second] = [randomUUID(), randomUUID()];
+      const byBen = () => takeOver(services(), ben, id, { from: ana, reason: "On leave" }, first);
+      const byCam = (from: string) => takeOver(services(), "staff-cam", id, { from, reason: "On leave" }, second);
+      const [one, two] = [await byBen(), await byCam(ben)];
+      expect([one, two]).toMatchObject([{ ok: true }, { ok: true }]);
+      const before = await all();
+      expect([await byBen(), await byCam(ben)]).toEqual([one, two]);
+      expect(await byCam(ana)).toEqual({ ok: false, code: "rewards_request_reused" });
+      expect(await all()).toEqual(before);
+    });
+
     it("refuses what it cannot find or read, and changes nothing", async () => {
       const { id } = await inSituation("Paying");
       const before = await all();
@@ -1198,6 +1233,76 @@ describe("asking for a payout", () => {
       await expectAgreement();
     });
 
+    describe("while points of a booking are about to go back", () => {
+      /** Whether staff may go on, in both steps that ask. It leaves the payout as it was. */
+      const mayGoOn = async (id: string) => {
+        const { status } = await rowOf(id);
+        const undone = new Error("undone");
+        let result: Answer;
+        const trying: typeof database.db = { ...database.db, transaction: (work) => database.db.transaction(async (tx) => { result = await work(tx) as Answer; throw undone; }) };
+        await expect(actions[status === "Requested" ? "approve" : "claim"](id, randomUUID(), trying)).rejects.toBe(undone);
+        return code(result!);
+      };
+
+      it.each(["Requested", "Approved"] as const)("refuses one that is %s when they were spent, until the supplier declines the cancellation", async (situation) => {
+        const { person, ask, accept, decline, become } = await withBooking();
+        const { id } = (await person.request()).body;
+        if (situation === "Approved") await expectOk(approve(services(), ana, id, randomUUID()));
+        expect(await mayGoOn(id)).toBe("ok");
+        // Only asked for: the supplier may still refuse it.
+        const request = await ask();
+        expect(await mayGoOn(id)).toBe("ok");
+        await accept(request);
+        const before = await all();
+        expect(await mayGoOn(id)).toBe("payout_balance_below_zero");
+        expect(await all()).toEqual(before);
+        await become("Completed");
+        expect(await mayGoOn(id)).toBe("payout_balance_below_zero");
+        expect(await decline()).toBeNull();
+        expect(await mayGoOn(id)).toBe("ok");
+        for (const status of ["Cancelled", "Failed", "RefundRequired"]) {
+          await become(status);
+          expect(await mayGoOn(id), status).toBe("payout_balance_below_zero");
+        }
+        await settlePoints(settings());
+        expect(await mayGoOn(id)).toBe("payout_balance_below_zero");
+        await give(person.id, { available: 1234 });
+        expect(await mayGoOn(id)).toBe("ok");
+      });
+
+      it("counts what those awards still hold in available points, and nothing else", async () => {
+        const first = await withBooking();
+        const { person } = first;
+        const second = await withBooking(person);
+        const standing = await withBooking(person);
+        const { id } = (await person.request()).body;
+        // 13,766 are left, and 10,000 of them go back.
+        await first.stop();
+        await second.accept(await second.ask());
+        await give(person.id, { kind: "Pending", available: 0, pending: 9000, awardId: second.awardId });
+        await give(person.id, { kind: "Reversed", available: -3766 });
+        expect(await mayGoOn(id)).toBe("ok");
+        await give(person.id, { kind: "Reversed", available: -1 });
+        expect(await mayGoOn(id)).toBe("payout_balance_below_zero");
+        // Staff took a point of the second booking, so one less goes back.
+        await give(person.id, { kind: "Reversed", available: -1, awardId: second.awardId });
+        expect(await mayGoOn(id)).toBe("payout_balance_below_zero");
+        await give(person.id, { available: 1 });
+        expect(await mayGoOn(id)).toBe("ok");
+        // Reversed, they are not counted twice.
+        await settlePoints(settings());
+        expect(await mayGoOn(id)).toBe("ok");
+        await standing.stop();
+        expect(await mayGoOn(id)).toBe("payout_balance_below_zero");
+      });
+
+      it("does not mind another customer's bookings", async () => {
+        const { id } = await inSituation("Requested");
+        await (await withBooking()).stop();
+        expect(await mayGoOn(id)).toBe("ok");
+      });
+    });
+
     it("settles what was claimed, however far below zero the balance is by then", async () => {
       const [paid, failed] = [await inSituation("Paying"), await inSituation("Unclear")];
       for (const { person } of [paid, failed]) await give(person.id, { kind: "Reversed", available: -5000 });
@@ -1215,8 +1320,10 @@ describe("asking for a payout", () => {
         const { id } = await inSituation("Paying");
         const before = await all();
         for (const [change, expected] of [
-          [{ reference: "" }, "payout_reference_required"], [{ reference: " \u00a0\n" }, "payout_reference_required"], [{ reference: "x".repeat(101) }, "payout_reference_invalid"],
-          [{ reference: "a\0b" }, "payout_reference_invalid"], [{ reference: "Ref\u200b-1" }, "payout_reference_invalid"], [{ reference: "Ref\n1" }, "payout_reference_invalid"], [{ reference: "\ud800" }, "payout_reference_invalid"],
+          [{ reference: "" }, "payout_reference_required"], [{ reference: "  " }, "payout_reference_required"], [{ reference: " # " }, "payout_reference_required"], [{ reference: "\u00a0" }, "payout_reference_invalid"], [{ reference: "x".repeat(101) }, "payout_reference_invalid"],
+          [{ reference: "a\0b" }, "payout_reference_invalid"], [{ reference: "Ref\u200b-1" }, "payout_reference_invalid"], [{ reference: "Ref\n1" }, "payout_reference_invalid"], [{ reference: "\ud800" }, "payout_reference_invalid"], [{ reference: "Ref-1\n" }, "payout_reference_invalid"],
+          // A non-breaking space, a typographic hyphen, a Cyrillic letter, and full-width digits.
+          [{ reference: "9AB\u00a0777" }, "payout_reference_invalid"], [{ reference: "Ref\u20101" }, "payout_reference_invalid"], [{ reference: "9\u0410B777" }, "payout_reference_invalid"], [{ reference: "\uff11\uff12" }, "payout_reference_invalid"], [{ reference: "Ref\x7f" }, "payout_reference_invalid"],
           [{ amount: 11.33 }, "payout_amount_wrong"], [{ amount: 11.35 }, "payout_amount_wrong"], [{ amount: 12.34 }, "payout_amount_wrong"], [{ amount: 11.341 }, "payout_amount_wrong"], [{ amount: -11.34 }, "payout_amount_wrong"], [{ amount: Number.NaN }, "payout_amount_wrong"],
           [{ paidOn: "" }, "payout_date_invalid"], [{ paidOn: "2027-1-10" }, "payout_date_invalid"], [{ paidOn: "2027-02-30" }, "payout_date_invalid"], [{ paidOn: "2027-01-10T00:00:00Z" }, "payout_date_invalid"], [{ paidOn: "10/01/2027" }, "payout_date_invalid"],
           [{ paidOn: "2027-01-09" }, "payout_date_before_claim"], [{ paidOn: "2027-01-11" }, "payout_date_in_future"],
@@ -1242,6 +1349,39 @@ describe("asking for a payout", () => {
           expect((await Promise.all(both.map(({ id }) => pay(id, { reference: `Both-${round}` })))).sort()).toEqual(["ok", "payout_reference_used"]);
         }
         await expectAgreement();
+      });
+
+      it.each([["9AB 777", "9AB777"], ["123788", "#123788"], ["# 45 6", "456"], ["~!Ref/1", "~!rEF/1"]])("takes %j and %j for the same, and keeps it without spaces and the sign", async (one, other) => {
+        for (const [earlier, later] of [[one, other], [other, one]] as const) {
+          now = after(now.getTime() - start.getTime() + 1000);
+          await channel(1000, 1, "Wise");
+          const [first, second] = [await inSituation("Paying"), await inSituation("Paying")];
+          const saved = earlier.replaceAll(" ", "").replace("#", "");
+          const form = randomUUID();
+          const paid = await recordPaid(services(), ana, first.id, { ...settlement, reference: earlier }, form);
+          expect(paid).toMatchObject({ ok: true });
+          expect(await rowOf(first.id)).toMatchObject({ settled_reference: saved });
+          expect(await pay(second.id, { reference: later })).toBe("payout_reference_used");
+          // The same form, typed as it was or as staff see it now.
+          for (const reference of [earlier, saved]) expect(await recordPaid(services(), ana, first.id, { ...settlement, reference }, form)).toEqual(paid);
+          await database.db.run("truncate rewards.payouts cascade");
+        }
+      });
+
+      it("takes away one sign only", async () => {
+        const { id } = await inSituation("Paying");
+        expect(await pay(id, { reference: "##7" })).toBe("ok");
+        expect(await rowOf(id)).toMatchObject({ settled_reference: "#7" });
+      });
+
+      it("counts days in Sydney, also outside daylight saving", async () => {
+        // Half past eleven at night on the 10th of July. With daylight saving it would be the 11th.
+        now = new Date("2027-07-10T13:30:00.000Z");
+        const { id } = await inSituation("Paying");
+        expect([await pay(id, { paidOn: "2027-07-09" }), await pay(id, { paidOn: "2027-07-11" })]).toEqual(["payout_date_before_claim", "payout_date_in_future"]);
+        now = new Date("2027-07-10T14:00:00.000Z");
+        expect(await pay(id, { paidOn: "2027-07-11" })).toBe("ok");
+        expect(await payoutReport(database.db, { channel: null, status: null, from: "2027-07-11", to: null })).toMatchObject({ lines: [] });
       });
 
       it("counts days in Sydney, from the first claim", async () => {
@@ -1388,15 +1528,42 @@ describe("asking for a payout", () => {
           if (action === "claim") await expectOk(approve(services(), ana, id, randomUUID()));
           await stop();
           const work = [async () => code(await actions[action](id, randomUUID())), async () => { await settlePoints(settings()); return "settled"; }];
-          expect(await together(person, isStaffFirst ? work : work.toReversed())).toEqual(isStaffFirst ? ["ok", "settled"] : ["settled", "payout_balance_below_zero"]);
+          expect(await together(person, isStaffFirst ? work : work.toReversed())).toEqual(isStaffFirst ? ["payout_balance_below_zero", "settled"] : ["settled", "payout_balance_below_zero"]);
           expect(await person.balance()).toEqual({ available: -1234, pending: 0, reserved: 1234 });
           const before = action === "claim" ? "Approved" : "Requested";
-          expect(await rowOf(id)).toMatchObject({ status: !isStaffFirst ? before : action === "claim" ? "Paying" : "Approved" });
+          expect(await rowOf(id)).toMatchObject({ status: before });
           await expectAgreement();
-          if (isStaffFirst) continue;
           await expectOk(reject(services(), ben, id, { seen: before, reason: "Booking cancelled" }, randomUUID()));
           expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
         }
+      });
+
+      it.each(["approve", "claim"] as const)("%s and the supplier taking a booking's cancellation", async (action) => {
+        const ready = async () => {
+          const booking = await withBooking();
+          const { id } = (await booking.person.request()).body;
+          if (action === "claim") await expectOk(approve(services(), ana, id, randomUUID()));
+          return { ...booking, id: id as string, request: await booking.ask() };
+        };
+        // Taken while staff wait for the member.
+        const first = await ready();
+        let result: Promise<Answer>;
+        await database.db.transaction(async (tx) => {
+          await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [first.person.id]);
+          result = actions[action](first.id, randomUUID());
+          await waiting(tx, 1);
+          await first.accept(first.request);
+        });
+        expect(code(await result!)).toBe("payout_balance_below_zero");
+        // Not saved yet when staff act, who do not wait for it. After that it counts.
+        const second = await ready();
+        await database.db.transaction(async (tx) => {
+          await second.accept(second.request, tx);
+          await expectOk(actions[action](second.id, randomUUID()));
+        });
+        expect(await rowOf(second.id)).toMatchObject({ status: action === "claim" ? "Paying" : "Approved" });
+        if (action === "approve") expect(code(await actions.claim(second.id, randomUUID()))).toBe("payout_balance_below_zero");
+        await expectAgreement();
       });
 
       it("approving and the customer's cancellation", async () => {
@@ -1486,6 +1653,28 @@ describe("asking for a payout", () => {
         expect((await Promise.all([tell(), tell(), tell()])).flat()).toHaveLength(1);
       });
 
+      it("again when the email takes more than 10 seconds", async () => {
+        await inSituation("Requested");
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+          const outcome = vi.fn();
+          let isAsked = () => {};
+          const asked = new Promise<void>((resolve) => { isAsked = resolve; });
+          const done = tell(() => { isAsked(); return new Promise(() => {}); }).then(outcome, outcome);
+          await asked;
+          await vi.advanceTimersByTimeAsync(9999);
+          // Long enough for the marks to be undone.
+          await database.db.run("select pg_sleep(0.1)");
+          expect(outcome).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(1);
+          await done;
+          expect(outcome).toHaveBeenCalledExactlyOnceWith(new Error("Staff alert not sent: timed_out"));
+          expect(await tell()).toMatchObject([{ subject: "1 new payout request" }]);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
       it("without waiting for a payout that is being changed, which the next run counts", async () => {
         const [busy] = [await inSituation("Requested"), await inSituation("Requested")];
         await database.db.transaction(async (tx) => {
@@ -1557,6 +1746,22 @@ describe("asking for a payout", () => {
       });
     });
 
+    it("gives no sum that is not exact", async () => {
+      const most = Number.MAX_SAFE_INTEGER;
+      const none = { members: 1, available: 0, pending: 0, reserved: 0, reservedAud: 0, belowZero: 0, pointsPerAud: 100 };
+      const answering = (row: object): typeof database.db => ({ ...database.db, one: async () => row as never, query: async () => [row] as never });
+      const owed = (change: object) => exposure(answering({ ...none, ...change }), now);
+      const line = { channel: "PayPal", status: "Paid", count: 1, points: 0, fee: 0, amount: 0 };
+      const reported = (change: object) => payoutReport(answering({ ...line, ...change }), { channel: null, status: null, from: null, to: null });
+      const tooMuch = (most + 1) / 100 + 1;
+      for (const change of [{ available: most }, { pending: most }, { reserved: most }, { belowZero: most }]) expect(await owed(change)).toMatchObject(change);
+      for (const change of [{ available: most + 1 }, { pending: most + 1 }, { reserved: most + 1 }, { belowZero: most + 1 }, { available: most + 1, pending: -1 }, { available: -1, pending: most + 1 }, { available: -1, reserved: most + 1 }, { available: most, pending: 1 }, { reservedAud: tooMuch }]) {
+        await expect(owed(change), JSON.stringify(change)).rejects.toThrow("not a whole number of points");
+      }
+      expect((await reported({ points: most })).total).toMatchObject({ points: most });
+      for (const change of [{ points: most + 1 }, { fee: tooMuch }, { amount: tooMuch }]) await expect(reported(change), JSON.stringify(change)).rejects.toThrow("not an exact sum");
+    });
+
     describe("a correction below zero", () => {
       const correct = (person: Person, points: number, change: Partial<Adjustment> = {}, form: string = randomUUID()) =>
         adjust(settings(), "staff-1", { customerId: person.id, points, reason: "Paid out, then cancelled", componentBookingId: null, ...change }, form);
@@ -1625,6 +1830,46 @@ describe("asking for a payout", () => {
         await officer().send("POST", `/retention/legal-holds/${holdId}/release`, { releaseReason: "Settled" });
         await sweep();
         expect((await rowOf(held.id)).recipient).toBeNull();
+      });
+
+      it("keeps the recipient when a hold is saved while the erasure waits", async () => {
+        const { person, id } = await inSituation("Paid");
+        now = after(200 * day);
+        let done: Promise<void>;
+        await database.db.transaction(async (tx) => {
+          await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [person.id]);
+          done = sweep();
+          await waiting(tx, 1);
+          await hold(person.id);
+        });
+        await done!;
+        expect((await rowOf(id)).recipient).not.toBeNull();
+        expect((await events(id)).map(({ action }) => action)).not.toContain("RecipientErased");
+        expect(await count("retention.retention_deletion_receipts")).toBe(0);
+      });
+
+      it("does not date the erasure before the end, by a clock that is behind", async () => {
+        now = after(5000);
+        const { id } = await inSituation("Paid");
+        expect(await database.db.transaction((tx) => eraseRecipient(tx, start, id))).toBe(1);
+        expect(await rowOf(id)).toMatchObject({ recipient: null, recipient_erased_at: after(5000) });
+        expect(await database.db.one("select created_at as at from rewards.payout_events where payout_id = $1 and action = 'RecipientErased'", [id])).toEqual({ at: after(5000) });
+        expect(await database.db.transaction((tx) => eraseRecipient(tx, now, id))).toBe(0);
+      });
+
+      it("deletes at most 1,000 at a time, and does not wait for one that is in use", async () => {
+        const [person, busy] = [await someone(), await someone()];
+        for (const each of [person, busy]) await each.codeFor();
+        await database.db.run("insert into rewards.payout_code_sends (customer_id, sent_at) select $1, $2 from generate_series(1, 1000)", [person.id, now]);
+        now = after(2 * day);
+        await database.db.transaction(async (tx) => {
+          for (const table of ["payout_codes", "payout_code_sends"]) await tx.run(`select 1 from rewards.${table} where customer_id = $1 for update`, [busy.id]);
+          await forgetCodes(settings());
+          expect(await database.db.query("select customer_id as id from rewards.payout_codes")).toEqual([{ id: busy.id }]);
+          expect(await count("rewards.payout_code_sends")).toBe(2);
+        });
+        await forgetCodes(settings());
+        expect([await count("rewards.payout_codes"), await count("rewards.payout_code_sends")]).toEqual([0, 0]);
       });
 
       it("deletes codes that expired and what was sent a day ago, each minute", async () => {

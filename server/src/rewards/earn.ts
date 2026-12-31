@@ -2,6 +2,7 @@ import { readCancellation } from "../booking/cancellations.ts";
 import { chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
 import { isBooked, isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
+import { isUnfinished } from "../booking/unfinished-cancellations.ts";
 import type { Services } from "../lib/api.ts";
 import { causeOf, type Db } from "../lib/db.ts";
 import { parseBinding } from "../search/offers.ts";
@@ -157,7 +158,7 @@ async function makeAvailable(tx: Db, now: () => Date, componentId: string): Prom
   const createdAt = now();
   const end = endOfTrip(checkout, componentId);
   const isOver = createdAt.getTime() >= availableAt(end);
-  if (!isOver || !isBooked(component.status) || await hasOpenCase(tx, checkout, componentId) || await isBeingCancelled(tx, componentId)) {
+  if (!isOver || !isBooked(component.status) || await hasOpenCase(tx, checkout, componentId) || isUnfinished(component.status, await readCancellation(tx, componentId))) {
     // Once the trip is over there is no date to wait for, so it is looked at daily.
     await tx.run("update rewards.due_awards set due_at = $2 where award_id = $1", [awardId, nextLook(isOver ? null : end, createdAt)]);
     return;
@@ -190,9 +191,6 @@ async function reverse(tx: Db, now: () => Date, componentId: string): Promise<vo
 const hasOpenCase = async (tx: Db, { recoveryCases }: Checkout, componentId: string): Promise<boolean> =>
   recoveryCases.some((item) => !item.resolvedAt && (item.componentBookingId === null || item.componentBookingId === componentId))
   || await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and resolved_at is null", [componentId]) !== undefined;
-
-/** Whether the supplier has accepted the customer's cancellation and not finished it. The booking still stands until then. */
-const isBeingCancelled = async (tx: Db, componentId: string): Promise<boolean> => (await readCancellation(tx, componentId))?.acceptedAt != null;
 
 /** The local date a booking's trip ends, as the supplier last described it, or else as it was booked. Null when neither says. */
 export const endOfTrip = (checkout: Checkout, componentId: string): string | null => {
