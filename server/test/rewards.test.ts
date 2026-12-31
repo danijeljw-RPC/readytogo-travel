@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry, exposure, membersBehind } from "../src/rewards/ledger.ts";
+import {
+  type Basis, bases, countedOf, type EarningChoices, earningSettingsAt, type EarningSettingsInput, listEarningSettings, proposed, publishEarningSettings,
+} from "../src/rewards/earning-settings.ts";
 import { join, joinedAtOf, leave, wasMemberAt } from "../src/rewards/members.ts";
 import { addPoints, exactPoints, wholePoints } from "../src/rewards/exact.ts";
 import { audFor, pointsFor } from "../src/rewards/points.ts";
 import {
   currentTerms, isRunningAt, type Product, publishRule, publishTerms, publishValue, ruleAt, setRunning, valueAt,
 } from "../src/rewards/settings.ts";
+import type { Breakdown } from "../src/search/price.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
@@ -31,13 +35,36 @@ describe("points for a booking", () => {
     // A floating-point product gives one point less.
     [99_999_971.48, 99.97, 7_777, null, 777_466_468_267],
   ])("pays %s at %s percent and %s points a dollar, up to %s, with %s", (paid, percentage, pointsPerAud, maximum, points) => {
-    expect(pointsFor(paid, percentage, pointsPerAud, maximum)).toBe(points);
+    expect(pointsFor(paid, percentage, pointsPerAud, maximum, "Nearest")).toBe(points);
+  });
+
+  it.each([
+    [254.76, 1, 10, null, [25, 25, 25.476]], [232.76, 1, 10, null, [23, 23, 23.276]], [220, 1, 10, null, [22, 22, 22]], [45.24, 1, 10, null, [4, 5, 4.524]],
+    // 0.0005 of a point goes up to a thousandth, and less goes down.
+    [0.05, 0.01, 100, null, [0, 0, 0.001]], [0.04, 0.01, 100, null, [0, 0, 0]], [1.25, 0.01, 100, null, [0, 0, 0.013]],
+    // Rounded once: a thousandth first would make it 0.5, and then 1.
+    [49.98, 0.01, 100, null, [0, 0, 0.5]], [99.999, 0, 100, null, [0, 0, 0]],
+    [254.76, 1, 10, 25, [25, 25, 25]], [99_999_971.48, 99.97, 7_777, null, [777_466_468_266, 777_466_468_267, 777_466_468_266.5]],
+  ] as [number, number, number, number | null, number[]][])("earns %s at %s percent and %s points a dollar, up to %s, down, nearest and to a thousandth: %j", (counted, percentage, pointsPerAud, maximum, points) => {
+    expect((["Down", "Nearest", "Fractions"] as const).map((rounding) => pointsFor(counted, percentage, pointsPerAud, maximum, rounding))).toEqual(points);
+  });
+
+  it("counts the price as the settings say", () => {
+    const parts = { base: 220, taxes: 22, fees: 12.76 };
+    const counted = (basis: Basis, breakdown: Breakdown | null, coupon = 0, withoutBreakdown: "Gross" | "Nothing" = "Gross") => countedOf({ ...proposed, basis, withoutBreakdown }, 254.76, breakdown, coupon);
+    expect(bases.map((basis) => counted(basis, parts))).toEqual([254.76, 232.76, 220]);
+    expect(bases.map((basis) => counted(basis, parts, 20.01))).toEqual([234.75, 212.75, 199.99]);
+    expect(bases.map((basis) => counted(basis, parts, 230))).toEqual([24.76, 2.76, 0]);
+    expect(bases.map((basis) => counted(basis, null, 20))).toEqual([234.76, 234.76, 234.76]);
+    // The whole price needs no breakdown.
+    expect(bases.map((basis) => counted(basis, null, 0, "Nothing"))).toEqual([254.76, null, null]);
+    expect(bases.map((basis) => counted(basis, parts, 0, "Nothing"))).toEqual([254.76, 232.76, 220]);
   });
 
   it.each([
     [90_000_000_000_000, 100, 10_000, null], [-1, 2, 100, null], [1_000, 2, 100, 1.5], [1_000, 2, 100, -5], [1_000, 2, 100, NaN],
   ])("gives no answer that is not a safe whole number: %s, %s, %s, %s", (paid, percentage, pointsPerAud, maximum) => {
-    expect(() => pointsFor(paid, percentage, pointsPerAud, maximum)).toThrow("not an exact number of points");
+    expect(() => pointsFor(paid, percentage, pointsPerAud, maximum, "Nearest")).toThrow("not an exact number of points");
   });
 });
 
@@ -66,7 +93,7 @@ describe("points programme settings", () => {
   const start = new Date("2027-01-10T00:00:00.000Z");
   /** Midnight, this many days after the start. */
   const day = (days: number) => new Date(start.getTime() + days * 86_400_000);
-  beforeEach(() => database.db.run("truncate rewards.programme_changes, rewards.point_values, rewards.terms, rewards.earning_rules cascade"));
+  beforeEach(() => database.db.run("truncate rewards.programme_changes, rewards.point_values, rewards.terms, rewards.earning_rules, rewards.earning_settings cascade"));
 
   describe("the rule for a booking", () => {
     const save = async (provider: string | null, percentage: number | null, startsAt = start, { product = "Hotel" as Product, maximum = null as number | null } = {}) =>
@@ -120,6 +147,53 @@ describe("points programme settings", () => {
     });
   });
 
+  describe("the earning settings of a booking", () => {
+    const save = async (product: Product | null, provider: string | null, choices: Partial<EarningChoices> | null, startsAt = start) => (await database.db.one<{ id: number }>(
+      `insert into rewards.earning_settings (request_id, product, provider, basis, rounding, without_breakdown, paid_with_points, starts_at, reason, created_by, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, 'Launch', 'staff-1', $9) returning id`,
+      [randomUUID(), product, provider, ...(choices ? ["basis", "rounding", "withoutBreakdown", "paidWithPoints"].map((name) => ({ ...proposed, ...choices })[name as keyof EarningChoices]) : [null, null, null, null]), startsAt, start]))!.id;
+    const found = (at = day(5), product: Product = "Hotel", provider = LITEAPI) => earningSettingsAt(database.db, product, provider, at);
+
+    it("are the proposed ones until others are published", async () => {
+      const own = { id: null, basis: "WithoutTaxesAndFees", rounding: "Fractions", withoutBreakdown: "Gross", paidWithPoints: "LeaveOut" };
+      expect(await found()).toEqual(own);
+      await save("Flight", null, { basis: "Gross" });
+      await save("Hotel", DUFFEL, { basis: "Gross" });
+      const later = await save(null, null, { basis: "WithoutTaxes" }, day(3));
+      expect(await found(new Date(day(3).getTime() - 1))).toEqual(own);
+      expect(await found(day(3))).toEqual({ ...own, id: later, basis: "WithoutTaxes" });
+    });
+
+    it("are the most exact ones as a whole, however old", async () => {
+      const exact = await save("Hotel", LITEAPI, { basis: "Gross", rounding: "Down" });
+      const product = await save("Hotel", null, { rounding: "Nearest", withoutBreakdown: "Nothing" }, day(1));
+      const all = await save(null, null, { basis: "WithoutTaxes", paidWithPoints: "Count" }, day(2));
+      expect(await found()).toEqual({ ...proposed, id: exact, basis: "Gross", rounding: "Down" });
+      expect(await found(day(5), "Hotel", DUFFEL)).toEqual({ ...proposed, id: product, rounding: "Nearest", withoutBreakdown: "Nothing" });
+      expect(await found(day(5), "Flight")).toEqual({ ...proposed, id: all, basis: "WithoutTaxes", paidWithPoints: "Count" });
+    });
+
+    it("fall back to the next ones once withdrawn, not to older ones", async () => {
+      const all = await save(null, null, { basis: "Gross" });
+      const product = await save("Hotel", null, { rounding: "Down" });
+      await save("Hotel", LITEAPI, { rounding: "Nearest" });
+      await save("Hotel", LITEAPI, null, day(1));
+      await save("Hotel", null, null, day(2));
+      await save(null, null, null, day(3));
+      expect((await Promise.all([1, 2, 3].map((at) => found(day(at))))).map(({ id }) => id)).toEqual([product, all, null]);
+      expect(await listEarningSettings(database.db, day(1))).toEqual([
+        { product: null, provider: null, startsAt: start, choices: { ...proposed, basis: "Gross" } }, { product: null, provider: null, startsAt: day(3), choices: null },
+        { product: "Hotel", provider: null, startsAt: start, choices: { ...proposed, rounding: "Down" } }, { product: "Hotel", provider: null, startsAt: day(2), choices: null },
+      ]);
+    });
+
+    it("are the newest of two that start together", async () => {
+      await save(null, null, { basis: "Gross" });
+      const newest = await save(null, null, { basis: "WithoutTaxes" });
+      expect((await found()).id).toBe(newest);
+    });
+  });
+
   describe("the database", () => {
     const written = { reason: "Launch", created_by: "staff-1", created_at: start };
     const complete = {
@@ -127,6 +201,7 @@ describe("points programme settings", () => {
       point_values: { ...written, points_per_aud: 100 },
       terms: { ...written, version: 1, body: "Terms" },
       earning_rules: { ...written, product: "Hotel", provider: LITEAPI, percentage: 2, maximum_points: 500, starts_at: start },
+      earning_settings: { ...written, product: "Hotel", provider: LITEAPI, basis: "Gross", rounding: "Down", without_breakdown: "Nothing", paid_with_points: "Count", starts_at: start },
     };
     type Table = keyof typeof complete;
     const tables = Object.keys(complete) as Table[];
@@ -149,6 +224,10 @@ describe("points programme settings", () => {
       ["earning_rules", { percentage: 2.005 }], ["earning_rules", { percentage: null }],
       ["earning_rules", { maximum_points: 0 }], ["earning_rules", { maximum_points: "9007199254740992" }],
       ["earning_rules", { starts_at: new Date(start.getTime() - 1) }], ["earning_rules", { starts_at: "infinity" }],
+      ["earning_settings", { product: "Cruise" }], ["earning_settings", { provider: " " }], ["earning_settings", { product: null }],
+      ["earning_settings", { basis: "Net" }], ["earning_settings", { rounding: "Up" }], ["earning_settings", { without_breakdown: "Estimate" }], ["earning_settings", { paid_with_points: "Half" }],
+      ["earning_settings", { basis: null }], ["earning_settings", { basis: null, rounding: null, without_breakdown: null }],
+      ["earning_settings", { starts_at: new Date(start.getTime() - 1) }], ["earning_settings", { starts_at: "infinity" }],
     ] satisfies [Table, Record<string, unknown>][])("refuses %s with %j", async (table, change) => {
       await expect(add(table, change)).rejects.toMatchObject(refusal);
     });
@@ -220,6 +299,37 @@ describe("points programme settings", () => {
       expect((await rows("programme_changes"))[0]).toEqual({ ...kept, id: expect.any(Number), request_id: ids[3], is_running: true });
       const tables = await Promise.all(["earning_rules", "point_values", "terms", "programme_changes"].map(rows));
       expect(saved).toEqual(tables.map(([row]) => ({ ok: true, id: row!.id })));
+    });
+
+    const settings: EarningSettingsInput = { product: "Hotel", provider: LITEAPI, choices: { basis: "Gross", rounding: "Down", withoutBreakdown: "Nothing", paidWithPoints: "Count" }, startsAt: null, reason: "Launch" };
+    const addSettings = (change: Partial<EarningSettingsInput> = {}, requestId: string = randomUUID()) => publishEarningSettings(services(), "staff-1", { ...settings, ...change }, requestId);
+
+    it("saves earning settings once for a request, and withdraws them", async () => {
+      const id = randomUUID();
+      const [first, second] = await Promise.all([addSettings({ reason: " Launch " }, id), addSettings({}, id)]);
+      expect(first).toEqual({ ok: true, id: expect.any(Number) });
+      expect(second).toEqual(first);
+      expect(await rows("earning_settings")).toEqual([{
+        id: expect.any(Number), request_id: id, product: "Hotel", provider: LITEAPI, basis: "Gross", rounding: "Down", without_breakdown: "Nothing", paid_with_points: "Count",
+        starts_at: start, reason: "Launch", created_by: "staff-1", created_at: start,
+      }]);
+      for (const change of [{ product: "Flight" as const }, { provider: null }, { choices: null }, { choices: { ...settings.choices!, rounding: "Nearest" as const } }, { startsAt: day(1) }]) {
+        expect(await addSettings(change, id), JSON.stringify(change)).toEqual(refused("rewards_request_reused"));
+      }
+      now = day(1);
+      expect(await addSettings({ choices: null })).toMatchObject({ ok: true });
+      expect(await earningSettingsAt(database.db, "Hotel", LITEAPI, now)).toEqual({ id: null, ...proposed });
+    });
+
+    it.each([
+      ["rewards_reason_required", { reason: " " }], ["rewards_product_unknown", { product: "Cruise" as Product }], ["rewards_provider_unknown", { provider: "Sabre" }],
+      ["rewards_provider_unknown", { product: "Flight", provider: DUFFEL }], ["rewards_provider_needs_product", { product: null }],
+      ["rewards_basis_unknown", { choices: { ...proposed, basis: "Net" as Basis } }], ["rewards_rounding_unknown", { choices: { ...proposed, rounding: "Up" as "Down" } }],
+      ["rewards_without_breakdown_unknown", { choices: { ...proposed, withoutBreakdown: "" as "Gross" } }], ["rewards_paid_with_points_unknown", { choices: { ...proposed, paidWithPoints: "" as "Count" } }],
+      ["rewards_start_invalid", { startsAt: new Date(NaN) }], ["rewards_start_in_past", { startsAt: new Date(start.getTime() - 1) }],
+    ] satisfies [string, Partial<EarningSettingsInput>][])("refuses earning settings: %s for %j", async (code, change) => {
+      expect(await addSettings(change)).toEqual(refused(code));
+      expect(await rows("earning_settings")).toEqual([]);
     });
 
     it("starts a rule at once when it has no start", async () => {

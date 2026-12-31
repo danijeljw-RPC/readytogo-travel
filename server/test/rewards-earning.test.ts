@@ -12,6 +12,7 @@ import { issueCoupon } from "../src/coupons/coupons.ts";
 import { changeCase, openCase } from "../src/booking/cases.ts";
 import { runJobs } from "../src/jobs.ts";
 import { awardPoints, endOfTrip, settlePoints } from "../src/rewards/earn.ts";
+import { bases, type EarningChoices, type EarningSettingsInput, proposed, publishEarningSettings, roundings } from "../src/rewards/earning-settings.ts";
 import { addEntry, adjust, balanceOf } from "../src/rewards/ledger.ts";
 import { join, leave } from "../src/rewards/members.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
@@ -19,6 +20,7 @@ import type { Db } from "../src/lib/db.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import type { OfferFacts } from "../src/search/facts.ts";
 import type { FlightSegment } from "../src/search/flights.ts";
+import type { Breakdown } from "../src/search/price.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
 import { LITEAPI } from "../src/suppliers/liteapi.ts";
 import { lockWaits } from "./database.ts";
@@ -37,12 +39,12 @@ const flightFacts: OfferFacts = {
   ways: [[flightTo("AVV", "2027-02-11T08:10:00+11:00", "2027-02-11T09:40:00+11:00")]],
 };
 
-interface Order { products?: Product[]; price?: number; currency?: string; at?: Date; isCollected?: boolean; provider?: string; facts?: OfferFacts | null }
+interface Order { products?: Product[]; price?: number; currency?: string; at?: Date; isCollected?: boolean; provider?: string; facts?: OfferFacts | null; breakdown?: Breakdown | null }
 /** A booking that was paid at that moment and confirmed, as the checkout's own rules make it. */
 const paidCheckout = (customerId: string, order: Order = {}): Checkout => {
-  const { products = ["Hotel"], price = 1_000, currency = "AUD", at = new Date("2026-12-28T08:00:00.000Z"), isCollected = true, provider = LITEAPI, facts } = order;
+  const { products = ["Hotel"], price = 1_000, currency = "AUD", at = new Date("2026-12-28T08:00:00.000Z"), isCollected = true, provider = LITEAPI, facts, breakdown = null } = order;
   const offers = products.map((product): CheckoutOffer => ({
-    product, offerId: `${product}-${randomUUID()}`, providerBinding: `${provider}:${product}`, productDetail: product, minimumTotal: price, currency,
+    product, offerId: `${product}-${randomUUID()}`, providerBinding: `${provider}:${product}`, productDetail: product, minimumTotal: price, breakdown, currency,
     facts: facts === undefined ? (product === "Hotel" ? stayFacts : flightFacts) : facts,
     termsHash: "terms", providerRevision: "r1", expiresAt: new Date(at.getTime() + 3_600_000).toISOString(),
   }));
@@ -135,7 +137,7 @@ describe("points for bookings", () => {
     now = launchedAt;
     await database.db.run(`truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.coupons,
       booking.operational_cases, booking.notification_outbox, booking.booking_versions, rewards.programme_changes, rewards.point_values, rewards.terms, rewards.full_looks,
-      rewards.earning_rules, rewards.members cascade`);
+      rewards.earning_rules, rewards.earning_settings, rewards.members cascade`);
     await launch();
   });
 
@@ -170,16 +172,14 @@ describe("points for bookings", () => {
     await saveCheckout(database.db, checkout);
     return checkout;
   };
-  const awards = () => database.db.query<{ id: number; componentId: string; outcome: string; ruleId: number | null; valueId: number | null; paid: number; points: number }>(
-    `select id, component_booking_id as "componentId", outcome, rule_id as "ruleId", value_id as "valueId", paid, points from rewards.awards order by id`);
+  const awards = () => database.db.query<{ id: number; componentId: string; outcome: string; ruleId: number | null; valueId: number | null; paid: number; points: number } & Record<"settingsId" | "price" | "taxes" | "fees" | "coupon" | "counted", number | null>>(
+    `select id, component_booking_id as "componentId", outcome, rule_id as "ruleId", value_id as "valueId", paid, points, settings_id as "settingsId", price, taxes, fees, coupon, counted from rewards.awards order by id`);
   const entries = (customerId: string) => database.db.query<{ kind: string; pending: number; available: number; dedupeKey: string }>(
     `select kind, pending, available, dedupe_key as "dedupeKey" from rewards.entries where customer_id = $1 order by number`, [customerId]);
   const balance = (customerId: string) => balanceOf(database.db, customerId);
   const none = { available: 0, pending: 0, reserved: 0 };
   /** Asked on the connection that holds the lock, because the others may all be in use. */
   const waitingOnLocks = (tx: Db, count: number) => vi.waitFor(async () => {
-    // Without this, connections opened since the first look are left out.
-    await tx.run("select pg_stat_clear_snapshot()");
     expect(await lockWaits(tx)).toHaveLength(count);
   });
   /** Runs `work` while this row is locked, and lets go once this many wait. */
@@ -203,8 +203,8 @@ describe("points for bookings", () => {
   const cause = { error: "error", code: "23514", constraint: "broken_check", table: "broken" };
   const mend = (table: "entries" | "awards") => database.db.run(`drop trigger if exists broken on rewards.${table}`);
 
-  /** The same reply with another price. */
-  const priced = (name: string, price: number) => JSON.parse(recording(name).replaceAll(/734\.81|119\.36/g, String(price)));
+  /** The same reply with another price, and without taxes. */
+  const priced = (name: string, price: number) => JSON.parse(recording(name).replaceAll(/734\.81|119\.36/g, String(price)).replaceAll(/65\.49/g, "0"));
   /** A customer who books through the app, and the jobs that run each minute. */
   const start = async () => {
     const app = startJourney(database.db);
@@ -278,8 +278,7 @@ describe("points for bookings", () => {
       await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
       app.advance(10);
       await guest.jobs();
-      // Whole dollars would give 1,800.
-      expect(await awards()).toMatchObject([{ outcome: "Earned", paid: 900.25, points: 1_801 }]);
+      expect(await awards()).toMatchObject([{ outcome: "Earned", price: 1_000.55, coupon: 100.3, paid: 900.25, counted: 900.25, points: 1_800.5 }]);
     });
 
     it("are pending for a flight", async () => {
@@ -352,7 +351,7 @@ describe("points for bookings", () => {
       ["NoRule", {}, () => rule(null)],
       ["NoRule", {}, () => rule(0)],
       ["NotAud", { currency: "NZD" }, async () => {}],
-      ["TooSmall", { price: 0.24 }, async () => {}],
+      ["TooSmall", { price: 0.04 }, () => rule(0.01)],
     ] as [string, Order, () => Promise<unknown>][])("are none, and are not judged again: %s %j", async (outcome, order, change) => {
       const customer = await addMember();
       await change();
@@ -365,6 +364,156 @@ describe("points for bookings", () => {
       expect(await judged()).toEqual([[outcome, 0]]);
       expect(await balance(customer)).toEqual(none);
       expect(failures()).toEqual([]);
+    });
+
+    describe("on the travel itself", () => {
+      const parts = { base: 220, taxes: 22, fees: 12.76 };
+      const priced = { price: 254.76, breakdown: parts };
+      const set = (choices: Partial<EarningChoices> | null, change: Partial<EarningSettingsInput> = {}) =>
+        publishEarningSettings(services, "staff-1", { product: null, provider: null, choices: choices && { ...proposed, ...choices }, startsAt: null, reason: "Test", ...change }, randomUUID());
+      const id = (result: Awaited<ReturnType<typeof set>>) => (result as { id: number }).id;
+      /** As in the plan: 1%, and 10 points for AUD 1. */
+      beforeEach(async () => {
+        now = after(1);
+        await rule(1);
+        await rule(1, { product: "Flight" });
+        await value(10);
+      });
+
+      it("leave out taxes and fees until staff choose otherwise, and keep how they came about", async () => {
+        const customer = await addMember();
+        now = after(2);
+        await book(customer, priced);
+        await judged();
+        expect(await awards()).toEqual([expect.objectContaining({ outcome: "Earned", settingsId: null, price: 254.76, taxes: 22, fees: 12.76, coupon: 0, paid: 254.76, counted: 220, points: 22 })]);
+        expect(await balance(customer)).toEqual({ ...none, pending: 22 });
+      });
+
+      it.each(bases.flatMap((basis, index) => roundings.map((rounding, column) => [basis, rounding, [254.76, 232.76, 220][index]!, [[25, 25, 25.476], [23, 23, 23.276], [22, 22, 22]][index]![column]!] as const)))(
+        "are what the settings say: %s, %s", async (basis, rounding, counted, points) => {
+          const customer = await addMember();
+          const settingsId = id(await set({ basis, rounding }));
+          now = after(2);
+          await book(customer, priced);
+          await judged();
+          expect(await awards()).toMatchObject([{ outcome: "Earned", settingsId, counted, points }]);
+          expect((await balance(customer)).pending).toBe(points);
+        });
+
+      it("add up to 30 from AUD 254.76 and AUD 45.24", async () => {
+        const customer = await addMember();
+        await set({ basis: "Gross" });
+        now = after(2);
+        await book(customer, priced);
+        await book(customer, { price: 45.24 });
+        await judged();
+        expect((await awards()).map(({ points }) => points).sort()).toEqual([25.476, 4.524]);
+        expect((await balance(customer)).pending).toBe(30);
+      });
+
+      it.each([
+        [{ withoutBreakdown: "Gross" }, ["Earned", 254.76, 25.476]], [{ withoutBreakdown: "Nothing" }, ["NoBreakdown", null, 0]], [{ withoutBreakdown: "Nothing", basis: "Gross" }, ["Earned", 254.76, 25.476]],
+      ] as [Partial<EarningChoices>, unknown[]][])("follow %j when the supplier gave no breakdown", async (choices, expected) => {
+        const customer = await addMember();
+        await set(choices);
+        now = after(2);
+        await book(customer, { price: 254.76 });
+        await judged();
+        await judged();
+        expect((await awards()).map(({ outcome, counted, points, taxes, fees }) => [outcome, counted, points, taxes, fees])).toEqual([[...expected, null, null]]);
+        expect((await balance(customer)).pending).toBe(expected[2]);
+      });
+
+      it("go by the settings from when payment was opened, the most exact first", async () => {
+        const customer = await addMember();
+        const later = id(await set({ basis: "Gross" }, { startsAt: after(3) }));
+        const hotels = id(await set({ basis: "WithoutTaxes" }, { product: "Hotel", startsAt: after(4) }));
+        const nuitee = id(await set({ rounding: "Down", basis: "Gross" }, { product: "Hotel", provider: LITEAPI, startsAt: after(5) }));
+        for (const [minutes, products] of [[2, ["Hotel"]], [3, ["Hotel"]], [4, ["Hotel"]], [4, ["Flight"]], [5, ["Hotel"]]] as [number, Product[]][]) {
+          await book(customer, { ...priced, products, at: after(minutes) });
+        }
+        now = after(20);
+        await awardPoints(services);
+        expect((await awards()).map(({ settingsId, points }) => [settingsId, points]).sort()).toEqual([[null, 22], [later, 25.476], [hotels, 23.276], [later, 25.476], [nuitee, 25]].sort());
+      });
+
+      it("go back exactly when the booking is cancelled, before and after the trip", async () => {
+        const customer = await addMember();
+        await set({ basis: "Gross" });
+        now = after(2);
+        const [first, second] = [await book(customer, priced), await book(customer, { price: 45.24 })];
+        await judged();
+        await change(first.id, "Cancelled");
+        await settlePoints(services);
+        expect(await balance(customer)).toEqual({ ...none, pending: 4.524 });
+        now = new Date("2027-02-16T00:00:00Z");
+        await settlePoints(services);
+        expect(await balance(customer)).toEqual({ ...none, available: 4.524 });
+        await change(second.id, "Cancelled");
+        now = new Date("2027-02-16T02:00:00Z");
+        await settlePoints(services);
+        expect(await balance(customer)).toEqual(none);
+        expect((await entries(customer)).map(({ kind, pending, available }) => [kind, pending, available])).toEqual(expect.arrayContaining([
+          ["Pending", 25.476, 0], ["Reversed", -25.476, 0], ["Pending", 4.524, 0], ["Available", -4.524, 4.524], ["Reversed", 0, -4.524]]));
+      });
+
+      it("take the whole coupon off what counts, and never below zero", async () => {
+        const customer = await addMember();
+        const { app } = await start();
+        now = after(2);
+        for (const amount of [100, 230]) {
+          const checkout = await book(customer, priced);
+          app.supplier.reply("POST /vouchers", { voucher: { id: amount } });
+          const { coupon } = await issueCoupon(app.services, "staff-1", {
+            customerId: null, benefit: { kind: "fixed_amount", value: amount }, minimumSpend: 0, startsOn: "2026-12-01", endsOn: "2027-06-30", usageLimit: 1, budget: null,
+            reason: "Test", terms: "One.", checkoutId: null, supportTicketId: null,
+          }, randomUUID()) as { coupon: { id: string } };
+          await database.db.run("update booking.checkout_revisions set coupon_id = $2, discount = $3, total = total - $3 where checkout_session_id = $1", [checkout.id, coupon.id, amount]);
+        }
+        await judged();
+        expect((await awards()).map(({ outcome, coupon, paid, counted, points }) => [outcome, coupon, paid, counted, points]).sort())
+          .toEqual([["Earned", 100, 154.76, 120, 12], ["TooSmall", 230, 24.76, 0, 0]]);
+      });
+
+      it("are not judged again for bookings from before, whose awards stay as they were", async () => {
+        const customer = await addMember();
+        now = after(2);
+        const { components: [component] } = await book(customer, priced);
+        const { ruleId, valueId } = (await database.db.one<{ ruleId: number; valueId: number }>(
+          `select (select max(id) from rewards.earning_rules) as "ruleId", (select max(id) from rewards.point_values) as "valueId"`))!;
+        await database.db.run(`insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, paid, points, created_at)
+          values ($1, $2, 'Earned', $3, $4, 254.76, 25, $5)`, [component!.id, customer, ruleId, valueId, now]);
+        await judged();
+        expect(await awards()).toEqual([expect.objectContaining({ points: 25, paid: 254.76, price: null, taxes: null, fees: null, coupon: null, counted: null, settingsId: null })]);
+        expect(await entries(customer)).toEqual([]);
+      });
+
+      it("are the exact cents of the final price check in a whole journey", async () => {
+        const guest = await start();
+        const { app } = guest;
+        await guest.join();
+        for (const route of ["POST /v3.0/hotels/rates", "POST /v3.0/rates/prebook"]) app.supplier.reply(route, recording(route.includes("hotels") ? "hotel-rates" : "hotel-prebook"));
+        guest.answerHotel({}, 734.81);
+        app.supplier.paidAmount = 73_481;
+        const checkout = await app.acceptOffer(true);
+        await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+        app.advance(10);
+        await guest.jobs();
+        expect(await awards()).toMatchObject([{ outcome: "Earned", price: 734.81, taxes: 65.49, fees: 0, counted: 669.32, points: 66.932 }]);
+      });
+
+      it.each([
+        ["awards_breakdown_check", { taxes: 1 }], ["awards_breakdown_check", { price: 10, coupon: 0, taxes: 9, fees: 2 }], ["awards_price_less_coupon_check", { price: 11, coupon: 0 }],
+        ["awards_counted_within_paid_check", { price: 10, coupon: 0, counted: 10.01 }], ["awards_earned_check", { price: 10, coupon: 0, counted: 0 }], ["awards_points_check", { points: 0.0001 }],
+      ])("cannot be saved with sums that do not agree: %s %j", async (constraint, change) => {
+        const customer = await addMember();
+        const { components: [component] } = await book(customer, { price: 10 });
+        const row = {
+          component_booking_id: component!.id, customer_id: customer, outcome: "Earned", rule_id: id(await rule(1) as never), value_id: id(await value(10) as never), paid: 10, points: 1, created_at: now, ...change,
+        };
+        const names = Object.keys(row);
+        await expect(database.db.run(`insert into rewards.awards (${names.join(", ")}) values (${names.map((_, index) => `$${index + 1}`).join(", ")})`, Object.values(row))).rejects.toMatchObject({ constraint });
+      });
     });
 
     it("say which rule paid nothing", async () => {
@@ -1041,7 +1190,7 @@ describe("points for bookings", () => {
     });
 
     it("leave a booking that earned nothing, and one that staff look into", async () => {
-      const nothing = await awarded({ price: 0.24 });
+      const nothing = await awarded({ currency: "NZD" });
       const doubtful = await awarded();
       await setStatus(nothing.componentId, "Cancelled");
       await setStatus(doubtful.componentId, "RequiresSupport");
@@ -1509,7 +1658,7 @@ describe("points for bookings", () => {
 
   it("keep their awards, entries and bookings through the retention sweep", async () => {
     const [settled, stillPending] = [await awarded(), await awarded({ facts: null })];
-    const nothing = await awarded({ price: 0.24 });
+    const nothing = await awarded({ currency: "NZD" });
     await settleAt(due);
     const abandoned = paidCheckout(settled.customerId);
     Object.assign(abandoned, { status: "ReadyForPayment", payments: [] });

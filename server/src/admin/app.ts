@@ -16,6 +16,7 @@ import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { holdBody, listHolds, placeHold, releaseBody, releaseHold } from "../retention/holds.ts";
 import { policies, type RecordClass, type Subject } from "../retention/policies.ts";
+import { type BookedPrice, bookedPrices } from "../rewards/staff.ts";
 import { downloadAttachment } from "../support/attachments.ts";
 import { revokeGuestLink } from "../support/guest-links.ts";
 import { linkParts } from "../support/links.ts";
@@ -31,7 +32,7 @@ import { cancellationNotices, cancellationPages, declinePath } from "./cancellat
 import { couponPages } from "./coupons.ts";
 import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
 import { payoutPages } from "./payouts.ts";
-import { rewardsPages } from "./rewards.ts";
+import { none, pointsText, rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -161,11 +162,18 @@ async function couponFacts(c: Ctx, checkoutId: string) {
 const newCouponLink = (c: Ctx, name: "booking" | "request", id: string) =>
   (canIssueCoupons(c) ? html`<a class="button" href="/staff/coupons/new?${name}=${id}">New coupon</a>` : "");
 
+const priceFacts = (found: BookedPrice | undefined, currency: string): [string, string][] => {
+  if (!found) return [];
+  const money = (amount: number | null) => (amount === null ? none : displayMoney(currency, amount));
+  return [["Price", money(found.price)], ["Taxes", money(found.taxes)], ["Fees", money(found.fees)],
+    ...(found.points === null ? [] : [["Counted for points", money(found.counted)], ["Points", pointsText(found.points)]] as [string, string][])];
+};
+
 async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const [reduced, hotels] = await Promise.all([couponFacts(c, booking.checkoutId), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
+  const [reduced, prices, hotels] = await Promise.all([couponFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
@@ -177,7 +185,7 @@ ${booking.components.map((component, index) => html`<section class="panel">
 <p>${component.detail}</p>
 ${facts([
     ["Supplier", component.supplier], ["Supplier reference", supplierReference(component)],
-    ["Booking ID", code(component.componentBookingId)],
+    ["Booking ID", code(component.componentBookingId)], ...priceFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),
