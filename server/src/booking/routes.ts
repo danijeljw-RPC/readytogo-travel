@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
 import { isUuid } from "../lib/ids.ts";
+import { pointsOptions } from "../rewards/checkout-points.ts";
 import { Problem } from "../lib/problem.ts";
 import { wordsIn } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { Checkout, Component } from "./checkout.ts";
-import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, returnBody, toResponse } from "./contracts.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
@@ -66,6 +67,11 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .put("/:checkoutId/coupon", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, couponBody)];
     return respond(c, await service.changeCoupon(c.get("services"), await owned(c), body.code, key));
+  })
+  .get("/:checkoutId/points", async (c) => c.json(await pointsOptions(c.get("services"), await owned(c))))
+  .put("/:checkoutId/points", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, pointsBody)];
+    return respond(c, await service.changePoints(c.get("services"), await owned(c), body.points, key));
   })
   .post("/:checkoutId/payment-session", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, paymentBody)];

@@ -108,7 +108,8 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   const value = await pointValueAt(tx, at);
   const paid = chargedFor(checkout, componentId);
   const { minimumTotal: price, breakdown = null } = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)!;
-  const coupon = fromCents(toCents(price) - toCents(paid));
+  const discount = fromCents(toCents(price) - toCents(paid));
+  const [coupon, pointsValue] = currentRevision(checkout).points === null ? [discount, 0] : [0, discount];
   let points = 0;
   let counted: number | null = null;
   let outcome: AwardOutcome;
@@ -118,15 +119,15 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   else if (!value) outcome = "NoValue";
   else if (payment.currency !== "AUD") outcome = "NotAud";
   else {
-    counted = countedOf(settings, price, breakdown, coupon);
+    counted = countedOf(settings, price, breakdown, coupon, pointsValue);
     points = pointsFor(counted ?? 0, rule.percentage, value.pointsPerAud, rule.maximumPoints, settings.rounding);
     outcome = counted === null ? "NoBreakdown" : points > 0 ? "Earned" : "TooSmall";
   }
   const createdAt = now();
   const saved = await tx.one<{ id: number }>(
-    `insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, settings_id, price, taxes, fees, coupon, paid, counted, points, created_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (component_booking_id) do nothing returning id`,
-    [componentId, customerId, outcome, rule?.id ?? null, value?.id ?? null, settings.id, price, breakdown?.taxes ?? null, breakdown?.fees ?? null, coupon, paid, counted, points, createdAt]);
+    `insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, settings_id, price, taxes, fees, coupon, points_value, paid, counted, points, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) on conflict (component_booking_id) do nothing returning id`,
+    [componentId, customerId, outcome, rule?.id ?? null, value?.id ?? null, settings.id, price, breakdown?.taxes ?? null, breakdown?.fees ?? null, coupon, pointsValue, paid, counted, points, createdAt]);
   if (!saved || points === 0) return;
   await addEntry(tx, { customerId, kind: "Pending", pending: points, awardId: saved.id, componentBookingId: componentId, dedupeKey: `award:${saved.id}`, createdAt });
   await tx.run("insert into rewards.due_awards (award_id, due_at) values ($1, $2)", [saved.id, nextLook(endOfTrip(checkout, componentId), createdAt)]);

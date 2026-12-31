@@ -1181,6 +1181,15 @@ export const translations: Record<string, string[]> = {
     "Sconto",
     "Rabatt",
   ],
+  "Points used": [
+    "已使用积分",
+    "النقاط المستخدمة",
+    "Điểm đã dùng",
+    "Puntos usados",
+    "Pontos usados",
+    "Punti usati",
+    "Eingelöste Punkte",
+  ],
   "Total to pay now": [
     "现在应付总额",
     "الإجمالي المستحق الآن",

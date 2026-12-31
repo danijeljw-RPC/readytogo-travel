@@ -10,11 +10,11 @@ import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { PaymentReport, RevisionComponent } from "./checkout.ts";
 import type { Party } from "./party.ts";
-import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, type Prebook, protect, readDetails } from "./prebooks.ts";
+import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, paymentWindowMs, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 /** What booking code needs from outside. */
-export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled">;
+export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled" | "rewardsEnabled" | "pointsAtCheckoutEnabled">;
 
 export interface PaymentSession {
   paymentReference: string;
@@ -24,8 +24,6 @@ export interface PaymentSession {
 }
 /** The breakdown is that of this very hold, and never for the customer. Missing when the hold was made by an earlier attempt. */
 export interface PreparedPayment { session: PaymentSession; breakdown?: Breakdown | null }
-
-const paymentWindowMs = 30 * 60_000;
 
 /**
  * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",

@@ -33,8 +33,10 @@ export interface CheckoutOffer {
   expiresAt: string;
 }
 export type RevisionComponent = Omit<CheckoutOffer, "currency"> & { id: string; resolvedAt: string };
-/** A coupon and what it takes off one price. */
-export interface Discount { couponId: string; code: string; amount: number }
+/** A coupon, or the member's own points, and what it takes off one price. */
+export interface CouponDiscount { couponId: string; code: string; amount: number }
+export interface PointsDiscount { points: number; pointsPerAud: number; amount: number }
+export type Discount = CouponDiscount | PointsDiscount;
 export interface Revision {
   id: string;
   number: number;
@@ -43,7 +45,10 @@ export interface Revision {
   couponId: string | null;
   /** Kept with the coupon, not with the revision. */
   couponCode: string | null;
-  /** Zero without a coupon. */
+  /** The points used instead of a coupon, and their value when they were chosen. */
+  points: number | null;
+  pointsPerAud: number | null;
+  /** Zero without a coupon or points. */
   discount: number;
   transactionCurrency: string;
   termsHash: string;
@@ -121,6 +126,12 @@ export interface Refund {
   paidBy: string | null;
   paidAt: string | null;
 }
+/** Points that paid for part of a booking, and what they were worth in AUD. */
+export interface UsedPoints {
+  used: number; value: number;
+  /** How many have gone back, and whether some are still on their way. */
+  returned: number; isReturning: boolean;
+}
 export interface Checkout {
   id: string;
   customerId: string;
@@ -142,6 +153,8 @@ export interface Checkout {
   refunds: Refund[];
   /** How the supplier describes each booking, once it has been checked. Only read here. */
   trips: CheckedTrip[];
+  /** What came of the points of the newest payment attempt that held some. Only read here. */
+  redemption: UsedPoints | null;
 }
 
 /** What a supplier says about a payment. */
@@ -169,8 +182,10 @@ export const priceOf = ({ total, discount }: Revision): number => fromCents(toCe
 /** The offers behind a revision, as they were accepted. */
 export const offersOf = ({ components, transactionCurrency }: Revision): CheckoutOffer[] =>
   components.map(({ id: _, resolvedAt: __, ...offer }) => ({ ...offer, currency: transactionCurrency }));
-/** Whether its price, or its coupon, may still change. */
+/** Whether its price, its coupon or its points may still change. */
 export const isOpenToChange = ({ status }: Checkout): boolean => status === "AwaitingAcceptance" || status === "ReadyForPayment";
+/** Whether points were ever on it, so that some may be held for it. */
+export const usesPoints = ({ revisions }: Checkout): boolean => revisions.some(({ points }) => points !== null);
 export const lastPayment = (checkout: Checkout): Payment | undefined => checkout.payments.at(-1);
 export const isPaid = (payment: Payment | undefined): boolean => payment?.status === "Authorised" || payment?.status === "Captured";
 /** Whether we hold the customer's money, including any we have to give back. */
@@ -201,12 +216,12 @@ export function createCheckout(
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
         currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
       })),
-      payments: [], recoveryCases: [], refunds: [], trips: [],
+      payments: [], recoveryCases: [], refunds: [], trips: [], redemption: null,
     },
   };
 }
 
-/** Any change to what the customer accepted makes a new revision that must be accepted again. Without a discount, a coupon is dropped. */
+/** Any change to what the customer accepted makes a new revision that must be accepted again. Without a discount, a coupon or points are dropped. */
 export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOffer[], now: Date, discount: Discount | null = null): string | null {
   if (!isOpenToChange(checkout)) return "checkout_cannot_be_repriced";
   const code = validComposition(offers) ? moneyError(offers) : "invalid_checkout_composition";
@@ -216,9 +231,9 @@ export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOff
   return null;
 }
 
-/** Puts a coupon on the price as it stands, or takes it off with null. */
+/** Puts a coupon or points on the price as it stands, or takes them off with null. */
 export function changeDiscount(checkout: Checkout, discount: Discount | null, now: Date): string | null {
-  if (!isOpenToChange(checkout)) return "coupon_change_not_allowed";
+  if (!isOpenToChange(checkout)) return "discount_change_not_allowed";
   revise(checkout, offersOf(currentRevision(checkout)), discount, now);
   return null;
 }
@@ -273,7 +288,7 @@ export function dropPayment(checkout: Checkout, now: Date): string | null {
   return null;
 }
 export const isDropped = (checkout: Checkout): boolean => checkout.status === "Expired" && lastPayment(checkout)?.status === "ActionRequired";
-/** They paid after all, in a window that was still open. They get what they paid for, unless their coupon has no use left. */
+/** They paid after all, in a window that was still open. They get what they paid for, unless their coupon has no use left or their points have gone back. */
 export const restorePayment = (checkout: Checkout, now: Date): void => move(checkout, "PaymentPending", now);
 
 const paymentSteps: Partial<Record<PaymentStatus, PaymentStatus[]>> = {
@@ -476,11 +491,13 @@ const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
 
 function createRevision(number: number, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): Revision {
   const resolvedAt = now.toISOString();
+  const coupon = discount && "couponId" in discount ? discount : null;
+  const spent = discount && "points" in discount ? discount : null;
   const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, breakdown: offer.breakdown ?? null, resolvedAt }));
   return {
     id: uuidv7(now), number, components, resolvedAt,
     total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0) - toCents(discount?.amount ?? 0)),
-    couponId: discount?.couponId ?? null, couponCode: discount?.code ?? null, discount: discount?.amount ?? 0,
+    couponId: coupon?.couponId ?? null, couponCode: coupon?.code ?? null, points: spent?.points ?? null, pointsPerAud: spent?.pointsPerAud ?? null, discount: discount?.amount ?? 0,
     transactionCurrency: offers[0]!.currency,
     termsHash: sha256Hex(components.map((component) => component.termsHash).join("|")).toUpperCase(),
     expiresAt: components.map((component) => component.expiresAt).sort()[0]!,
@@ -489,7 +506,7 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], discou
 
 /** Everything the customer agreed to, for comparing two revisions. */
 const essence = (revision: Revision): string => JSON.stringify([
-  revision.total, revision.transactionCurrency, revision.couponId, revision.discount,
+  revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
     component.providerRevision, component.termsHash, component.expiresAt,

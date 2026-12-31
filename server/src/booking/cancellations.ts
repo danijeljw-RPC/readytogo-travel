@@ -18,6 +18,8 @@ export interface CancellationRequest {
   cancellationFee: number | null;
   currency: string | null;
   isEstimate: boolean;
+  /** How many points come back with the refund. Missing when none were used, or that is not known. */
+  pointsReturned?: number | null;
 }
 
 export type AcceptedCancellation = CancellationRequest & { acceptedAt: string };

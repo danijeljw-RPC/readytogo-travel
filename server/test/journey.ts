@@ -12,7 +12,7 @@ export function startJourney(db: Db, options: { duffel?: boolean; payments?: Par
   const supplier = new SupplierStub();
   const suppliers = supplier.suppliers(options.duffel ? { duffel: true } : { liteApi: true });
   let now = new Date("2026-12-28T08:00:00.123Z");
-  const services = { db, suppliers, now: () => now, payments: { ...testPayments, ...options.payments }, couponsEnabled: true };
+  const services = { db, suppliers, now: () => now, payments: { ...testPayments, ...options.payments }, couponsEnabled: true, rewardsEnabled: true, pointsAtCheckoutEnabled: true };
   const everyone = testClient(db, services);
   const subject = options.subject ?? `customer-${randomUUID()}`;
   const customer = everyone.as(subject);

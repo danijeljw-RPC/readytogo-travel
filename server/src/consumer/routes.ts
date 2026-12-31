@@ -9,6 +9,7 @@ import { forfeit } from "../rewards/ledger.ts";
 import { leave } from "../rewards/members.ts";
 import { cancelForClosing } from "../rewards/payouts.ts";
 import { audFor } from "../rewards/points.ts";
+import { hasPointsHeld, pointsOnTheirWay } from "../rewards/redemptions.ts";
 import { valueAt } from "../rewards/settings.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
@@ -136,7 +137,8 @@ export const consumerRoutes = new Hono<AppEnv>()
       const { id, locale } = customer;
       // Thrown, so that nothing of the closing stays.
       if (!(await cancelForClosing(tx, now(), id))) throw new Problem(409, "payout_being_paid", "A payout is being paid");
-      const { isConfirmed, lost } = await forfeit(tx, now(), id, pointsLost);
+      if (await hasPointsHeld(tx, id)) throw new Problem(409, "points_in_use", "Points are held for a booking");
+      const { isConfirmed, lost } = await forfeit(tx, now(), id, pointsLost, await pointsOnTheirWay(tx, id));
       if (!isConfirmed) {
         const pointsPerAud = await valueAt(tx, now());
         throw new Problem(409, "points_would_be_lost", "Closing the account loses points", { points: lost, value: pointsPerAud === null ? null : audFor(lost, pointsPerAud) });

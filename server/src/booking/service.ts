@@ -1,6 +1,8 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
 import { checkCoupon, discountFor, findByEnteredCode, holdsUse, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
+import { checkPoints, pointsFitting } from "../rewards/checkout-points.ts";
+import { giveBack, type Hold, holdPoints, keepsPoints, makeVoucher, pointsForRefund, type Redemption, reportUnreturned, requireHeld, returnPointsOf } from "../rewards/redemptions.ts";
 import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -10,7 +12,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
   type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, type Checkout, type CheckoutOffer, type Component,
-  confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, recordBooking,
+  confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, priceOf, recordBooking,
   dropPayment, isDropped, type Payment, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
 import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
@@ -29,6 +31,8 @@ type Reply = OnceReply<Stored>;
 const pendingRetrySeconds = 15;
 /** Longer than any supplier may take to answer, so a second attempt never overlaps the first. */
 const holdLeaseMs = 2 * 60_000;
+/** With points, a voucher is made and perhaps looked for first, and may be switched off after it. */
+const pointsLeaseMs = 5 * 60_000;
 /** Duffel may take 130 seconds for each of the offer check, the order and the lookup. */
 const bookLeaseMs = 7 * 60_000;
 
@@ -158,12 +162,46 @@ export async function changeCoupon(services: BookingServices, checkout: Checkout
       const revision = currentRevision(current);
       let discount: Discount | null = null;
       if (code !== null) {
+        if (revision.points !== null) return completed(409, current, "coupon_with_points");
         const coupon = await findByEnteredCode(db, code);
         if (coupon && coupon.id === revision.couponId) return completed(200, current);
         const checked = await checkCoupon(services, current, offersOf(revision), coupon);
         if (!checked.ok) return completed(checked.code === "coupon_not_found" ? 404 : 409, current, checked.code);
         discount = checked.discount;
       }
+      // Taking a coupon off leaves points alone.
+      if (discount === null && revision.couponId === null) return completed(200, current);
+      changeDiscount(current, discount, now());
+      if (currentRevision(current) === revision) return completed(200, current);
+      try {
+        await saveCheckout(db, current);
+        return completed(200, current);
+      } catch (error) {
+        if (!(error instanceof StaleCheckout) || attempt === 5) throw error;
+        current = (await loadCheckout(db, checkout.id))!;
+      }
+    }
+  }));
+}
+
+/** Pays part of a checkout with points, or takes them off with null. Nothing is held yet, and the customer accepts the new total. */
+export async function changePoints(services: BookingServices, checkout: Checkout, points: number | null, key: string): Promise<CheckoutResult> {
+  const { db, now } = services;
+  return resultOf(await once<Stored>(db, {
+    customerId: checkout.customerId, operation: `checkout-points:${compact(checkout.id)}`, key, fingerprint: fingerprint({ points }),
+    now, pending: { status: 202, value: waitingValue(checkout) }, leaseMs: 0,
+  }, async () => {
+    for (let current = checkout, attempt = 1; ; attempt++) {
+      if (!isOpenToChange(current)) return completed(409, current, "points_change_not_allowed");
+      const revision = currentRevision(current);
+      let discount: Discount | null = null;
+      if (points !== null) {
+        const checked = await checkPoints(services, current, points);
+        if (!checked.ok) return completed(checked.code === "points_off" ? 404 : checked.code === "points_invalid" ? 400 : 409, current, checked.code);
+        discount = checked.discount;
+      }
+      // Taking points off leaves a coupon alone.
+      if (discount === null && revision.points === null) return completed(200, current);
       changeDiscount(current, discount, now());
       if (currentRevision(current) === revision) return completed(200, current);
       try {
@@ -191,7 +229,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
   }
   const pending = { status: 202, value: waitingValue(checkout) };
   const { customerId } = checkout;
-  const { number, termsHash } = currentRevision(checkout);
+  const { number, termsHash, points } = currentRevision(checkout);
 
   return resultOf(await once<Stored>(db, {
     customerId, operation: `checkout-payment-session:${compact(checkout.id)}`, key, now, pending, leaseMs: 0,
@@ -202,13 +240,13 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
     // Whatever key asks, one accepted price is held once.
     return once<Stored>(db, {
       customerId, operation: `provider-payment-session:${compact(checkout.id)}:${number}`, key: "single-operation", now, pending,
-      fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: holdLeaseMs,
+      fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: points === null ? holdLeaseMs : pointsLeaseMs,
     }, async () => {
       try {
         return await holdAndPay(services, checkout, party, request.returnTo ?? "");
       } catch (error) {
         if (!(error instanceof StaleCheckout)) throw error;
-        // The price or the coupon changed meanwhile, so what was held is not what the customer wants now.
+        // The price, the coupon or the points changed meanwhile, so what was held is not what the customer wants now.
         const winner = (await loadCheckout(db, checkout.id))!;
         if (winner.status === "AwaitingAcceptance") return released(409, winner, "price_acceptance_required");
         // Already accepted again, so asking again pays for that.
@@ -228,7 +266,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   const reprice = async (): Promise<Reply | null> => {
     const resolved = await resolveCheckoutOffer(services, component.offerId);
     if (!resolved.ok) return completed(resolved.status, null, resolved.code);
-    const code = repriceCheckout(checkout, [resolved.offer], now(), await discountFor(services, checkout, [resolved.offer]));
+    const discount = accepted.points === null ? await discountFor(services, checkout, [resolved.offer]) : await pointsFitting(services, checkout, [resolved.offer]);
+    const code = repriceCheckout(checkout, [resolved.offer], now(), discount);
     if (code) return completed(409, checkout, code);
     return checkout.acceptance ? null : askAgain();
   };
@@ -237,14 +276,14 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     return completed(409, checkout, "price_acceptance_required");
   };
   /** The customer decides about the full price. It is never charged by itself. */
-  const dropCoupon = (): Promise<Reply> => {
+  const dropDiscount = (): Promise<Reply> => {
     changeDiscount(checkout, null, now());
     return askAgain();
   };
-  const open = async (voucherCode: string | null): Promise<Reply> => {
+  const open = async (voucherCode: string | null, redemption: Redemption | null = null): Promise<Reply> => {
     let prepared: Awaited<ReturnType<typeof preparePayment>>;
     try {
-      prepared = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`,
+      prepared = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}${redemption ? `:${compact(redemption.id)}` : ""}`,
         { voucherCode, total: accepted.total });
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
@@ -254,7 +293,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
         ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
     }
     if (prepared === "search_used") return released(409, checkout, "flight_search_already_used");
-    if (prepared === "voucher_refused") return dropCoupon();
+    if (prepared === "voucher_refused") return dropDiscount();
     if (prepared === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
     const { session, breakdown } = prepared;
     // The final price check may have had a new breakdown of the same price. An earlier attempt left its own with the offer.
@@ -267,15 +306,37 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
     const code = beginPayment(checkout, session.paymentReference, isCollected, now());
     if (code) return completed(409, checkout, code);
-    await saveCheckout(db, checkout);
+    await db.transaction(async (tx) => {
+      if (redemption) await requireHeld(tx, redemption);
+      await saveCheckout(tx, checkout);
+    });
     return completed(200, checkout, null, session);
+  };
+
+  const payWithPoints = async (): Promise<Reply> => {
+    let hold: Hold = await holdPoints(services, checkout);
+    if (hold.outcome === "Waiting") {
+      await giveBack(services, hold.earlier);
+      hold = await holdPoints(services, checkout);
+    }
+    if (hold.outcome === "Waiting") return released(409, checkout, "points_on_their_way_back");
+    // Fewer are left than were accepted, or none can be used any more.
+    if (hold.outcome === "Changed") return await reprice() ?? released(409, checkout, "points_on_their_way_back");
+    const { redemption } = hold;
+    try {
+      return await makeVoucher(services, redemption) ? await open(redemption.voucherCode, redemption) : released(502, checkout, "supplier_unavailable");
+    } finally {
+      // Whatever stopped it. Once payment is open this changes nothing, and what cannot be done now is left to the sweep.
+      await giveBack(services, redemption).catch(reportUnreturned(redemption.id));
+    }
   };
 
   const changed = await reprice();
   if (changed) return changed;
+  if (accepted.points !== null) return payWithPoints();
   if (accepted.couponId === null) return open(null);
   const use = await reserveUse(services, checkout);
-  if (!use) return dropCoupon();
+  if (!use) return dropDiscount();
   try {
     return await open(use.voucherCode);
   } finally {
@@ -441,6 +502,11 @@ async function bookWithSupplier(
     await releaseOrder(db, prebook.id);
     return notBooked("Failed", "coupon_used_up");
   }
+  // Paid like that after the points had gone back. Their voucher is off, so it would not be booked at this price.
+  if (!(await keepsPoints(db, checkout))) {
+    await releaseOrder(db, prebook.id);
+    return notBooked("Failed", "points_already_returned");
+  }
   const claim = await claimOrder(db, prebook, services.now());
   if (claim === "AlreadySent") return lookUp(prebook);
   if (claim === "SearchUsed") {
@@ -500,7 +566,10 @@ export async function completePayment(
 /** Gives up on a payment, unless it was made after all. */
 export async function abandonPayment(services: BookingServices, checkoutId: string, paymentReference: string): Promise<Checkout | null> {
   const checkout = await completePayment(services, checkoutId, paymentReference, "abandoned");
-  return checkout && dropPayment(checkout, services.now()) === null ? saveOrReload(services, checkout) : checkout;
+  if (!checkout || dropPayment(checkout, services.now()) !== null) return checkout;
+  const saved = await saveOrReload(services, checkout);
+  if (currentRevision(saved).points !== null) await returnPointsOf(services, saved.id);
+  return saved;
 }
 
 /**
@@ -565,14 +634,23 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
 /**
  * A voucher paid for part of the price, so that part does not go to the customer. Nuitée reports a full refund of the
  * whole price for such a booking. How it reports a partial one is not known: this takes that to be before the discount too.
+ * A coupon is taken off the refund first. Points share it with the card.
  */
 function lessDiscount(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
-  const { discount, transactionCurrency } = currentRevision(checkout);
+  const { discount, points, transactionCurrency } = currentRevision(checkout);
   if (discount === 0 || !quote.canCancel) return quote;
   // The discount cannot be taken from other money, so staff handle it.
   if (quote.currency !== null && quote.currency !== transactionCurrency) return notCancellable("refund_currency_differs");
-  if (quote.refundAmount === null) return { ...quote, cancellationFee: null };
+  if (quote.refundAmount === null) return { ...quote, cancellationFee: null, ...(points === null ? {} : { pointsReturned: null }) };
   const charged = toCents(chargedFor(checkout, component.id));
+  if (points !== null) {
+    // The same share of the money and of the points, each rounded down, so together never more than the supplier gives back.
+    const refunded = Math.max(toCents(quote.refundAmount), 0);
+    const price = quote.cancellationFee === null ? toCents(priceOf(currentRevision(checkout))) : refunded + toCents(quote.cancellationFee);
+    if (price <= 0) return notCancellable("refund_not_known");
+    const share = Number(BigInt(Math.min(refunded, price)) * BigInt(charged) / BigInt(price));
+    return { ...quote, refundAmount: fromCents(share), cancellationFee: fromCents(charged - share), pointsReturned: pointsForRefund(points, refunded, price) };
+  }
   const refund = Math.min(Math.max(toCents(quote.refundAmount) - toCents(discount), 0), charged);
   return { ...quote, refundAmount: fromCents(refund), cancellationFee: quote.cancellationFee === null ? null : fromCents(charged - refund) };
 }
@@ -623,6 +701,7 @@ export async function cancel(
       asked = await askCancellation(db, component.id, {
         requestedAt: now().toISOString(), refundAmount: quote.refundAmount,
         cancellationFee: quote.cancellationFee, currency: quote.currency, isEstimate: quote.isEstimate,
+        ...(quote.pointsReturned === undefined ? {} : { pointsReturned: quote.pointsReturned }),
       });
       finished = await supplier.cancel(product, reference);
     } catch (error) {
@@ -640,7 +719,10 @@ export async function cancel(
       });
       return completed(202, checkout);
     }
-    return completed(200, await recordCancelled(services, checkout, component.id));
+    const cancelled = await recordCancelled(services, checkout, component.id);
+    if (currentRevision(cancelled).points === null) return completed(200, cancelled);
+    await returnPointsOf(services, checkout.id);
+    return completed(200, (await loadCheckout(db, checkout.id))!);
   }));
 }
 

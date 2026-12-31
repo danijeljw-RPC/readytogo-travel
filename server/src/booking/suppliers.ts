@@ -59,6 +59,8 @@ export interface CancellationQuote {
   cancellationFee: number | null;
   currency: string | null;
   reasonCode: string | null;
+  /** How many of the points used for the booking come back. Only for a booking with some. */
+  pointsReturned?: number | null;
 }
 
 export interface BookingRequest {
@@ -120,5 +122,7 @@ export const foundNow = (lookup: Promise<Execution | null>): Promise<Execution |
 });
 
 /** Supplier errors never hold credentials or customer details, so the message is safe to log. */
-export const logSupplierFailure = (error: SupplierError): void =>
-  console.warn(JSON.stringify({ message: "supplier request failed", error: error.message, description: error.supplierDescription }));
+export const logSupplierFailure = (error: SupplierError): void => console.warn(JSON.stringify({
+  // A supplier may repeat the voucher code it was sent.
+  message: "supplier request failed", error: error.message, description: error.supplierDescription?.replace(/\bRTG[TP]-\w+/gi, "[voucher]") ?? null,
+}));

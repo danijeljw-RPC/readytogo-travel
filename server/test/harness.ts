@@ -39,6 +39,7 @@ export const testServices = (db: Db): Services => ({
   couponsEnabled: true,
   rewardsEnabled: true,
   payoutsEnabled: true,
+  pointsAtCheckoutEnabled: true,
   payments: testPayments,
   support: { linkKeys: ["test-only-link-key"], send: null },
   files: new MemoryFiles(),

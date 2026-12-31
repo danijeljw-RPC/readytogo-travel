@@ -79,6 +79,8 @@ export interface Services {
   rewardsEnabled: boolean;
   /** Whether customers can ask for their points as cash, while the programme is on too. Payouts already asked for go on without it. */
   payoutsEnabled: boolean;
+  /** Whether members can use points at checkout, while the programme is on too. Points already held for a booking go on without it. */
+  pointsAtCheckoutEnabled: boolean;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }
