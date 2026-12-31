@@ -49,7 +49,7 @@ export type Hold = { outcome: "Held"; redemption: Redemption } | { outcome: "Cha
 /** Holds the points of the price a customer accepted. Asking again for the same price goes on with what is held already. */
 export const holdPoints = (services: RedemptionServices, checkout: Checkout): Promise<Hold> => services.db.transaction(async (tx) => {
   const { customerId } = checkout;
-  await lockActive(tx, customerId);
+  if (!(await lockActive(tx, customerId))) throw new StaleCheckout();
   await lockMember(tx, customerId);
   const isCurrent = await tx.one("select 1 from booking.checkout_sessions where id = $1 and updated_at = $2 for no key update", [checkout.id, checkout.updatedAt]);
   if (!isCurrent) throw new StaleCheckout();

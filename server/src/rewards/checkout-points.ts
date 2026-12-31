@@ -30,7 +30,7 @@ interface Limits { minimum: number; available: number; pointsPerAud: number; mos
 
 /** Points that this checkout holds for a payment still to open are its own, so they do not count against it. */
 const ownHeld = async (db: Db, checkoutId: string): Promise<number> => (await db.one<{ points: number }>(
-  "select points from rewards.redemptions where checkout_session_id = $1 and status in ('Held', 'Returning') and taken_at is null", [checkoutId]))?.points ?? 0;
+  "select points from rewards.redemptions where checkout_session_id = $1 and status in ('Held', 'Returning')", [checkoutId]))?.points ?? 0;
 
 const greatestCommonDivisor = (a: number, b: number): number => (b === 0 ? a : greatestCommonDivisor(b, a % b));
 

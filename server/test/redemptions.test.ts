@@ -147,7 +147,7 @@ describe("redemptions in the database", () => {
     await set(database.db, never, "status = 'Returning', returning_at = now(), points_back = 2000");
     await expect(set(database.db, never, "taken_at = now()")).rejects.toThrow("are not taken");
     await expect(set(database.db, never, "points_back = 0")).rejects.toThrow("what goes back");
-    await expect(database.db.run("delete from rewards.redemptions where id = $1", [never])).rejects.toThrow();
+    await expect(database.db.run("delete from rewards.redemptions where id = $1", [never])).rejects.toMatchObject({ code: "P0001" });
     // Only a closed account gets nothing back after all.
     await set(database.db, id, "status = 'Returned', returned_at = now(), points_back = 0");
   });
@@ -180,8 +180,8 @@ describe("redemptions in the database", () => {
     const nuitee = new Nuitee();
     const { choose, checkout } = await startMember(database.db, nuitee);
     await choose(2000);
-    for (const change of ["points = null", "points = 1000", "points_per_aud = null", "discount = 0", "coupon_id = gen_random_uuid()", "transaction_currency = 'USD'"]) {
-      await expect(database.db.run(`update booking.checkout_revisions set ${change} where checkout_session_id = $1 and points is not null`, [checkout.id]), change).rejects.toThrow(/check/);
+    for (const change of ["points = null", "points = null, points_per_aud = null", "points = 1000", "points_per_aud = null", "discount = 0", "coupon_id = gen_random_uuid()", "points = null, points_per_aud = null, coupon_id = null", "transaction_currency = 'USD'"]) {
+      await expect(database.db.run(`update booking.checkout_revisions set ${change} where checkout_session_id = $1 and points is not null`, [checkout.id]), change).rejects.toMatchObject({ code: "23514" });
     }
     await expect(database.db.run("update booking.checkout_revisions set points = 73382, discount = 733.82, total = 0.99 where checkout_session_id = $1 and points is not null", [checkout.id]))
       .rejects.toMatchObject({ constraint: "checkout_revisions_points_worth_check" });

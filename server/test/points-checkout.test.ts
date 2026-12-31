@@ -10,6 +10,7 @@ import type { Db } from "../src/lib/db.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { awardPoints } from "../src/rewards/earn.ts";
 import { adjust, exposure, reservedAudOf } from "../src/rewards/ledger.ts";
+import { pointsOptions } from "../src/rewards/checkout-points.ts";
 import { leave } from "../src/rewards/members.ts";
 import { requestPayout, sendCode } from "../src/rewards/payouts.ts";
 import { giveBack, holdPoints, makeVoucher as makeVoucherFor, requireHeld, sweepRedemptions } from "../src/rewards/redemptions.ts";
@@ -758,12 +759,10 @@ describe("points at checkout", () => {
   });
 
   describe("at the same moment", () => {
-    /** Runs the second only once the first holds its locks and the second waits for them, and then lets the first go on. */
-    const inOrder = async <A, B>(customerId: string, first: (tx: Db) => Promise<A>, second: () => Promise<B>): Promise<[A, B]> => {
+    /** Runs the first, and the second only once the first holds its own locks and the second waits for them, and then lets the first go on. */
+    const inOrder = async <A, B>(first: (tx: Db) => Promise<A>, second: () => Promise<B>): Promise<[A, B]> => {
       let later: Promise<B>;
       const earlier = await database.db.transaction(async (tx) => {
-        await tx.run("select 1 from consumer.customers where id = $1 for no key update", [customerId]);
-        await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [customerId]);
         const result = await first(tx);
         later = second();
         await vi.waitFor(async () => expect((await lockWaits(database.db)).length).toBeGreaterThan(0), { timeout: 1500, interval: 10 });
@@ -778,10 +777,10 @@ describe("points at checkout", () => {
 
     it("holds only what a correction by staff has left, and lets staff take only what is left", async () => {
       const one = await ready(3000);
-      const [corrected, afterwards] = await inOrder(one.customerId, (tx) => correct(one, -3000, tx), () => holdNow(one));
+      const [corrected, afterwards] = await inOrder((tx) => correct(one, -3000, tx), () => holdNow(one));
       expect([corrected, afterwards]).toMatchObject([{ ok: true }, { outcome: "Changed" }]);
       const other = await ready(3000);
-      const [hold, refused] = await inOrder(other.customerId, (tx) => holdNow(other, tx), () => correct(other, -3000));
+      const [hold, refused] = await inOrder((tx) => holdNow(other, tx), () => correct(other, -3000));
       expect([hold, refused]).toMatchObject([{ outcome: "Held" }, { ok: false, code: "rewards_balance_too_low" }]);
     });
 
@@ -796,8 +795,8 @@ describe("points at checkout", () => {
         const all = { ...services, payoutsEnabled: true, allow: async () => true, sendPayoutCode: async (_: string, sent: string) => { code = sent; return { sent: true } as const; } };
         expect(await sendCode(all as never, { id: member.customerId, email: "m@example.net", preferredLocale: "en-AU" }, details)).toMatchObject({ ok: true });
         const payout = (db: Db) => requestPayout({ ...all, db }, member.customerId, { ...details, key: randomUUID() }, code);
-        const results = isPayoutFirst ? await inOrder(member.customerId, (tx) => payout(tx), () => holdNow(member))
-          : await inOrder(member.customerId, (tx) => holdNow(member, tx), () => payout(database.db));
+        const results = isPayoutFirst ? await inOrder((tx) => payout(tx), () => holdNow(member))
+          : await inOrder((tx) => holdNow(member, tx), () => payout(database.db));
         expect(results).toMatchObject(isPayoutFirst ? [{ ok: true }, { outcome: "Changed" }] : [{ outcome: "Held" }, { ok: false, code: "payout_points_too_many" }]);
         expect(await member.balance()).toEqual({ available: 2000, pending: 0, reserved: 3000 });
       }
@@ -805,19 +804,20 @@ describe("points at checkout", () => {
 
     it("either closes the account or holds the points, in either order", async () => {
       const closing = await ready(3000);
-      const [, hold] = await inOrder(closing.customerId, (tx) => tx.run(
-        "update consumer.customers set status = 'Closed', closed_at = now() where id = $1", [closing.customerId]).then(() => leave({ db: tx, now: closing.app.services.now }, closing.customerId)), () => holdNow(closing));
-      expect(hold).toEqual({ outcome: "Changed" });
+      const [, hold] = await inOrder((tx) => tx.run(
+        "update consumer.customers set status = 'Closed', closed_at = now() where id = $1", [closing.customerId]).then(() => leave({ db: tx, now: closing.app.services.now }, closing.customerId)), () => holdNow(closing).catch((error: unknown) => error));
+      expect(hold).toBeInstanceOf(StaleCheckout);
+      expect(await closing.moved()).toEqual([]);
       const holding = await ready(3000);
-      const [, closed] = await inOrder(holding.customerId, (tx) => holdNow(holding, tx), () => holding.app.customer.send("POST", "/me/close", { pointsLost: 5000 }));
+      const [, closed] = await inOrder((tx) => holdNow(holding, tx), () => holding.app.customer.send("POST", "/me/close", { pointsLost: 5000 }));
       expect(codeOf(closed)).toEqual([409, "points_in_use"]);
     });
 
     it("either leaves the programme or holds the points, in either order", async () => {
       const one = await ready(3000);
-      expect((await inOrder(one.customerId, (tx) => leave({ db: tx, now: one.app.services.now }, one.customerId), () => holdNow(one)))[1]).toEqual({ outcome: "Changed" });
+      expect((await inOrder((tx) => leave({ db: tx, now: one.app.services.now }, one.customerId), () => holdNow(one)))[1]).toEqual({ outcome: "Changed" });
       const other = await ready(3000);
-      await inOrder(other.customerId, (tx) => holdNow(other, tx), () => leave(other.app.services, other.customerId));
+      await inOrder((tx) => holdNow(other, tx), () => leave(other.app.services, other.customerId));
       expect(await other.balance()).toEqual({ available: 2000, pending: 0, reserved: 3000 });
     });
 
@@ -887,8 +887,12 @@ describe("points at checkout", () => {
       await sweepRedemptions(app.services);
       expect(await moved()).toEqual([held, released]);
       expect(nuitee.vouchers.every(({ status }) => status === "inactive")).toBe(true);
-      expect((await pay()).status).toBe(200);
+      const reply = await pay();
+      expect(reply.status).toBe(200);
       expect(await moved()).toEqual([held, released, held]);
+      // Its own voucher, not the one that is off.
+      await app.ok("POST", `${pageOf(reply)}/complete`);
+      expect((await app.get(checkout)).components[0].status).toBe("Confirmed");
     });
 
     it("right after holding, and somebody asks again: the same points and voucher are used", async () => {
@@ -1002,6 +1006,172 @@ describe("points at checkout", () => {
       await app.ok("POST", `${await app.openPayment(await app.acceptOffer(true))}/complete`);
       // Loading a checkout reads what came of its points in the same query.
       expect(asked.filter((sql) => /rewards\./.test(sql) && !/from booking\.checkout_sessions s\b/.test(sql))).toEqual([]);
+    });
+  });
+
+  describe("what more than one rule guards", () => {
+    const hold = async (member: Member, db: Db = database.db) => {
+      const result = await holdPoints({ ...member.app.services, db }, (await loadCheckout(database.db, member.checkout.id))!);
+      if (result.outcome !== "Held") throw new Error(result.outcome);
+      return result.redemption;
+    };
+    const offerIs = (member: Member, change: string) => database.db.run(
+      `update booking.checkout_revision_components set ${change} where checkout_revision_id in (select id from booking.checkout_revisions where checkout_session_id = $1)`, [member.checkout.id]);
+
+    it("takes no points for a hotel of another supplier, nor for a hotel with anything beside it", async () => {
+      const other = await start();
+      await offerIs(other, "provider_binding = replace(provider_binding, 'LiteAPI', 'Duffel')");
+      expect((await other.look()).reasonCode).toBe("points_not_for_this_booking");
+      const member = await start();
+      const checkout = (await loadCheckout(database.db, member.checkout.id))!;
+      const revision = checkout.revisions.at(-1)!;
+      revision.components.push({ ...revision.components[0]! });
+      expect((await pointsOptions(member.app.services, checkout)).reasonCode).toBe("points_not_for_this_booking");
+    });
+
+    it("goes on with all of somebody's points, and asks Nuitée for one voucher", async () => {
+      const member = await ready(2000, { points: 2000 });
+      const first = await hold(member);
+      expect(await makeVoucherFor(member.app.services, first)).toBe(true);
+      expect((await member.look())).toMatchObject({ canUse: true, balance: 2000 });
+      const second = await hold(member);
+      expect(second.id).toBe(first.id);
+      expect(await makeVoucherFor(member.app.services, second)).toBe(true);
+      expect(member.app.supplier.count(makeVoucher)).toBe(1);
+    });
+
+    it("measures what fits by the value that was chosen, not by today's", async () => {
+      const member = await ready(5000);
+      await setValue(5);
+      expect((await member.pay()).status).toBe(200);
+      expect(await member.moved()).toEqual([["Reserved", -5000, 5000]]);
+    });
+
+    it("holds nothing for a closed account, or for a checkout that has changed", async () => {
+      const closed = await ready();
+      await database.db.run("update consumer.customers set status = 'Closed', closed_at = now() where id = $1", [closed.customerId]);
+      await expect(hold(closed)).rejects.toBeInstanceOf(StaleCheckout);
+      const member = await ready();
+      const before = (await loadCheckout(database.db, member.checkout.id))!;
+      member.app.advance(1);
+      await member.choose(3000);
+      await expect(holdPoints(member.app.services, before)).rejects.toBeInstanceOf(StaleCheckout);
+      expect([await closed.moved(), await member.moved()]).toEqual([[], []]);
+    });
+
+    it("starts to give points back as soon as another number is chosen", async () => {
+      const member = await ready();
+      await hold(member);
+      await member.choose(3000);
+      expect((await member.redemptions()).map(({ status }) => status)).not.toContain("Held");
+    });
+
+    it("remembers that a voucher may exist when a later attempt to make it is refused", async () => {
+      const member = await ready();
+      const { app } = member;
+      // Made, but neither that answer nor the list arrives.
+      app.supplier.answer(makeVoucher, async () => { nuitee.make(app.supplier); throw new TypeError("connection reset"); });
+      app.supplier.fail(listVouchers);
+      expect(await makeVoucherFor(app.services, await hold(member))).toBe(false);
+      app.supplier.answer(makeVoucher, async () => Response.json({ error: { code: 400, description: "no" } }, { status: 400 }));
+      const again = await hold(member);
+      expect(await makeVoucherFor(app.services, again)).toBe(false);
+      await giveBack(app.services, again);
+      expect(await member.moved()).toEqual([held]);
+      nuitee.connect(app);
+      await sweepRedemptions(app.services);
+      expect(await member.moved()).toEqual([held, released]);
+    });
+
+    it("does not count a voucher as gone while the list still has it", async () => {
+      const member = await ready();
+      const redemption = await hold(member);
+      await makeVoucherFor(member.app.services, redemption);
+      member.app.supplier.answer(`PUT /vouchers/${nuitee.vouchers[0]!.id}/status`, async () => Response.json({}, { status: 404 }));
+      await giveBack(member.app.services, redemption);
+      expect(await member.moved()).toEqual([held]);
+    });
+
+    it("leaves the points of a new payment alone when an older return finishes late", async () => {
+      const member = await ready();
+      const { app } = member;
+      const redemption = await hold(member);
+      await makeVoucherFor(app.services, redemption);
+      nuitee.beforeSwitch = async () => {
+        nuitee.beforeSwitch = null;
+        await sweepRedemptions(app.services);
+        expect((await member.pay()).status).toBe(200);
+      };
+      await giveBack(app.services, redemption);
+      expect(await member.moved()).toEqual([held, released, held]);
+    });
+
+    it("stops a sweep at the first voucher that cannot be switched off, and starts the next with another", async () => {
+      const members = [await ready(), await ready()];
+      nuitee.isDown = true;
+      const asked: string[] = [];
+      for (const [index, member] of members.entries()) {
+        // Which began to go back first is certain.
+        member.app.advance(index);
+        const redemption = await hold(member);
+        await makeVoucherFor(member.app.services, redemption);
+        await giveBack(member.app.services, redemption);
+        member.app.advance(1);
+      }
+      nuitee.beforeSwitch = async () => { asked.push("switch"); };
+      const { app } = members[1]!;
+      const tried = async () => (await database.db.query<{ id: string }>("select id from rewards.redemptions order by tried_at desc limit 1"))[0]!.id;
+      const first = (app.advance(5), await sweepRedemptions(app.services), await tried());
+      const calls = asked.length;
+      const second = (app.advance(5), await sweepRedemptions(app.services), await tried());
+      expect(second).not.toBe(first);
+      expect(asked).toHaveLength(calls * 2);
+      expect(await database.db.query("select 1 from rewards.redemptions where status = 'Returned'")).toEqual([]);
+    });
+
+    it("waits for staff when a refund is in another currency", async () => {
+      const member = await booked(null);
+      member.say({ status: "CANCELLED" });
+      await member.check();
+      await database.db.run("update booking.refunds set currency = 'USD'");
+      await member.paid(455.25);
+      await sweepRedemptions(member.app.services);
+      expect(await member.moved()).toHaveLength(2);
+    });
+
+    it("keeps the account open while the points of a booking that was not made are on their way back", async () => {
+      const member = await open();
+      nuitee.isDown = true;
+      member.app.supplier.paymentStatus = "requires_payment_method";
+      await member.app.ok("POST", `${member.page}/cancel`);
+      expect(await member.redemptions()).toMatchObject([{ status: "Returning" }]);
+      expect(codeOf(await member.app.customer.send("POST", "/me/close", { pointsLost: 5000 }))).toEqual([409, "points_in_use"]);
+    });
+
+    it("keeps a second attempt out for as long as making a voucher and holding a room can take", async () => {
+      const { app, pay } = await ready();
+      let second: Awaited<ReturnType<typeof pay>> | undefined;
+      app.supplier.answer(prebook, async () => {
+        app.advance(4);
+        second ??= await pay();
+        return nuitee.hold(app.supplier);
+      });
+      expect((await pay("same")).status).toBe(200);
+      expect(second!.status).not.toBe(200);
+      expect(app.supplier.count(prebook)).toBe(1);
+    });
+
+    it("saves a checkout with points only once it has the member, so that nobody waits for each other", async () => {
+      const member = await ready();
+      const checkout = (await loadCheckout(database.db, member.checkout.id))!;
+      let saving: Promise<unknown>;
+      await database.db.transaction(async (tx) => {
+        await tx.run("select 1 from rewards.members where customer_id = $1 for no key update", [member.customerId]);
+        saving = saveCheckout(database.db, checkout);
+        await vi.waitFor(async () => expect((await lockWaits(database.db)).length).toBeGreaterThan(0), { timeout: 1500, interval: 10 });
+        await tx.run("select 1 from booking.checkout_sessions where id = $1 for no key update nowait", [checkout.id]);
+      });
+      await saving!;
     });
   });
 });
