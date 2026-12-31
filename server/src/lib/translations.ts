@@ -1532,6 +1532,15 @@ export const translations: Record<string, string[]> = {
     "Stiamo verificando il pagamento. Se è stato addebitato, riceverai il rimborso dell'intero importo.",
     "Wir prüfen deine Zahlung. Falls sie abgebucht wurde, bekommst du den vollen Betrag zurück.",
   ],
+  "We have checked your payment": [
+    "我们已核对您的付款",
+    "لقد تحققنا من دفعتك",
+    "Chúng tôi đã kiểm tra khoản thanh toán của bạn",
+    "Hemos comprobado tu pago",
+    "Verificamos seu pagamento",
+    "Abbiamo verificato il tuo pagamento",
+    "Wir haben deine Zahlung geprüft",
+  ],
   "Your booking is not confirmed yet.": [
     "您的预订尚未确认。",
     "لم يتم تأكيد حجزك بعد.",

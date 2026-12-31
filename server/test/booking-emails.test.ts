@@ -3,6 +3,7 @@ import { checkBookings } from "../src/booking/checks.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { recordBounces } from "../src/email/bounces.ts";
 import { payRefund } from "../src/booking/refunds.ts";
+import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { renderText } from "../src/email/layout.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { addEntry } from "../src/rewards/ledger.ts";
@@ -225,6 +226,51 @@ describe("emails about a booking", () => {
       expect(booking.text()).toContain("Refund owed: AUD 119.36");
       expect(await booking.cases()).toEqual([]);
       expect(await database.db.query("select reason from booking.booking_recovery_cases")).toEqual([{ reason: "refund_required" }]);
+    });
+  });
+
+  describe("a payment that is being checked", () => {
+    const refused = async () => {
+      const booking = await start(true);
+      booking.app.supplier.paymentStatus = "requires_capture";
+      booking.app.supplier.reply("POST /v3.0/rates/book", { error: { code: 2001, description: "sold out" } }, 400);
+      await booking.pay();
+      return booking;
+    };
+    const settled = async (booking: Awaited<ReturnType<typeof refused>>, payment: string) => {
+      booking.app.supplier.paymentStatus = payment;
+      for (const _ of [1, 2]) {
+        booking.app.advance(16);
+        await sweepCheckouts(booking.app.services);
+        await booking.deliver();
+      }
+    };
+    const both = ["Your booking was not made", "We have checked your payment"];
+
+    it.each([["canceled", "You have not been charged.", "Refund owed"], ["succeeded", "Refund owed: AUD 734.81", "not been charged"]])("is told of once more when it turns out to be %s", async (payment, says, never) => {
+      const booking = await refused();
+      await booking.deliver();
+      expect(booking.text()).toContain("We are checking your payment.");
+      await settled(booking, payment);
+      expect(booking.subjects()).toEqual(both);
+      expect(booking.text()).toContain(says);
+      expect(booking.text()).not.toContain(never);
+    });
+
+    it("is told of in the first email when that was not sent yet", async () => {
+      const booking = await refused();
+      await settled(booking, "canceled");
+      expect(booking.subjects()).toEqual(["Your booking was not made"]);
+      expect(booking.text()).toContain("You have not been charged.");
+    });
+
+    it("is told of when staff record that nothing was taken", async () => {
+      const booking = await refused();
+      await booking.deliver();
+      expect(await payRefund(booking.app.services, booking.checkout.id, booking.checkout.componentId, 0, "staff-1")).toBeNull();
+      await booking.deliver();
+      expect(booking.subjects()).toEqual(both);
+      expect(booking.text()).toContain("You have not been charged.");
     });
   });
 

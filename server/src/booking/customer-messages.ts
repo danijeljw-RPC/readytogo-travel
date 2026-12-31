@@ -14,7 +14,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "account-closed-v1" | PayoutTemplate;
+  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "payment-checked-v1" | "account-closed-v1" | PayoutTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -98,6 +98,13 @@ export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, compone
   const { paidAmount: amount, currency } = refundOf(checkout, componentId)!;
   return enqueue(db, now, { ...about(checkout, componentId), template: "refund-paid-v1", payload: { amount, currency } });
 };
+
+export interface CheckedPayment { isTaken: boolean }
+/** The end of the email that says that a payment is being checked. One that is still to be sent will say it itself. */
+export async function enqueuePaymentChecked(db: Db, now: Date, checkout: Checkout, componentId: string, isTaken: boolean): Promise<void> {
+  const isTold = await db.one(`select 1 from ${table} where component_booking_id = $1 and template = 'booking-failed-v1' and status <> 'Pending'`, [componentId]);
+  if (isTold) await enqueue(db, now, { ...about(checkout, componentId), template: "payment-checked-v1", payload: { isTaken } satisfies CheckedPayment });
+}
 
 /** When the trip begins: the first flight, or the morning of check-in. */
 export const startOf = (

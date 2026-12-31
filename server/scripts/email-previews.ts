@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
+  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, paymentCheckedEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -63,6 +63,8 @@ export const samples: Sample[] = [
     "Still being confirmed": bookingPendingEmail(to, flight),
     "Payment being checked": bookingPendingEmail(to, { ...stay, paymentStatus: "OutcomeUnknown" }),
     "Booking failed": bookingFailedEmail(to, { ...flight, trip: null }),
+    "Payment checked, not taken": paymentCheckedEmail(to, stay, { isTaken: false }),
+    "Payment checked, refund owed": paymentCheckedEmail(to, stay, { isTaken: true }),
     "Flight reminder": bookingReminderEmail(to, { ...flight, trip: flight.trip! }),
     "Hotel reminder": bookingReminderEmail(to, { ...stay, trip: stay.trip! }),
   }),

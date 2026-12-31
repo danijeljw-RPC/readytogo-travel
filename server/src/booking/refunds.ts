@@ -2,7 +2,7 @@ import type { Db } from "../lib/db.ts";
 import type { Services } from "../lib/api.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { chargedFor, type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid } from "./checkout.ts";
-import { enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
+import { enqueuePaymentChecked, enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
 import { StaleCheckout } from "./stale.ts";
 import { loadCheckout, saveCheckout } from "./store.ts";
 
@@ -42,6 +42,7 @@ export async function payRefund(
       await db.transaction(async (tx) => {
         await saveCheckout(tx, checkout);
         if (amount > 0) await enqueueRefundPaid(tx, now(), checkout, componentId);
+        else if (lastPayment(checkout)?.status === "OutcomeUnknown") await enqueuePaymentChecked(tx, now(), checkout, componentId, false);
       });
       return null;
     } catch (error) {

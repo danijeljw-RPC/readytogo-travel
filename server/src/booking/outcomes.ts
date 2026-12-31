@@ -2,6 +2,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { changeCase } from "./cases.ts";
 import { type Checkout, type Component, inDoubt, isNeverSent, lastPayment, recordFoundBooking, recordNotBooked, recordPaymentFate, unknownPayment } from "./checkout.ts";
+import { enqueuePaymentChecked } from "./customer-messages.ts";
 import { foundCategory } from "./lost-orders.ts";
 import { isOurs } from "./matching.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
@@ -47,6 +48,7 @@ async function settlePayment(services: BookingServices, checkoutId: string): Pro
   await services.db.transaction(async (tx) => {
     await saveCheckout(tx, checkout);
     await releaseOrder(tx, payment.providerPaymentReference, true);
+    for (const { componentBookingId } of checkout.refunds) await enqueuePaymentChecked(tx, now, checkout, componentBookingId, fate === "Taken");
     for (const item of checkout.recoveryCases) {
       if (item.reason !== unknownPayment) continue;
       await changeCase(tx, now, item.id, "payment-check", { action: "resolve", note: fate === "Taken" ? "The payment was taken." : "The payment was not taken." });

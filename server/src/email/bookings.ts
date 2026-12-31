@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import type { AccountClosedPayload, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
+import type { AccountClosedPayload, CheckedPayment, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
@@ -109,6 +109,16 @@ export function bookingFailedEmail(to: string, booked: Booked, words = english):
       !isOwed ? t`You have not been charged.` : isUnknown ? t`We are checking your payment. If it was taken, you will get a refund of the full amount.` : t`You are owed a refund of the full amount.`,
     ],
     facts: [chosen(words, booked), ...(isOwed && !isUnknown ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
+    closing: [help(words)],
+  };
+}
+
+export function paymentCheckedEmail(to: string, booked: Booked, { isTaken }: CheckedPayment, words = english): Email {
+  const { t, money } = words;
+  return {
+    to, words, subject: t`We have checked your payment`,
+    paragraphs: [isTaken ? t`You are owed a refund of the full amount.` : t`You have not been charged.`],
+    facts: [chosen(words, booked), ...(isTaken ? [{ label: t`Refund owed`, value: money(booked.currency, booked.amount) }] : [])],
     closing: [help(words)],
   };
 }
@@ -262,6 +272,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest, words);
     case "cancellation-declined-v1": return cancellationDeclinedEmail(to, booked, words);
     case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
+    case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
