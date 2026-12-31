@@ -47,11 +47,14 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const found = items(booking, "journey", "segments");
     const zones = await timeZones(client, airports, found);
     const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
-    return executionOf(reference, status, segments.length === 0 || segments.length !== found.length ? null : {
+    const travellers = items(booking, "passengers").map((passenger) => ({
+      givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
+    }));
+    return { travellers, ...executionOf(reference, status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
-    });
+    }) };
   };
 
   const bookHotel = async ({ prebook, offer, party, reference }: BookingRequest): Promise<Execution> => {
@@ -76,8 +79,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
 
   const findHotel = async (clientReference: string): Promise<Execution | null> => {
     const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
-    const reference = text(firstItem(reply, "data"), "bookingId");
-    return reference ? mapHotel(await getHotel(reference)) : null;
+    const listed = items(reply, "data").map((item) => ({ reference: text(item, "bookingId"), ours: text(item, "clientReference") }));
+    const { reference } = listed.find(({ ours }) => ours === clientReference) ?? listed.find(({ ours }) => ours === null) ?? { reference: null };
+    const found = reference === null ? null : mapHotel(await getHotel(reference));
+    return (found?.clientReference ?? clientReference) === clientReference ? found : null;
   };
 
   const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {

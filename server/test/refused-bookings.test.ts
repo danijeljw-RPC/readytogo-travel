@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listProblemCases } from "../src/booking/cases.ts";
+import { listProblemCases, type ProblemCase } from "../src/booking/cases.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { findLostOrders } from "../src/booking/lost-orders.ts";
 import { settleOutcome } from "../src/booking/outcomes.ts";
@@ -30,6 +30,21 @@ describe("bookings that were not made", () => {
     const checkout = await app.acceptOffer(true);
     return { app, checkout, page: await app.openPayment(checkout) };
   };
+  const referenceOf = ({ componentId }: JourneyCheckout) => `rtgt-${componentId.replaceAll("-", "")}`;
+  /** What the supplier shows for the hotel, with our own reference. */
+  const showHotel = ({ app, checkout }: { app: App; checkout: JourneyCheckout }, change: object = {}) => {
+    const { data } = JSON.parse(recording("hotel-booking"));
+    app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, clientReference: referenceOf(checkout), ...change } });
+  };
+  /** The newest case of a booking on the staff site. */
+  const staffSite = async (app: App, checkout: JourneyCheckout, isResolved = false) => {
+    const staff = createAdminApp({ ...testServices(database.db), suppliers: app.services.suppliers, now: app.services.now, payments: app.services.payments, authenticate: async () => ({ subject: "staff-1", email: "staff@example.com", roles: ["support-agent"] }) }, {} as StaffSignIn);
+    const origin = "https://admin.example.test";
+    const [{ id }] = await listProblemCases(database.db, { checkoutId: checkout.id, isResolved }) as [ProblemCase];
+    const path = `/staff/problem-cases/${id}`;
+    return { staff, origin, path, page: async () => (await staff.request(origin + path)).text() };
+  };
+  const formOf = async (app: App, checkout: JourneyCheckout) => (await staffSite(app, checkout)).page();
   const answerConfig = (app: App) => app.supplier.reply(config, { provider: { origin: "stripe" }, publicKey: "pk_test_example" });
 
   describe("what became of the payment", () => {
@@ -145,6 +160,73 @@ describe("bookings that were not made", () => {
       expect(await casesOf(checkout)).toEqual([{ reason: "booking_outcome_unknown", open: false }]);
     });
 
+    it.each([
+      ["the one with our reference", (ours: string) => [{ bookingId: "someone-elses", clientReference: "rtgt-another" }, { bookingId: "unnamed" }, { bookingId: "hotel-booking-1", clientReference: ours }], undefined, "Completed"],
+      ["none when all have another", () => [{ bookingId: "hotel-booking-1", clientReference: "rtgt-another" }], undefined, "RequiresSupport"],
+      ["none when the booking itself has another", () => [{ bookingId: "hotel-booking-1" }], "rtgt-another", "RequiresSupport"],
+    ] as const)("takes from the supplier's list %s", async (_, list, shown, status) => {
+      const { app, checkout } = await lost();
+      app.supplier.reply(findHotel, { data: list(referenceOf(checkout)) });
+      const { data } = JSON.parse(recording("hotel-booking"));
+      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, clientReference: shown } });
+      app.advance(1);
+      await findLostOrders(app.services);
+      expect((await app.get(checkout)).status).toBe(status);
+    });
+
+    describe("a flight, which the supplier shows without our reference,", () => {
+      const [bookFlight, getFlight] = ["POST /v3.0/flights/bookings/", "GET /v3.0/flights/bookings/flight-booking-1"];
+      const lostFlight = async () => {
+        const app = startJourney(database.db);
+        app.supplier.paymentStatus = "requires_capture";
+        const checkout = await app.acceptOffer(false);
+        app.supplier.fail(bookFlight);
+        await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+        expect((await app.get(checkout)).status).toBe("RequiresSupport");
+        return { app, checkout };
+      };
+      const { data: [{ booking: recorded }] } = JSON.parse(recording("flight-booking"));
+      const [segment] = recorded.journey.segments;
+      const [traveller, other] = [{ firstName: "MARLOWE", lastName: "Pemberton " }, { firstName: "Robin", lastName: "Pemberton" }];
+      const show = (app: App, change: object) => app.supplier.reply(getFlight, { data: [{ booking: { ...recorded, status: "CONFIRMED", passengers: [traveller], ...change } }] });
+      const flights = (...segments: object[]) => ({ journey: { segments: segments.map((change) => ({ ...segment, ...change })) } });
+
+      it.each([
+        ["another traveller", { passengers: [other] }], ["one traveller more", { passengers: [traveller, other] }], ["another first name of a family", { passengers: [{ ...traveller, firstName: "Mar" }] }],
+        ["another flight number", flights({ flight: { marketingNumber: "615" } })], ["another airline", flights({ carrier: { marketingCode: "QF" } })],
+        ["another day", flights({ departureTime: "2027-02-12T21:45:00", arrivalTime: "2027-02-12T23:15:00" })], ["another way", flights({ originCode: "AVV", destinationCode: "SYD" })],
+        ["one flight more", flights({}, { departureTime: "2027-02-13T21:45:00", arrivalTime: "2027-02-13T23:15:00" })],
+        ["another total", { pricing: { totalAmount: 119.37, currency: "AUD" } }], ["another currency", { pricing: { totalAmount: 119.36, currency: "NZD" } }],
+      ])("is not taken for ours with %s", async (_, change) => {
+        const booking = await lostFlight();
+        show(booking.app, change);
+        expect(await settle(booking, "flight-booking-1")).toBe("booking_reference_of_another");
+        expect((await booking.app.get(booking.checkout)).status).toBe("RequiresSupport");
+      });
+
+      it.each([
+        ["no travellers", { passengers: undefined }], ["a traveller without a name", { passengers: [{ lastName: "Pemberton" }] }], ["no flights", { journey: { segments: [] } }],
+        ["a flight without a number", flights({ flight: {} })],
+      ])("is not taken for ours with %s", async (_, change) => {
+        const booking = await lostFlight();
+        show(booking.app, change);
+        expect(await settle(booking, "flight-booking-1")).toBe("booking_reference_unclear");
+      });
+
+      it.each([["", {}], [" without a total", { pricing: undefined }], [" with its time moved", flights({ departureTime: "2027-02-11T22:05:00" })]])("is ours with the same travellers and flights%s", async (_, change) => {
+        const booking = await lostFlight();
+        show(booking.app, change);
+        expect(await settle(booking, "flight-booking-1")).toBeNull();
+        expect(await booking.app.get(booking.checkout)).toMatchObject({ status: "Completed", payments: [{ status: "Captured" }] });
+      });
+
+      it("can be recorded as not booked, which its form says cannot be checked", async () => {
+        const { app, checkout } = await lostFlight();
+        expect(await formOf(app, checkout)).toContain("Not booked (cannot be checked)");
+        expect(await settle({ app, checkout }, null)).toBeNull();
+      });
+    });
+
     it("can be settled by staff as booked, once, with a reference that the supplier has", async () => {
       const booking = await lost(false);
       const { app, checkout } = booking;
@@ -153,12 +235,13 @@ describe("bookings that were not made", () => {
       expect(await settle(booking, "hotel-booking-1", " ")).toBe("booking_note_required");
       app.supplier.fail("GET /v3.0/bookings/hotel-booking-1");
       expect(await settle(booking, "hotel-booking-1")).toBe("supplier_unavailable");
-      const { data } = JSON.parse(recording("hotel-booking"));
-      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, clientReference: "rtgt-another" } });
+      showHotel(booking, { clientReference: "rtgt-another" });
       expect(await settle(booking, "hotel-booking-1")).toBe("booking_reference_of_another");
-      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data: { ...data, status: "CANCELLED" } });
+      showHotel(booking, { clientReference: undefined });
+      expect(await settle(booking, "hotel-booking-1")).toBe("booking_reference_unclear");
+      showHotel(booking, { status: "CANCELLED" });
       expect(await settle(booking, "hotel-booking-1")).toBe("booking_not_active");
-      app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", { data });
+      showHotel(booking);
       expect((await Promise.all([settle(booking, "hotel-booking-1"), settle(booking, "hotel-booking-1")])).filter((code) => code === null)).toHaveLength(1);
       expect(await app.get(checkout)).toMatchObject({ status: "Completed", components: [{ status: "Confirmed" }], payments: [{ status: "Captured" }] });
       expect(await casesOf(checkout)).toEqual([{ reason: "booking_outcome_unknown", open: false }]);
@@ -196,16 +279,13 @@ describe("bookings that were not made", () => {
 
     it("has a form with its case on the staff site, for as long as it is in doubt", async () => {
       const { app, checkout } = await lost(false);
-      const staff = createAdminApp({ ...testServices(database.db), suppliers: app.services.suppliers, now: app.services.now, payments: app.services.payments, authenticate: async () => ({ subject: "staff-1", email: "staff@example.com", roles: ["support-agent"] }) }, {} as StaffSignIn);
-      const origin = "https://admin.example.test";
-      const [{ id }] = await database.db.query<{ id: string }>("select id from booking.booking_recovery_cases where checkout_session_id = $1", [checkout.id]) as [{ id: string }];
-      const path = `/staff/problem-cases/${id}`;
-      const page = async () => (await staff.request(origin + path)).text();
+      const { page, staff, origin, path } = await staffSite(app, checkout);
       const post = async (form: Record<string, string>) => {
         const reply = await staff.request(`${origin}${path}/outcome`, { method: "POST", headers: { origin }, body: new URLSearchParams({ component: checkout.componentId, note: "By <b>phone</b>", ...form }) });
         return { status: reply.status, location: reply.headers.get("location"), html: await reply.text() };
       };
       expect(await page()).toContain("Record outcome");
+      expect(await page()).not.toContain("cannot be checked");
       for (const form of [{ outcome: "" }, { outcome: "booked" }, { outcome: "not-booked", reference: "hotel-booking-1" }, { outcome: "not-booked", note: "" }] as Record<string, string>[]) expect((await post(form)).status, JSON.stringify(form)).toBe(400);
       expect((await post({ outcome: "not-booked", component: checkout.id })).status).toBe(404);
       const refused = await post({ outcome: "booked", reference: "nobody-knows" });
@@ -213,6 +293,7 @@ describe("bookings that were not made", () => {
       expect(refused.html).toContain("The supplier has no booking with this reference.");
       expect(refused.html).toContain("By &lt;b&gt;phone&lt;/b&gt;");
       expect(refused.html).toContain('value="nobody-knows"');
+      showHotel({ app, checkout });
       expect((await post({ outcome: "booked", reference: "hotel-booking-1" })).location).toBe(`${path}?done=booked`);
       expect((await app.get(checkout)).status).toBe("Completed");
       expect(await page()).not.toContain("Record outcome");

@@ -89,7 +89,7 @@ export class Nuitee {
     const bookingId = `hotel-booking-${++this.booked}`;
     this.bookings.set(bookingId, voucher);
     if (supplier.paymentStatus === "requires_capture") supplier.paymentStatus = "succeeded";
-    const body = { data: { ...data, bookingId, price: this.price } };
+    const body = { data: { ...data, bookingId, clientReference: supplier.last(bookHotel).body.clientReference, price: this.price } };
     supplier.reply(`GET /v3.0/bookings/${bookingId}`, body);
     return Response.json(body);
   }

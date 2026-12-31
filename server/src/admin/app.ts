@@ -3,7 +3,7 @@ import { html } from "hono/html";
 import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases, type ProblemCase } from "../booking/cases.ts";
 import { currentRevision, inDoubt, isNeverSent, priceOf } from "../booking/checkout.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
-import { settleOutcome } from "../booking/outcomes.ts";
+import { cannotBeLookedUp, settleOutcome } from "../booking/outcomes.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -236,7 +236,7 @@ const outcomeRefusals: Record<string, string> = {
   booking_note_required: "Say how you know, in up to 2,000 characters.", booking_not_in_doubt: "This booking is no longer in doubt.",
   booking_is_your_own: "Someone else has to settle your own booking.", booking_never_sent: "This booking was never sent to the supplier.",
   booking_reference_not_found: "The supplier has no booking with this reference.", booking_reference_used: "This reference belongs to another booking.",
-  booking_reference_of_another: "This reference belongs to another booking.", booking_not_active: "The supplier's booking is cancelled or failed.",
+  booking_reference_of_another: "This reference belongs to another booking.", booking_reference_unclear: "The supplier shows too little to tell whether this is the booking.", booking_not_active: "The supplier's booking is cancelled or failed.",
   booking_found: "The supplier has this booking. Record it as booked.", supplier_unavailable: "The supplier did not answer. Try again later.",
 };
 interface OutcomeDraft { componentId?: string; outcome?: string; reference?: string; note?: string }
@@ -250,7 +250,7 @@ async function outcomeForms(c: Ctx, path: string, { checkoutId, componentBooking
     const isSent = !isNeverSent(checkout, component);
     return html`<form class="panel" method="post" action="${path}/outcome"><h2>${product} booking</h2><input type="hidden" name="component" value="${id}">
 <label for="outcome-${id}">Outcome</label><select id="outcome-${id}" name="outcome" required><option value="">Choose</option>${
-      isSent ? html`<option value="booked"${typed.outcome === "booked" ? html` selected` : ""}>Booked</option>` : ""}<option value="not-booked"${typed.outcome === "not-booked" ? html` selected` : ""}>Not booked</option></select>
+      isSent ? html`<option value="booked"${typed.outcome === "booked" ? html` selected` : ""}>Booked</option>` : ""}<option value="not-booked"${typed.outcome === "not-booked" ? html` selected` : ""}>Not booked${isSent && cannotBeLookedUp(component) ? " (cannot be checked)" : ""}</option></select>
 ${isSent ? html`<label for="reference-${id}">Supplier reference, if booked</label><input id="reference-${id}" name="reference" value="${typed.reference ?? ""}" maxlength="200" autocomplete="off" spellcheck="false">` : ""}
 <label for="known-${id}">How you know</label><textarea id="known-${id}" name="note" rows="3" maxlength="2000" required>${typed.note ?? ""}</textarea>
 <button class="primary" type="submit">Record outcome</button>

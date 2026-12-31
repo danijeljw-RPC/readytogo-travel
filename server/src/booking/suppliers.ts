@@ -54,6 +54,8 @@ export type Execution = BookingReport & {
   state: RetrievedState | null;
   /** Our own reference, when the supplier repeats it. */
   clientReference?: string;
+  /** Only from a supplier that does not repeat our reference. Never stored or logged. */
+  travellers?: { givenName: string; familyName: string }[];
 };
 
 export interface CancellationQuote {

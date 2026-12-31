@@ -1,11 +1,13 @@
 import { SupplierError } from "../suppliers/http.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
 import { changeCase } from "./cases.ts";
-import { type Checkout, inDoubt, isNeverSent, lastPayment, recordFoundBooking, recordNotBooked, recordPaymentFate, unknownPayment } from "./checkout.ts";
+import { type Checkout, type Component, inDoubt, isNeverSent, lastPayment, recordFoundBooking, recordNotBooked, recordPaymentFate, unknownPayment } from "./checkout.ts";
 import { foundCategory } from "./lost-orders.ts";
+import { isOurs } from "./matching.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { findPrebookByBooking, findPrebookByPayment, markBooked, releaseOrder } from "./prebooks.ts";
 import { bookingReference } from "./service.ts";
-import { findOffer } from "../search/offers.ts";
+import { findOffer, parseBinding } from "../search/offers.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, saveCheckout } from "./store.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
@@ -100,7 +102,8 @@ async function settleAsBooked(services: BookingServices, staff: string, checkout
     throw error;
   });
   if (found?.reference !== reference) return "booking_reference_not_found";
-  if (found.clientReference !== undefined && found.clientReference !== bookingReference(componentId)) return "booking_reference_of_another";
+  const isMatch = isOurs(checkout, componentId, bookingReference(componentId), prebook, found);
+  if (!isMatch) return isMatch === null ? "booking_reference_unclear" : "booking_reference_of_another";
   if (found.status !== "Confirmed" && found.status !== "Pending") return "booking_not_active";
   const now = services.now();
   const code = recordFoundBooking(checkout, componentId, found, now);
@@ -116,6 +119,10 @@ async function settleAsBooked(services: BookingServices, staff: string, checkout
     return null;
   });
 }
+
+/** Nuitée can only be asked about a flight by its own reference, which never arrived. */
+export const cannotBeLookedUp = ({ product, providerBinding, providerBookingReference }: Component): boolean =>
+  product === "Flight" && providerBookingReference === null && parseBinding(providerBinding)?.provider === LITEAPI;
 
 async function settleAsNotBooked(services: BookingServices, staff: string, checkout: Checkout, componentId: string, note: string): Promise<string | null> {
   const { db, suppliers } = services;
