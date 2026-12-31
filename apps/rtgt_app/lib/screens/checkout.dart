@@ -147,17 +147,23 @@ class _CheckoutState extends State<_Checkout> with Sending {
       } on ApiFailure catch (failure) {
         final latest = failure.booking;
         if (latest == null || !mounted) rethrow;
-        if (latest.state == BookingState.expired) {
-          setState(() { _booking = latest; _isAccepted = _isPriceSettled = false; });
-          rethrow;
-        }
-        // Its payment was opened somewhere else, so it goes on from there.
-        if (latest.state != BookingState.unfinished) return context.go('/bookings/${latest.id}');
+        if (_isElsewhere(latest)) return;
         if (latest.number != _booking!.number) return _showChanged(latest, isCouponDropped: failure.code == 'price_acceptance_required');
         if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
         rethrow;
       }
     }, checksForm: false);
+  }
+
+  /// Whether the booking went on somewhere else, and shows it there. One that has expired fails: its offer is gone.
+  bool _isElsewhere(Booking latest) {
+    if (latest.state == BookingState.unfinished) return false;
+    if (latest.state == BookingState.expired) {
+      setState(() { _booking = latest; _isAccepted = _isPriceSettled = _isCouponError = false; });
+      throw const ApiFailure(409, 'checkout_expired');
+    }
+    context.go('/bookings/${latest.id}');
+    return true;
   }
 
   /// The API does not have the customer's yes to the price it holds now.
@@ -192,7 +198,8 @@ class _CheckoutState extends State<_Checkout> with Sending {
         latest = await api.changeCoupon(shown, code);
       } on ApiFailure catch (failure) {
         if (failure.booking case final refused?) {
-          if (mounted && refused.number != shown.number) _showChanged(refused);
+          if (!mounted || _isElsewhere(refused)) return;
+          if (refused.number != shown.number) _showChanged(refused);
           rethrow;
         }
         // It may have been done all the same, so the price has to be accepted again whatever comes of asking.
@@ -202,8 +209,9 @@ class _CheckoutState extends State<_Checkout> with Sending {
         } on ApiFailure {
           throw failure;
         }
+        if (!mounted || _isElsewhere(latest)) return;
         if (latest.couponCode != code?.toUpperCase()) {
-          if (mounted && latest.number != shown.number) _showChanged(latest);
+          if (latest.number != shown.number) _showChanged(latest);
           rethrow;
         }
       }

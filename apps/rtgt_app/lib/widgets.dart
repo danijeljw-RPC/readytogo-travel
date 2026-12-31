@@ -81,20 +81,22 @@ class SunButton extends StatelessWidget {
   final bool isBusy;
   final IconData? icon;
 
+  bool get _isOff => onPressed == null;
+
   @override
   Widget build(BuildContext context) => TextButton(
         onPressed: isBusy ? null : onPressed,
         style: ButtonStyle(
           minimumSize: const WidgetStatePropertyAll(Size(48, 54)),
           padding: const WidgetStatePropertyAll(EdgeInsets.fromLTRB(22, 10, 22, 15)),
-          foregroundColor: const WidgetStatePropertyAll(Brand.ink),
+          foregroundColor: WidgetStatePropertyAll(_isOff ? Brand.muted : Brand.ink),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
           textStyle: WidgetStatePropertyAll(context.font(18, weight: 800, height: 1.2)),
           shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: _SunPainter.corners)),
-          backgroundBuilder: (context, states, child) => CustomPaint(painter: _SunPainter(states), child: child),
+          backgroundBuilder: (context, states, child) => CustomPaint(painter: _SunPainter(states, isOff: _isOff), child: child),
         ),
         child: Opacity(
-          opacity: isBusy ? .55 : 1,
+          opacity: isBusy && !_isOff ? .55 : 1,
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             if (icon != null) ...[Icon(icon, size: 22), const SizedBox(width: 8)],
             Flexible(child: Text(label, textAlign: TextAlign.center)),
@@ -104,15 +106,17 @@ class SunButton extends StatelessWidget {
 }
 
 class _SunPainter extends CustomPainter {
-  _SunPainter(Set<WidgetState> states)
+  _SunPainter(Set<WidgetState> states, {required bool isOff})
       : strip = states.contains(WidgetState.pressed) ? 5 : 9,
-        fill = states.contains(WidgetState.hovered) ? Brand.sunLight : Brand.sun,
-        line = states.contains(WidgetState.focused) ? Brand.blue : Brand.outline;
+        fill = isOff ? Brand.skyPale : states.contains(WidgetState.hovered) ? Brand.sunLight : Brand.sun,
+        shade = isOff ? Brand.whiteShade : Brand.sunShade,
+        line = isOff ? Brand.muted : states.contains(WidgetState.focused) ? Brand.blue : Brand.outline;
 
   static const corners = BorderRadius.all(Radius.circular(16));
 
   final double strip;
   final Color fill;
+  final Color shade;
   final Color line;
 
   @override
@@ -121,14 +125,14 @@ class _SunPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRRect(shape)
-      ..drawColor(Brand.sunShade, BlendMode.src)
+      ..drawColor(shade, BlendMode.src)
       ..drawRect(Offset.zero & Size(size.width, size.height - strip), Paint()..color = fill)
       ..restore()
       ..drawRRect(shape, Paint()..color = line..style = PaintingStyle.stroke..strokeWidth = line == Brand.blue ? 5 : Brand.line);
   }
 
   @override
-  bool shouldRepaint(_SunPainter old) => old.strip != strip || old.fill != fill || old.line != line;
+  bool shouldRepaint(_SunPainter old) => old.strip != strip || old.fill != fill || old.shade != shade || old.line != line;
 }
 
 /// A label above its box.

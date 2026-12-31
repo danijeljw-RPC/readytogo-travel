@@ -1074,6 +1074,73 @@ void main() {
       expect(find.text('Pay now'), findsOneWidget);
     });
 
+    for (final (button, isOn) in [('Continue to payment', false), ('Apply', false), ('Remove', true)]) {
+      Future<FakeApi> readyTo(WidgetTester tester) async {
+        final api = await toPay(tester);
+        if (isOn) {
+          await type(tester, {'Coupon code': FakeApi.couponCode});
+          await press(tester, 'Apply');
+        }
+        await tick(tester, accept);
+        if (!isOn) await type(tester, {'Coupon code': FakeApi.couponCode});
+        api.calls.clear();
+        opened.clear();
+        return api;
+      }
+
+      for (final isLost in [false, true]) {
+        final how = '$button${isLost ? ', without hearing back' : ''}';
+        testWidgets('goes to the booking when its payment was opened somewhere else: $how', (tester) async {
+          final api = await readyTo(tester);
+          api.bookings.last = FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired', total: 499, revision: 4);
+          if (isLost) api.refusals[coupon] = (502, {'code': 'request_failed'});
+          await press(tester, button);
+          expect(api.calls, contains(coupon));
+          expect(find.text('Waiting for payment'), findsOneWidget);
+          expect(find.text('Pay now'), findsOneWidget);
+          expect(opened, isEmpty);
+        });
+
+        testWidgets('says that the offer is gone when the booking has expired: $how', (tester) async {
+          final api = await readyTo(tester);
+          api.bookings.last = FakeApi.booking(status: 'Expired', payment: 'ActionRequired', total: 499, revision: 4);
+          if (isLost) api.refusals[coupon] = (502, {'code': 'request_failed'});
+          await press(tester, button);
+          expect(find.textContaining('This offer is no longer available'), findsOneWidget);
+          expect(find.textContaining('can no longer be changed'), findsNothing);
+          expect(find.textContaining('have changed'), findsNothing);
+          expect(find.text('AUD 499.00'), findsOneWidget);
+          expect(isTicked(tester), isFalse);
+          expect(isEnabled(tester, 'Continue to payment'), isFalse);
+          expect(opened, isEmpty);
+        });
+      }
+    }
+
+    testWidgets('shows when the main button cannot be pressed', (tester) async {
+      final api = await toPay(tester);
+      final button = find.widgetWithText(SunButton, 'Continue to payment');
+      double opacity() => tester.widget<Opacity>(find.descendant(of: button, matching: find.byType(Opacity))).opacity;
+      Color textColor() => DefaultTextStyle.of(tester.element(find.text('Continue to payment'))).style.color!;
+      expect(button, paints..rect(color: Brand.skyPale));
+      expect(textColor(), Brand.muted);
+      final (light, dark) = (Brand.skyPale.computeLuminance(), textColor().computeLuminance());
+      expect((light + .05) / (dark + .05), greaterThan(4.5));
+      await tick(tester, accept);
+      expect(button, paints..rect(color: Brand.sun));
+      expect(textColor(), Brand.ink);
+      // One that is working looks as it always did.
+      final wait = api.waits[payment] = Completer<void>();
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pump(const Duration(seconds: 1));
+      expect(button, paints..rect(color: Brand.sun));
+      expect((textColor(), opacity()), (Brand.ink, .55));
+      wait.complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('opens the same payment page when it was opened for this price already', (tester) async {
       final api = await toPay(tester);
       await tick(tester, accept);
