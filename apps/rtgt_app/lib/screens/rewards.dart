@@ -420,12 +420,13 @@ class _EntryView extends StatelessWidget {
       'Available' => (texts.activityAvailable, false),
       'Reversed' => (texts.activityReversed, true),
       'Adjusted' => (texts.activityAdjusted, true),
-      'Reserved' => (texts.activityHeld, true),
+      'Reserved' => (booking == null ? texts.activityHeld : texts.activityHeldBooking, true),
       'Released' => (texts.activityGivenBack, true),
-      'Redeemed' => (texts.activityPaidOut, false),
+      'Redeemed' => (booking == null ? texts.activityPaidOut : texts.pointsUsed, false),
+      'Returned' => (texts.activityReturned, true),
       _ => (texts.activityOther, true),
     };
-    // Points that were paid out had left the balance when they were held.
+    // Points that were paid out or used had left the balance when they were held.
     final change = kind == 'Redeemed' ? Text(label, style: context.type.titleMedium) : AmountRow(label, pointsText(context, points, isChange: isChange));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (focus case final focus?) Landing(focus, child: change) else change,

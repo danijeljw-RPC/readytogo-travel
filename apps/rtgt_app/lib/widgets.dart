@@ -57,7 +57,18 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'coupon_not_for_this_booking' => texts.errorCouponBooking,
       'coupon_exceeds_price' => texts.errorCouponPrice,
       'coupon_change_not_allowed' => texts.errorCouponChange,
-      'rewards_off' => texts.errorPointsOff,
+      'coupon_with_points' || 'points_with_coupon' => texts.errorCouponWithPoints,
+      'rewards_off' || 'points_off' => texts.errorPointsOff,
+      'points_not_a_member' => texts.errorPointsMember,
+      'points_not_for_this_booking' => texts.errorPointsBooking,
+      'points_invalid' => texts.errorWholeNumber,
+      'points_too_few' => texts.errorPointsTooFew,
+      'points_too_many' => texts.errorPayoutMost,
+      'points_exceed_price' => texts.errorPointsPrice,
+      'points_not_whole_cents' => texts.errorPointsCents,
+      'points_change_not_allowed' => texts.errorPointsChange,
+      'points_on_their_way_back' => texts.errorPointsOnTheirWay,
+      'points_in_use' => texts.errorPointsInUse,
       'rewards_not_running' => texts.errorPointsNotRunning,
       'rewards_terms_changed' => texts.termsChanged,
       'payouts_off' => texts.errorPayoutsOff,
@@ -502,43 +513,50 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   String? validEmail(String value) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(value.trim()) ? null : context.texts.errorEmail;
 }
 
-/// Asks a question about the page at [context]. It goes when that page does, and then the answer is no.
-/// A [warning] says what cannot be undone.
-Future<bool> confirm(BuildContext context, {required String title, String? detail, String? warning, Widget? content, required String action, String? keep}) async {
+/// Opens a dialog about the page at [context]. It goes when that page does, and then the answer is null.
+Future<T?> showAbout<T>(BuildContext context, WidgetBuilder builder) async {
   final page = ModalRoute.of(context);
   final addresses = GoRouter.of(context).routerDelegate;
-  ModalRoute<Object?>? question;
+  ModalRoute<Object?>? dialog;
   bool isPageGone() => !context.mounted || !(page?.isActive ?? true);
   // The back button of a browser changes the page below and leaves a dialog where it is.
   void follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        final open = question;
+        final open = dialog;
         if (isPageGone() && open != null && open.isActive) open.navigator?.removeRoute(open);
       });
   addresses.addListener(follow);
   try {
-    final answer = await showDialog<bool>(
+    final answer = await showDialog<T>(
       context: context,
       builder: (context) {
-        question = ModalRoute.of(context);
-        return AlertDialog(
-          // With large text a question is longer than a phone, and neither it nor its buttons may be cut off.
-          scrollable: true,
-          title: Text(title),
-          content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
-          ],
-        );
+        dialog = ModalRoute.of(context);
+        return builder(context);
       },
     );
-    return answer == true && !isPageGone();
+    return isPageGone() ? null : answer;
   } finally {
     addresses.removeListener(follow);
   }
 }
+
+/// Asks a question about the page at [context]. When that page goes, the answer is no.
+/// A [warning] says what cannot be undone.
+Future<bool> confirm(BuildContext context, {required String title, String? detail, String? warning, Widget? content, required String action, String? keep}) async =>
+    await showAbout<bool>(
+      context,
+      (context) => AlertDialog(
+        // With large text a question is longer than a phone, and neither it nor its buttons may be cut off.
+        scrollable: true,
+        title: Text(title),
+        content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
+          OutlinedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
+        ],
+      ),
+    ) ?? false;
 
 /// The frame around a form in a dialog.
 class FormDialog extends StatelessWidget {
@@ -622,6 +640,9 @@ String pointsText(BuildContext context, num points, {bool isChange = false}) {
   final sign = points < 0 ? '−' : isChange && points > 0 ? '+' : '';
   return context.texts.pointsCount(points.abs(), sign, sign.isEmpty ? digits : asWritten(context, '$sign$digits'));
 }
+
+/// What stands between thousands in the customer's language.
+String thousandsMark(BuildContext context) => NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).symbols.GROUP_SEP;
 
 /// "12.5%", as the customer's language writes it.
 String percentText(BuildContext context, double percentage) =>

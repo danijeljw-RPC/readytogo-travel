@@ -22,6 +22,7 @@ class FakeApi {
   bool registrationOpen;
   bool couponsEnabled = false;
   bool rewardsEnabled = false;
+  bool pointsAtCheckoutEnabled = false;
   bool isOffline = false;
   bool isClosed = false;
   bool isVerified = true;
@@ -77,6 +78,42 @@ class FakeApi {
         'id': id, 'status': status, 'channel': channel, 'points': points, 'fee': fee, 'amount': amount, 'recipient': {'name': name, 'account': account}, 'requestedAt': at,
         'endedAt': const {'Requested', 'Approved', 'Paying'}.contains(status) ? null : at,
       };
+
+  /// What can be used at checkout, unless there is a coupon on it.
+  Map<String, Object?> usable = usablePoints();
+  static Map<String, Object?> usablePoints({int balance = 5000, int smallest = 100, int? largest, int step = 1, int pointsPerAud = 100}) => {
+        'canUse': true, 'reasonCode': null, 'balance': balance, 'value': (balance * 100 ~/ pointsPerAud) / 100, 'pointsPerAud': pointsPerAud, 'smallest': smallest, 'largest': largest ?? balance, 'step': step,
+      };
+  static Map<String, Object?> noPoints(String reason) => {...usablePoints(), 'canUse': false, 'reasonCode': reason, 'smallest': null, 'largest': null, 'step': null};
+
+  /// Each key with what it was used for, and the answer it got.
+  final _pointsAnswers = <String, (String, int, String)>{};
+
+  (int, Object?) _changePoints(Map<String, dynamic> body) {
+    final key = keys.last.$2;
+    if (_pointsAnswers[key] case (final asked, final status, final answer)?) {
+      return asked == jsonEncode(body) ? (status, jsonDecode(answer)) : (409, {'code': 'idempotency_conflict'});
+    }
+    final revision = bookings.last['currentRevision']! as Map;
+    final points = body['points'] as int?;
+    final limit = usable['largest'] as int? ?? 0;
+    final refusal = !const {'AwaitingAcceptance', 'ReadyForPayment'}.contains(bookings.last['status']) ? 'points_change_not_allowed'
+        : points == null ? null
+        : revision['couponCode'] != null ? 'points_with_coupon'
+        : usable['canUse'] != true ? usable['reasonCode']! as String
+        : points < (usable['smallest']! as int) ? 'points_too_few'
+        : points > (usable['balance']! as int) ? 'points_too_many'
+        : points > limit ? 'points_exceed_price'
+        : points % (usable['step']! as int) != 0 ? 'points_not_whole_cents' : null;
+    if (refusal == null && points != revision['points']) {
+      final price = revision['price'] as num;
+      final value = points == null ? 0 : (points * 100 ~/ (usable['pointsPerAud']! as int)) / 100;
+      bookings.last = booking(id: bookings.last['id']! as String, total: ((price - value) * 100).round() / 100, discount: value, points: points, revision: (revision['number'] as int) + 1);
+    }
+    final (int, Object?) reply = refusal == null ? (200, bookings.last) : (409, {'code': refusal, 'checkout': bookings.last});
+    _pointsAnswers[key] = (jsonEncode(body), reply.$1, jsonEncode(reply.$2));
+    return reply;
+  }
 
   /// What the code that works now was sent for, and what that came to. Null when there is none.
   (String, num)? _coded;
@@ -148,13 +185,13 @@ class FakeApi {
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
   static Map<String, Object?> booking({
-    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, String? payment, Object? refund, bool isOld = false, Object? itinerary,
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, int? points, Object? used, String? payment, Object? refund, bool isOld = false, Object? itinerary,
   }) => {
         'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
-        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary}],
+        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary, 'points': used}],
         'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
         'currentRevision': {
-          'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'total': total, 'termsHash': 'hash$revision',
+          'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'points': points, 'total': total, 'termsHash': 'hash$revision',
           'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
             'flight': !isOld && product == 'Flight' ? details() : null,
             'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
@@ -285,7 +322,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -410,10 +447,15 @@ class FakeApi {
       case ['PUT v1', 'checkouts', _, 'coupon']:
         if (!const {'AwaitingAcceptance', 'ReadyForPayment'}.contains(bookings.last['status'])) return refusedWith(409, 'coupon_change_not_allowed');
         final entered = (body['code'] as String?)?.trim().toUpperCase();
+        if (entered != null && (bookings.last['currentRevision']! as Map)['points'] != null) return refusedWith(409, 'coupon_with_points');
         if (entered != null && entered != couponCode) return refusedWith(404, 'coupon_not_found');
         final next = ((bookings.last['currentRevision']! as Map)['number'] as int) + 1;
         bookings.last = entered == null ? booking(revision: next) : booking(total: 430.5, discount: 20, coupon: couponCode, revision: next);
         return (200, bookings.last);
+      case ['GET v1', 'checkouts', _, 'points']:
+        return (200, (bookings.last['currentRevision']! as Map)['couponCode'] != null ? noPoints('points_with_coupon') : usable);
+      case ['PUT v1', 'checkouts', _, 'points']:
+        return _changePoints(body);
       case ['POST v1', 'checkouts', _, 'payment-session']:
         if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
         if (bookings.last['status'] == 'ReadyForPayment') bookings.last.addAll({'status': 'PaymentPending', 'payments': [{'id': 'p1', 'status': 'ActionRequired'}]});

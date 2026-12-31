@@ -74,10 +74,13 @@ class BookingDetails extends StatelessWidget {
 
 /// A label and an amount at either end of a line.
 class AmountRow extends StatelessWidget {
-  const AmountRow(this.label, this.amount, {super.key, this.isMain = false, this.isLive = false});
+  const AmountRow(this.label, this.amount, {super.key, this.detail, this.isMain = false, this.isLive = false});
 
   final String label;
   final String amount;
+
+  /// Below the label.
+  final String? detail;
   final bool isMain;
 
   /// Read out whenever it changes.
@@ -90,28 +93,36 @@ class AmountRow extends StatelessWidget {
           child: SizedBox(
             width: double.infinity,
             child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, children: [
-              Text(label, style: context.type.titleMedium), Text(amount, style: isMain ? context.type.headlineSmall : context.type.titleMedium),
+              if (detail case final detail?)
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(label, style: context.type.titleMedium), Text(detail, style: context.font(16, color: Brand.muted)),
+                ])
+              else
+                Text(label, style: context.type.titleMedium),
+              Text(amount, style: isMain ? context.type.headlineSmall : context.type.titleMedium),
             ]),
           ),
         ),
       );
 }
 
-/// What a booking comes to. With a coupon, also the price and what it takes off.
+/// What a booking comes to. With a coupon or points, also the price and what they take off.
 class BookingAmounts extends StatelessWidget {
   const BookingAmounts(this.booking, {super.key, required this.totalLabel, this.isLive = false});
 
   final Booking booking;
   final String totalLabel;
 
-  /// Whether the total can change while it is shown.
+  /// Whether the total can change while it is shown. The number of points is beside the way to change it then.
   final bool isLive;
 
   @override
   Widget build(BuildContext context) => Column(spacing: 4, children: [
         if (booking.discount case final discount?) ...[
           AmountRow(context.texts.price, moneyText(context, booking.price)),
-          AmountRow(context.texts.discount, asWritten(context, '−${moneyText(context, discount)}')),
+          AmountRow(
+            booking.points == null ? context.texts.discount : context.texts.pointsUsed, asWritten(context, '−${moneyText(context, discount)}'),
+            detail: switch (booking.points) { final points? when !isLive => pointsText(context, points), _ => null }),
         ],
         AmountRow(totalLabel, moneyText(context, booking.total), isMain: true, isLive: isLive),
       ]);
@@ -126,6 +137,18 @@ Widget? _moneyBack(BuildContext context, Booking booking) {
   return paid != null
       ? AmountRow(texts.refundPaid, moneyText(context, Money(currency, paid)))
       : AmountRow(texts.refundOwed, amount == null ? texts.amountUnknown : moneyText(context, Money(currency, amount)));
+}
+
+/// What comes back of the points of a booking. Null when there is nothing to say.
+Widget? _pointsBack(BuildContext context, Booking booking) {
+  final texts = context.texts;
+  // Until payment opens they are those of an earlier try.
+  if (booking.state == BookingState.unfinished) return null;
+  return switch (booking.paidPoints) {
+    (returned: _, isReturning: true) => AmountRow(texts.pointsReturned, texts.pointsOnTheirWay),
+    (:final returned, isReturning: _) when returned > 0 => AmountRow(texts.pointsReturned, pointsText(context, returned)),
+    _ => null,
+  };
 }
 
 /// What a trip costs so far, and what is still to be paid.
@@ -203,7 +226,7 @@ class BookingCard extends StatelessWidget {
             _State(booking.state), Text(moneyText(context, booking.total), style: context.type.titleMedium),
           ]),
         ),
-        ?_moneyBack(context, booking),
+        ?_moneyBack(context, booking), ?_pointsBack(context, booking),
       ]),
     );
   }
@@ -341,9 +364,13 @@ class _BookingViewState extends State<_BookingView> with Sending {
       0 => texts.refundNone,
       final amount => quote.isEstimate ? texts.refundEstimate(money(amount)) : texts.refundWouldBe(money(amount)),
     };
+    final points = switch (quote.points) {
+      null => texts.pointsBackUnknown,
+      final points => quote.isEstimate ? texts.pointsBackAbout(pointsText(context, points)) : texts.pointsBack(pointsText(context, points)),
+    };
     final fee = quote.fee ?? 0;
     final agreed = await confirm(context, title: texts.cancelBookingQuestion, keep: texts.keepBooking, action: texts.cancelBooking,
-        detail: [refund, if (fee > 0) texts.cancellationFee(money(fee))].join('\n'));
+        detail: [refund, if (widget.booking.points != null) points, if (fee > 0) texts.cancellationFee(money(fee))].join('\n'));
     if (!agreed || !mounted) return;
     late final Booking after;
     if (!await send(() async => after = await api.cancelBooking(widget.booking, quote.refund), checksForm: false)) return;
@@ -386,6 +413,7 @@ class _BookingViewState extends State<_BookingView> with Sending {
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             BookingAmounts(booking, totalLabel: texts.total),
             if (booking.refund != null) ?_moneyBack(context, booking),
+            ?_pointsBack(context, booking),
           ]),
         ),
       ),

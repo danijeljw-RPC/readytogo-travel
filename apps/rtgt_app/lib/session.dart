@@ -57,6 +57,7 @@ class Session extends ChangeNotifier {
   bool registrationOpen = false;
   bool couponsEnabled = false;
   bool rewardsEnabled = false;
+  bool pointsAtCheckoutEnabled = false;
 
   /// Set when the person chose to leave, or somebody else took their place, so whoever is next starts afresh.
   bool hasSignedOut = false;
@@ -72,6 +73,7 @@ class Session extends ChangeNotifier {
       registrationOpen = platform['registrationOpen'] == true;
       couponsEnabled = platform['couponsEnabled'] == true;
       rewardsEnabled = platform['rewardsEnabled'] == true;
+      pointsAtCheckoutEnabled = platform['pointsAtCheckoutEnabled'] == true;
       await _load();
     } on ApiFailure {
       status = SessionStatus.unavailable;
