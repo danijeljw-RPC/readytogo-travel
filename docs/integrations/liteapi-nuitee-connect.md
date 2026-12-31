@@ -47,7 +47,7 @@ Checked directly against the sandbox, not through the app. Every test voucher wa
 | Pay with a test card, book and cancel with AUD 20 off AUD 1,116.33 | The card payment was 1,096.33. The cancellation reports `refund_amount` 1,116.33, the price before the discount. We therefore take the discount off what Nuitee reports. |
 | 50% off five hotels priced at an odd cent, such as AUD 709.41 | The customer pays the half cent rounded down (354.70), the same as our own sum. |
 
-Not yet known: what reaches the card after a cancellation, how a partial refund is reported, who is charged for the discount, and how vouchers behave on flights.
+Not yet known: what reaches the card after a cancellation, how a partial refund is reported, and how vouchers behave on flights. Nuitee's [guide](https://docs.nuitee.com/docs/vouchers-api-guide) says that the discount is charged to the credit card on our own account. Another way to give a discount is in [Points At Checkout](points-at-checkout.md).
 
 Points to raise with Nuitee:
 
