@@ -7493,6 +7493,7 @@
           "starRating",
           "guestRating",
           "freeCancellationUntil",
+          "freeCancellationUntilLocal",
           "payAtProperty",
           "breakfastIncluded"
         ],
@@ -7558,6 +7559,12 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "freeCancellationUntilLocal": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "payAtProperty": {
             "type": "number",
