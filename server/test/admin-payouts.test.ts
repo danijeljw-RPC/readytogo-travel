@@ -272,9 +272,9 @@ describe("the staff payout pages", () => {
     it("has the start of its ID in the browser's title, as its steps have", async () => {
       const { id } = await inSituation("Paying");
       const title = async (path: string) => /<title>(.*?) \|/.exec((await site().get(`${area}/${id}${path}`)).html)?.[1];
-      expect([await title(""), await title("/paid")]).toEqual([`Payout ${id.slice(0, 8)}`, `Record as paid, ${id.slice(0, 8)}`]);
+      expect([await title(""), await title("/paid")]).toEqual([`Payout ${id.slice(-8)}`, `Record as paid, ${id.slice(-8)}`]);
       const { html } = await site().post(`${area}/${id}/paid/preview`, await opened("paid", id));
-      expect(html).toContain(`<title>Check the payment, ${id.slice(0, 8)} |`);
+      expect(html).toContain(`<title>Check the payment, ${id.slice(-8)} |`);
     });
 
     it("warns whoever opens it that a payment may have been made, once it was taken over or is unclear", async () => {

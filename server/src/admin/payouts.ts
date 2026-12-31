@@ -125,8 +125,8 @@ const whyNot = (step: Step, found: Found, me: string): string | null => {
   return step === "unclear" && unclearAt ? "payout_already_unclear" : null;
 };
 
-/** The start of its ID, by which staff tell their tabs apart. */
-const shortId = (c: Ctx): string => pathId(c, "id").slice(0, 8);
+/** The end of its ID, which is random, by which staff tell their tabs apart. */
+const shortId = (c: Ctx): string => pathId(c, "id").slice(-8);
 const payoutPath = (c: Ctx): string => `${area}/${pathId(c, "id")}`;
 const pillsOf = ({ status, unclearAt }: StaffPayout) => statusPills(status, status === "Paying" && unclearAt !== null);
 /** Whoever pays it now may not know what was sent before. */
