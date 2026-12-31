@@ -17,7 +17,7 @@ const paymentNotCompleted = "2014";
 const duplicateReference = "4005";
 const refusedOffer = "4002";
 /** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
-export const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
+const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
   status === 400 && supplierCode === refusedOffer && /voucher/i.test(supplierDescription ?? "");
 const need = <T>(value: T | null | undefined, operation: string): T => {
   if (value === null || value === undefined) throw incomplete(LITEAPI, operation);
@@ -91,8 +91,15 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     async hold(offer, party, voucherCode) {
       if (offer.product === "Hotel") {
         const operation = "hotel prebook";
-        const data = need(at(await client.postBooking("rates/prebook",
-          { offerId: offer.supplierOfferId, usePaymentSdk: true, ...(voucherCode === null ? {} : { voucherCode }) }, operation), "data"), operation);
+        const reply = await client.postBooking("rates/prebook",
+          { offerId: offer.supplierOfferId, usePaymentSdk: true, ...(voucherCode === null ? {} : { voucherCode }) }, operation,
+        ).catch((error: unknown) => {
+          if (voucherCode === null || !(error instanceof SupplierError) || !isVoucherRefusal(error)) throw error;
+          logSupplierFailure(error);
+          return "voucher_refused" as const;
+        });
+        if (reply === "voucher_refused") return reply;
+        const data = need(at(reply, "data"), operation);
         const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
         const currency = text(data, "currency") ?? offer.currency;
         const { refundable, freeUntil, board, payAtProperty } = readRates(rates, currency);

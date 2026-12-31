@@ -8,7 +8,6 @@ import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { PaymentReport, RevisionComponent } from "./checkout.ts";
-import { isVoucherRefusal } from "./liteapi.ts";
 import type { Party } from "./party.ts";
 import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
@@ -53,13 +52,10 @@ export async function preparePayment(
   const supplierSearchId = offer.supplierSearchId ?? null;
   if (supplierSearchId && await isSearchUsed(db, provider, supplierSearchId)) return "search_used";
   const hold = await supplierCheckout(suppliers, provider).hold(offer, party, voucherCode).catch((error: unknown) => {
-    if (error instanceof SupplierError) {
-      logSupplierFailure(error);
-      if (voucherCode !== null && isVoucherRefusal(error)) return null;
-    }
+    if (error instanceof SupplierError) logSupplierFailure(error);
     throw error;
   });
-  if (!hold) return "voucher_refused";
+  if (hold === "voucher_refused") return hold;
   const total = fromCents(toCents(hold.total));
   if (total !== offer.total || hold.currency !== offer.currency || hold.terms !== offer.terms) {
     await replaceOffer(db, {

@@ -3,7 +3,8 @@ import type { Services } from "../lib/api.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { chargedFor, type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid } from "./checkout.ts";
 import { enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
-import { loadCheckout, saveCheckout, StaleCheckout } from "./store.ts";
+import { StaleCheckout } from "./stale.ts";
+import { loadCheckout, saveCheckout } from "./store.ts";
 
 /** Called with every save of a checkout: keeps what is owed for a booking that has just stopped. */
 export async function oweRefunds(db: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus>): Promise<void> {

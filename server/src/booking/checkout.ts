@@ -31,13 +31,15 @@ export interface CheckoutOffer {
 }
 export type RevisionComponent = Omit<CheckoutOffer, "currency"> & { id: string; resolvedAt: string };
 /** A coupon and what it takes off one price. */
-export interface Discount { couponId: string; amount: number }
+export interface Discount { couponId: string; code: string; amount: number }
 export interface Revision {
   id: string;
   number: number;
   /** What the customer pays: the price less the discount. */
   total: number;
   couponId: string | null;
+  /** Kept with the coupon, not with the revision. */
+  couponCode: string | null;
   /** Zero without a coupon. */
   discount: number;
   transactionCurrency: string;
@@ -475,7 +477,7 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], discou
   return {
     id: uuidv7(now), number, components, resolvedAt,
     total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0) - toCents(discount?.amount ?? 0)),
-    couponId: discount?.couponId ?? null, discount: discount?.amount ?? 0,
+    couponId: discount?.couponId ?? null, couponCode: discount?.code ?? null, discount: discount?.amount ?? 0,
     transactionCurrency: offers[0]!.currency,
     termsHash: sha256Hex(components.map((component) => component.termsHash).join("|")).toUpperCase(),
     expiresAt: components.map((component) => component.expiresAt).sort()[0]!,

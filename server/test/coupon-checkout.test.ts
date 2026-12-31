@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import type { Party } from "../src/booking/party.ts";
 import { payRefund } from "../src/booking/refunds.ts";
-import { loadCheckout, StaleCheckout } from "../src/booking/store.ts";
+import { StaleCheckout } from "../src/booking/stale.ts";
+import { loadCheckout } from "../src/booking/store.ts";
+import { supplierCheckout } from "../src/booking/suppliers.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { releaseUse, reserveUse } from "../src/coupons/apply.ts";
 import { type CouponInput, issueCoupon } from "../src/coupons/coupons.ts";
@@ -10,6 +13,7 @@ import type { Benefit } from "../src/coupons/discount.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { renderText } from "../src/email/layout.ts";
 import type { Db } from "../src/lib/db.ts";
+import { findOffer } from "../src/search/offers.ts";
 import { createAccount, mailbox } from "./accounts.ts";
 import { useDatabase } from "./harness.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
@@ -65,6 +69,24 @@ describe("a coupon at checkout", () => {
       const removed = await put(app, checkout, null);
       expect(removed.body).toMatchObject({ status: "AwaitingAcceptance", acceptance: null, currentRevision: { number: 3, price: 734.81, discount: 0, total: 734.81 } });
       expect((await put(app, checkout, null)).body).toEqual(removed.body);
+    });
+
+    it("says which code is applied, to its customer alone", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      expect((await app.get(checkout)).currentRevision.couponCode).toBeNull();
+      const { code } = await issue(app);
+      const applied = await put(app, checkout, code.toLowerCase());
+      expect(applied.body.currentRevision.couponCode).toBe(code);
+      expect((await app.get(checkout)).currentRevision.couponCode).toBe(code);
+      expect((await app.accept(applied.body)).currentRevision.couponCode).toBe(code);
+      const staff = app.everyone.as("staff", ["support-agent"]);
+      for (const path of [`/staff/bookings/${checkout.id}`, `/staff/bookings?query=${checkout.id}`]) {
+        const seen = await staff.send("GET", path);
+        expect(seen.status).toBe(200);
+        expect(JSON.stringify(seen.body)).not.toContain(code);
+      }
+      expect((await put(app, checkout, null)).body.currentRevision.couponCode).toBeNull();
     });
 
     it("replaces one coupon with another", async () => {
@@ -361,6 +383,86 @@ describe("a coupon at checkout", () => {
       expect(await useOf(checkout)).toBe("Released");
     });
 
+    it("opens nothing for a checkout without a coupon when one is put on meanwhile", async () => {
+      const app = start();
+      const { code } = await issue(app);
+      const checkout = await app.acceptOffer(true);
+      app.supplier.answer(prebook, async () => {
+        expect((await put(app, checkout, code)).status).toBe(200);
+        return new Response(recording("hotel-prebook"));
+      });
+      const reply = await pay(app, checkout);
+      expect(codeOf(reply)).toEqual([409, "price_acceptance_required"]);
+      expect(reply.body.checkout).toMatchObject({ status: "AwaitingAcceptance", payments: [], currentRevision: { number: 2, total: 714.81 } });
+      expect((await app.get(checkout)).payments).toEqual([]);
+    });
+
+    it("does not ask for an acceptance it already has", async () => {
+      const app = start();
+      const checkout = await discounted(app, (await issue(app)).code);
+      app.supplier.answer(prebook, async () => {
+        await app.accept((await put(app, checkout, null)).body);
+        return Response.json(held());
+      });
+      const reply = await pay(app, checkout, "same-key");
+      expect(codeOf(reply)).toEqual([409, "checkout_not_awaiting_acceptance"]);
+      expect(reply.body.checkout).toMatchObject({ status: "ReadyForPayment", payments: [], currentRevision: { total: 734.81 } });
+      app.supplier.reply(prebook, recording("hotel-prebook"));
+      expect((await pay(app, checkout, "same-key")).body.payments).toMatchObject([{ amount: 734.81 }]);
+    });
+
+    it("leaves the payment alone that was opened meanwhile", async () => {
+      const app = start();
+      const checkout = await discounted(app, (await issue(app)).code);
+      app.supplier.answer(prebook, async () => {
+        await app.accept((await put(app, checkout, null)).body);
+        app.supplier.reply(prebook, recording("hotel-prebook"));
+        expect((await pay(app, checkout)).status).toBe(200);
+        return Response.json(held());
+      });
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const reply = await pay(app, checkout);
+      errors.mockRestore();
+      expect(codeOf(reply)).toEqual([409, "checkout_not_ready_for_payment"]);
+      expect(await app.get(checkout)).toMatchObject({ status: "PaymentPending", payments: [{ amount: 734.81 }] });
+      expect(await useOf(checkout)).toBe("Released");
+    });
+
+    it("asks again when the offer got a new price after it was last compared with what was accepted", async () => {
+      // Another checkout for the same offer can save a new price between our comparison and the hold.
+      let reads = 0;
+      const app = startJourney({
+        ...database.db,
+        one: async (sql, values) => {
+          if (sql.startsWith("select payload from booking.supplier_offers") && ++reads === 3) {
+            await database.db.run("update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{total}', '750')::text");
+          }
+          return database.db.one(sql, values);
+        },
+      });
+      const checkout = await app.acceptOffer(true);
+      app.supplier.reply(prebook, recording("hotel-prebook").replace("734.81", "750.00"));
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      reads = 0;
+      const reply = await pay(app, checkout);
+      errors.mockRestore();
+      expect(codeOf(reply)).toEqual([409, "price_acceptance_required"]);
+      expect(await app.get(checkout)).toMatchObject({ status: "AwaitingAcceptance", payments: [], currentRevision: { number: 2, total: 750 } });
+      expect(await database.db.query("select 1 from booking.supplier_prebooks")).toEqual([]);
+      expect(app.supplier.count(prebook)).toBe(1);
+    });
+
+    it("hears from the Nuitée adapter itself that a voucher was refused", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      const { offerId } = (await app.get(checkout)).components[0];
+      const offer = (await findOffer(database.db, offerId))!;
+      const hold = (code: string | null) => supplierCheckout(app.services.suppliers, "LiteAPI").hold(offer, {} as Party, code).catch((error: unknown) => error);
+      app.supplier.reply(prebook, { error: { code: 4002, description: "voucher is not active" } }, 400);
+      expect(await hold("RTGT-2222222222")).toBe("voucher_refused");
+      expect(await hold(null)).toMatchObject({ kind: "Rejected", supplierCode: "4002" });
+    });
+
     it("carries on with the same hold after a crash before payment opened", async () => {
       const app = start();
       const checkout = await discounted(app, (await issue(app)).code);
@@ -394,6 +496,39 @@ describe("a coupon at checkout", () => {
       await sweepCheckouts(app.services);
       expect(await useOf(checkout)).toBe("Released");
       expect(await useOf(open)).toBe("Reserved");
+    });
+
+    it("frees the other uses, and erases what is due, when one use cannot be freed", async () => {
+      const apps = [start(), start()];
+      const { id, code } = await issue(apps[0]!, { usageLimit: 2 });
+      const [stuck, next] = [await discounted(apps[0]!, code), await discounted(apps[1]!, code)];
+      const { services } = apps[0]!;
+      for (const [index, { id: checkoutId }] of [stuck, next].entries()) {
+        await database.db.run("insert into booking.coupon_uses values ($1, $2, 20, 'Reserved', $3, $3)", [checkoutId, id, new Date(services.now().getTime() + index)]);
+      }
+      const unpaid = start();
+      const abandoned = await unpaid.acceptOffer(true);
+      await unpaid.openPayment(abandoned);
+      apps[0]!.supplier.paymentStatus = "requires_payment_method";
+      await database.db.run("update booking.supplier_prebooks set expires_at = '2026-12-26'");
+      apps[0]!.advance(16);
+      await database.db.run(`create function booking.stop() returns trigger language plpgsql as $$ begin raise exception 'stopped'; end $$`);
+      await database.db.run(`create trigger stop before update on booking.coupon_uses for each row when (old.checkout_session_id = '${stuck.id}') execute function booking.stop()`);
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      let failure: unknown;
+      let logged: unknown[][] = [];
+      try {
+        await sweepCheckouts(services).catch((error: unknown) => { failure = error; });
+        logged = errors.mock.calls;
+        expect([await useOf(stuck), await useOf(next)]).toEqual(["Reserved", "Released"]);
+        expect(await database.db.one("select protected_details as details from booking.supplier_prebooks where checkout_id = $1", [abandoned.id])).toEqual({ details: null });
+        expect(failure).toBeUndefined();
+        expect(logged.map(([line]) => JSON.parse(line as string))).toEqual([
+          { message: "coupon use could not be released", checkoutId: stuck.id, error: "error: stopped" }]);
+      } finally {
+        errors.mockRestore();
+        await database.db.run("drop function booking.stop() cascade");
+      }
     });
 
     it("lets a slow attempt neither take nor free the use of a newer one", async () => {
@@ -431,6 +566,15 @@ describe("a coupon at checkout", () => {
   const bookingWith = (change: object) => {
     const { data } = JSON.parse(recording("hotel-booking"));
     return { data: { ...data, ...change } };
+  };
+
+  const watched = () => {
+    const asked: string[] = [];
+    const watching = (db: Db): Db => ({
+      query: (sql, values) => (asked.push(sql), db.query(sql, values)), one: (sql, values) => (asked.push(sql), db.one(sql, values)),
+      run: (sql, values) => (asked.push(sql), db.run(sql, values)), transaction: (work) => db.transaction((tx) => work(watching(tx))),
+    });
+    return { asked, db: watching(database.db) };
   };
 
   describe("a use follows its booking", () => {
@@ -483,14 +627,31 @@ describe("a coupon at checkout", () => {
     });
 
     it("costs checkouts without a coupon no query", async () => {
-      const asked: string[] = [];
-      const watching = (db: Db): Db => ({
-        query: (sql, values) => (asked.push(sql), db.query(sql, values)), one: (sql, values) => (asked.push(sql), db.one(sql, values)),
-        run: (sql, values) => (asked.push(sql), db.run(sql, values)), transaction: (work) => db.transaction((tx) => work(watching(tx))),
-      });
-      const app = startJourney(watching(database.db));
+      const { asked, db } = watched();
+      const app = startJourney(db);
       await app.ok("POST", `${await app.openPayment(await app.acceptOffer(true))}/complete`);
-      expect(asked.filter((sql) => /booking\.coupon/.test(sql))).toEqual([]);
+      // Loading a checkout reads its coupon's code in the same query.
+      expect(asked.filter((sql) => /booking\.coupon/.test(sql) && !/from booking\.checkout_sessions s\b/.test(sql))).toEqual([]);
+    });
+
+    it("lists a trip's checkouts with their codes in one query, however many there are", async () => {
+      const { asked, db } = watched();
+      const app = startJourney(db);
+      app.supplier.paymentStatus = "requires_payment_method";
+      const { code } = await issue(app, { usageLimit: 2 });
+      const first = await discounted(app, code);
+      await app.openPayment(first);
+      const { tripId } = await app.get(first);
+      const list = async () => {
+        asked.length = 0;
+        const found = await app.ok("GET", `/checkouts?tripId=${tripId}`);
+        return { codes: found.map((item: any) => item.currentRevision.couponCode), queries: asked.length };
+      };
+      const one = await list();
+      expect(one.codes).toEqual([code]);
+      await app.openPayment(await discounted(app, code));
+      await database.db.run("update booking.checkout_sessions set trip_id = $1", [tripId]);
+      expect(await list()).toEqual({ codes: [code, code], queries: one.queries });
     });
   });
 

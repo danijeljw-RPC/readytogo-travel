@@ -67,8 +67,8 @@ export interface BookingRequest {
 }
 
 export interface SupplierCheckout {
-  /** The voucher, if any, pays for part of the price. */
-  hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold>;
+  /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
+  hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold | "voucher_refused">;
   book(request: BookingRequest): Promise<Execution>;
   /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one. */
   findOrder?(request: Pick<BookingRequest, "offer" | "reference">): Promise<Execution | null>;

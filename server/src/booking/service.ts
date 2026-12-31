@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
-import { checkCoupon, discountFor, findByEnteredCode, releaseUse, reserveUse } from "../coupons/apply.ts";
+import { checkCoupon, discountFor, findByEnteredCode, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
 import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -18,7 +18,8 @@ import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimSearch, findPrebookByBooking, findPrebookByPayment, markBooked, readDetails, releaseOrder } from "./prebooks.ts";
-import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout, StaleCheckout } from "./store.ts";
+import { StaleCheckout } from "./stale.ts";
+import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { type CancellationQuote, type Execution, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
 /** What an idempotency record keeps. */
@@ -209,8 +210,11 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
         if (!(error instanceof StaleCheckout)) throw error;
         // The price or the coupon changed meanwhile, so what was held is not what the customer wants now.
         const winner = (await loadCheckout(db, checkout.id))!;
-        if (!isOpenToChange(winner)) throw error;
-        return released(409, winner, "price_acceptance_required");
+        if (winner.status === "AwaitingAcceptance") return released(409, winner, "price_acceptance_required");
+        // Already accepted again, so asking again pays for that.
+        if (winner.status === "ReadyForPayment") return released(409, winner, "checkout_not_awaiting_acceptance");
+        // Another attempt opened payment. If it was for this same price, its answer is given instead of this one.
+        return completed(409, winner, "checkout_not_ready_for_payment");
       }
     });
   }));
@@ -269,8 +273,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     return await open(use.voucherCode);
   } finally {
     // Whatever stopped it. Once payment is open this changes nothing, and if it fails the sweep frees the use.
-    await releaseUse(db, now(), checkout.id, use.at).catch((error: unknown) =>
-      console.error(JSON.stringify({ message: "coupon use could not be released", checkoutId: checkout.id, error: String(error) })));
+    await releaseUse(db, now(), checkout.id, use.at).catch(reportUnreleased(checkout.id));
   }
 }
 

@@ -6169,6 +6169,7 @@
           "number",
           "price",
           "discount",
+          "couponCode",
           "total",
           "currency",
           "termsHash",
@@ -6190,6 +6191,13 @@
             "type": "number",
             "format": "double",
             "description": "What a coupon takes off. Zero without one."
+          },
+          "couponCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The code of the coupon applied to this checkout. Null without one."
           },
           "total": {
             "type": "number",

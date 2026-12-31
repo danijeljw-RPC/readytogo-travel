@@ -1,6 +1,6 @@
 import { type Checkout, type CheckoutOffer, currentRevision, type Discount, offersOf } from "../booking/checkout.ts";
 import { isBooked } from "../booking/customer-messages.ts";
-import { StaleCheckout } from "../booking/store.ts";
+import { StaleCheckout } from "../booking/stale.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { toCents } from "../lib/money.ts";
@@ -53,7 +53,7 @@ export async function checkCoupon(
   if (others.uses >= coupon.usageLimit || (coupon.budget !== null && toCents(others.spent) + cents > toCents(coupon.budget))) {
     return refused("coupon_used_up");
   }
-  return { ok: true, discount: { couponId: coupon.id, amount } };
+  return { ok: true, discount: { couponId: coupon.id, code: coupon.code, amount } };
 }
 
 /** What a checkout's coupon takes off these offers now. Null when it has none, or it no longer qualifies. */
@@ -98,6 +98,10 @@ export const releaseUse = (db: Db, now: Date, checkoutId: string, upTo: Date): P
     [checkoutId, upTo, now]);
 });
 
+/** One use that cannot be freed must not stop anything else. The next sweep tries again. */
+export const reportUnreleased = (checkoutId: string) => (error: unknown): void =>
+  console.error(JSON.stringify({ message: "coupon use could not be released", checkoutId, error: String(error) }));
+
 const abandonedAfterMs = 15 * 60_000;
 
 /** Frees the uses of attempts that stopped before payment opened. */
@@ -106,7 +110,7 @@ export async function sweepUses({ db, now }: CouponServices): Promise<void> {
   const left = await db.query<{ id: string }>(
     `select u.checkout_session_id as id from booking.coupon_uses u join booking.checkout_sessions s on s.id = u.checkout_session_id
       where u.status = 'Reserved' and u.updated_at < $1 and s.status in ('AwaitingAcceptance', 'ReadyForPayment') order by u.updated_at limit 50`, [cutoff]);
-  for (const { id } of left) await releaseUse(db, now(), id, cutoff);
+  for (const { id } of left) await releaseUse(db, now(), id, cutoff).catch(reportUnreleased(id));
 }
 
 /** Null when a use stays as it is: its outcome is unknown, or it was used and the booking has since been cancelled. */

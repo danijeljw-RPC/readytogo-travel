@@ -4,9 +4,7 @@ import { uuidv7 } from "../lib/ids.ts";
 import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
 import { oweRefunds } from "./refunds.ts";
-
-/** Someone else changed the checkout after it was read. Read it again before deciding anything. */
-export class StaleCheckout extends Error {}
+import { StaleCheckout } from "./stale.ts";
 
 /** When each loaded checkout was last saved, and how its bookings stood, so a save can tell what is new. */
 const saved = new WeakMap<Checkout, { at: string; statuses: ReadonlyMap<string, ComponentStatus> }>();
@@ -31,7 +29,8 @@ const loadSql = `
     'id', s.id, 'customerId', s.customer_id, 'tripId', s.trip_id, 'status', s.status, 'customerLocale', s.customer_locale,
     'notificationTimeZoneId', s.notification_time_zone_id, 'createdAt', s.created_at, 'updatedAt', s.updated_at, 'expiresAt', s.expires_at,
     'revisions', (select json_agg(json_build_object(
-        'id', r.id, 'number', r.number, 'total', r.total, 'couponId', r.coupon_id, 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
+        'id', r.id, 'number', r.number, 'total', r.total, 'couponId', r.coupon_id,
+        'couponCode', (select k.code from booking.coupons k where k.id = r.coupon_id), 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
         'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
@@ -87,7 +86,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
 
     const checkoutSessionId = checkout.id;
     const owned = <T extends object>(items: readonly T[]) => items.map((item) => ({ ...item, checkoutSessionId }));
-    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, ...revision }) => revision)));
+    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, couponCode: __, ...revision }) => revision)));
     await upsert(tx, "checkout_revision_components",
       checkout.revisions.flatMap((revision) => revision.components.map((component) => ({ ...component, checkoutRevisionId: revision.id }))));
     if (!version) await upsert(tx, "traveller_snapshots", owned(checkout.travellers));

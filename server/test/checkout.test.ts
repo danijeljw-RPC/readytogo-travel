@@ -4,7 +4,8 @@ import {
   acceptRevision, applyRetrievedStatus, beginBooking, beginPayment, type Checkout, type CheckoutOffer, createCheckout, currentRevision,
   openRecoveryCase, recordBooking, recordPayment, repriceCheckout,
 } from "../src/booking/checkout.ts";
-import { loadCheckout, saveCheckout, StaleCheckout } from "../src/booking/store.ts";
+import { StaleCheckout } from "../src/booking/stale.ts";
+import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import { useDatabase } from "./harness.ts";
 
 const now = new Date("2026-07-29T12:00:00Z");
