@@ -84,13 +84,18 @@ export const adjustmentProblem = async (db: Db, { customerId, points, reason, co
   return points < 0 && (await balanceOf(db, customerId)).available + points < 0 ? "rewards_balance_too_low" : null;
 };
 
+const adjustmentKey = (requestId: string): string => `adjustment:${requestId.toLowerCase()}`;
+/** Whether a request ID already made an adjustment, whatever its values. */
+export const isAdjusted = async (db: Db, requestId: string): Promise<boolean> =>
+  await db.one("select 1 from rewards.entries where dedupe_key = $1", [adjustmentKey(requestId)]) !== undefined;
+
 /** Staff give or take available points. A request ID is used once: sending it again gets the first answer. */
 export const adjust = async (
   { db, now }: Pick<Services, "db" | "now">, staffSubject: string, { points, reason, ...input }: Adjustment, requestId: string,
 ): Promise<AdjustResult> => {
   const refused = (code: string) => ({ ok: false, code }) as const;
   if (!isUuid(requestId)) return refused("rewards_request_invalid");
-  const dedupeKey = `adjustment:${requestId.toLowerCase()}`;
+  const dedupeKey = adjustmentKey(requestId);
   const customerId = input.customerId.toLowerCase();
   const componentBookingId = input.componentBookingId?.toLowerCase() ?? null;
   const entry = { customerId, available: points, componentBookingId, reason: reason.trim(), actorSubject: staffSubject };

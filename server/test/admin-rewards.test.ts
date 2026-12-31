@@ -802,6 +802,64 @@ describe("the staff points pages", () => {
     });
   });
 
+  it("names a booking only once it is judged, and its customer was a member then", async () => {
+    await launch();
+    const [id, early] = [await addMember(), await addCustomer()];
+    const booked = async (customerId: string) => (await startJourney(database.db, { subject: await subjectOf(customerId) }).acceptOffer(true)).componentId;
+    // Paid before joining, and never judged.
+    const before = await booked(early);
+    later(1);
+    await join(services, early, 1);
+    const cancelled = await booked(id);
+    await database.db.run("update booking.component_bookings set status = 'Cancelled' where id = $1", [cancelled]);
+    const { componentId: judged } = await addAward(id, await subjectOf(id), "Earned", 2_000);
+    const seen = [];
+    for (const [customerId, bookingId] of [[early, before], [id, cancelled], [id, judged]] as const) {
+      const { html } = await adjusted(customerId, { bookingId }, both);
+      expect(fact(html, "Booking ID")).toBe(bookingId);
+      await site().post(`${members}/${customerId}/adjust`, hidden(html));
+      const page = (await site(both).get(`${members}/${customerId}`)).html;
+      seen.push([fact(html, "Booking"), rows(page, "<h2>Entries</h2>")[0]!.Booking]);
+    }
+    const title = "Novotel Melbourne South Wharf";
+    expect(seen).toEqual([["–", before], ["–", cancelled], [title, title]]);
+  });
+
+  describe("a form that was used", () => {
+    const paths = async () => {
+      await launch();
+      later(1);
+      const id = await addMember();
+      return [...Object.entries(forms).map(([kind, { form }]) => ({ path: `${settings}/${kind}`, form })), { path: `${members}/${id}/adjust`, form: goodwill as Record<string, string> }];
+    };
+
+    it("says so at the preview and on confirming, with a link to a new one", async () => {
+      for (const { path, form } of await paths()) {
+        const sent: Record<string, string> = { ...form, formId: randomUUID() };
+        const saved = await site().post(path, sent);
+        expect(saved.status, path).toBe(303);
+        const other = { ...sent, reason: "Other" };
+        for (const [address, values] of [[`${path}/preview`, other], [`${path}/preview`, sent], [path, other]] as const) {
+          const { status, html } = await site().post(address, values);
+          expect([status, /role="alert">(.*?)<\/p>/.exec(html)?.[1], html.includes(`<a class="button" href="${path}">`)], address).toEqual([409, messages.rewards_request_reused, true]);
+          expect(shown(html), address).toEqual({ ...form, reason: values.reason });
+        }
+        const again = await site().post(path, sent);
+        expect([again.status, again.location], path).toEqual([303, saved.location]);
+        expect((await site().get(path)).status, path).toBe(200);
+      }
+    });
+
+    it("is still new to a colleague, and before anything is saved", async () => {
+      for (const { path, form } of await paths()) {
+        const sent = { ...form, formId: randomUUID() };
+        for (const _ of [1, 2]) expect((await site().post(`${path}/preview`, sent)).status, path).toBe(200);
+        await site().post(path, sent);
+        expect((await site(manager, "staff-2").post(`${path}/preview`, sent)).status, path).toBe(200);
+      }
+    });
+  });
+
   describe("an adjustment", () => {
     it("shows the balance before and after, and is made once", async () => {
       await launch();

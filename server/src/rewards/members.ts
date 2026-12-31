@@ -1,6 +1,6 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
-import { currentTerms, isRunningAt } from "./settings.ts";
+import { currentTerms, isRunningAt, type Terms } from "./settings.ts";
 
 export type JoinResult = { ok: true } | { ok: false; code: "rewards_off" | "profile_required" | "rewards_not_running" | "rewards_terms_changed" };
 const refused = <C extends string>(code: C) => ({ ok: false, code }) as const;
@@ -28,6 +28,12 @@ const timeAfter = (now: () => Date, last: Date | undefined): Date => new Date(Ma
 const addEvent = (tx: Db, customerId: string, action: "Joined" | "Left", termsVersion: number | null, at: Date) => tx.run(
   "insert into rewards.membership_events (customer_id, action, terms_version, created_at) values ($1, $2, $3, $4)", [customerId, action, termsVersion, at]);
 
+/** Whether anybody could join at that moment, and the terms they would agree to. */
+export const openingAt = async (db: Db, at: Date): Promise<{ isRunning: boolean; terms: Terms | null; isOpen: boolean }> => {
+  const [isRunning, terms] = [await isRunningAt(db, at), await currentTerms(db)];
+  return { isRunning, terms, isOpen: isRunning && terms !== null };
+};
+
 /** Joins under the terms the customer has read. Changes nothing for a member. */
 export const join = async (
   { db, now, rewardsEnabled }: Pick<Services, "db" | "now" | "rewardsEnabled">, customerId: string, termsVersion: number,
@@ -39,8 +45,9 @@ export const join = async (
   const newest = await newestEvent(tx, customerId);
   if (newest?.action === "Joined") return { ok: true };
   const at = timeAfter(now, newest?.at);
-  if (!(await isRunningAt(tx, at))) return refused("rewards_not_running");
-  if ((await currentTerms(tx))?.version !== termsVersion) return refused("rewards_terms_changed");
+  const { isRunning, terms, isOpen } = await openingAt(tx, at);
+  if (!isRunning) return refused("rewards_not_running");
+  if (!isOpen || terms?.version !== termsVersion) return refused("rewards_terms_changed");
   if (!hasJoinedBefore) await tx.run("insert into rewards.members (customer_id, created_at) values ($1, $2)", [customerId, at]);
   await addEvent(tx, customerId, "Joined", termsVersion, at);
   return { ok: true };

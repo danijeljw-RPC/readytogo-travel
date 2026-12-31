@@ -4,9 +4,9 @@ import { activeCustomer, profileRequired } from "../consumer/routes.ts";
 import { type AppEnv, type Ctx, readBody, requireUser } from "../lib/api.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { activityOf, balanceOf } from "./ledger.ts";
-import { join, type JoinResult, joinedAtOf, leave } from "./members.ts";
+import { join, type JoinResult, joinedAtOf, leave, openingAt } from "./members.ts";
 import { audFor } from "./points.ts";
-import { currentTerms, valueAt } from "./settings.ts";
+import { valueAt } from "./settings.ts";
 
 const membershipBody = z.strictObject({ termsVersion: z.int() });
 const pageSize = 20;
@@ -21,10 +21,11 @@ const refusals: Record<Extract<JoinResult, { ok: false }>["code"], () => Problem
 
 const rewardsOf = async (c: Ctx, customerId: string) => {
   const { db, now } = c.get("services");
-  const [joinedAt, terms, balance, pointsPerAud] = await Promise.all([
-    joinedAtOf(db, customerId), currentTerms(db), balanceOf(db, customerId), valueAt(db, now())]);
+  const at = now();
+  const [{ isOpen, terms }, joinedAt, balance, pointsPerAud] = await Promise.all([
+    openingAt(db, at), joinedAtOf(db, customerId), balanceOf(db, customerId), valueAt(db, at)]);
   return {
-    isMember: joinedAt !== null, joinedAt, terms, balance, pointsPerAud,
+    isOpen, isMember: joinedAt !== null, joinedAt, terms, balance, pointsPerAud,
     value: pointsPerAud === null ? null : audFor(Math.max(balance.available, 0), pointsPerAud),
   };
 };

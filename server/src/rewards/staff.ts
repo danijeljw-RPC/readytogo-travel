@@ -96,13 +96,13 @@ export const judgedBookings = (db: Db, customerId: string, offset: number, limit
 export interface BookingName { checkoutId: string; title: string; currency: string }
 /**
  * What these bookings of a customer are called in English, by booking ID. Those that are gone, or another's, are left out, and so are
- * those from when they were no member.
+ * those that were not judged, or from when they were no member.
  */
 export const bookingNames = async (db: Db, customerId: string, componentIds: readonly string[]): Promise<Map<string, BookingName>> => {
   const found = componentIds.length === 0 ? [] : await db.query<{ id: string; checkoutId: string }>(
     `select c.id, s.id as "checkoutId" from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id
       where c.id = any($2::uuid[]) and s.customer_id = $1
-        and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome = 'NotMember')`, [customerId, componentIds]);
+        and exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome <> 'NotMember')`, [customerId, componentIds]);
   const checkouts = found.length === 0 ? [] : await loadCheckouts(db, "where s.id = any($1::uuid[])", [found.map(({ checkoutId }) => checkoutId)]);
   return new Map(found.flatMap(({ id, checkoutId }) => {
     const checkout = checkouts.find((each) => each.id === checkoutId);

@@ -790,6 +790,30 @@ describe("points programme members", () => {
     };
     const four = <T>(answer: T) => routes.map(() => answer);
 
+    it("says whether somebody could join now, whoever asks", async () => {
+      const [member, stranger] = [await joined(), await someone()];
+      const open = async () => {
+        const seen = await Promise.all([member, stranger].map(async ({ api }) => (await api.send("GET", "/me/rewards")).body.isOpen));
+        // Joining itself has to agree.
+        const { id } = await someone();
+        return [...seen, (await join(services(), id, 1)).ok];
+      };
+      expect(await open()).toEqual([true, true, true]);
+      now = after(1000);
+      await pause();
+      expect(await open()).toEqual([false, false, false]);
+      now = after(2000);
+      await pause(true);
+      expect(await open()).toEqual([true, true, true]);
+      await database.db.run("truncate rewards.programme_changes");
+      expect(await open()).toEqual([false, false, false]);
+      // Running, but with nothing to agree to.
+      await pause(true);
+      await database.db.run("truncate rewards.terms cascade");
+      expect((await stranger.api.send("GET", "/me/rewards")).body.isOpen).toBe(false);
+      expect((await stranger.api.send("POST", "/me/rewards/membership", { termsVersion: 1 })).status).toBe(409);
+    });
+
     it("answers nobody who is signed out, and says when the programme is off", async () => {
       expect(await answers(client(null))).toEqual(four([401, "request_failed"]));
       const { subject } = await joined();
@@ -811,7 +835,7 @@ describe("points programme members", () => {
     it("shows the programme to somebody who never joined", async () => {
       const { api } = await someone();
       expect((await api.send("GET", "/me/rewards")).body).toEqual({
-        isMember: false, joinedAt: null, terms: { version: 1, body: "Terms" }, balance: none, pointsPerAud: 100, value: 0,
+        isOpen: true, isMember: false, joinedAt: null, terms: { version: 1, body: "Terms" }, balance: none, pointsPerAud: 100, value: 0,
       });
       expect((await api.send("GET", "/me/rewards/activity")).body).toEqual({ items: [], next: null });
       await database.db.run("truncate rewards.point_values, rewards.terms cascade");

@@ -8940,6 +8940,7 @@
       },
       "RewardsResponse": {
         "required": [
+          "isOpen",
           "isMember",
           "joinedAt",
           "terms",
@@ -8949,6 +8950,10 @@
         ],
         "type": "object",
         "properties": {
+          "isOpen": {
+            "type": "boolean",
+            "description": "Whether somebody could join now. It says nothing about the caller."
+          },
           "isMember": {
             "type": "boolean"
           },

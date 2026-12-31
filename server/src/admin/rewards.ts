@@ -6,11 +6,11 @@ import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import type { AwardOutcome } from "../rewards/earn.ts";
-import { adjust, type Adjustment, adjustmentProblem, balanceOf, type Exposure, exposure, type Figure, membersBehind } from "../rewards/ledger.ts";
+import { adjust, type Adjustment, adjustmentProblem, balanceOf, type Exposure, exposure, type Figure, isAdjusted, membersBehind } from "../rewards/ledger.ts";
 import { audFor, pointsFor } from "../rewards/points.ts";
 import {
-  currentTerms, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, type RuleInput, ruleProblem, type RunningInput,
-  runningProblem, setRunning, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
+  currentTerms, isPublished, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, type RuleInput, ruleProblem, type RunningInput,
+  runningProblem, setRunning, type SettingsTable, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
 } from "../rewards/settings.ts";
 import {
   bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, type SettingsChange, settingsHistory,
@@ -158,6 +158,8 @@ interface Change<I extends object> {
   /** The same checks as `save` makes. */
   check: (c: Ctx, input: I) => string | null | Promise<string | null>;
   preview: (c: Ctx, input: I) => Promise<Html>;
+  /** Whether a request ID was already saved. */
+  isUsed: (c: Ctx, requestId: string) => Promise<boolean>;
   save: (c: Ctx, input: I, requestId: string) => Promise<{ ok: true } | { ok: false; code: string }>;
   worksWhileOff?: boolean;
 }
@@ -173,12 +175,16 @@ function changePages<I extends object>(change: Change<I>) {
   const names = ["formId", ...Object.keys(change.start)];
   const top = (c: Ctx, title: string) => html`<p><a href="${change.back(c).path}">${change.back(c).name}</a></p>
 <h1>${title}</h1>`;
+  const newLink = (c: Ctx) => html`<a class="button" href="${change.path(c)}">${change.title}</a>`;
+  // Without the values, so that going back and changing them does not make a second change.
+  const requestId = (c: Ctx, form: Form) => requestIdFor(form.formId!, signedIn(c).subject, {});
   const showForm = async (c: Ctx, form: Form, problem: string | null = null) => {
     // Only what is missing right now is worth naming.
     const missing = problem === "rewards_not_ready" ? await missingAt(c.get("services").db, c.get("services").now()) : [];
     const text = problem && [messages[problem] ?? words(problem), ...(missing.length > 0 ? [`Missing: ${partsText(missing)}.`] : [])].join(" ");
     return page(c, change.title, html`${top(c, change.title)}
 ${text ? notice([text, true]) : ""}
+${problem === "rewards_request_reused" ? newLink(c) : ""}
 ${formPanel(change.path(c), form, change.fields(form))}`, !problem ? 200 : conflicts.has(problem) ? 409 : 400);
   };
   /** Runs `show` with what was sent, unless points are off or the form has no ID of its own, with which it could change things twice. */
@@ -187,12 +193,13 @@ ${formPanel(change.path(c), form, change.fields(form))}`, !problem ? 200 : confl
     const form = await readForm(c, names);
     return isUuid(form.formId!) ? show(c, form) : page(c, change.title, html`${top(c, change.title)}
 ${notice(["This form cannot be used. Open a new one.", true])}
-<a class="button" href="${change.path(c)}">${change.title}</a>`, 400);
+${newLink(c)}`, 400);
   };
   return new Hono<AppEnv>()
     .get("/", (c) => (!change.worksWhileOff && !c.get("services").rewardsEnabled ? showOff(c) : showForm(c, newForm(c, change.start))))
     .post("/form", withForm((c, form) => showForm(c, form)))
     .post("/preview", withForm(async (c, form) => {
+      if (await change.isUsed(c, requestId(c, form))) return showForm(c, form, "rewards_request_reused");
       const input = change.read(form, c);
       const problem = typeof input === "string" ? input : await change.check(c, input);
       if (typeof input === "string" || problem) return showForm(c, form, problem);
@@ -209,8 +216,7 @@ ${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${
     .post("/", withForm(async (c, form) => {
       const input = change.read(form, c);
       const result = typeof input === "string" ? { ok: false as const, code: input }
-        // Without the values, so that going back and changing them does not make a second change.
-        : await change.save(c, input, requestIdFor(form.formId!, signedIn(c).subject, {}));
+        : await change.save(c, input, requestId(c, form));
       return result.ok ? c.redirect(change.done(c), 303) : showForm(c, form, result.code);
     }));
 }
@@ -224,7 +230,8 @@ const textArea = (form: Form, name: string, label: string, longest: number, rows
 const reasonField = (form: Form) => textArea(form, "reason", "Reason (no personal details)", 500);
 
 const settingsArea = `${area}/settings`;
-const settingsPaths = (kind: string) => ({
+const settingsChange = (kind: string, table: SettingsTable) => ({
+  isUsed: (c: Ctx, requestId: string) => isPublished(c.get("services").db, table, requestId),
   path: () => `${settingsArea}/${kind}`, back: () => ({ path: settingsArea, name: "Settings" }), done: () => `${settingsArea}?done=${kind}`,
 });
 const savedNotices: Record<string, Notice> = {
@@ -255,7 +262,7 @@ const comesTwice = (at: Date): boolean => [-1, 1].some((hours) => localTime(new 
 const wholeOf = (typed: string): number => (/^\d{1,16}$/.test(typed) ? Number(typed) : Number.NaN);
 
 const ruleChange: Change<RuleInput> = {
-  ...settingsPaths("rule"), title: "New rule", checkTitle: "Check the rule", confirm: "Publish",
+  ...settingsChange("rule", "earning_rules"), title: "New rule", checkTitle: "Check the rule", confirm: "Publish",
   start: { action: "set", product: "", provider: "", percentage: "", maximumPoints: "", start: "now", startsAt: "", reason: "" },
   fields: (form) => html`${choices(form, "action", "Change", [["set", "Set the rule"], ["withdraw", "Withdraw the rule"]])}
 ${choices(form, "product", "Product", Object.entries(products))}
@@ -314,7 +321,7 @@ ${table(["Provider", "Rule", "From"], scheduled.map((rule) => [providerText(rule
 };
 
 const valueChange: Change<ValueInput> = {
-  ...settingsPaths("value"), title: "New point value", checkTitle: "Check the point value", confirm: "Publish",
+  ...settingsChange("value", "point_values"), title: "New point value", checkTitle: "Check the point value", confirm: "Publish",
   start: { pointsPerAud: "", reason: "" },
   fields: (form) => html`${inputField(form, "pointsPerAud", "Points for AUD 1", html`inputmode="numeric" maxlength="5" required`)}
 ${reasonField(form)}`,
@@ -337,7 +344,7 @@ ${table(["Figure", "Points", "Before", "After"], (["available", "pending", "rese
 };
 
 const termsChange: Change<TermsInput> = {
-  ...settingsPaths("terms"), title: "New terms", checkTitle: "Check the terms", confirm: "Publish",
+  ...settingsChange("terms", "terms"), title: "New terms", checkTitle: "Check the terms", confirm: "Publish",
   start: { terms: "", reason: "" },
   fields: (form) => html`${textArea(form, "terms", "Terms", 10_000, 12)}
 ${reasonField(form)}`,
@@ -351,7 +358,7 @@ ${reasonField(form)}`,
 };
 
 const runningChange = (isRunning: boolean): Change<RunningInput> => ({
-  ...settingsPaths(isRunning ? "start" : "pause"), confirm: isRunning ? "Start" : "Pause", worksWhileOff: !isRunning,
+  ...settingsChange(isRunning ? "start" : "pause", "programme_changes"), confirm: isRunning ? "Start" : "Pause", worksWhileOff: !isRunning,
   title: isRunning ? "Start the programme" : "Pause the programme", checkTitle: isRunning ? "Check the start" : "Check the pause",
   start: { reason: "" },
   fields: reasonField,
@@ -425,6 +432,7 @@ ${reasonField(form)}`,
     customerId: pathId(c, "id"), points: /^[+−-]?\d{1,7}$/.test(form.points!) ? Number(form.points!.replace("−", "-")) : Number.NaN,
     reason: form.reason!, componentBookingId: form.bookingId!.toLowerCase() || null,
   }),
+  isUsed: (c, requestId) => isAdjusted(c.get("services").db, requestId),
   check: (c, input) => adjustmentProblem(c.get("services").db, input),
   async preview(c, { customerId, points, reason, componentBookingId }) {
     const { db, now } = c.get("services");
