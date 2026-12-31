@@ -4,6 +4,10 @@
 
 Can customers spend RTGT travel points on a booking, and who would pay for it? Research for [#116](https://github.com/danijeljw-RPC/readytogo-travel/issues/116), last checked on 2027-01-01. Nothing here is built or switched on.
 
+## Decision
+
+The product owner decided on 2027-01-01 that Nuitée may charge our account card for vouchers, both for exchanged points and for goodwill coupons. The [plan](../superpowers/plans/2027-01-01-points-for-vouchers.md) follows from that. The recommendation below was written before, and the column "Under #150" shows the rule without this exception.
+
 ## Answer
 
 Not through vouchers under the present launch rules, and possibly for Nuitée hotels in another way.
@@ -54,7 +58,7 @@ What follows from it:
 - Whether spending points on a booking counts as part payment for tax and consumer law.
 - How a voucher's discount is settled when the booking is cancelled. The guide does not say.
 
-## Recommendation
+## Recommendation Before The Decision
 
 1. Keep points as cash payouts for the launch. They work for every booking and depend on no supplier.
 2. Do not build points at checkout with vouchers, and keep goodwill coupons switched off until paying for them by account card is approved.

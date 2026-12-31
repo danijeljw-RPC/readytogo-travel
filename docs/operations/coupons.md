@@ -6,7 +6,7 @@ How staff give customers a discount coupon, and what to do when something goes w
 
 ## Before Switching On
 
-Coupons are off unless `COUPONS_ENABLED` is `true`. It is `false` in `server/wrangler.jsonc`, and on only in the local setup (`deploy/local/start.sh`). Switching them on for customers needs the approvals in the [review register](../decisions/review-register.md), and approval to pay for them: Nuitee charges every discount to the credit card on our own account, which the launch rules forbid ([#150](https://github.com/danijeljw-RPC/readytogo-travel/issues/150)).
+Coupons are off unless `COUPONS_ENABLED` is `true`. It is `false` in `server/wrangler.jsonc`, and on only in the local setup (`deploy/local/start.sh`). Switching them on for customers needs the approvals in the [review register](../decisions/review-register.md). Nuitee charges every discount to the credit card on our own account. The product owner approved this cost on 2027-01-01, as an exception to [#150](https://github.com/danijeljw-RPC/readytogo-travel/issues/150).
 
 Staff need the `rewards-manager` role. Support staff without it cannot see or issue coupons.
 

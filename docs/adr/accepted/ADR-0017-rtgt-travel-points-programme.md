@@ -77,6 +77,9 @@ Decided by the product owner on 2027-01-01:
 
 9. The same member of staff may approve a payout and pay it. Both steps are recorded, and nobody handles their own payout.
 10. Customers who close their account lose their points, after a clear warning that shows how many. This holds subject to legal advice, and the programme terms must say so.
+11. Points are earned on what the customer spends before taxes, with our commission in it. Staff set the rate and the value of a point.
+12. Nuitée may charge vouchers to our account card, for goodwill coupons and for points that members exchange. This is an approved cost and an exception to issue #150.
+13. How to give a discount on products where we take the payment ourselves is decided when they are sold.
 
 Issues #110 and #111 are not built. Neither is the part of #113 that spends Nuitée points.
 
@@ -90,7 +93,7 @@ Issues #110 and #111 are not built. Neither is the part of #113 that spends Nuit
 ### Negative
 
 - We build and run the ledger, the staff tools and the reconciliation.
-- We pay for the rewards ourselves.
+- We pay for the rewards ourselves, also through charges to our account card at Nuitée.
 
 ### Risks
 
