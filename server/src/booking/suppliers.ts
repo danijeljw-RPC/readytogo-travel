@@ -72,6 +72,7 @@ export interface LostOrder { product: Product; offer: IssuedOffer | null; refere
 export interface SupplierCheckout {
   /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
   hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold | "voucher_refused">;
+  /** Only for a booking that has certainly not been sent before. */
   book(request: BookingRequest): Promise<Execution>;
   /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one, or cannot be asked. */
   findOrder(lost: LostOrder): Promise<Execution | null>;

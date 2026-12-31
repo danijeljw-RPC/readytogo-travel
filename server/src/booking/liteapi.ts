@@ -13,7 +13,9 @@ import {
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
-const paymentNotCompleted = "2014";
+/** Nuitée started on the booking and did not finish. Only when it says why with these words has it made nothing. */
+const incompleteBooking = "2014";
+const paymentNotCompleted = "payment not completed";
 const duplicateReference = "4005";
 const refusedOffer = "4002";
 /** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
@@ -75,9 +77,14 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       payment: { method: "TRANSACTION_ID", transactionId: prebook.supplierTransactionId },
     }, "flight booking");
     // Documented as idempotent per prebook: a repeat returns the existing booking.
-    const reply = await send().catch((error: unknown) => {
-      if (error instanceof SupplierError && error.kind === "Unavailable") return send();
-      throw error;
+    const reply = await send().catch((unanswered: unknown) => {
+      if (!(unanswered instanceof SupplierError) || unanswered.kind !== "Unavailable") throw unanswered;
+      return send().catch((error: unknown) => {
+        if (!(error instanceof SupplierError)) throw error;
+        logSupplierFailure(error);
+        // The first request may have booked it, so refusing its repeat proves nothing.
+        throw unanswered;
+      });
     });
     return mapFlight(flightBooking(reply, "flight booking"));
   };
@@ -136,11 +143,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return await (hotel ? bookHotel(request) : bookFlight(request));
       } catch (error) {
         if (!(error instanceof SupplierError)) throw error;
-        // An earlier attempt may have booked it, and then refusing this one proves nothing.
-        const isFirst = !request.prebook.orderedAt;
-        if (isFirst && error.supplierCode === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
+        const isIncomplete = error.supplierCode === incompleteBooking;
+        if (isIncomplete && error.supplierDescription === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
         logSupplierFailure(error);
-        if (isFirst && error.supplierCode !== duplicateReference && (error.kind === "Rejected" || error.kind === "NotFound")) {
+        if (!isIncomplete && error.supplierCode !== duplicateReference && (error.kind === "Rejected" || error.kind === "NotFound")) {
           return notBooked("Failed", "supplier_declined_booking");
         }
         // Ask whether our reference was booked instead of booking again.

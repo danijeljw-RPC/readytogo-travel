@@ -18,6 +18,8 @@ npm run deploy
 
 Migrate before deploying: the running version works with the new tables, but the new version does not work with the old ones. Once a customer has used a coupon, never go back to a version from before migration `0020`. It does not know about discounts, so it would refund more than the customer paid.
 
+After the first deployment that includes migration `0018`, run the update in `server/db/migrations/0022_bookings_cut_short.sql` once more, for bookings that the older version cut short after the migration.
+
 ## Customer app
 
 The app needs `rtgt-api` deployed first, because it passes `/api/*` to it. Build with [`frk`](https://pub.dev/packages/flutter_release_kit) from `apps/rtgt_app/`, then deploy:

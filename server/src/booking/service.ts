@@ -392,17 +392,18 @@ async function bookWithSupplier(services: BookingServices, checkout: Checkout, c
   // An earlier attempt booked this but stopped before the checkout recorded it.
   if (prebook?.bookingReference) return retrieveBooking(services, prebook.bookingReference);
   const offer = prebook && await findOffer(db, prebook.offerId);
-  const details = prebook && readDetails(payments.dataKeys, prebook);
   const reference = bookingReference(component.id);
-  if (!prebook || !offer || !details || prebook.offerId !== component.offerId) {
-    if (!prebook?.orderedAt) return notBooked("Failed", "booking_details_unavailable");
-    // An earlier attempt may have sent the order, so it is looked for and never sent again.
+  if (prebook?.orderedAt) {
+    // An earlier attempt may have sent the order, so it is looked for and never sent again. Finding none proves nothing.
     const found = await foundNow(findOrder(services, prebook, offer ?? null, reference));
     if (found?.reference) await markBooked(db, prebook.id, found.reference);
     return found ?? notBooked("Unknown", "booking_outcome_unknown");
   }
+  const details = prebook && readDetails(payments.dataKeys, prebook);
+  if (!prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
+  const supplier = supplierCheckout(suppliers, prebook.provider);
   // Paid in a window that was still open after the customer cancelled, when others had taken every use of the coupon.
-  if (!prebook.orderedAt && !(await holdsUse(db, checkout))) {
+  if (!(await holdsUse(db, checkout))) {
     await releaseOrder(db, prebook.id);
     return notBooked("Failed", "coupon_used_up");
   }
@@ -410,8 +411,7 @@ async function bookWithSupplier(services: BookingServices, checkout: Checkout, c
     await releaseOrder(db, prebook.id);
     return notBooked("Failed", "flight_search_already_used");
   }
-  const execution = await supplierCheckout(suppliers, prebook.provider)
-    .book({ prebook, offer, party: details.party, reference });
+  const execution = await supplier.book({ prebook, offer, party: details.party, reference });
   if (execution.reference) await markBooked(db, prebook.id, execution.reference);
   else if (execution.errorCode === "payment_not_completed") await forgetOrder(db, prebook.id);
   else if (execution.status === "Failed") await releaseOrder(db, prebook.id);
@@ -494,6 +494,8 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
         checks.push(component);
       }
     } else if (checkout.status === "PaymentPending") {
+      // The payment page or the sweep is about to book it, and saving anything could get in its way.
+      if (isPaid(lastPayment(checkout))) return { ...waitingValue(checkout), status: 202 };
       const report = await checkPayment(services, lastPayment(checkout)!.providerPaymentReference, null);
       if (report.status !== "ActionRequired") {
         const code = recordPayment(checkout, report, now()) ?? (report.status === "OutcomeUnknown" ? "payment_outcome_unknown" : null);

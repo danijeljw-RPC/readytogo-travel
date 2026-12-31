@@ -15,7 +15,6 @@ const bookHotel = "POST /v3.0/rates/book";
 const findHotel = "GET /v3.0/bookings";
 const order = "POST /air/orders";
 const findOrder = "GET /air/orders";
-const duplicate = { error: { code: 4005, description: "duplicate client reference" } };
 const refusal = { error: { code: 2001, description: "prebook expired" } };
 
 describe("bookings that were cut short", () => {
@@ -59,47 +58,63 @@ describe("bookings that were cut short", () => {
   const unknown = { status: "RequiresSupport", recoveryCaseCount: 1, components: [{ status: "RequiresSupport", failureCode: "booking_outcome_unknown" }] };
 
   describe("a paid hotel", () => {
+    const isThere = { data: [{ bookingId: "hotel-booking-1" }] };
+
     it("is finished although payment opened long ago", async () => {
       const app = start();
       const { checkout } = await interruptedHotel(app);
-      app.supplier.reply(bookHotel, duplicate, 400);
-      app.supplier.reply(findHotel, { data: [{ bookingId: "hotel-booking-1" }] });
+      // Sending it again would work, and could book it twice.
+      app.supplier.reply(bookHotel, recording("hotel-booking"));
+      app.supplier.reply(findHotel, isThere);
       await pass(app, 6);
       // The first attempt may still be running.
-      expect(app.supplier.count(bookHotel)).toBe(1);
+      expect(app.supplier.count(findHotel)).toBe(0);
       expect((await app.get(checkout)).status).toBe("BookingPending");
       await pass(app, 174);
+      expect(app.supplier.count(bookHotel)).toBe(1);
       expect(await app.get(checkout)).toMatchObject({ status: "Completed", recoveryCaseCount: 0, components: [{ status: "Confirmed" }], payments: [{ status: "Captured" }] });
-      expect(app.supplier.count(bookHotel)).toBe(2);
     });
 
-    it("is resumed once by jobs that run at the same time", async () => {
+    it("is looked up once by jobs that run at the same time", async () => {
       const app = start();
       const { checkout } = await interruptedHotel(app);
       app.advance(8);
       app.supplier.reply(bookHotel, recording("hotel-booking"));
+      app.supplier.reply(findHotel, isThere);
       await Promise.all([1, 2, 3].map(() => sweepCheckouts(app.services)));
       await sweepCheckouts(app.services);
+      expect([app.supplier.count(bookHotel), app.supplier.count(findHotel)]).toEqual([1, 1]);
       expect((await app.get(checkout)).status).toBe("Completed");
-      expect(app.supplier.count(bookHotel)).toBe(2);
     });
 
-    it("is never called failed when the supplier refuses the second attempt", async () => {
+    it.each([[{ data: [] }, 200], [{ error: { code: 500 } }, 500]])("goes to staff, never ordered again, when it was cut short and is not found (%j)", async (reply, status) => {
       const app = start();
       const { checkout } = await interruptedHotel(app, 5);
-      app.supplier.reply(bookHotel, refusal, 400);
-      app.supplier.reply(findHotel, { data: [] });
+      app.supplier.reply(bookHotel, recording("hotel-booking"));
+      app.supplier.reply(findHotel, reply, status);
       await pass(app, 30);
+      expect(app.supplier.count(bookHotel)).toBe(1);
       expect(await app.get(checkout)).toMatchObject({ ...unknown, payments: [{ status: "Captured" }] });
     });
 
-    it.each([refusal, { error: { code: 2014, description: "payment not completed" } }])("is confirmed when the supplier refuses the second attempt but has the first (%j)", async (reply) => {
-      const app = start();
-      const { checkout } = await interruptedHotel(app, 5);
-      app.supplier.reply(bookHotel, reply, 400);
-      app.supplier.reply(findHotel, { data: [{ bookingId: "hotel-booking-1" }] });
-      await pass(app, 30);
-      expect(await app.get(checkout)).toMatchObject({ status: "Completed", recoveryCaseCount: 0 });
+    describe.each([
+      { code: 2014, description: "booking incomplete, booking data was not updated", message: "booking incomplete" },
+      { code: 2014, description: "payment status save failed", message: "booking incomplete" },
+      { code: 2014, message: "booking incomplete" }, { code: 2014 },
+    ])("answered with %j", (error) => {
+      const answered = async (found: object) => {
+        const app = start();
+        const checkout = await app.acceptOffer(true);
+        const page = await app.openPayment(checkout);
+        app.supplier.reply(bookHotel, { error }, 400);
+        app.supplier.reply(findHotel, found);
+        await app.ok("POST", `${page}/complete`);
+        await pass(app, 30);
+        expect(app.supplier.count(bookHotel)).toBe(1);
+        return app.get(checkout);
+      };
+      it("is confirmed when it is there", async () => expect(await answered(isThere)).toMatchObject({ status: "Completed", recoveryCaseCount: 0 }));
+      it("goes to staff when it is not", async () => expect(await answered({ data: [] })).toMatchObject({ ...unknown, payments: [{ status: "Captured" }] }));
     });
 
     it("is looked up, never ordered again, once its details are erased", async () => {
@@ -144,6 +159,40 @@ describe("bookings that were cut short", () => {
       expect(await app.get(checkout)).toMatchObject({ components: [{ status: "RefundRequired", failureCode: "supplier_declined_booking" }] });
     });
 
+    const runBackfill = () => database.pool.query(readFileSync(join(import.meta.dirname, "../db/migrations/0022_bookings_cut_short.sql"), "utf8"));
+
+    it("may have been sent when it was cut short just before the update", async () => {
+      const app = start();
+      const { checkout } = await interruptedHotel(app);
+      await eraseDetails(checkout);
+      await database.db.run("update booking.supplier_prebooks set ordered_at = null, created_at = now() where checkout_id = $1", [checkout.id]);
+      for (const _ of [1, 2]) await runBackfill();
+      await database.db.run("update booking.supplier_prebooks set created_at = $2 where checkout_id = $1", [checkout.id, app.services.now()]);
+      await pass(app, 10);
+      expect(await app.get(checkout)).toMatchObject(unknown);
+    });
+
+    it.each([
+      ["confirmed", recording("hotel-booking"), 200, { status: "Completed", recoveryCaseCount: 0 }],
+      ["declined", JSON.stringify(refusal), 400, { components: [{ status: "RefundRequired" }] }],
+    ])("ends as it would when it is marked as ordered while it is being made (%s)", async (_, reply, status, expected) => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      const page = await app.openPayment(checkout);
+      let answer = (_: Response) => {};
+      app.supplier.answer(bookHotel, () => new Promise((resolve) => { answer = resolve; }));
+      const booking = app.ok("POST", `${page}/complete`);
+      await vi.waitFor(() => expect(app.supplier.count(bookHotel)).toBe(1));
+      // As older code leaves it, which does not record that it has sent the order.
+      await database.db.run("update booking.supplier_prebooks set ordered_at = null where checkout_id = $1", [checkout.id]);
+      await runBackfill();
+      answer(new Response(reply, { status }));
+      await booking;
+      await pass(app, 30);
+      expect(await app.get(checkout)).toMatchObject(expected);
+      expect(app.supplier.count(bookHotel)).toBe(1);
+    });
+
     it("may have been sent when it was cut short before orders were recorded", async () => {
       const app = start();
       const { checkout } = await interruptedHotel(app);
@@ -156,14 +205,94 @@ describe("bookings that were cut short", () => {
     });
   });
 
-  it("never calls a flight failed when only the second attempt was refused", async () => {
-    const app = start();
+  describe("a LiteAPI flight", () => {
     const route = "POST /v3.0/flights/bookings/";
-    const checkout = await app.acceptOffer(false);
-    await cutShort(app, await app.openPayment(checkout), route);
-    app.supplier.reply(route, refusal, 400);
-    await pass(app, 10);
-    expect(await app.get(checkout)).toMatchObject(unknown);
+    const confirmed = recording("flight-booking").replace("PENDING_CONFIRMATION", "CONFIRMED");
+
+    it("goes to staff, never sent again, when it was cut short", async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(false);
+      await cutShort(app, await app.openPayment(checkout), route);
+      app.supplier.reply(route, confirmed);
+      await pass(app, 30);
+      expect(app.supplier.count(route)).toBe(1);
+      expect(await app.get(checkout)).toMatchObject({ ...unknown, payments: [{ status: "Captured" }] });
+    });
+
+    /** No answer to the first request, then this one to its repeat. */
+    const repeated = async (body: string, status: number) => {
+      const app = start();
+      const checkout = await app.acceptOffer(false);
+      const page = await app.openPayment(checkout);
+      app.supplier.answer(route, async () => {
+        if (app.supplier.count(route) === 1) throw new TypeError("connection reset");
+        return new Response(body, { status });
+      });
+      await app.ok("POST", `${page}/complete`);
+      await pass(app, 30);
+      expect(app.supplier.count(route)).toBe(2);
+      return { checkout, found: await app.get(checkout) };
+    };
+
+    it.each([
+      [400, 45063, "The search session has expired"], [404, 45029, "The offer has expired"], [409, 45035, "A concurrent operation is already in progress"],
+      [400, 2014, "payment not completed"], [500, 55015, "An internal server error occurred"],
+    ])("goes to staff when it got no answer and its repeat is refused (%i, %i)", async (status, code, description) => {
+      const warn = vi.mocked(console.warn).mockClear();
+      const { checkout, found } = await repeated(JSON.stringify({ error: { code, description } }), status);
+      expect(found).toMatchObject({ ...unknown, payments: [{ status: "Captured" }] });
+      expect(found.components[0].refund).toBeNull();
+      expect(await emailsOf(checkout)).not.toContain("booking-failed-v1");
+      expect(warn.mock.calls.flat().filter((line) => String(line).includes(description))).toHaveLength(1);
+    });
+
+    it("is confirmed when its repeat succeeds", async () => {
+      expect((await repeated(confirmed, 200)).found).toMatchObject({ status: "Completed", recoveryCaseCount: 0 });
+    });
+  });
+
+  describe("asking about a booking that is paid but not begun", () => {
+    const paid = async () => {
+      const app = start();
+      const checkout = await app.acceptOffer(true);
+      await app.openPayment(checkout);
+      return { app, checkout, recover: () => app.send("POST", `/checkouts/${checkout.id}/recover`, {}) };
+    };
+    const booked = { status: "Completed", recoveryCaseCount: 0, components: [{ status: "Confirmed" }] };
+
+    it("leaves it to be booked after the payment was reported", async () => {
+      const { app, checkout, recover } = await paid();
+      await app.ok("POST", `/checkouts/${checkout.id}/payment-return`, { completionReference: "done" });
+      const before = await app.get(checkout);
+      const asked = await recover();
+      expect([asked.status, asked.body.status, asked.body.recoveryCaseCount]).toEqual([202, "PaymentPending", 0]);
+      expect(await app.get(checkout)).toEqual(before);
+      await pass(app, 10);
+      expect(await app.get(checkout)).toMatchObject(booked);
+      expect(await casesOf(checkout)).toEqual([]);
+      expect(app.supplier.count(bookHotel)).toBe(1);
+    });
+
+    it("leaves it to be booked however often it is asked, with the jobs running", async () => {
+      const { app, checkout, recover } = await paid();
+      for (let count = 0; count < 2; count++) expect((await recover()).status).toBeLessThan(300);
+      app.advance(4);
+      await Promise.all([jobs(app), recover(), jobs(app), recover()]);
+      await pass(app, 10);
+      expect(await app.get(checkout)).toMatchObject(booked);
+      expect(await casesOf(checkout)).toEqual([]);
+      expect(app.supplier.count(bookHotel)).toBe(1);
+    });
+
+    it("refunds it when the jobs were away until its details were erased", async () => {
+      const { app, checkout, recover } = await paid();
+      for (let count = 0; count < 2; count++) await recover();
+      await eraseDetails(checkout);
+      app.advance(3 * 24 * 60);
+      await pass(app, 2);
+      expect(await app.get(checkout)).toMatchObject({ components: [{ status: "RefundRequired", failureCode: "booking_details_unavailable" }] });
+      expect(app.supplier.count(bookHotel)).toBe(0);
+    });
   });
 
   describe("a Duffel order", () => {

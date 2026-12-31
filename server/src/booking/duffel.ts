@@ -36,9 +36,6 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
 
     async book(request) {
       const isUnknown = notBooked("Unknown", "booking_outcome_unknown");
-      // An earlier attempt may have sent the order, so nothing found now can prove that it was not made.
-      if (request.prebook.orderedAt) return (await foundNow(findOrder(request))) ?? isUnknown;
-
       let offer: Json;
       try {
         offer = await getOffer(request.offer.supplierOfferId);

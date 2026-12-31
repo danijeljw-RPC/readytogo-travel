@@ -23,7 +23,11 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
           (p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at >= $2)
           -- Cut short while booking, however long ago. An attempt that is still running keeps everyone else out.
           or exists (select 1 from booking.component_bookings c
-                      where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null))
+                      where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null)
+          -- Paid and not begun, however long ago.
+          or exists (select 1 from booking.payment_attempts a join booking.checkout_sessions s on s.id = a.checkout_session_id
+                      where s.id = p.checkout_id and s.status = 'PaymentPending'
+                        and a.provider_payment_reference = p.payment_reference and a.status in ('Authorised', 'Captured')))
         order by p.last_checked_at nulls first, p.expires_at limit 50)
      returning checkout_id, payment_reference`,
     [new Date(now - returnGraceMs), new Date(now - latePaymentMs), new Date(now)]);
