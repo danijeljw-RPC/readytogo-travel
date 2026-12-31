@@ -3077,7 +3077,7 @@
             }
           },
           "400": {
-            "description": "points_invalid when it is not a whole number above 0, or request_invalid.",
+            "description": "points_invalid when the number is not above 0, request_failed when it is not a whole number, or idempotency_key_required.",
             "content": {
               "application/problem+json": {
                 "schema": {
