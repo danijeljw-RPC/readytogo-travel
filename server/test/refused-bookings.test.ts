@@ -559,6 +559,17 @@ describe("bookings that were not made", () => {
         expect(await cases(checkout)).toEqual(["payment_outcome_unknown"]);
       });
 
+      it("is asked about once a day after staff recorded it as not booked, also while the supplier does not answer", async () => {
+        const { app, checkout } = await unanswered("Hotel");
+        expect(await settle({ app, checkout }, null)).toBeNull();
+        const asked = app.supplier.count(products.Hotel.get);
+        for (let hour = 0; hour < 48; hour++) {
+          await checkBookings(app.services);
+          app.advance(60);
+        }
+        expect(app.supplier.count(products.Hotel.get) - asked).toBe(2);
+      });
+
       it("is checked again after staff recorded it as booked while the supplier did not answer", async () => {
         const { app, checkout } = await unanswered("Hotel");
         expect(await settle({ app, checkout }, "any")).toBeNull();

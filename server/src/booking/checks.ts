@@ -68,12 +68,12 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     await openCase(tx, services.now(), { scope: "reconciliation", key: [componentId], componentId, category: gaveUpCategory, reason });
   });
   const retry = async (errorCode: string, exhausted: string) => {
-    const failures = work.consecutive_failures + 1;
-    if (failures < maximumAttempts) return db.transaction((tx) => finish(tx, "Retrying", errorCode, retryAt(failures, services.now())));
     const { checkout, component } = await load(db, componentId);
     // Staff have decided without the supplier, and only want to hear of an answer.
-    if (isRecordedAsNotMade(component)) return db.transaction((tx) => finish(tx, "Failed", exhausted, untilEnded(checkout, component, services.now())));
-    return giveUp(exhausted);
+    if (isRecordedAsNotMade(component)) return db.transaction((tx) => finish(tx, "Failed", errorCode, untilEnded(checkout, component, services.now())));
+    const failures = work.consecutive_failures + 1;
+    return failures >= maximumAttempts ? giveUp(exhausted)
+      : db.transaction((tx) => finish(tx, "Retrying", errorCode, retryAt(failures, services.now())));
   };
 
   const booked = await db.one<{ product: Product; provider_binding: string; provider_booking_reference: string | null }>(
