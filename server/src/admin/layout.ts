@@ -12,7 +12,7 @@ export const canIssueCoupons = (c: Ctx): boolean => isRewardsManager(c) && c.get
 /** The areas this person may open. */
 export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isAgent(c) ? [["/staff/support", "Support queue"], ["/staff/bookings", "Bookings"], ["/staff/problem-cases", "Problem cases"]] as const : []),
-  ...(isRewardsManager(c) ? [["/staff/coupons", "Coupons"]] as const : []),
+  ...(isRewardsManager(c) ? [["/staff/rewards", "Points"], ["/staff/coupons", "Coupons"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 
@@ -91,3 +91,5 @@ export const facts = (items: [name: string, value: Html | string][]) =>
 
 export const empty = (text: string) => html`<div class="empty"><img src="/admin/assets/empty.svg" alt="" width="352" height="264"><p>${text}</p></div>`;
 export const code = (value: string) => html`<code>${value}</code>`;
+/** Text as it was typed, line by line. */
+export const lines = (text: string) => html`<span class="body">${text}</span>`;

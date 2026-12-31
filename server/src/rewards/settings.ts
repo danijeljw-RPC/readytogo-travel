@@ -52,7 +52,11 @@ const canBeKept = (value: string): boolean => !value.includes("\0") && value.isW
 export const textProblem = (name: "reason" | "terms", value: string, longest: number): string | null =>
   !canBeKept(value) ? `rewards_${name}_invalid` : value.trim() === "" ? `rewards_${name}_required` : value.trim().length > longest ? `rewards_${name}_too_long` : null;
 
-const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt }: RuleInput, now: Date): string | null => {
+// What is wrong with a change that takes effect at that moment. The staff pages ask the same before a preview.
+const reasonProblem = (reason: string) => textProblem("reason", reason, 500);
+export const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt, reason }: RuleInput, now: Date): string | null => {
+  const problem = reasonProblem(reason);
+  if (problem) return problem;
   if (product !== "Hotel" && product !== "Flight") return "rewards_product_unknown";
   if (provider !== null && provider !== LITEAPI && provider !== DUFFEL) return "rewards_provider_unknown";
   if (percentage !== null && !(hasCents(percentage) && percentage >= 0 && percentage <= 100)) return "rewards_percentage_invalid";
@@ -61,12 +65,25 @@ const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt }:
   return Number.isNaN(startsAt.getTime()) ? "rewards_start_invalid" : startsAt < now ? "rewards_start_in_past" : null;
 };
 
+export const valueProblem = ({ pointsPerAud, reason }: ValueInput): string | null =>
+  reasonProblem(reason) ?? (Number.isInteger(pointsPerAud) && pointsPerAud >= 1 && pointsPerAud <= 10_000 ? null : "rewards_value_invalid");
+export const termsProblem = ({ body, reason }: TermsInput): string | null => reasonProblem(reason) ?? textProblem("terms", body, 10_000);
+export const runningProblem = async (db: Db, { isRunning, reason }: RunningInput, now: Date): Promise<string | null> =>
+  reasonProblem(reason) ?? (isRunning && (await missingAt(db, now)).length > 0 ? "rewards_not_ready" : null);
+
+type SettingsTable = "programme_changes" | "point_values" | "terms" | "earning_rules";
+/** When a change made now takes effect: always after the newest row, because this Worker's clock may be behind the one that added it. */
+export const nextTime = async (db: Db, table: SettingsTable, now: Date): Promise<Date> => {
+  const { newest } = (await db.one<{ newest: Date | null }>(`select max(created_at) as newest from rewards.${table}`))!;
+  return new Date(Math.max(now.getTime(), newest ? newest.getTime() + 1 : 0));
+};
+
 const isSame = (left: unknown, right: unknown): boolean =>
   left instanceof Date && right instanceof Date ? left.getTime() === right.getTime() : left === right;
 
 /** Adds one row per request ID, once `problem` finds nothing wrong. `values` are the row's own columns. */
 const publish = async (
-  { db, now }: RewardServices, table: "programme_changes" | "point_values" | "terms" | "earning_rules", staffSubject: string, reason: string, requestId: string,
+  { db, now }: RewardServices, table: SettingsTable, staffSubject: string, reason: string, requestId: string,
   problem: (tx: Db, at: Date) => string | null | Promise<string | null>, values: (at: Date) => Record<string, unknown>,
 ): Promise<PublishResult> => {
   if (!isUuid(requestId)) return { ok: false, code: "rewards_request_invalid" };
@@ -79,10 +96,8 @@ const publish = async (
       const isRepeat = Object.entries(written(earlier.created_at)).every(([column, value]) => isSame(value, earlier[column]));
       return isRepeat ? { ok: true, id: earlier.id } : { ok: false, code: "rewards_request_reused" };
     }
-    // Always after the newest row: this Worker's clock may be behind the one that added it.
-    const { newest } = (await tx.one<{ newest: Date | null }>(`select max(created_at) as newest from rewards.${table}`))!;
-    const at = new Date(Math.max(now().getTime(), newest ? newest.getTime() + 1 : 0));
-    const code = textProblem("reason", reason, 500) ?? await problem(tx, at);
+    const at = await nextTime(tx, table, now());
+    const code = await problem(tx, at);
     if (code) return { ok: false, code };
     const row = { request_id: requestId, ...written(at), ...(table === "terms" ? { version: await nextVersion(tx) } : {}) };
     const columns = Object.keys(row);
@@ -100,24 +115,28 @@ export const publishRule = (services: RewardServices, staffSubject: string, inpu
     product: input.product, provider: input.provider, percentage: input.percentage, maximum_points: input.maximumPoints, starts_at: input.startsAt ?? at,
   }));
 
-export const publishValue = (services: RewardServices, staffSubject: string, { pointsPerAud, reason }: ValueInput, requestId: string): Promise<PublishResult> =>
-  publish(services, "point_values", staffSubject, reason, requestId,
-    () => (Number.isInteger(pointsPerAud) && pointsPerAud >= 1 && pointsPerAud <= 10_000 ? null : "rewards_value_invalid"),
-    () => ({ points_per_aud: pointsPerAud }));
+export const publishValue = (services: RewardServices, staffSubject: string, input: ValueInput, requestId: string): Promise<PublishResult> =>
+  publish(services, "point_values", staffSubject, input.reason, requestId, () => valueProblem(input), () => ({ points_per_aud: input.pointsPerAud }));
 
 /** Publishes the terms as the next version. */
-export const publishTerms = (services: RewardServices, staffSubject: string, { body, reason }: TermsInput, requestId: string): Promise<PublishResult> =>
-  publish(services, "terms", staffSubject, reason, requestId, () => textProblem("terms", body, 10_000), () => ({ body: body.trim() }));
+export const publishTerms = (services: RewardServices, staffSubject: string, input: TermsInput, requestId: string): Promise<PublishResult> =>
+  publish(services, "terms", staffSubject, input.reason, requestId, () => termsProblem(input), () => ({ body: input.body.trim() }));
 
-/** A rule counts from the day it is published, even if it starts later, until another takes its place. The newest rule may be ahead of our clock. */
-const isReady = async (db: Db, now: Date): Promise<boolean> => (await db.one<{ isReady: boolean }>(
-  `select exists (select 1 from rewards.point_values) and exists (select 1 from rewards.terms) and exists (
-     select 1 from rewards.earning_rules r where r.percentage > 0 and not exists (
-       select 1 from rewards.earning_rules n
-        where n.product = r.product and n.provider is not distinct from r.provider
-          and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as "isReady"`, [now]))!.isReady;
+export type Part = "value" | "terms" | "rule";
+/**
+ * What the programme cannot run without. A rule counts from the day it is published, even if it starts later, until another takes its place.
+ * The newest rule may be ahead of our clock.
+ */
+export const missingAt = async (db: Db, now: Date): Promise<Part[]> => {
+  const has = (await db.one<Record<Part, boolean>>(
+    `select exists (select 1 from rewards.point_values) as value, exists (select 1 from rewards.terms) as terms, exists (
+       select 1 from rewards.earning_rules r where r.percentage > 0 and not exists (
+         select 1 from rewards.earning_rules n
+          where n.product = r.product and n.provider is not distinct from r.provider
+            and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as rule`, [now]))!;
+  return (["value", "terms", "rule"] as const).filter((part) => !has[part]);
+};
 
 /** Starts or pauses the programme. */
-export const setRunning = (services: RewardServices, staffSubject: string, { isRunning, reason }: RunningInput, requestId: string): Promise<PublishResult> =>
-  publish(services, "programme_changes", staffSubject, reason, requestId,
-    async (tx, at) => (!isRunning || await isReady(tx, at) ? null : "rewards_not_ready"), () => ({ is_running: isRunning }));
+export const setRunning = (services: RewardServices, staffSubject: string, input: RunningInput, requestId: string): Promise<PublishResult> =>
+  publish(services, "programme_changes", staffSubject, input.reason, requestId, (tx, at) => runningProblem(tx, input, at), () => ({ is_running: input.isRunning }));

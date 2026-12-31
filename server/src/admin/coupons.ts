@@ -7,12 +7,12 @@ import {
 import type { Benefit } from "../coupons/discount.ts";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
 import { formatDate } from "../lib/dates.ts";
-import { isUuid, sha256Hex, uuidv7 } from "../lib/ids.ts";
+import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, formatMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { findTicket } from "../support/tickets.ts";
-import { field } from "./account.ts";
-import { canIssueCoupons, code, empty, facts, type Html, isAgent, type Notice, notice, page, pill, table, time, words } from "./layout.ts";
+import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
+import { canIssueCoupons, code, empty, facts, type Html, isAgent, lines, type Notice, notice, page, pill, table, time, words } from "./layout.ts";
 
 // Where staff issue coupons and look after them. The role is checked where these pages are mounted.
 
@@ -71,27 +71,12 @@ const fieldNames = ["formId", "who", "customerId", "kind", "amount", "percentage
 /** A coupon as typed, with the ID its form was given when it was first shown. */
 type CouponForm = Record<(typeof fieldNames)[number], string>;
 
-/** Browsers send each new line as two characters, which would count against the limits. */
-const textField = async (c: Ctx, name: string): Promise<string> => (await field(c, name)).replaceAll("\0", "").replaceAll("\r\n", "\n").trim();
-const readForm = async (c: Ctx): Promise<CouponForm> => {
-  const form = {} as CouponForm;
-  for (const name of fieldNames) form[name] = await textField(c, name);
-  return form;
-};
-
-/** One request per form, person and values, so that confirming again never issues a second coupon. Numbers are compared as numbers, not as typed. */
-const requestIdFor = (formId: string, subject: string, input: CouponInput): string => {
-  // An unreadable number would otherwise turn into null, which is an absent budget.
-  const hash = sha256Hex(JSON.stringify([formId.toLowerCase(), subject, input], (_, value: unknown) => (typeof value === "number" ? String(value) : value)));
-  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-};
 /** A form without its own ID could issue twice, and a new ID would hide that. */
 const showUnusable = (c: Ctx) => page(c, "New coupon", html`<p><a href="${area}">Coupons</a></p>
 <h1>New coupon</h1>
 ${notice(["This form cannot be used. Open a new one.", true])}
 <a class="button" href="${area}/new">New coupon</a>`, 400);
 
-const amountOf = (typed: string): number => (/^\d{1,13}(\.\d{1,2})?$/.test(typed) ? Number(typed) : Number.NaN);
 /** Reads what was typed, or says what is missing. The coupon rules check the rest. */
 function inputFrom(form: CouponForm): CouponInput | string {
   // Being for everyone is always a choice, never what an empty field comes to.
@@ -199,8 +184,6 @@ ${id("supportTicketId", "Support ticket ID (optional)")}
 </form>`, status);
 }
 
-/** Text as it was typed, line by line. */
-const lines = (text: string) => html`<span class="body">${text}</span>`;
 const termsOf = (coupon: CouponInput): [string, Html | string][] => [
   ["Benefit", benefitText(coupon.benefit)], ["Minimum spend", coupon.minimumSpend === 0 ? "None" : aud(coupon.minimumSpend)],
   ["Starts", formatDate(coupon.startsOn)], ["Ends", formatDate(coupon.endsOn)],
@@ -208,7 +191,7 @@ const termsOf = (coupon: CouponInput): [string, Html | string][] => [
 
 async function previewCoupon(c: Ctx) {
   const { db, now } = c.get("services");
-  const form = await readForm(c);
+  const form = await readForm(c, fieldNames);
   if (!isUuid(form.formId)) return showUnusable(c);
   const input = inputFrom(form);
   const problem = typeof input === "string" ? input : await problemWith(db, now(), input);
@@ -231,7 +214,7 @@ ${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${
 }
 
 async function issueFromForm(c: Ctx) {
-  const form = await readForm(c);
+  const form = await readForm(c, fieldNames);
   const { subject } = signedIn(c);
   if (!isUuid(form.formId)) return c.get("services").couponsEnabled ? showUnusable(c) : showOff(c);
   const input = inputFrom(form);
@@ -318,7 +301,7 @@ export const couponPages = new Hono<AppEnv>()
   .get("/", showCoupons)
   .get("/new", whileOn(newCoupon))
   .post("/new", whileOn(async (c) => {
-    const form = await readForm(c);
+    const form = await readForm(c, fieldNames);
     return isUuid(form.formId) ? showForm(c, form) : showUnusable(c);
   }))
   .post("/preview", whileOn(previewCoupon))

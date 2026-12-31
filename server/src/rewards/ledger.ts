@@ -74,6 +74,16 @@ export const activityOf = async (db: Db, customerId: string, before: number | nu
 
 const greatestAdjustment = 1_000_000;
 
+/** What is wrong with an adjustment as things stand. The staff pages ask the same before a preview. */
+export const adjustmentProblem = async (db: Db, { customerId, points, reason, componentBookingId }: Adjustment): Promise<string | null> => {
+  if (!isUuid(customerId) || !(await db.one("select 1 from rewards.members where customer_id = $1", [customerId]))) return "rewards_member_not_found";
+  if (!Number.isInteger(points) || points === 0 || Math.abs(points) > greatestAdjustment) return "rewards_points_invalid";
+  const problem = textProblem("reason", reason, 500);
+  if (problem) return problem;
+  if (componentBookingId !== null && !(await isBookingOf(db, customerId, componentBookingId))) return "rewards_booking_not_found";
+  return points < 0 && (await balanceOf(db, customerId)).available + points < 0 ? "rewards_balance_too_low" : null;
+};
+
 /** Staff give or take available points. A request ID is used once: sending it again gets the first answer. */
 export const adjust = async (
   { db, now }: Pick<Services, "db" | "now">, staffSubject: string, { points, reason, ...input }: Adjustment, requestId: string,
@@ -93,15 +103,11 @@ export const adjust = async (
       const isRepeat = Object.entries(entry).every(([name, value]) => earlier[name] === value);
       return isRepeat ? { ok: true, id: earlier.id } : refused("rewards_request_reused");
     };
-    const isMember = isUuid(customerId) && await lockMember(tx, customerId);
+    if (isUuid(customerId)) await lockMember(tx, customerId);
     const answer = await answerBefore();
     if (answer) return answer;
-    if (!isMember) return refused("rewards_member_not_found");
-    if (!Number.isInteger(points) || points === 0 || Math.abs(points) > greatestAdjustment) return refused("rewards_points_invalid");
-    const problem = textProblem("reason", reason, 500);
+    const problem = await adjustmentProblem(tx, { customerId, points, reason, componentBookingId });
     if (problem) return refused(problem);
-    if (componentBookingId !== null && !(await isBookingOf(tx, customerId, componentBookingId))) return refused("rewards_booking_not_found");
-    if (points < 0 && (await balanceOf(tx, customerId)).available + points < 0) return refused("rewards_balance_too_low");
     const id = await addEntry(tx, { ...entry, kind: "Adjusted", dedupeKey, createdAt: now() });
     // The same request for another customer, whose row is another lock, came first.
     return id === null ? (await answerBefore())! : { ok: true, id };
@@ -111,3 +117,66 @@ export const adjust = async (
 const isBookingOf = async (db: Db, customerId: string, componentId: string): Promise<boolean> => isUuid(componentId) && await db.one(
   `select 1 from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id where c.id = $1 and s.customer_id = $2`,
   [componentId, customerId]) !== undefined;
+
+/** What we owe all members together. */
+export interface Exposure {
+  asOf: Date;
+  /** Members now, whether they have points or not. */
+  members: number;
+  /** A member below zero counts as nothing here, and in `belowZero`. */
+  available: number;
+  pending: number;
+  reserved: number;
+  /** How far members are below zero, as a positive number. */
+  belowZero: number;
+  pointsPerAud: number | null;
+}
+
+/** `totals` has the figures of an exposure, `balances` and `current` what they are made of. $1 is the time. */
+const exposureSql = `with balances as (
+    select customer_id, greatest(sum(available), 0) as available, sum(pending) as pending, sum(reserved) as reserved, greatest(-sum(available), 0) as "belowZero"
+      from rewards.entries group by customer_id
+  ), current as (
+    select customer_id from (select distinct on (customer_id) customer_id, action from rewards.membership_events order by customer_id, created_at desc) newest where action = 'Joined'
+  ), totals as (
+    select (select count(*) from current) as members, coalesce(sum(available), 0) as available, coalesce(sum(pending), 0) as pending,
+           coalesce(sum(reserved), 0) as reserved, coalesce(sum("belowZero"), 0) as "belowZero",
+           (select points_per_aud from rewards.point_values where created_at <= $1 order by created_at desc, id desc limit 1) as "pointsPerAud"
+      from balances
+  )`;
+
+export const exposure = async (db: Db, now: Date): Promise<Exposure> => exact({ asOf: now, ...(await db.one<Omit<Exposure, "asOf">>(`${exposureSql} select * from totals`, [now]))! });
+
+const exact = (found: Exposure): Exposure => {
+  const { available, pending, reserved, belowZero } = found;
+  if (![available, pending, reserved, belowZero, available + pending + reserved].every(Number.isSafeInteger)) throw new RangeError("not a whole number of points");
+  return found;
+};
+
+export type Figure = "members" | "available" | "pending" | "reserved" | "owed" | "belowZero";
+/** What each member adds to a figure. */
+const shares: Record<Figure, string> = {
+  members: `select customer_id, coalesce(available + pending + reserved, 0) as points from current left join balances using (customer_id)`,
+  available: "select customer_id, available as points from balances where available <> 0",
+  pending: "select customer_id, pending as points from balances where pending <> 0",
+  reserved: "select customer_id, reserved as points from balances where reserved <> 0",
+  owed: "select customer_id, available + pending + reserved as points from balances where available + pending + reserved <> 0",
+  belowZero: `select customer_id, "belowZero" as points from balances where "belowZero" <> 0`,
+};
+export interface Share { customerId: string; email: string | null; points: number }
+
+/** The members who make up a figure, largest first, with the exposure of the same moment. */
+export const membersBehind = async (
+  db: Db, now: Date, figure: Figure, offset: number, limit: number,
+): Promise<{ exposure: Exposure; count: number; members: Share[] }> => {
+  const rows = await db.query<Omit<Exposure, "asOf"> & Share & { count: number; customerId: string | null }>(
+    `${exposureSql}, shares as (${shares[figure]})
+     select totals.*, (select count(*) from shares) as count, page.customer_id as "customerId", u.email, page.points
+       from totals left join (select customer_id, points from shares order by points desc, customer_id offset $2 limit $3) page on true
+       left join consumer.customers c on c.id = page.customer_id left join auth."user" u on u.id = c.subject
+      order by page.points desc, page.customer_id`, [now, offset, limit]);
+  const { count, customerId: _, email: __, points: ___, ...totals } = rows[0]!;
+  // One row without a member still has the figures.
+  const members = rows.flatMap(({ customerId, email, points }) => (customerId === null ? [] : { customerId, email, points }));
+  return { exposure: exact({ asOf: now, ...totals }), count, members };
+};

@@ -1,0 +1,493 @@
+import { Hono } from "hono";
+import { html } from "hono/html";
+import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
+import { localTime, withOffset } from "../lib/dates.ts";
+import { isUuid, uuidv7 } from "../lib/ids.ts";
+import { displayMoney, fromCents, toCents } from "../lib/money.ts";
+import { requestFailed } from "../lib/problem.ts";
+import type { AwardOutcome } from "../rewards/earn.ts";
+import { adjust, type Adjustment, adjustmentProblem, balanceOf, type Exposure, exposure, type Figure, membersBehind } from "../rewards/ledger.ts";
+import { audFor, pointsFor } from "../rewards/points.ts";
+import {
+  currentTerms, isRunningAt, missingAt, nextTime, type Part, type Product, publishRule, publishTerms, publishValue, type RuleInput, ruleProblem, type RunningInput,
+  runningProblem, setRunning, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
+} from "../rewards/settings.ts";
+import {
+  bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, ownRuleAt, type SettingsChange, settingsHistory,
+  upcomingRunning, upcomingValue,
+} from "../rewards/staff.ts";
+import { DUFFEL } from "../suppliers/duffel.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
+import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
+import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, page, pill, table, time, words } from "./layout.ts";
+
+// Where staff run the points programme. The role is checked where these pages are mounted.
+
+const area = "/staff/rewards";
+const pageSize = 50;
+const none = "–";
+
+const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
+const pointsText = (points: number): string => `${points < 0 ? "−" : ""}${whole.format(Math.abs(points))}`;
+const signedText = (points: number): string => `${points > 0 ? "+" : ""}${pointsText(points)}`;
+const aud = (amount: number | null): string => (amount === null ? none : `${amount < 0 ? "−" : ""}${displayMoney("AUD", Math.abs(amount))}`);
+const worth = (points: number, pointsPerAud: number | null): number | null => (pointsPerAud === null ? null : audFor(points, pointsPerAud));
+const withWorth = (points: number, pointsPerAud: number | null): string =>
+  (pointsPerAud === null ? pointsText(points) : `${pointsText(points)} (${aud(worth(points, pointsPerAud))})`);
+
+/** Typed text in a table, which breaks anywhere rather than widen it. */
+const written = (text: string) => html`<p class="body">${text}</p>`;
+
+const areaViews = (shown: "" | "/members" | "/settings") => html`<nav class="views" aria-label="Points">
+${([["", "Overview"], ["/members", "Members"], ["/settings", "Settings"]] as const).map(([path, name]) =>
+  html`<a href="${area}${path}"${path === shown ? html` aria-current="page"` : ""}>${name}</a>`)}</nav>`;
+const statePill = (c: Ctx, isRunning: boolean) =>
+  (!c.get("services").rewardsEnabled ? pill("Switched off", "plain") : isRunning ? pill("Running", "good") : pill("Paused", "wait"));
+
+type Amount = Exclude<Figure, "members">;
+const figures: Record<Figure, { name: string; show: string }> = {
+  members: { name: "Members", show: "members" }, available: { name: "Available", show: "available" }, pending: { name: "Pending", show: "pending" },
+  reserved: { name: "Reserved", show: "reserved" }, owed: { name: "Total owed", show: "owed" }, belowZero: { name: "Below zero", show: "below-zero" },
+};
+/** Each figure is rounded once. The total is the sum of the three that are shown. */
+const amountsOf = (found: Exposure): Record<Amount, { points: number; aud: number | null }> => {
+  const { available, pending, reserved, belowZero, pointsPerAud } = found;
+  const amount = (points: number) => ({ points, aud: worth(points, pointsPerAud) });
+  const parts = [amount(available), amount(pending), amount(reserved)] as const;
+  const owed = pointsPerAud === null ? null : fromCents(parts.reduce((sum, part) => sum + toCents(part.aud!), 0));
+  return { available: parts[0], pending: parts[1], reserved: parts[2], owed: { points: available + pending + reserved, aud: owed }, belowZero: amount(belowZero) };
+};
+const listLink = (figure: Figure, text: string) => html`<a href="${area}/members?show=${figures[figure].show}">${text}</a>`;
+
+async function showOverview(c: Ctx) {
+  const { db, now } = c.get("services");
+  const at = now();
+  const [found, isRunning] = await Promise.all([exposure(db, at), isRunningAt(db, at)]);
+  return page(c, "Points", html`<div class="title"><h1>Points</h1>${statePill(c, isRunning)}</div>
+${areaViews("")}
+<section class="panel">${facts([
+    ["Members", listLink("members", pointsText(found.members))], ["Points for AUD 1", found.pointsPerAud === null ? none : pointsText(found.pointsPerAud)], ["As at", time(found.asOf)],
+  ])}</section>
+${table(["Figure", "Points", "AUD"], (Object.entries(amountsOf(found)) as [Amount, { points: number; aud: number | null }][]).map(([figure, amount]) =>
+    [figures[figure].name, listLink(figure, pointsText(amount.points)), aud(amount.aud)]))}`);
+}
+
+/** A page or entry number from the address, or null without one. */
+const numberIn = (c: Ctx, name: string): number | null => {
+  const typed = c.req.query(name);
+  if (typed === undefined) return null;
+  if (!/^[1-9]\d{0,9}$/.test(typed)) throw requestFailed(404);
+  return Number(typed);
+};
+const pageLinks = (address: (page: number) => string, shown: number, hasMore: boolean) => (shown === 1 && !hasMore ? "" : html`<nav class="actions" aria-label="Pages">
+${shown > 1 ? html`<a class="button" href="${address(shown - 1)}">Previous</a>` : ""}
+${hasMore ? html`<a class="button" href="${address(shown + 1)}">Next</a>` : ""}</nav>`);
+
+const finder = (query = "") => html`<form class="lookup" method="post" action="${area}/members" role="search">
+<label for="query">Email or customer ID</label>
+<div><input id="query" name="query" value="${query}" maxlength="320" autocomplete="off" spellcheck="false"><button class="primary" type="submit">Find</button></div>
+</form>`;
+/** Sent as a form, so that an email never becomes part of an address. */
+async function findMember(c: Ctx) {
+  const query = await textField(c, "query");
+  const customer = await lookUpCustomer(c.get("services").db, query);
+  if (customer) return c.redirect(`${area}/members/${customer.id}`, 303);
+  return page(c, "Members", html`<h1>Members</h1>
+${areaViews("/members")}
+${finder(query)}
+${empty("No customer matches.")}`);
+}
+
+async function showMembers(c: Ctx) {
+  const { db, now } = c.get("services");
+  const show = c.req.query("show") ?? "members";
+  const figure = (Object.keys(figures) as Figure[]).find((name) => figures[name].show === show);
+  if (!figure) throw requestFailed(404);
+  const shown = numberIn(c, "page") ?? 1;
+  const { exposure: found, count, members } = await membersBehind(db, now(), figure, (shown - 1) * pageSize, pageSize);
+  const amount = figure === "members" ? null : amountsOf(found)[figure];
+  return page(c, "Members", html`<h1>Members</h1>
+${areaViews("/members")}
+${finder()}
+${figure === "members" ? "" : html`<h2>${figures[figure].name}</h2>`}
+${facts([...(amount ? [["Points", pointsText(amount.points)], ["AUD", aud(amount.aud)]] as [string, Html | string][] : []), ["Members", pointsText(count)], ["As at", time(found.asOf)]])}
+${members.length === 0 ? empty("No members.") : table(["Customer ID", "Email", "Points"], members.map(({ customerId, email, points }) =>
+    [html`<a href="${area}/members/${customerId}">${code(customerId)}</a>`, code(email ?? "None"), pointsText(points)]))}
+${pageLinks((number) => `${area}/members?show=${show}&page=${number}`, shown, count > shown * pageSize)}`);
+}
+
+/** What the pages answer to each code of the points functions, and to what only a form can get wrong. */
+export const messages: Record<string, string> = {
+  rewards_off: "Points are switched off",
+  rewards_reason_required: "Enter the reason.", rewards_reason_too_long: "Shorten the reason to 500 characters.", rewards_reason_invalid: "Type the reason again.",
+  rewards_terms_required: "Enter the terms.", rewards_terms_too_long: "Shorten the terms to 10,000 characters.", rewards_terms_invalid: "Type the terms again.",
+  rewards_action_required: "Choose to set or withdraw the rule.", rewards_product_unknown: "Choose hotels or flights.", rewards_provider_unknown: "Choose a provider.",
+  rewards_percentage_invalid: "Enter a percentage from 0 to 100, such as 2.5.", rewards_maximum_invalid: "Enter a whole number of points above zero, or leave it empty.",
+  rewards_percentage_not_needed: "Remove the percentage and the maximum, or set a rule.",
+  rewards_start_required: "Choose when it starts.", rewards_start_invalid: "Enter the date and time it starts.", rewards_start_in_past: "The start has passed.",
+  rewards_start_not_needed: "Remove the date and time, or choose a later start.",
+  rewards_value_invalid: "Enter a whole number of points from 1 to 10,000.", rewards_not_ready: "The programme cannot start.",
+  rewards_member_not_found: "This customer never joined.", rewards_points_invalid: "Enter whole points up to 1,000,000, such as +500 or -500.",
+  rewards_booking_not_found: "This customer has no booking with this ID.", rewards_balance_too_low: "There are not enough available points.",
+  rewards_request_invalid: "Open a new form.", rewards_request_reused: "This form was used for another change. Open a new one.",
+};
+/** What is wrong with the state of things and not with what was typed. */
+const conflicts = new Set(["rewards_not_ready", "rewards_request_reused", "rewards_member_not_found", "rewards_balance_too_low"]);
+
+const showOff = (c: Ctx) => page(c, "Points", html`<p><a href="${area}">Points</a></p>
+<h1>${messages.rewards_off}</h1>`, 409);
+
+type Form = Record<string, string>;
+type Facts = [name: string, value: Html | string][];
+/** A change that staff type in, see in full and then confirm. `path` is where its form is, and the pages after it. */
+interface Change<I extends object> {
+  title: string;
+  checkTitle: string;
+  confirm: string;
+  path: (c: Ctx) => string;
+  back: (c: Ctx) => { path: string; name: string };
+  /** Where confirming leads. */
+  done: (c: Ctx) => string;
+  /** The names of its fields, with what they start as. */
+  start: Form;
+  fields: (form: Form) => Html;
+  /** Reads what was typed, or says what is missing. */
+  read: (form: Form, c: Ctx) => I | string;
+  /** The same checks as `save` makes. */
+  check: (c: Ctx, input: I) => string | null | Promise<string | null>;
+  preview: (c: Ctx, input: I) => Promise<Html>;
+  save: (c: Ctx, input: I, requestId: string) => Promise<{ ok: true } | { ok: false; code: string }>;
+  worksWhileOff?: boolean;
+}
+
+const newForm = (c: Ctx, start: Form): Form => ({ formId: uuidv7(c.get("services").now()), ...start });
+const formPanel = (path: string, form: Form, fields: Html) => html`<form class="panel grid" method="post" action="${path}/preview">
+<input type="hidden" name="formId" value="${form.formId}">
+${fields}
+<button class="primary" type="submit">Preview</button>
+</form>`;
+
+function changePages<I extends object>(change: Change<I>) {
+  const names = ["formId", ...Object.keys(change.start)];
+  const top = (c: Ctx, title: string) => html`<p><a href="${change.back(c).path}">${change.back(c).name}</a></p>
+<h1>${title}</h1>`;
+  const showForm = async (c: Ctx, form: Form, problem: string | null = null) => {
+    // Only what is missing right now is worth naming.
+    const missing = problem === "rewards_not_ready" ? await missingAt(c.get("services").db, c.get("services").now()) : [];
+    const text = problem && [messages[problem] ?? words(problem), ...(missing.length > 0 ? [`Missing: ${partsText(missing)}.`] : [])].join(" ");
+    return page(c, change.title, html`${top(c, change.title)}
+${text ? notice([text, true]) : ""}
+${formPanel(change.path(c), form, change.fields(form))}`, !problem ? 200 : conflicts.has(problem) ? 409 : 400);
+  };
+  /** Runs `show` with what was sent, unless points are off or the form has no ID of its own, with which it could change things twice. */
+  const withForm = (show: (c: Ctx, form: Form) => Promise<Response>) => async (c: Ctx) => {
+    if (!change.worksWhileOff && !c.get("services").rewardsEnabled) return showOff(c);
+    const form = await readForm(c, names);
+    return isUuid(form.formId!) ? show(c, form) : page(c, change.title, html`${top(c, change.title)}
+${notice(["This form cannot be used. Open a new one.", true])}
+<a class="button" href="${change.path(c)}">${change.title}</a>`, 400);
+  };
+  return new Hono<AppEnv>()
+    .get("/", (c) => (!change.worksWhileOff && !c.get("services").rewardsEnabled ? showOff(c) : showForm(c, newForm(c, change.start))))
+    .post("/form", withForm((c, form) => showForm(c, form)))
+    .post("/preview", withForm(async (c, form) => {
+      const input = change.read(form, c);
+      const problem = typeof input === "string" ? input : await change.check(c, input);
+      if (typeof input === "string" || problem) return showForm(c, form, problem);
+      return page(c, change.checkTitle, html`${top(c, change.checkTitle)}
+<section class="panel">
+${await change.preview(c, input)}
+<form class="actions" method="post" action="${change.path(c)}">
+${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`)}
+<button class="primary" type="submit">${change.confirm}</button>
+<button type="submit" formaction="${change.path(c)}/form">Change</button>
+</form>
+</section>`);
+    }))
+    .post("/", withForm(async (c, form) => {
+      const input = change.read(form, c);
+      const result = typeof input === "string" ? { ok: false as const, code: input }
+        : await change.save(c, input, requestIdFor(form.formId!, signedIn(c).subject, input));
+      return result.ok ? c.redirect(change.done(c), 303) : showForm(c, form, result.code);
+    }));
+}
+
+const inputField = (form: Form, name: string, label: string, attributes: Html) =>
+  html`<div><label for="${name}">${label}</label><input id="${name}" name="${name}" ${attributes} value="${form[name]}" autocomplete="off"></div>`;
+const choices = (form: Form, name: string, legend: string, options: [value: string, label: string][]) => html`<fieldset class="wide"><legend>${legend}</legend><div class="actions">${
+  options.map(([value, label]) => html`<label class="choice"><input type="radio" name="${name}" value="${value}"${form[name] === value ? html` checked` : ""}>${label}</label>`)}</div></fieldset>`;
+const textArea = (form: Form, name: string, label: string, longest: number, rows = 3) =>
+  html`<div class="wide"><label for="${name}">${label}</label><textarea id="${name}" name="${name}" rows="${rows}" maxlength="${longest}" required>${form[name]}</textarea></div>`;
+const reasonField = (form: Form) => textArea(form, "reason", "Reason (no personal details)", 500);
+
+const settingsArea = `${area}/settings`;
+const settingsPaths = (kind: string) => ({
+  path: () => `${settingsArea}/${kind}`, back: () => ({ path: settingsArea, name: "Settings" }), done: () => `${settingsArea}?done=${kind}`,
+});
+const savedNotices: Record<string, Notice> = {
+  rule: ["The rule is saved."], value: ["The point value is saved."], terms: ["The terms are published."], start: ["The change is saved."], pause: ["The change is saved."],
+};
+
+const parts: Record<Part, string> = { value: "point value", terms: "terms", rule: "rule" };
+const partsText = (missing: Part[]): string => missing.map((part) => parts[part]).join(", ");
+const products: Record<Product, string> = { Hotel: "Hotels", Flight: "Flights" };
+/** Suppliers by the names staff know. */
+const providers: Record<string, string> = { [LITEAPI]: "Nuitée", [DUFFEL]: "Duffel" };
+const providerText = (provider: string | null): string => (provider === null ? "Any provider" : providers[provider] ?? provider);
+const rateText = (percentage: number | null, maximumPoints: number | null): string =>
+  (percentage === null ? "withdrawn" : `${percentage}%${maximumPoints === null ? "" : `, at most ${pointsText(maximumPoints)} points`}`);
+const valueText = (pointsPerAud: number): string => `${pointsText(pointsPerAud)} point${pointsPerAud === 1 ? "" : "s"} for AUD 1`;
+const runningText = (isRunning: boolean): string => (isRunning ? "Running" : "Paused");
+const startText = (at: Date, now: Date): string => (at > now ? time(at) : "At once");
+
+const sydney = "Australia/Sydney";
+/** A time typed as it is on a clock in Sydney, or null when it is not one, as in the hour that is skipped in spring. */
+const sydneyTime = (typed: string): Date | null => {
+  const written = /^2\d{3}-\d\d-\d\dT\d\d:\d\d$/.test(typed) ? withOffset(`${typed}:00`, sydney) : null;
+  const at = written && new Date(written);
+  return at && localTime(at, sydney) === `${typed}:00` ? at : null;
+};
+const wholeOf = (typed: string): number => (/^\d{1,16}$/.test(typed) ? Number(typed) : Number.NaN);
+
+const ruleChange: Change<RuleInput> = {
+  ...settingsPaths("rule"), title: "New rule", checkTitle: "Check the rule", confirm: "Publish",
+  start: { action: "set", product: "", provider: "", percentage: "", maximumPoints: "", start: "now", startsAt: "", reason: "" },
+  fields: (form) => html`${choices(form, "action", "Change", [["set", "Set the rule"], ["withdraw", "Withdraw the rule"]])}
+${choices(form, "product", "Product", Object.entries(products))}
+${choices(form, "provider", "Provider", [["any", "Any provider"], ...Object.entries(providers)])}
+${inputField(form, "percentage", "Percentage (%)", html`inputmode="decimal" maxlength="6"`)}
+${inputField(form, "maximumPoints", "Maximum points for a booking (optional)", html`inputmode="numeric" maxlength="16"`)}
+${choices(form, "start", "Starts", [["now", "At once"], ["later", "Later"]])}
+<div class="wide">${inputField(form, "startsAt", "Date and time in Sydney", html`type="datetime-local"`)}</div>
+${reasonField(form)}`,
+  read(form) {
+    if (form.action !== "set" && form.action !== "withdraw") return "rewards_action_required";
+    if (form.product !== "Hotel" && form.product !== "Flight") return "rewards_product_unknown";
+    if (form.provider !== "any" && !Object.hasOwn(providers, form.provider!)) return "rewards_provider_unknown";
+    if (form.action === "withdraw" && (form.percentage || form.maximumPoints)) return "rewards_percentage_not_needed";
+    if (form.start !== "now" && form.start !== "later") return "rewards_start_required";
+    if (form.start === "now" && form.startsAt) return "rewards_start_not_needed";
+    const startsAt = form.start === "now" ? null : sydneyTime(form.startsAt!);
+    if (form.start === "later" && !startsAt) return "rewards_start_invalid";
+    return {
+      product: form.product, provider: form.provider === "any" ? null : form.provider!, percentage: form.action === "withdraw" ? null : amountOf(form.percentage!),
+      maximumPoints: form.maximumPoints ? wholeOf(form.maximumPoints) : null, startsAt, reason: form.reason!,
+    };
+  },
+  check: async (c, input) => ruleProblem(input, await nextTime(c.get("services").db, "earning_rules", c.get("services").now())),
+  async preview(c, input) {
+    const { db, now } = c.get("services");
+    const at = now();
+    const { product, provider, percentage, maximumPoints } = input;
+    const start = input.startsAt ?? await nextTime(db, "earning_rules", at);
+    const [replaced, general, pointsPerAud] = await Promise.all([ownRuleAt(db, product, provider, start), ownRuleAt(db, product, null, start), valueAt(db, start)]);
+    // Without a provider's own rule the product's applies, and without that one none.
+    const next = provider === null ? null : general;
+    const applies = percentage === null ? next : { percentage, maximumPoints };
+    const earned = (paid: number): string => {
+      if (pointsPerAud === null) return none;
+      return withWorth(applies ? pointsFor(paid, applies.percentage, pointsPerAud, applies.maximumPoints) : 0, pointsPerAud);
+    };
+    return facts([
+      ["Product", products[product]], ["Provider", providerText(provider)], ["Percentage", percentage === null ? "Withdrawn" : `${percentage}%`],
+      ["Maximum points", maximumPoints === null ? "None" : pointsText(maximumPoints)], ["Starts", startText(start, at)],
+      ...[100, 1_000].map((paid): [string, string] => [`Points for ${aud(paid)}`, earned(paid)]),
+      ["Replaces", replaced ? rateText(replaced.percentage, replaced.maximumPoints) : "None"],
+      ...(percentage === null ? [["Applies after", next ? `Any provider, ${rateText(next.percentage, next.maximumPoints)}` : "None"]] as Facts : []),
+      ["Reason", lines(input.reason)],
+    ]);
+  },
+  save: (c, input, requestId) => publishRule(c.get("services"), signedIn(c).subject, input, requestId),
+};
+
+const valueChange: Change<ValueInput> = {
+  ...settingsPaths("value"), title: "New point value", checkTitle: "Check the point value", confirm: "Publish",
+  start: { pointsPerAud: "", reason: "" },
+  fields: (form) => html`${inputField(form, "pointsPerAud", "Points for AUD 1", html`inputmode="numeric" maxlength="5" required`)}
+${reasonField(form)}`,
+  read: (form) => ({ pointsPerAud: wholeOf(form.pointsPerAud!), reason: form.reason! }),
+  check: (_, input) => valueProblem(input),
+  async preview(c, input) {
+    const { db, now } = c.get("services");
+    const at = now();
+    const start = await nextTime(db, "point_values", at);
+    const found = await exposure(db, start);
+    const [before, after] = [amountsOf(found), amountsOf({ ...found, pointsPerAud: input.pointsPerAud })];
+    return html`${facts([
+      ["Points for AUD 1", pointsText(input.pointsPerAud)], ["Before", found.pointsPerAud === null ? none : pointsText(found.pointsPerAud)], ["Starts", startText(start, at)],
+      ["Reason", lines(input.reason)],
+    ])}
+${table(["Figure", "Points", "Before", "After"], (["available", "pending", "reserved", "owed"] as const).map((figure) =>
+      [figures[figure].name, pointsText(before[figure].points), aud(before[figure].aud), aud(after[figure].aud)]))}`;
+  },
+  save: (c, input, requestId) => publishValue(c.get("services"), signedIn(c).subject, input, requestId),
+};
+
+const termsChange: Change<TermsInput> = {
+  ...settingsPaths("terms"), title: "New terms", checkTitle: "Check the terms", confirm: "Publish",
+  start: { terms: "", reason: "" },
+  fields: (form) => html`${textArea(form, "terms", "Terms", 10_000, 12)}
+${reasonField(form)}`,
+  read: (form) => ({ body: form.terms!, reason: form.reason! }),
+  check: (_, input) => termsProblem(input),
+  async preview(c, input) {
+    const { members } = await exposure(c.get("services").db, c.get("services").now());
+    return facts([["Members on earlier versions", pointsText(members)], ["Reason", lines(input.reason)], ["Terms", lines(input.body)]]);
+  },
+  save: (c, input, requestId) => publishTerms(c.get("services"), signedIn(c).subject, input, requestId),
+};
+
+const runningChange = (isRunning: boolean): Change<RunningInput> => ({
+  ...settingsPaths(isRunning ? "start" : "pause"), confirm: isRunning ? "Start" : "Pause", worksWhileOff: !isRunning,
+  title: isRunning ? "Start the programme" : "Pause the programme", checkTitle: isRunning ? "Check the start" : "Check the pause",
+  start: { reason: "" },
+  fields: reasonField,
+  read: (form) => ({ isRunning, reason: form.reason! }),
+  check: async (c, input) => runningProblem(c.get("services").db, input, await nextTime(c.get("services").db, "programme_changes", c.get("services").now())),
+  async preview(c, input) {
+    const { db, now } = c.get("services");
+    const at = now();
+    const [isRunningNow, start] = await Promise.all([isRunningAt(db, at), nextTime(db, "programme_changes", at)]);
+    return facts([["Programme", runningText(isRunning)], ["Now", runningText(isRunningNow)], ["Starts", startText(start, at)], ["Reason", lines(input.reason)]]);
+  },
+  save: (c, input, requestId) => setRunning(c.get("services"), signedIn(c).subject, input, requestId),
+});
+
+const changeText = (change: SettingsChange): Html | string => {
+  // Written out by kind, because each one has values of its own.
+  if (change.kind === "Programme") return `Programme: ${runningText(change.values.is_running).toLowerCase()}`;
+  if (change.kind === "Point value") return `Point value: ${valueText(change.values.points_per_aud)}`;
+  if (change.kind === "Terms") return html`<details><summary>Terms: version ${change.values.version}</summary><p class="body">${change.values.body}</p></details>`;
+  const { product, provider, percentage, maximum_points: maximumPoints, starts_at: startsAt } = change.values;
+  return `Rule: ${products[product]}, ${provider === null ? "any provider" : providerText(provider)}, ${rateText(percentage, maximumPoints)}${
+    new Date(startsAt) > change.createdAt ? ` From ${time(startsAt)}` : ""}`;
+};
+
+async function showSettings(c: Ctx) {
+  const { db, now, rewardsEnabled } = c.get("services");
+  const at = now();
+  const shown = numberIn(c, "page") ?? 1;
+  const [isRunning, nextRunning, pointsPerAud, nextValue, rules, terms, missing, history] = await Promise.all([
+    isRunningAt(db, at), upcomingRunning(db, at), valueAt(db, at), upcomingValue(db, at), listRules(db, at), currentTerms(db), missingAt(db, at),
+    settingsHistory(db, (shown - 1) * pageSize, pageSize + 1)]);
+  const missingText = partsText(missing);
+  const saved = savedNotices[c.req.query("done") ?? ""];
+  const button = (kind: string, label: string) => (rewardsEnabled || kind === "pause" ? html`<a class="button" href="${settingsArea}/${kind}">${label}</a>` : "");
+  return page(c, "Points settings", html`<div class="title"><h1>Settings</h1>${statePill(c, isRunning)}</div>
+${areaViews("/settings")}
+${saved ? notice(saved) : ""}
+<section class="panel"><div class="title"><h2>Programme</h2>${nextRunning?.value ?? isRunning ? button("pause", "Pause") : button("start", "Start")}</div>
+${facts([
+    ["Now", runningText(isRunning)], ...(nextRunning ? [[`From ${time(nextRunning.from)}`, runningText(nextRunning.value)]] as Facts : []),
+    ...(missing.length > 0 ? [["Missing", missingText.charAt(0).toUpperCase() + missingText.slice(1)]] as Facts : []),
+  ])}</section>
+<section class="panel"><div class="title"><h2>Point value</h2>${button("value", "New point value")}</div>
+${facts([["Points for AUD 1", pointsPerAud === null ? none : pointsText(pointsPerAud)], ...(nextValue ? [[`From ${time(nextValue.from)}`, valueText(nextValue.value)]] as Facts : [])])}</section>
+<div class="title"><h2>Rules</h2>${button("rule", "New rule")}</div>
+${rules.length === 0 ? html`<p>No rules.</p>` : table(["Product", "Provider", "Points", "From"], rules.map(({ product, provider, percentage, maximumPoints, startsAt }) =>
+    [products[product], providerText(provider), rateText(percentage, maximumPoints), time(startsAt)]))}
+<section class="panel"><div class="title"><h2>Terms</h2>${button("terms", "New terms")}</div>
+${terms ? facts([["Version", String(terms.version)], ["Terms", lines(terms.body)]]) : html`<p>No terms.</p>`}</section>
+<h2>History</h2>
+${history.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Reason", "By", "Time"], history.slice(0, pageSize).map((change) =>
+    [changeText(change), written(change.reason), written(change.actor), time(change.createdAt)]))}
+${pageLinks((number) => `${settingsArea}?page=${number}`, shown, history.length > pageSize)}`);
+}
+
+const customerIn = async (c: Ctx): Promise<Customer> => {
+  const customer = await findCustomer(c.get("services").db, pathId(c, "id"));
+  if (!customer) throw requestFailed(404);
+  return customer;
+};
+const memberPath = (c: Ctx): string => `${area}/members/${pathId(c, "id")}`;
+
+const adjustment: Change<Adjustment> = {
+  title: "Adjust points", checkTitle: "Check the adjustment", confirm: "Adjust", worksWhileOff: true,
+  path: (c) => `${memberPath(c)}/adjust`, back: (c) => ({ path: memberPath(c), name: "Member" }), done: (c) => `${memberPath(c)}?done=adjusted`,
+  start: { points: "", bookingId: "", reason: "" },
+  fields: (form) => html`${inputField(form, "points", "Points (+ or -)", html`maxlength="8" required`)}
+${inputField(form, "bookingId", "Booking ID (optional)", html`maxlength="36" spellcheck="false"`)}
+${reasonField(form)}`,
+  read: (form, c) => ({
+    customerId: pathId(c, "id"), points: /^[+−-]?\d{1,7}$/.test(form.points!) ? Number(form.points!.replace("−", "-")) : Number.NaN,
+    reason: form.reason!, componentBookingId: form.bookingId!.toLowerCase() || null,
+  }),
+  check: (c, input) => adjustmentProblem(c.get("services").db, input),
+  async preview(c, { customerId, points, reason, componentBookingId }) {
+    const { db, now } = c.get("services");
+    const [{ email }, { available }, pointsPerAud, names] = await Promise.all([
+      customerIn(c), balanceOf(db, customerId), valueAt(db, now()), bookingNames(db, customerId, componentBookingId ? [componentBookingId] : [])]);
+    return facts([
+      ["Email", email ?? "None"], ["Customer ID", code(customerId)], ["Points", `${signedText(points)}${pointsPerAud === null ? "" : ` (${aud(worth(points, pointsPerAud))})`}`],
+      ["Available before", withWorth(available, pointsPerAud)], ["Available after", withWorth(available + points, pointsPerAud)],
+      ["Booking", componentBookingId ? names.get(componentBookingId)?.title ?? none : "None"], ["Booking ID", componentBookingId ? code(componentBookingId) : "None"],
+      ["Reason", lines(reason)],
+    ]);
+  },
+  save: (c, input, requestId) => adjust(c.get("services"), signedIn(c).subject, input, requestId),
+};
+
+const outcomes: Record<AwardOutcome, string> = {
+  Earned: "Earned", NotMember: "Not a member", NotRunning: "Programme paused", NoRule: "No rule", NoValue: "No point value", NotAud: "Not in AUD", TooSmall: "Amount too small",
+};
+
+async function showMember(c: Ctx) {
+  const { db, now } = c.get("services");
+  const { id, email, hasJoined } = await customerIn(c);
+  const [entriesPage, bookingsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1];
+  const [balance, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
+    balanceOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
+    judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1)]);
+  const [shownEntries, shownBookings] = [entries.slice(0, pageSize), bookings.slice(0, pageSize)];
+  const names = await bookingNames(db, id, [...shownEntries, ...shownBookings].flatMap(({ componentId }) => componentId ?? []));
+  const newest = events[0];
+  /** Only those who can open a booking get a link to it. One that is gone has only its ID left. */
+  const bookingLink = (componentId: string | null) => {
+    if (componentId === null) return none;
+    const booking = names.get(componentId);
+    return !booking ? code(componentId) : isAgent(c) ? html`<a href="/staff/bookings/${booking.checkoutId}">${booking.title}</a>` : written(booking.title);
+  };
+  const path = `${area}/members/${id}`;
+  return page(c, "Member", html`<p><a href="${area}/members">Members</a></p>
+<div class="title"><h1>Member</h1>${!newest ? pill("Not a member", "plain") : newest.action === "Joined" ? pill("Member", "good") : pill("Left", "plain")}</div>
+${c.req.query("done") === "adjusted" ? notice(["The balance is corrected."]) : ""}
+<section class="panel">${facts([
+    ["Email", email ?? "None"], ["Customer ID", code(id)], ...(newest ? [[newest.action === "Joined" ? "Member since" : "Left", time(newest.createdAt)]] as Facts : []),
+    ["Available", withWorth(balance.available, pointsPerAud)], ["Pending", withWorth(balance.pending, pointsPerAud)], ["Reserved", withWorth(balance.reserved, pointsPerAud)],
+  ])}</section>
+${hasJoined ? html`<h2>Adjust points</h2>
+${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields(adjustment.start))}` : ""}
+<h2>Entries</h2>
+${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
+    String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), bookingLink(entry.componentId),
+    entry.reason ? written(entry.reason) : entry.percentage !== null ? `${entry.percentage}% of ${aud(entry.paid)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
+  ]))}
+${pageLinks((number) => `${path}?entries=${number}`, entriesPage, entries.length > pageSize)}
+<h2>Paid bookings</h2>
+${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking", "Booking ID", "Paid", "Percentage", "Points", "Result", "Time"], shownBookings.map((booking) => [
+    bookingLink(booking.componentId), code(booking.componentId), displayMoney(names.get(booking.componentId)?.currency ?? "", booking.paid),
+    booking.percentage === null ? none : `${booking.percentage}%`, pointsText(booking.points), outcomes[booking.outcome], time(booking.createdAt),
+  ]))}
+${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.length > pageSize)}
+<h2>Membership</h2>
+${total > events.length ? html`<p class="meta">Newest ${events.length} of ${total}</p>` : ""}
+${events.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Terms", "Time"], events.map(({ action, termsVersion, createdAt }) =>
+    [action, termsVersion === null ? none : `Version ${termsVersion}`, time(createdAt)]))}`);
+}
+
+export const rewardsPages = new Hono<AppEnv>()
+  .get("/", showOverview)
+  .get("/members", showMembers)
+  .post("/members", findMember)
+  .get("/members/:id", showMember)
+  .use("/members/:id/adjust/*", async (c, next) => {
+    if (!(await customerIn(c)).hasJoined) throw requestFailed(404);
+    await next();
+  })
+  .route("/members/:id/adjust", changePages(adjustment))
+  .get("/settings", showSettings)
+  .route("/settings/rule", changePages(ruleChange))
+  .route("/settings/value", changePages(valueChange))
+  .route("/settings/terms", changePages(termsChange))
+  .route("/settings/start", changePages(runningChange(true)))
+  .route("/settings/pause", changePages(runningChange(false)));

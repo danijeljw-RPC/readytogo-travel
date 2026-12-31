@@ -27,7 +27,7 @@ const fullLookEveryMs = hour;
 const oldNoteMs = 3 * day;
 
 type EarnServices = Pick<Services, "db" | "now" | "rewardsEnabled">;
-type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall";
+export type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall";
 
 /** Judges each paid booking once: what it earns goes by the moment its payment was opened. */
 export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Promise<void> {

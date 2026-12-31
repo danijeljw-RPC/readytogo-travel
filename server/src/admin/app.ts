@@ -27,6 +27,7 @@ import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
 import { couponPages } from "./coupons.ts";
 import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, page, pill, pills, table, time, words } from "./layout.ts";
+import { rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -523,10 +524,11 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/", (c) => showHolds(c))
     .post("/", placeHoldFromForm)
     .post("/:id/release", releaseHoldFromForm);
-  const managers = new Hono<AppEnv>().use(requireAccess(isRewardsManager), limited("SUPPORT")).route("/", couponPages);
+  const forManagers = (pages: Hono<AppEnv>) => new Hono<AppEnv>().use(requireAccess(isRewardsManager), limited("SUPPORT")).route("/", pages);
   // Before the agents' pages, whose check would otherwise apply to them too.
   app.route("/staff/legal-holds", officers);
-  app.route("/staff/coupons", managers);
+  app.route("/staff/coupons", forManagers(couponPages));
+  app.route("/staff/rewards", forManagers(rewardsPages));
   app.route("/staff", agents);
   return app;
 };
