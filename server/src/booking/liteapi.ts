@@ -24,6 +24,8 @@ const isDeclined = ({ kind, supplierCode, supplierDescription }: SupplierError):
   const words = unclearRefusals[supplierCode ?? ""];
   return (kind === "Rejected" || kind === "NotFound") && (words === undefined || (words !== null && words === supplierDescription));
 };
+/** The voucher was off or used up. Nuitée has then cancelled the card payment, which was only authorised. */
+const cancelsPayment = new Set(["40033", "40036"]);
 const refusedOffer = "4002";
 /** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
 const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
@@ -153,7 +155,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         if (!(error instanceof SupplierError)) throw error;
         if (isDeclined(error) && error.supplierCode === "2014") return notBooked("Failed", "payment_not_completed");
         logSupplierFailure(error);
-        if (isDeclined(error)) return notBooked("Failed", "supplier_declined_booking");
+        if (isDeclined(error)) return { ...notBooked("Failed", "supplier_declined_booking"), ...(hotel && cancelsPayment.has(error.supplierCode ?? "") ? { isPaymentCancelled: true } : {}) };
         // Ask whether our reference was booked instead of booking again.
         return (hotel ? await foundNow(findHotel(request.reference)) : null) ?? notBooked("Unknown", "booking_outcome_unknown");
       }
@@ -229,7 +231,8 @@ function mapHotel(data: Json): Execution {
   const names = (...path: string[]) => [...new Set(rooms.flatMap((room) => text(room, ...path) ?? []))];
   const day = (name: string) => /^\d{4}-\d\d-\d\d/.exec(text(data, name) ?? "")?.[0];
   const [checkIn, checkOut] = [day("checkin"), day("checkout")];
-  return executionOf(reference, status, !checkIn || !checkOut ? null : {
+  const clientReference = text(data, "clientReference");
+  return { ...(clientReference === null ? {} : { clientReference }), ...executionOf(reference, status, !checkIn || !checkOut ? null : {
     product: "Hotel", status, customerConfirmation: text(data, "hotelConfirmationCode") ?? reference,
     hotel: {
       propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
@@ -237,7 +240,7 @@ function mapHotel(data: Json): Execution {
       cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable",
     },
     flightSegments: [], total: number(data, "price") ?? number(data, "sellingPrice"), currency: text(data, "currency"), supplierObservedAt: null,
-  });
+  }) };
 }
 
 const isCancelled = (status: string | null): boolean => status?.toUpperCase().startsWith("CANCELLED") ?? false;

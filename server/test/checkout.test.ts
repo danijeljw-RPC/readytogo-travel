@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   acceptRevision, applyRetrievedStatus, beginBooking, beginPayment, type Checkout, type CheckoutOffer, createCheckout, currentRevision,
-  openRecoveryCase, recordBooking, recordPayment, repriceCheckout,
+  openRecoveryCase, recordBooking, recordPaymentFate, recordPayment, repriceCheckout,
 } from "../src/booking/checkout.ts";
 import { StaleCheckout } from "../src/booking/stale.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
@@ -111,10 +111,27 @@ describe("checkout rules", () => {
   it("refunds the failed part and keeps the confirmed one", () => {
     const checkout = booking(hotel, flight);
     recordBooking(checkout, checkout.components[0]!.id, { status: "Confirmed", reference: "h1", errorCode: null }, now);
-    recordBooking(checkout, checkout.components[1]!.id, { status: "Failed", reference: null, errorCode: "sold_out" }, now);
+    recordBooking(checkout, checkout.components[1]!.id, { status: "Failed", reference: null, errorCode: "sold_out" }, now, "Taken");
     expect(checkout.status).toBe("RequiresSupport");
     expect(checkout.components.map((component) => component.status)).toEqual(["Confirmed", "RefundRequired"]);
     expect(checkout.payments[0]!.status).toBe("RefundRequired");
+  });
+
+  it.each([
+    ["Taken", "RequiresSupport", "RefundRequired", "RefundRequired", ["refund_required"]], ["NotTaken", "Failed", "Failed", "Failed", []],
+    ["Unknown", "RequiresSupport", "OutcomeUnknown", "RefundRequired", ["payment_outcome_unknown"]],
+  ] as const)("ends a refused booking whose payment is %s", (fate, status, payment, component, reasons) => {
+    const checkout = booking(hotel);
+    recordBooking(checkout, checkout.components[0]!.id, { status: "Failed", reference: null, errorCode: "sold_out" }, now, fate);
+    expect([checkout.status, checkout.payments[0]!.status, checkout.components[0]!.status, checkout.recoveryCases.map(({ reason }) => reason)]).toEqual([status, payment, component, reasons]);
+  });
+
+  it("never calls a payment for two bookings refused while one of them stands", () => {
+    const checkout = booking(hotel, flight);
+    recordBooking(checkout, checkout.components[0]!.id, { status: "Confirmed", reference: "h1", errorCode: null }, now);
+    recordBooking(checkout, checkout.components[1]!.id, { status: "Failed", reference: null, errorCode: "sold_out" }, now, "NotTaken");
+    expect([checkout.status, checkout.payments[0]!.status]).toEqual(["RequiresSupport", "OutcomeUnknown"]);
+    expect(recordPaymentFate(checkout, "NotTaken", now)).toBe(false);
   });
 
   it("does not accept a confirmation without a reference", () => {

@@ -1,8 +1,9 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
-import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases } from "../booking/cases.ts";
-import { currentRevision, priceOf } from "../booking/checkout.ts";
+import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases, type ProblemCase } from "../booking/cases.ts";
+import { currentRevision, inDoubt, isNeverSent, priceOf } from "../booking/checkout.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
+import { settleOutcome } from "../booking/outcomes.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -101,7 +102,7 @@ const refundForm = (checkoutId: string, componentId: string, { amount, currency,
 <button class="primary" type="submit">Record as paid</button></form></details>`);
 const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
-  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged.",
+  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
 };
 
@@ -222,11 +223,53 @@ ${cases.length === 0 ? empty(isResolved ? "No resolved cases." : "No open cases.
 
 const caseNotices: Record<string, Notice> = {
   assigned: ["The case is assigned."], unassigned: ["No one is assigned to the case now."], commented: ["Your comment was added."], resolved: ["The case is resolved."],
-  "already-resolved": ["The case was already resolved.", true],
+  "already-resolved": ["The case was already resolved.", true], booked: ["The booking is recorded as made."], "not-booked": ["The booking is recorded as not made."],
 };
+const outcomeRefusals: Record<string, string> = {
+  booking_note_required: "Say how you know, in up to 2,000 characters.", booking_not_in_doubt: "This booking is no longer in doubt.",
+  booking_is_your_own: "Someone else has to settle your own booking.", booking_never_sent: "This booking was never sent to the supplier.",
+  booking_reference_not_found: "The supplier has no booking with this reference.", booking_reference_used: "This reference belongs to another booking.",
+  booking_reference_of_another: "This reference belongs to another booking.", booking_not_active: "The supplier's booking is cancelled or failed.",
+  booking_found: "The supplier has this booking. Record it as booked.", supplier_unavailable: "The supplier did not answer. Try again later.",
+};
+interface OutcomeDraft { componentId?: string; outcome?: string; reference?: string; note?: string }
+/** For the bookings that this case is about, also once it is closed. */
+async function outcomeForms(c: Ctx, path: string, { checkoutId, componentBookingId }: ProblemCase, draft: OutcomeDraft) {
+  const checkout = checkoutId === null ? null : await loadCheckout(c.get("services").db, checkoutId);
+  if (!checkout) return "";
+  return inDoubt(checkout).filter(({ id }) => componentBookingId === null || componentBookingId === id).map((component) => {
+    const { id, product } = component;
+    const typed = draft.componentId === id ? draft : {};
+    const isSent = !isNeverSent(checkout, component);
+    return html`<form class="panel" method="post" action="${path}/outcome"><h2>${product} booking</h2><input type="hidden" name="component" value="${id}">
+<label for="outcome-${id}">Outcome</label><select id="outcome-${id}" name="outcome" required><option value="">Choose</option>${
+      isSent ? html`<option value="booked"${typed.outcome === "booked" ? html` selected` : ""}>Booked</option>` : ""}<option value="not-booked"${typed.outcome === "not-booked" ? html` selected` : ""}>Not booked</option></select>
+${isSent ? html`<label for="reference-${id}">Supplier reference, if booked</label><input id="reference-${id}" name="reference" value="${typed.reference ?? ""}" maxlength="200" autocomplete="off" spellcheck="false">` : ""}
+<label for="known-${id}">How you know</label><textarea id="known-${id}" name="note" rows="3" maxlength="2000" required>${typed.note ?? ""}</textarea>
+<button class="primary" type="submit">Record outcome</button>
+</form>`;
+  });
+}
+async function settleFromForm(c: Ctx) {
+  const { db } = c.get("services");
+  const id = uuidParam(c);
+  const item = await findProblemCase(db, id);
+  if (!item?.checkoutId) throw requestFailed(404);
+  const [componentId, outcome, reference, note] = [await field(c, "component"), await field(c, "outcome"), await field(c, "reference"), await field(c, "note")];
+  const again = (text: string, status: 400 | 409) => showProblemCase(c, { outcome: { componentId, outcome, reference, note } }, [text, true], status);
+  if (item.componentBookingId !== null && item.componentBookingId !== componentId) throw requestFailed(404);
+  if (outcome !== "booked" && outcome !== "not-booked") return again("Choose an outcome.", 400);
+  if (outcome === "booked" && !reference) return again("Enter the supplier's reference.", 400);
+  if (outcome === "not-booked" && reference) return again("Remove the reference, or choose Booked.", 400);
+  const { subject } = signedIn(c);
+  const refused = await settleOutcome(c.get("services"), subject, item.checkoutId, componentId, { reference: outcome === "booked" ? reference : null, note });
+  if (refused) return again(outcomeRefusals[refused] ?? words(refused), refused === "booking_note_required" ? 400 : 409);
+  console.info(JSON.stringify({ message: "booking in doubt settled", subject, checkoutId: item.checkoutId, componentId, outcome }));
+  return c.redirect(`/staff/problem-cases/${id}?done=${outcome}`, 303);
+}
 const eventText = ({ action, assignedTo }: CaseEvent): string => (action === "Assigned" ? `Assigned to ${assignedTo}` : words(action));
 
-async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = noticeIn(c, caseNotices), status: 200 | 400 = 200) {
+async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string; outcome?: OutcomeDraft } = {}, shown = noticeIn(c, caseNotices), status: 200 | 400 | 409 = 200) {
   const { db } = c.get("services");
   const item = await findProblemCase(db, uuidParam(c));
   if (!item) throw requestFailed(404);
@@ -243,6 +286,7 @@ ${facts([
 ${events.length === 0 ? "" : html`<section class="thread"><h2>History</h2>
 ${events.map((event) => html`<article><p class="meta">${eventText(event)}, ${event.actor}, ${time(event.createdAt)}</p>${event.note ? html`<p class="body">${withLinks(event.note)}</p>` : ""}</article>`)}
 </section>`}
+${await outcomeForms(c, path, item, draft.outcome ?? {})}
 ${item.resolvedAt ? "" : html`<form class="panel" method="post" action="${path}/assign">
 <label for="to">Assign to</label><select id="to" name="to"><option value="${me}">Me</option>${agents.filter(({ id }) => id !== me).map(({ id, name }) => html`<option value="${id}">${name}</option>`)}<option value="">No one</option></select>
 <button type="submit">Assign</button>
@@ -509,6 +553,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))
+    .post("/problem-cases/:id/outcome", settleFromForm)
     .post("/problem-cases/:id/:action", changeProblemCase)
     .get("/support", showQueue)
     .get("/support/:id", (c) => showTicket(c))

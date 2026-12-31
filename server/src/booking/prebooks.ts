@@ -77,9 +77,10 @@ export async function claimOrder(db: Db, prebook: Prebook, now: Date): Promise<"
   }
 }
 
-/** The supplier has certainly not made the order. Its search may be used again, and the traveller details are no longer needed. */
-export const releaseOrder = (db: Db, id: string) =>
-  db.run("update booking.supplier_prebooks set ordered_at = null, protected_details = null where id = $1", [id]);
+/** The supplier has certainly not made the order, so its search may be used again. The details stay while they are needed to ask about the payment. */
+export const releaseOrder = (db: Db, paymentReference: string, isPaymentKnown: boolean) => db.run(
+  `update booking.supplier_prebooks set ordered_at = null, protected_details = case when $2 then null else protected_details end
+    where payment_reference = $1 and booking_reference is null`, [paymentReference, isPaymentKnown]);
 
 /** The supplier has said that the payment was not completed, so it has made nothing. The customer may still pay and be booked. */
 export const forgetOrder = (db: Db, id: string) => db.run("update booking.supplier_prebooks set ordered_at = null where id = $1", [id]);

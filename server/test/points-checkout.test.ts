@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { checkBookings } from "../src/booking/checks.ts";
+import { findLostOrders } from "../src/booking/lost-orders.ts";
+import { settleOutcome } from "../src/booking/outcomes.ts";
 import { payRefund } from "../src/booking/refunds.ts";
 import { enqueueCheck, loadCheckout, saveCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
@@ -13,7 +15,7 @@ import { adjust, exposure, reservedAudOf } from "../src/rewards/ledger.ts";
 import { pointsOptions } from "../src/rewards/checkout-points.ts";
 import { leave } from "../src/rewards/members.ts";
 import { requestPayout, sendCode } from "../src/rewards/payouts.ts";
-import { giveBack, holdPoints, makeVoucher as makeVoucherFor, requireHeld, sweepRedemptions } from "../src/rewards/redemptions.ts";
+import { giveBack, hasPointsHeld, holdPoints, makeVoucher as makeVoucherFor, requireHeld, sweepRedemptions } from "../src/rewards/redemptions.ts";
 import { lockWaits } from "./database.ts";
 import { MemoryFiles } from "./files.ts";
 import { useDatabase } from "./harness.ts";
@@ -462,18 +464,21 @@ describe("points at checkout", () => {
       expect(nuitee.vouchers).toMatchObject([{ status: "active", uses: 1 }]);
     });
 
-    it.each([["another refusal", { code: 2001, description: "sold out" }], ["a voucher that is off", { code: 40033, description: "voucher no longer active" }], ["a voucher that is used up", { code: 40036, description: "voucher usage limit reached" }]])(
-      "go back when Nuitée does not book because of %s", async (_, error) => {
-        const { app, checkout, page, moved } = await open();
-        app.supplier.reply(bookHotel, { error }, 400);
-        await app.ok("POST", `${page}/complete`);
-        expect(await app.get(checkout)).toMatchObject({
-          status: "RequiresSupport", components: [{ status: "RefundRequired", failureCode: "supplier_declined_booking", refund: { amount: 714.81 }, points: { used: 2000, returned: 0, isReturning: true } }],
-        });
-        await sweepRedemptions(app.services);
-        expect(await moved()).toEqual([held, released]);
-        expect((await app.get(checkout)).components[0].points).toEqual({ used: 2000, value: 20, returned: 2000, isReturning: false });
+    it.each([["is off", 40033], ["is used up", 40036]])("go back when the voucher %s at booking, and nothing is owed", async (_, code) => {
+      const { app, checkout, page, moved } = await open();
+      app.supplier.paymentStatus = "requires_capture";
+      if (code === 40033) nuitee.vouchers[0]!.status = "inactive";
+      else nuitee.vouchers[0]!.uses = 1;
+      expect((await app.ok("POST", `${page}/complete`)).status).toBe("failed");
+      expect(await app.get(checkout)).toMatchObject({
+        status: "Failed", payments: [{ status: "Failed", refundedAmount: 0 }], components: [{ status: "Failed", failureCode: "supplier_declined_booking", refund: null, points: { used: 2000 } }],
       });
+      expect(await payRefund(app.services, checkout.id, checkout.componentId, 714.81, "staff-1")).toBe("refund_not_owed");
+      expect(await database.db.query("select 1 from booking.booking_recovery_cases")).toEqual([]);
+      await sweepRedemptions(app.services);
+      expect(await moved()).toEqual([held, released]);
+      expect((await app.get(checkout)).components[0].points).toEqual({ used: 2000, value: 20, returned: 2000, isReturning: false });
+    });
 
     it.each(["gives up", "lets the time run out"])("go back when the customer %s", async (how) => {
       const { app, page, moved, choose } = await open();
@@ -488,14 +493,16 @@ describe("points at checkout", () => {
       expect(codeOf(await choose(null))).toEqual([409, "points_change_not_allowed"]);
     });
 
-    it("are gone for an old form that is paid late, so nothing is booked and the money is owed", async () => {
+    it.each([
+      ["succeeded", 714.81, "RefundRequired"], ["requires_capture", null, "OutcomeUnknown"],
+    ])("are gone for an old form that is paid late, so nothing is booked, and a payment that is %s owes %s", async (status, amount, payment) => {
       const { app, checkout, page, moved } = await open();
       app.supplier.paymentStatus = "requires_payment_method";
       await app.ok("POST", `${page}/cancel`);
-      app.supplier.paymentStatus = "succeeded";
+      app.supplier.paymentStatus = status;
       expect((await app.ok("POST", `${page}/complete`)).status).toBe("support");
       expect(app.supplier.count(bookHotel)).toBe(0);
-      expect(await app.get(checkout)).toMatchObject({ components: [{ status: "RefundRequired", failureCode: "points_already_returned", refund: { amount: 714.81 } }] });
+      expect(await app.get(checkout)).toMatchObject({ components: [{ status: "RefundRequired", failureCode: "points_already_returned", refund: { amount } }], payments: [{ status: payment }] });
       await sweepRedemptions(app.services);
       expect(await moved()).toEqual([held, released]);
     });
@@ -534,6 +541,100 @@ describe("points at checkout", () => {
       expect(await moved()).toEqual([held]);
     });
 
+    const lost = async (options?: MemberOptions) => {
+      const member = await open(2000, options);
+      const { app, page } = member;
+      app.supplier.answer(bookHotel, async () => { nuitee.book(app.supplier); throw new TypeError("connection reset"); });
+      app.supplier.fail("GET /v3.0/bookings");
+      await app.ok("POST", `${page}/complete`);
+      return member;
+    };
+
+    it("are taken when a booking whose answer was lost turns up later", async () => {
+      const { app, checkout, moved } = await lost();
+      expect(await moved()).toEqual([held]);
+      app.supplier.reply("GET /v3.0/bookings", { data: [{ bookingId: "hotel-booking-1" }] });
+      app.advance(1);
+      await findLostOrders(app.services);
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", components: [{ status: "Confirmed" }], payments: [{ status: "Captured" }] });
+      expect(await moved()).toEqual([held, taken]);
+    });
+
+    it("follow what staff say of a booking that stays unknown", async () => {
+      const { app, checkout, moved, customerId } = await lost();
+      app.supplier.reply("GET /v3.0/bookings", { data: [] });
+      expect(await settleOutcome(app.services, "staff-1", checkout.id, checkout.componentId, { reference: null, note: "The hotel has nothing" })).toBeNull();
+      await sweepRedemptions(app.services);
+      expect(await moved()).toEqual([held, released]);
+      expect(nuitee.vouchers[0]).toMatchObject({ status: "inactive" });
+      expect(await hasPointsHeld(database.db, customerId)).toBe(false);
+      const other = await lost();
+      other.app.supplier.reply("GET /v3.0/bookings", { data: [] });
+      expect(await settleOutcome(other.app.services, "staff-1", other.checkout.id, other.checkout.componentId, { reference: "hotel-booking-2", note: "By phone" })).toBeNull();
+      expect(await other.moved()).toEqual([held, taken]);
+    });
+
+    it.each([["requires_payment_method", "Expired", [released]], ["succeeded", "RequiresSupport", []]])("end once a payment that could not be checked for a day is %s", async (status, _, moves) => {
+      const { app, checkout, page, moved } = await open();
+      app.supplier.fail("POST /config");
+      const day = async (hours: number) => {
+        for (let hour = 0; hour < hours; hour++) {
+          app.advance(60);
+          await sweepCheckouts(app.services);
+          await sweepRedemptions(app.services);
+        }
+      };
+      await day(20);
+      expect(await moved()).toEqual([held]);
+      if (moves.length > 0) {
+        // It answers again in time.
+        app.supplier.reply("POST /config", { provider: { origin: "stripe" }, publicKey: "pk_test_example" });
+        app.supplier.paymentStatus = status;
+        await day(1);
+        expect((await app.get(checkout)).status).toBe("Expired");
+      } else {
+        await day(8);
+        expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }] });
+        expect(await database.db.query("select reason from booking.booking_recovery_cases")).toEqual([{ reason: "payment_outcome_unknown" }]);
+        expect(await pointCases()).toEqual([{ reason: "points_held_for_long", open: true }]);
+        expect(await moved()).toEqual([held]);
+        expect(await settleOutcome(app.services, "staff-1", checkout.id, checkout.componentId, { reference: null, note: "Never paid" })).toBeNull();
+        expect((await app.get(checkout)).components[0]).toMatchObject({ refund: { amount: null } });
+        await sweepRedemptions(app.services);
+        expect(await pointCases()).toEqual([{ reason: "points_held_for_long", open: false }]);
+      }
+      expect(await moved()).toEqual([held, released]);
+      expect(page).toBeTruthy();
+    });
+    const pointCases = () => database.db.query("select reason, resolved_at is null as open from booking.operational_cases where category = 'Points'");
+
+    it("open a case once when they are held for longer than a day, which closes when they are taken", async () => {
+      const { app, moved } = await lost();
+      app.advance(23 * 60);
+      await sweepRedemptions(app.services);
+      expect(await pointCases()).toEqual([]);
+      app.advance(2 * 60);
+      await sweepRedemptions(app.services);
+      await sweepRedemptions(app.services);
+      expect(await pointCases()).toEqual([{ reason: "points_held_for_long", open: true }]);
+      const [{ id }] = await database.db.query<{ id: string }>("select id from booking.component_bookings") as [{ id: string }];
+      const [checkout] = await database.db.query<{ id: string }>("select id from booking.checkout_sessions") as [{ id: string }];
+      expect(await settleOutcome(app.services, "staff-1", checkout.id, id, { reference: "hotel-booking-1", note: "By phone" })).toBeNull();
+      expect(await moved()).toEqual([held, taken]);
+      expect(await pointCases()).toEqual([{ reason: "points_held_for_long", open: false }]);
+    });
+
+    it("are not shown on a booking that was paid in full after they were taken off", async () => {
+      const { app, checkout, choose, accept, pay } = await ready();
+      app.supplier.fail(prebook);
+      await pay();
+      nuitee.connect(app);
+      await choose(null);
+      await accept();
+      await app.ok("POST", `${pageOf(await pay())}/complete`);
+      expect(await app.get(checkout)).toMatchObject({ status: "Completed", currentRevision: { points: null, total: 734.81 }, components: [{ points: null }] });
+    });
+
     it("go on being taken and given back while the switch is off", async () => {
       const [booked, dropped] = [await open(), await open()];
       for (const { app } of [booked, dropped]) app.services.pointsAtCheckoutEnabled = app.services.rewardsEnabled = false;
@@ -564,7 +665,10 @@ describe("points at checkout", () => {
     if (refund !== null) {
       say({ cancellationPolicies: { refundableTag: "RFN", cancelPolicyInfos: refund === nuitee.price ? [] : [{ cancelTime: "2026-12-01 00:00:00", amount: Math.round((nuitee.price - refund) * 100) / 100 }] } });
     }
-    app.supplier.reply(`PUT /v3.0/bookings/${reference}`, { data: { ...data, status: "CANCELLED" } });
+    app.supplier.answer(`PUT /v3.0/bookings/${reference}`, async () => {
+      nuitee.cancelled(reference, refund === nuitee.price);
+      return Response.json({ data: { ...data, status: "CANCELLED" } });
+    });
     const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
     return {
       ...member, say, reference, quote: () => app.ok("GET", `${path}/cancellation-quote`),
@@ -622,6 +726,26 @@ describe("points at checkout", () => {
       expect((await moved()).slice(2)).toEqual([["Returned", 511.147, 0]]);
       expect(await paid(100)).toBe("refund_already_paid");
       expect(nuitee.vouchers.at(-1)).toMatchObject({ status: "inactive" });
+    });
+
+    it("gives no points back when staff record that nothing was refunded", async () => {
+      const { app, say, check, paid, moved, checkout } = await booked(null);
+      say({ status: "CANCELLED" });
+      await check();
+      expect(await paid(0)).toBeNull();
+      await sweepRedemptions(app.services);
+      expect(await moved()).toHaveLength(2);
+      expect((await app.get(checkout)).components[0]).toMatchObject({ refund: { paidAmount: 0 }, points: { returned: 0, isReturning: false } });
+      expect(await paid(100)).toBe("refund_already_paid");
+      expect(await database.db.query("select 1 from booking.notification_outbox where template = 'refund-paid-v1'")).toEqual([]);
+    });
+
+    it("switches off a voucher that works again after a full refund, also long after its last day", async () => {
+      const { app, cancel, moved } = await booked(478.52);
+      app.advance(20 * 24 * 60);
+      await cancel(455.25);
+      expect(nuitee.vouchers[0]).toMatchObject({ status: "inactive", uses: 0, endsOn: "2026-12-30" });
+      expect((await moved()).at(-1)).toEqual(["Returned", 2327, 0]);
     });
 
     it("gives all points back when staff record the whole refund", async () => {

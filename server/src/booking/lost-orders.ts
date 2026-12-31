@@ -1,6 +1,7 @@
 import { findOffer } from "../search/offers.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
 import { changeCase, openCase } from "./cases.ts";
 import { type Product, recordFoundBooking } from "./checkout.ts";
 import type { BookingServices } from "./payment.ts";
@@ -16,7 +17,7 @@ const lookForMs = 12 * 60 * minute;
 const actor = "lost-order-search";
 /** Why staff have a booking whose order may still turn up. */
 const reasons = ["booking_outcome_unknown", "booking_reference_unavailable"];
-const foundCategory = "LostOrder";
+export const foundCategory = "LostOrder";
 
 interface LostOrder { id: string; checkout_id: string; offer_id: string; provider: string; product: Product; booking_reference: string | null }
 
@@ -27,7 +28,7 @@ export async function findLostOrders(services: BookingServices): Promise<void> {
   const lost = await db.query<LostOrder>(
     `update booking.supplier_prebooks set looked_up_at = $1 where id in (
        select p.id from booking.supplier_prebooks p
-        where (p.status = 'Booked' or p.provider = $4) and p.ordered_at >= $2
+        where (p.status = 'Booked' or p.provider = $4 or (p.provider = $7 and p.product = 'Hotel')) and p.ordered_at >= $2
           and (p.looked_up_at is null or p.looked_up_at <= $3)
           and exists (select 1 from booking.component_bookings c
                        where c.checkout_session_id = p.checkout_id and c.offer_id = p.offer_id and c.status = 'RequiresSupport'
@@ -36,7 +37,7 @@ export async function findLostOrders(services: BookingServices): Promise<void> {
                          and not exists (select 1 from booking.operational_cases o where o.component_booking_id = c.id and o.category = $6))
         order by p.looked_up_at nulls first, p.ordered_at limit 25 for update skip locked)
      returning id, checkout_id, offer_id, provider, product, booking_reference`,
-    [now, new Date(now.getTime() - lookForMs), new Date(now.getTime() - lookEveryMs), DUFFEL, reasons, foundCategory]);
+    [now, new Date(now.getTime() - lookForMs), new Date(now.getTime() - lookEveryMs), DUFFEL, reasons, foundCategory, LITEAPI]);
   for (const order of lost) {
     try {
       await settle(services, order);

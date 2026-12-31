@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { today } from "../src/coupons/coupons.ts";
 import type { Db } from "../src/lib/db.ts";
 import { balanceOf } from "../src/rewards/ledger.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
@@ -10,36 +11,42 @@ export const makeVoucher = "POST /vouchers";
 export const listVouchers = "GET /vouchers";
 
 type Stub = ReturnType<typeof startJourney>["supplier"];
-interface Voucher { id: number; code: string; amount: number; status: string; uses: number }
+interface Voucher { id: number; code: string; amount: number; status: string; uses: number; startsOn: string; endsOn: string }
 const errorReply = (status: number, code: number, description: string) => Response.json({ error: { code, description } }, { status });
 
-/** Nuitée as its sandbox behaved: a use counts at booking, a hold does not take one, and a full refund gives it back. */
+/**
+ * Nuitée as its sandbox behaved. A use counts at booking, a hold does not take one, and a full refund gives it back, so that the voucher works again.
+ * A voucher that is off or used up is refused at booking, and the card payment is cancelled. One whose last day has passed is still listed as active.
+ */
 export class Nuitee {
   readonly vouchers: Voucher[] = [];
   private holds = new Map<string, string | null>();
   private booked = 0;
   private readonly suppliers: Stub[] = [];
+  /** The voucher each booking used. */
+  private readonly bookings = new Map<string, Voucher | undefined>();
   /** While it is, no voucher can be switched off. */
   isDown = false;
   beforeSwitch: (() => Promise<unknown>) | null = null;
   price = 734.81;
   find = (code: string) => this.vouchers.find((voucher) => voucher.code === code);
 
-  connect({ supplier }: ReturnType<typeof startJourney>) {
+  connect({ supplier, services }: ReturnType<typeof startJourney>) {
     this.suppliers.push(supplier);
     for (const voucher of this.vouchers) this.switchable(supplier, voucher);
     supplier.answer(makeVoucher, async () => this.make(supplier));
     supplier.answer(listVouchers, async () => Response.json({
-      vouchers: this.vouchers.map(({ id, code, status, uses }) => ({ id, voucher_code: code, status, remaining_uses: 1 - uses, budget_used: 0 })), pagination: { totalPages: 1 },
+      vouchers: this.vouchers.map(({ id, code, status, uses, amount, startsOn, endsOn }) => (
+        { id, voucher_code: code, status, remaining_uses: 1 - uses, budget_used: uses * amount, validity_start: startsOn, validity_end: endsOn })), pagination: { totalPages: 1 },
     }));
     supplier.answer("POST /v3.0/hotels/rates", async () => Response.json(JSON.parse(recording("hotel-rates").replaceAll("734.81", String(this.price)))));
-    supplier.answer(prebook, async () => this.hold(supplier));
+    supplier.answer(prebook, async () => this.hold(supplier, services.now()));
     supplier.answer(bookHotel, async () => this.book(supplier));
   }
   make(supplier: Stub): Response {
-    const { voucher_code: code, discount_value: amount } = supplier.last(makeVoucher).body;
+    const { voucher_code: code, discount_value: amount, validity_start: startsOn, validity_end: endsOn } = supplier.last(makeVoucher).body;
     if (this.find(code)) return errorReply(400, 400, "voucher code already exists");
-    const voucher = { id: 5000 + this.vouchers.length, code, amount, status: "active", uses: 0 };
+    const voucher = { id: 5000 + this.vouchers.length, code, amount, status: "active", uses: 0, startsOn, endsOn };
     this.vouchers.push(voucher);
     for (const other of this.suppliers) this.switchable(other, voucher);
     return Response.json({ voucher: { id: voucher.id } });
@@ -56,11 +63,12 @@ export class Nuitee {
       return Response.json({});
     });
   }
-  hold(supplier: Stub): Response {
+  hold(supplier: Stub, now?: Date): Response {
     const code: string | null = supplier.last(prebook).body.voucherCode ?? null;
     const voucher = code === null ? undefined : this.find(code);
     if (code !== null && voucher?.status !== "active") return errorReply(400, 4002, "voucher is not active");
     if (voucher && voucher.uses > 0) return errorReply(400, 4002, "voucher has exceeded its usage limit");
+    if (voucher && now && (today(now) < voucher.startsOn || today(now) > voucher.endsOn)) return errorReply(400, 4002, "voucher is not valid today");
     const { data } = JSON.parse(recording("hotel-prebook"));
     const id = `prebook-${this.holds.size + 1}`;
     this.holds.set(id, code);
@@ -71,14 +79,26 @@ export class Nuitee {
   book(supplier: Stub): Response {
     const code = this.holds.get(supplier.last(bookHotel).body.prebookId);
     const voucher = code ? this.find(code) : undefined;
-    if (voucher && voucher.status !== "active") return errorReply(400, 40033, "voucher no longer active");
-    if (voucher && voucher.uses > 0) return errorReply(400, 40036, "voucher usage limit reached");
+    if (code && voucher?.status !== "active") return this.refuse(supplier, 40033, "the voucher applied at prebook is no longer active");
+    if (voucher && voucher.uses > 0) return this.refuse(supplier, 40036, "the voucher applied at prebook has reached its usage limit");
     if (voucher) voucher.uses++;
     const { data } = JSON.parse(recording("hotel-booking"));
     const bookingId = `hotel-booking-${++this.booked}`;
+    this.bookings.set(bookingId, voucher);
+    if (supplier.paymentStatus === "requires_capture") supplier.paymentStatus = "succeeded";
     const body = { data: { ...data, bookingId, price: this.price } };
     supplier.reply(`GET /v3.0/bookings/${bookingId}`, body);
     return Response.json(body);
+  }
+  /** The card was only authorised, and is let go. */
+  private refuse(supplier: Stub, code: number, description: string): Response {
+    supplier.paymentStatus = "canceled";
+    return errorReply(400, code, description);
+  }
+  /** Only a full refund gives the use back. */
+  cancelled(bookingId: string, isFull: boolean) {
+    const voucher = this.bookings.get(bookingId);
+    if (voucher && isFull) voucher.uses = 0;
   }
 }
 

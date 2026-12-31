@@ -71,7 +71,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel }) =>
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
-      id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)), points: isOpenToChange(checkout) ? null : checkout.redemption,
+      id, product, offerId, status, failureCode, refund: refundResponse(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
       itinerary: itinerary(id, offerId),
     })),
     payments: checkout.payments.map((payment) => {

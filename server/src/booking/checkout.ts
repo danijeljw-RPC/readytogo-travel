@@ -168,7 +168,11 @@ export interface BookingReport {
   status: "Confirmed" | "Pending" | "Failed" | "Unknown";
   reference: string | null;
   errorCode: string | null;
+  /** Set when the supplier cancelled the payment with its refusal. */
+  isPaymentCancelled?: boolean;
 }
+/** What became of the money of a booking that was not made. Only a payment that was taken is owed back. */
+export type PaymentFate = "Taken" | "NotTaken" | "Unknown";
 export type RetrievedStatus = "Pending" | "Confirmed" | "Cancelled" | "Failed" | "Completed";
 
 export const acceptancePolicy = "checkout-v1";
@@ -341,7 +345,7 @@ export function confirmPaymentCaptured(checkout: Checkout, now: Date): void {
   move(payment, "Captured", now);
 }
 
-export function recordBooking(checkout: Checkout, componentId: string, report: BookingReport, now: Date): string | null {
+export function recordBooking(checkout: Checkout, componentId: string, report: BookingReport, now: Date, fate: PaymentFate = "Unknown"): string | null {
   if (checkout.status !== "BookingPending") return "checkout_not_booking_pending";
   const component = checkout.components.find((item) => item.id === componentId);
   if (!component) return "component_booking_not_found";
@@ -360,15 +364,18 @@ export function recordBooking(checkout: Checkout, componentId: string, report: B
   const payment = lastPayment(checkout);
   const any = (status: ComponentStatus) => checkout.components.some((item) => item.status === status);
   const all = (status: ComponentStatus) => checkout.components.every((item) => item.status === status);
+  const isOpen = () => payment !== undefined && (isPaid(payment) || payment.status === "OutcomeUnknown");
   // There is nothing to give back when no money was taken.
-  if (all("Failed") && payment && isPaid(payment) && !payment.isCollected) move(payment, "Failed", now);
-  if (any("Failed") && payment && isPaid(payment)) {
+  if (all("Failed") && isOpen() && (!payment!.isCollected || fate === "NotTaken")) move(payment!, "Failed", now);
+  if (any("Failed") && isOpen()) {
+    const isTaken = fate === "Taken" || !payment!.isCollected;
     for (const item of checkout.components) {
       if (item.status !== "Failed") continue;
       move(item, "RefundRequired", now);
-      addRecoveryCase(checkout, item.id, "refund_required", now);
+      if (isTaken) addRecoveryCase(checkout, item.id, "refund_required", now);
     }
-    move(payment, "RefundRequired", now);
+    if (!isTaken) addRecoveryCase(checkout, null, unknownPayment, now);
+    move(payment!, isTaken ? "RefundRequired" : "OutcomeUnknown", now);
     move(checkout, "RequiresSupport", now);
   } else if (any("RequiresSupport") || (any("Confirmed") && any("Failed"))) {
     move(checkout, "RequiresSupport", now);
@@ -376,6 +383,42 @@ export function recordBooking(checkout: Checkout, componentId: string, report: B
     move(checkout, all("Confirmed") ? "Completed" : all("Failed") ? "Failed" : "BookingPending", now);
   }
   return null;
+}
+
+/** The reason of a case about a payment that may or may not have been taken. */
+export const unknownPayment = "payment_outcome_unknown";
+
+/** The payment of a booking that was not made is known at last. False when there is nothing to settle, or a refund was already paid. */
+export function recordPaymentFate(checkout: Checkout, fate: PaymentFate, now: Date): boolean {
+  const payment = lastPayment(checkout);
+  const stopped = checkout.components.filter(({ status }) => status === "RefundRequired");
+  if (fate === "Unknown" || payment?.status !== "OutcomeUnknown" || stopped.length === 0 || stopped.some(({ id }) => refundOf(checkout, id)?.paidAt)) return false;
+  const isTaken = fate === "Taken";
+  // One payment for two bookings may have been taken for the other one.
+  if (!isTaken && stopped.length < checkout.components.length) return false;
+  const currency = currentRevision(checkout).transactionCurrency;
+  for (const component of stopped) {
+    oweRefund(checkout, component.id, { amount: isTaken ? chargedFor(checkout, component.id) : 0, fee: null, currency, isEstimate: false }, now);
+    if (isTaken) addRecoveryCase(checkout, component.id, "refund_required", now);
+    else move(component, "Failed", now);
+  }
+  move(payment, isTaken ? "RefundRequired" : "Failed", now);
+  move(checkout, isTaken ? "RequiresSupport" : "Failed", now);
+  return true;
+}
+
+/** Bookings of which nobody knows whether they were made, and those never sent because nobody knows whether they were paid. */
+export const inDoubt = (checkout: Checkout): Component[] => checkout.status !== "RequiresSupport" ? [] : checkout.components.filter((component) =>
+  component.providerBookingReference === null && (component.status === "RequiresSupport" || isNeverSent(checkout, component)));
+export const isNeverSent = (checkout: Checkout, { status }: Component): boolean => status === "PaymentPending" && lastPayment(checkout)?.status === "OutcomeUnknown";
+
+/** Staff found out that a booking in doubt was not made. */
+export function recordNotBooked(checkout: Checkout, componentId: string, fate: PaymentFate, now: Date): string | null {
+  const component = inDoubt(checkout).find((item) => item.id === componentId);
+  if (!component) return "booking_not_in_doubt";
+  move(component, "BookingPending", now);
+  move(checkout, "BookingPending", now);
+  return recordBooking(checkout, componentId, { status: "Failed", reference: null, errorCode: "booking_not_made" }, now, fate);
 }
 
 /** A booking whose outcome was unknown turned out to be made. */
@@ -438,7 +481,9 @@ export function recordRefundPaid(checkout: Checkout, componentBookingId: string,
   if (!refund || refund.amount === 0) return "refund_not_owed";
   if (refund.paidAt) return "refund_already_paid";
   const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(chargedFor(checkout, componentBookingId));
-  if (!(amount > 0) || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
+  // Nothing at all may have come back when nobody knew how much would.
+  const isEnough = amount > 0 || (amount === 0 && (refund.amount === null || refund.isEstimate));
+  if (!isEnough || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
   Object.assign(refund, { paidAmount: amount, paidBy, paidAt: now.toISOString() });
   move(checkout, checkout.status, now);
   return null;

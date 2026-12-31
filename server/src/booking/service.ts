@@ -18,7 +18,7 @@ import {
 import { type CheckoutResponse, type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
-import { type BookingServices, checkPayment, type PaymentSession, preparePayment } from "./payment.ts";
+import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
@@ -459,11 +459,16 @@ async function bookComponents(services: BookingServices, checkout: Checkout): Pr
       await saveCheckout(db, checkout);
       return released(409, checkout, "payment_not_completed");
     }
-    const code = recordBooking(checkout, component.id, execution, now());
+    const payment = lastPayment(checkout)!;
+    const fate = execution.status === "Failed" ? await fateOf(services, payment, execution) : undefined;
+    const code = recordBooking(checkout, component.id, execution, now(), fate);
     if (code) openRecoveryCase(checkout, component.id, code, now());
     else if (execution.status === "Confirmed") confirmPaymentCaptured(checkout, now());
     else if (execution.status === "Unknown") openRecoveryCase(checkout, component.id, "booking_outcome_unknown", now());
-    await saveAndCheckSoon(services, checkout, component, "Booking");
+    await db.transaction(async (tx) => {
+      await saveAndCheckSoon({ ...services, db: tx }, checkout, component, "Booking");
+      if (fate) await releaseOrder(tx, payment.providerPaymentReference, fate !== "Unknown");
+    });
   }
   return settled(checkout, checkout.status === "BookingPending");
 }
@@ -498,25 +503,15 @@ async function bookWithSupplier(
   if (standing === "TooLate" || !prebook || !offer || !details || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const supplier = supplierCheckout(suppliers, prebook.provider);
   // Paid in a window that was still open after the customer cancelled, when others had taken every use of the coupon.
-  if (!(await holdsUse(db, checkout))) {
-    await releaseOrder(db, prebook.id);
-    return notBooked("Failed", "coupon_used_up");
-  }
+  if (!(await holdsUse(db, checkout))) return notBooked("Failed", "coupon_used_up");
   // Paid like that after the points had gone back. Their voucher is off, so it would not be booked at this price.
-  if (!(await keepsPoints(db, checkout))) {
-    await releaseOrder(db, prebook.id);
-    return notBooked("Failed", "points_already_returned");
-  }
+  if (!(await keepsPoints(db, checkout))) return notBooked("Failed", "points_already_returned");
   const claim = await claimOrder(db, prebook, services.now());
   if (claim === "AlreadySent") return lookUp(prebook);
-  if (claim === "SearchUsed") {
-    await releaseOrder(db, prebook.id);
-    return notBooked("Failed", "flight_search_already_used");
-  }
+  if (claim === "SearchUsed") return notBooked("Failed", "flight_search_already_used");
   const execution = await supplier.book({ prebook, offer, party: details.party, reference });
   if (execution.reference) await markBooked(db, prebook.id, execution.reference);
   else if (execution.errorCode === "payment_not_completed") await forgetOrder(db, prebook.id);
-  else if (execution.status === "Failed") await releaseOrder(db, prebook.id);
   return execution;
 }
 
@@ -591,7 +586,7 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
         }
         const execution = await retrieveBooking(services, reference);
         const code = execution.reference !== null && execution.reference !== reference ? "booking_reference_mismatch"
-          : recordBooking(checkout, component.id, execution, now()) ?? (execution.status === "Unknown" ? "booking_outcome_unknown" : null);
+          : recordBooking(checkout, component.id, execution, now(), execution.status === "Failed" ? await fateOf(services, lastPayment(checkout)!, execution) : undefined) ?? (execution.status === "Unknown" ? "booking_outcome_unknown" : null);
         if (code) {
           openRecoveryCase(checkout, component.id, code, now());
           break;

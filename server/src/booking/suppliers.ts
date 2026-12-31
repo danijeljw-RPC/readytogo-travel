@@ -50,7 +50,11 @@ export interface RetrievedState {
   currency: string | null;
   supplierObservedAt: Date | null;
 }
-export type Execution = BookingReport & { state: RetrievedState | null };
+export type Execution = BookingReport & {
+  state: RetrievedState | null;
+  /** Our own reference, when the supplier repeats it. */
+  clientReference?: string;
+};
 
 export interface CancellationQuote {
   canCancel: boolean;

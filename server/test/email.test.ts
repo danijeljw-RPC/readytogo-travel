@@ -105,6 +105,13 @@ describe("the messages", () => {
     expect(unpaid.paragraphs).toContain("You have not been charged.");
     expect(JSON.stringify(unpaid)).not.toMatch(/refund/i);
     expect(bookingFailedEmail("a@b.co", booked).paragraphs).toContain("You are owed a refund of the full amount.");
+    // A payment that was refused, or that nobody can tell about, is never called a refund that is owed.
+    const refused = bookingFailedEmail("a@b.co", { ...booked, paymentStatus: "Failed" });
+    expect(refused.paragraphs).toContain("You have not been charged.");
+    expect(JSON.stringify(refused)).not.toMatch(/refund/i);
+    const unclear = bookingFailedEmail("a@b.co", { ...booked, paymentStatus: "OutcomeUnknown" });
+    expect(unclear.paragraphs).toContain("We are checking your payment. If it was taken, you will get a refund of the full amount.");
+    expect(JSON.stringify(unclear)).not.toContain("owed");
     expect(bookingPendingEmail("a@b.co", { ...booked, isCollected: false }).paragraphs).toContain("Your booking is not confirmed yet.");
     expect(JSON.stringify(bookingConfirmedEmail("a@b.co", { ...booked, isCollected: false }))).not.toContain("Total paid");
     expect(bookingFailedEmail("a@b.co", booked).facts).toContainEqual({ label: "You booked", value: ["ZZ0605 SYD to MEL, 11 Feb 2027 08:10"] });
