@@ -60,10 +60,11 @@
 
 ### Task 2: Coupon records and issuing
 
-**Files:** Create `server/db/migrations/0019_coupons.sql`, `server/src/coupons/coupons.ts`. Test in `server/test/coupons.test.ts`.
+**Files:** Create `server/db/migrations/0019_coupons.sql`, `server/src/coupons/coupons.ts`. Modify `server/wrangler.jsonc`, `server/worker-configuration.d.ts` (via `npm run types`), `server/src/lib/api.ts` and `server/src/index.ts` for the switch. Test in `server/test/coupons.test.ts`.
 
 **Interfaces — produces:**
 
+- `Services.couponsEnabled: boolean`, from `COUPONS_ENABLED === "true"`.
 - Tables `booking.coupons` (`id uuid`, `code varchar(40) unique`, `customer_id uuid null`, `kind`, `value`, `maximum_discount`, `currency`, `minimum_spend`, `starts_on date`, `ends_on date`, `usage_limit int`, `budget`, `status` in `Creating|Active|Inactive|Unconfirmed|Refused`, `reason varchar(500)`, `terms varchar(500)`, `checkout_session_id uuid null`, `support_ticket_id uuid null`, `supplier_voucher_id bigint null`, `created_by`, `created_at`, `updated_at`), `booking.coupon_events` (append-only: `coupon_id`, `action`, `actor_subject`, `reason`, `before_json`, `after_json`, `created_at`) and `booking.coupon_uses` (`checkout_session_id` primary key, `coupon_id`, `discount`, `status` in `Reserved|Used|Released`, `created_at`, `updated_at`).
 - `issueCoupon(services, staffSubject, input: CouponInput, requestId: string): Promise<{ ok: true; coupon: Coupon } | { ok: false; code: string }>`
 - `reconcileCoupon(services, staffSubject, id)`, `setCouponStatus(services, staffSubject, id, "Active" | "Inactive", reason)`, `findCoupons(db, query)`, `couponsFor(db, customerId, now)`
@@ -86,7 +87,7 @@ Rules: the code is `RTGT-` and 10 random characters from `23456789ABCDEFGHJKLMNP
 - `SupplierCheckout.hold(offer, party, voucherCode: string | null)`; `Hold` gains `charged: number`.
 - Codes: 404 `coupon_not_found` (unknown, another customer's, inactive, or coupons off), 409 `coupon_expired`, `coupon_used_up`, `coupon_minimum_not_met`, `coupon_not_for_this_booking`, `coupon_exceeds_price` (less than AUD 1.00 left to pay).
 
-Rules: applying works only while the checkout is `AwaitingAcceptance` or `ReadyForPayment`. A use is reserved under a row lock on the coupon when payment opens, becomes `Used` when the booking is confirmed or pending, and is `Released` when the checkout expires or fails. After the prebook, `charged` must equal the accepted total; otherwise nothing opens, the coupon is removed, and the customer is asked to accept the full price (`price_acceptance_required`). The refund on cancelling is the supplier's refund less the discount, never below zero.
+Rules: applying works only while the checkout is `AwaitingAcceptance` or `ReadyForPayment`. A use is reserved under a row lock on the coupon when payment opens, becomes `Used` when the booking is confirmed or pending, and is `Released` when the checkout expires or fails. It stays `Reserved` while the outcome is unknown. A payment that turns out to have been made after the checkout expired takes its use back, even when the coupon has none left. A repeated request for the same checkout never reserves twice. After the prebook, `charged` must equal the accepted total; otherwise nothing opens, the coupon is removed, and the customer is asked to accept the full price (`price_acceptance_required`). The refund on cancelling is the supplier's refund less the discount, never below zero.
 
 - [ ] Tests: AUD 20 off 734.81 is accepted, held with `voucherCode`, charged 714.81 and recorded as such; removing the code restores 734.81; every refusal code above; another customer's code answers exactly like an unknown one; two checkouts race for one use and one gets `coupon_used_up`; an abandoned payment frees the use; a prebook that charges a different amount opens no payment; cancelling with a full supplier refund of 734.81 quotes and records 714.81; a failed booking owes 714.81; staff cannot record a refund above 714.81; Duffel is refused.
 - [ ] The payment page shows the price, the discount and the total.
@@ -110,7 +111,7 @@ Rules: applying works only while the checkout is `AwaitingAcceptance` or `ReadyF
 
 ### Task 6: Sandbox proof and local switch
 
-**Files:** Modify `deploy/local/start.sh`, `server/wrangler.jsonc`, `server/worker-configuration.d.ts` (via `npm run types`), `docs/integrations/liteapi-nuitee-connect.md`, `docs/decisions/review-register.md`. Create `docs/operations/coupons.md` (issue, reconcile, deactivate, switch off).
+**Files:** Modify `deploy/local/start.sh`, `docs/integrations/liteapi-nuitee-connect.md`, `docs/decisions/review-register.md`. Create `docs/operations/coupons.md` (issue, reconcile, deactivate, switch off).
 
 - [ ] Run a hotel booking with a coupon end to end on localhost, pay with the test card, cancel it, and compare `amountRefunded` and the card refund with our figure. If they differ, stop and report before changing the refund rule.
 - [ ] Prebook a flight with a voucher and record the result. Open flights only if the card amount matches.
