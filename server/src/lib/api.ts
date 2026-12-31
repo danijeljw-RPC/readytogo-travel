@@ -72,6 +72,8 @@ export interface Services {
   registrationOpen: boolean;
   /** Whether coupons can be issued and used. Bookings that already used one keep working without it. */
   couponsEnabled: boolean;
+  /** Whether customers see the points programme, can join it and earn. Points already earned go on without it. */
+  rewardsEnabled: boolean;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

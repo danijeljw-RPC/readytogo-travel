@@ -3,7 +3,7 @@ import type { Services } from "../lib/api.ts";
 import { localTime } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
-import { fromCents, toCents } from "../lib/money.ts";
+import { hasCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { LiteApiClient } from "../suppliers/liteapi.ts";
 import { createVoucher, findVoucher, setVoucherStatus } from "../suppliers/vouchers.ts";
@@ -103,7 +103,6 @@ export const couponUses = async (db: Db, id: string): Promise<{ total: number; t
   return { total: rows[0]?.total ?? 0, taken: rows[0]?.taken ?? 0, uses: rows };
 };
 
-const hasCents = (amount: number): boolean => Number.isSafeInteger(toCents(amount)) && fromCents(toCents(amount)) === amount;
 const isPositive = (amount: number): boolean => hasCents(amount) && toCents(amount) > 0;
 const isDate = (value: string): boolean =>
   /^2\d{3}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
