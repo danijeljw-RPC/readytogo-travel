@@ -65,17 +65,18 @@ export const payoutPaidEmail = (to: string, payout: PayoutReview, words = englis
   to, subject: t`Your payout has been paid`, paragraphs: [t`We have paid out your points. The money may take a few days to arrive.`],
   facts: payoutFacts(words, payout), closing: [t`Reply to this email if you need help.`],
 }));
-/** A closed account has no balance for the points to go back to. */
-const notPaid = (t: Words["t"], isClosed: boolean) => (isClosed ? t`No money was paid out.` : t`No money was paid out, and your points are back in your balance.`);
-const notPaidFacts = (words: Words, payout: PayoutReview, isClosed: boolean): Fact[] =>
-  [...payoutFacts(words, payout), ...(isClosed ? [{ label: words.t`Points lost`, value: words.number(payout.points) }] : [])];
-export const payoutRejectedEmail = (to: string, payout: PayoutReview, words = english, isClosed = false): Email => write(words, (t) => ({
-  to, subject: t`We could not approve your payout request`, paragraphs: [notPaid(t, isClosed)],
-  facts: notPaidFacts(words, payout, isClosed), closing: [t`Reply to this email if you need help.`],
+/** A closed account has no balance for the points to go back to. `isLost` when they were taken as the payout ended, and not with the closing. */
+interface Closed { isLost: boolean }
+const notPaid = (t: Words["t"], closed: Closed | null) => (closed ? t`No money was paid out.` : t`No money was paid out, and your points are back in your balance.`);
+const notPaidFacts = (words: Words, payout: PayoutReview, closed: Closed | null): Fact[] =>
+  [...payoutFacts(words, payout), ...(closed?.isLost ? [{ label: words.t`Points lost`, value: words.number(payout.points) }] : [])];
+export const payoutRejectedEmail = (to: string, payout: PayoutReview, words = english, closed: Closed | null = null): Email => write(words, (t) => ({
+  to, subject: t`We could not approve your payout request`, paragraphs: [notPaid(t, closed)],
+  facts: notPaidFacts(words, payout, closed), closing: [t`Reply to this email if you need help.`],
 }));
-export const payoutFailedEmail = (to: string, payout: PayoutReview, words = english, isClosed = false): Email => write(words, (t) => ({
-  to, subject: t`Your payout did not go through`, paragraphs: [notPaid(t, isClosed)],
-  facts: notPaidFacts(words, payout, isClosed), closing: [t`Reply to this email if you need help.`],
+export const payoutFailedEmail = (to: string, payout: PayoutReview, words = english, closed: Closed | null = null): Email => write(words, (t) => ({
+  to, subject: t`Your payout did not go through`, paragraphs: [notPaid(t, closed)],
+  facts: notPaidFacts(words, payout, closed), closing: [t`Reply to this email if you need help.`],
 }));
 
 export function supportEmail({ recipientEmail, template, payload, locale }: SupportMessage, siteUrl: string): Email {

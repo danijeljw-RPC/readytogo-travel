@@ -243,12 +243,15 @@ const settle = async (tx: Db, { id, customerId, points }: Held, kind: "Released"
   });
   if (entry === null) throw new Error(`points of payout ${id} were settled before it ended`);
 };
+const forfeitKey = (id: string) => `payout:${id}:forfeited`;
+/** Whether a closed account lost the points as the payout ended. */
+export const isForfeited = async (db: Db, id: string): Promise<boolean> => await db.one("select 1 from rewards.entries where dedupe_key = $1", [forfeitKey(id)]) !== undefined;
 /** Ends a payout that was not paid, and gives its points back. A closed account loses them at once. The caller has locked the member and the payout, and checked that it may end so. */
 const endUnpaid = async (tx: Db, payout: Held, status: "Cancelled" | "Rejected" | "Failed", at: Date) => {
   await tx.run("update rewards.payouts set status = $2, ended_at = $3 where id = $1", [payout.id, status, at]);
   await settle(tx, payout, "Released", at);
   if (await isClosed(tx, payout.customerId)) {
-    await addEntry(tx, { customerId: payout.customerId, kind: "Forfeited", available: -payout.points, reason: "Account closed", dedupeKey: `payout:${payout.id}:forfeited`, createdAt: at });
+    await addEntry(tx, { customerId: payout.customerId, kind: "Forfeited", available: -payout.points, reason: "Account closed", dedupeKey: forfeitKey(payout.id), createdAt: at });
   }
 };
 const cancel = async (tx: Db, payout: Held, now: Date, reason?: string) => {
