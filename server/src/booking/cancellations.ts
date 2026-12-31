@@ -1,11 +1,19 @@
 import type { Db } from "../lib/db.ts";
+import { uuidv7 } from "../lib/ids.ts";
 import type { ComponentStatus } from "./checkout.ts";
 
-/** A customer's own request to cancel, and the refund they agreed to. */
+/** A customer's own request to cancel, and the refund they agreed to. The latest one counts. */
 export interface CancellationRequest {
+  id?: string;
   requestedAt: string;
-  /** When the supplier took the request, if it did not finish at once. */
+  /** When the supplier first took a request without finishing it. Asking again does not move it, so it puts nothing off. */
   acceptedAt: string | null;
+  /** When the supplier last took one. Missing on requests from before this was kept, as are the next two. */
+  lastAcceptedAt?: string;
+  /** When the supplier first took one with the refund it accepted last. The customer's email is about that. */
+  refundAcceptedAt?: string;
+  /** What counts again if the supplier refuses this one. */
+  earlier?: CancellationRequest | null;
   refundAmount: number | null;
   cancellationFee: number | null;
   currency: string | null;
@@ -27,32 +35,58 @@ export const lockCancellation = async (tx: Db, componentId: string) => (await tx
 export const saveCancellation = (db: Db, componentId: string, request: CancellationRequest | null): Promise<number> =>
   db.run("update booking.component_bookings set cancellation_request = $2 where id = $1", [componentId, request && JSON.stringify(request)]);
 
-/** Keeps a request before the supplier is asked. One that was already accepted stays accepted, whatever comes of this one. */
-export const askCancellation = (db: Db, componentId: string, asked: Omit<CancellationRequest, "acceptedAt">) => db.transaction(async (tx) => {
-  const { request: earlier } = await lockCancellation(tx, componentId);
-  const request: CancellationRequest = { ...asked, acceptedAt: earlier?.acceptedAt ?? null };
-  await saveCancellation(tx, componentId, request);
-  return { request, earlier };
-});
+export const lastAcceptedAt = (request: AcceptedCancellation): string => request.lastAcceptedAt ?? request.acceptedAt;
+export const refundAcceptedAt = (request: AcceptedCancellation): string => request.refundAcceptedAt ?? request.acceptedAt;
+const isAccepted = (request: CancellationRequest): request is AcceptedCancellation => request.acceptedAt !== null;
+/** Whether the supplier has not answered this request, even if it accepted an earlier one. */
+export const isUnanswered = (request: CancellationRequest): boolean => !isAccepted(request) || request.requestedAt > lastAcceptedAt(request);
 
-/** The supplier refused this request, so the earlier one counts again, unless staff ended that meanwhile. A newer one is left alone. */
-export async function withdrawCancellation(db: Db, componentId: string, request: CancellationRequest, earlier: CancellationRequest | null): Promise<void> {
-  const replace = (known: CancellationRequest, by: CancellationRequest | null) => db.run(
-    "update booking.component_bookings set cancellation_request = $3 where id = $1 and cancellation_request = $2::jsonb", [componentId, JSON.stringify(known), by && JSON.stringify(by)]);
-  if (!(await replace(request, earlier))) await replace({ ...request, acceptedAt: null }, null);
+/** The request that the supplier accepted last. */
+export function lastAccepted(request: AcceptedCancellation): AcceptedCancellation {
+  const { earlier } = request;
+  return isUnanswered(request) && earlier && isAccepted(earlier) ? lastAccepted(earlier) : request;
 }
 
-/** Asking again keeps the time of the first acceptance, so that it puts nothing off. Only a request without an answer is ever later than that. */
+/** This moment, or just after the last acceptance if that was saved in between: the times tell which came later. */
+const laterThan = (moment: string, last: string | undefined): string =>
+  last && moment <= last ? new Date(Date.parse(last) + 1).toISOString() : moment;
+
+/** Keeps a request before the supplier is asked. What was already accepted stays accepted, whatever comes of this one. */
+export const askCancellation = (db: Db, componentId: string, asked: Omit<CancellationRequest, "id" | "acceptedAt" | "earlier">) => db.transaction(async (tx) => {
+  const { request: earlier } = await lockCancellation(tx, componentId);
+  const known = earlier && isAccepted(earlier) ? { acceptedAt: earlier.acceptedAt, lastAcceptedAt: lastAcceptedAt(earlier), refundAcceptedAt: refundAcceptedAt(earlier) } : null;
+  const request = { ...asked, acceptedAt: null, ...known, id: uuidv7(new Date(asked.requestedAt)), requestedAt: laterThan(asked.requestedAt, known?.lastAcceptedAt), earlier };
+  await saveCancellation(tx, componentId, request);
+  return request;
+});
+
+const without = (request: CancellationRequest | null, id: string): CancellationRequest | null =>
+  !request ? null : request.id === id ? request.earlier ?? null : request.earlier ? { ...request, earlier: without(request.earlier, id) } : request;
+
+/** The supplier refused this request, so the one before it counts again. If staff or the supplier ended it meanwhile, nothing changes. */
+export const withdrawCancellation = (db: Db, componentId: string, { id }: { id: string }): Promise<void> => db.transaction(async (tx) => {
+  await saveCancellation(tx, componentId, without((await lockCancellation(tx, componentId)).request, id));
+});
+
 export async function acceptCancellation(tx: Db, componentId: string, request: CancellationRequest, now: Date): Promise<AcceptedCancellation> {
-  const acceptedAt = (await lockCancellation(tx, componentId)).request?.acceptedAt ?? now.toISOString();
-  const accepted = { ...request, acceptedAt, requestedAt: request.requestedAt < acceptedAt ? request.requestedAt : acceptedAt };
+  const { request: found } = await lockCancellation(tx, componentId);
+  const before = found && isAccepted(found) ? lastAccepted(found) : null;
+  const at = [laterThan(now.toISOString(), before ? lastAcceptedAt(before) : undefined), request.requestedAt].toSorted()[1]!;
+  const isSameRefund = before !== null && before.refundAmount === request.refundAmount && before.currency === request.currency;
+  const { earlier: _, ...asked } = request;
+  const accepted = { ...asked, acceptedAt: before?.acceptedAt ?? at, lastAcceptedAt: at, refundAcceptedAt: isSameRefund ? refundAcceptedAt(before) : at };
   await saveCancellation(tx, componentId, accepted);
   return accepted;
 }
 
-/** The supplier turned down what it had accepted. A later request that it has not answered yet still counts as asked. */
+/** What is left of a request once the supplier has turned down what it accepted: only what it has not answered yet. */
+const unanswered = (request: CancellationRequest | null | undefined): CancellationRequest | null => {
+  if (!request || !isUnanswered(request)) return null;
+  const { lastAcceptedAt: _, refundAcceptedAt: __, ...asked } = request;
+  return { ...asked, acceptedAt: null, earlier: unanswered(request.earlier) };
+};
 export const endCancellation = (tx: Db, componentId: string, request: CancellationRequest): Promise<number> =>
-  saveCancellation(tx, componentId, request.acceptedAt && request.requestedAt > request.acceptedAt ? { ...request, acceptedAt: null } : null);
+  saveCancellation(tx, componentId, unanswered(request));
 
 /**
  * Whether a cancellation found now is the one the customer asked for. If the supplier's answer was

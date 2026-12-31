@@ -1,10 +1,10 @@
-import { time } from "../admin/layout.ts";
 import type { Services } from "../lib/api.ts";
+import { time } from "../lib/dates.ts";
 import { causeOf, type Db } from "../lib/db.ts";
 import { fingerprint } from "../lib/idempotency.ts";
 import { displayMoney } from "../lib/money.ts";
-import { type AcceptedCancellation, type CancellationRequest, endCancellation, lockCancellation, readCancellation } from "./cancellations.ts";
-import { changeCase, openCase } from "./cases.ts";
+import { type AcceptedCancellation, type CancellationRequest, endCancellation, isUnanswered, lastAccepted, lastAcceptedAt, lockCancellation, readCancellation } from "./cancellations.ts";
+import { cancellationCategory as category, changeCase, openCase, openCancellationCases } from "./cases.ts";
 import { type Checkout, type ComponentStatus, currentRevision } from "./checkout.ts";
 import { enqueueCancellationDeclined, isBooked, startOf } from "./customer-messages.ts";
 import { StaleCheckout } from "./stale.ts";
@@ -16,7 +16,6 @@ const hour = 60 * 60_000;
 const followUpAfterMs = 48 * hour;
 const beforeTripMs = 24 * hour;
 const atOnce = 50;
-const category = "Cancellation";
 const reason = "cancellation_not_finished";
 
 /** Whether the supplier has accepted a cancellation and the booking still stands. */
@@ -54,12 +53,15 @@ async function followUp(tx: Db, now: Date, componentId: string): Promise<void> {
 const problemOf = (componentId: string, { acceptedAt }: AcceptedCancellation) =>
   ({ scope: "cancellation", key: [componentId, acceptedAt], componentId, category, reason });
 
-/** A request as staff see it. */
-export const describeCancellation = ({ requestedAt, acceptedAt, refundAmount, cancellationFee, currency, isEstimate }: AcceptedCancellation, bookedIn: string): [name: string, value: string][] => {
+/** What the supplier accepted, as staff see it, and whether the customer has asked again since. */
+export const describeCancellation = (request: AcceptedCancellation, bookedIn: string): [name: string, value: string][] => {
+  const accepted = lastAccepted(request);
+  const { requestedAt, refundAmount, cancellationFee, currency, isEstimate } = accepted;
   const show = (amount: number | null) => (amount === null ? "Not known" : displayMoney(currency ?? bookedIn, amount));
   return [
-    ["Requested", time(requestedAt)], ["Accepted", time(acceptedAt)], [isEstimate ? "Estimated refund" : "Refund", show(refundAmount)],
+    ["Requested", time(requestedAt)], ["Accepted", time(lastAcceptedAt(accepted))], [isEstimate ? "Estimated refund" : "Refund", show(refundAmount)],
     [isEstimate ? "Estimated cancellation fee" : "Cancellation fee", show(cancellationFee)],
+    ...(isUnanswered(request) ? [["Asked again", time(request.requestedAt)] as [string, string]] : []),
   ];
 };
 /** Tells whether a request is still the one that somebody looked at. */
@@ -102,8 +104,7 @@ export async function declineCancellation(
 
 /** Closes what is open about this booking's cancellation. Without any, a case is made to hold the record. */
 async function resolveCases(tx: Db, now: Date, componentId: string, request: AcceptedCancellation, staffSubject: string, note: string): Promise<void> {
-  const open = await tx.query<{ id: string }>(
-    "select id from booking.operational_cases where component_booking_id = $1 and category = $2 and resolved_at is null", [componentId, category]);
+  const open = await openCancellationCases(tx, componentId);
   let isRecorded = false;
   for (const { id } of open) if (await changeCase(tx, now, id, staffSubject, { action: "resolve", note })) isRecorded = true;
   if (isRecorded) return;
@@ -113,12 +114,15 @@ async function resolveCases(tx: Db, now: Date, componentId: string, request: Acc
   await tx.run("update booking.operational_cases set alerted_at = $2 where id = $1", [id, now]);
 }
 
+/** Where a day begins first. A hotel whose time zone is not known counts as being there, so that its case opens early and never late. */
+const earliestZone = "Pacific/Kiritimati";
+
 /** As the supplier last described the trip, or else as it was booked. Null when neither says. */
 function startOfTrip(checkout: Checkout, componentId: string): Date | null {
   const latest = checkout.trips.find((trip) => trip.componentId === componentId)?.latest;
   const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
   const booked = currentRevision(checkout).components.find((item) => item.offerId === offerId)?.facts;
-  const timeZone = checkout.notificationTimeZoneId;
-  return (latest && startOf(latest, timeZone)) ?? (booked ? startOf(booked.product === "Hotel" ? { flights: [], hotel: booked }
-    : { flights: booked.ways.flat().map(({ departure }) => ({ scheduledDeparture: departure })), hotel: null }, timeZone) : null);
+  const start = (trip: Parameters<typeof startOf>[0]) => startOf(trip, (booked?.product === "Hotel" && booked.timeZone) || earliestZone) ?? startOf(trip, earliestZone);
+  return (latest && start(latest)) ?? (booked ? start(booked.product === "Hotel" ? { flights: [], hotel: booked }
+    : { flights: booked.ways.flat().map(({ departure }) => ({ scheduledDeparture: departure })), hotel: null }) : null);
 }

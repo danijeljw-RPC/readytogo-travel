@@ -1,6 +1,7 @@
 import { followBooking } from "../coupons/apply.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
+import { changeCase, openCancellationCases } from "./cases.ts";
 import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
 import { oweRefunds } from "./refunds.ts";
@@ -106,9 +107,22 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
     await followBooking(tx, checkout);
-    if (last) await enqueueProgress(tx, checkout, last.statuses);
+    if (last) {
+      await enqueueProgress(tx, checkout, last.statuses);
+      await closeCancellations(tx, checkout, last.statuses);
+    }
   });
   remember(checkout);
+}
+
+/** Once the supplier has cancelled a booking, staff have nothing left to ask it. */
+async function closeCancellations(tx: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus>): Promise<void> {
+  for (const { id: componentId, status } of checkout.components) {
+    if (status !== "Cancelled" || before.get(componentId) === status) continue;
+    for (const { id } of await openCancellationCases(tx, componentId)) {
+      await changeCase(tx, new Date(checkout.updatedAt), id, "supplier-check", { action: "resolve", note: "The supplier has cancelled the booking." });
+    }
+  }
 }
 
 /** Writes rows whose property names match the table's columns. Without columns to update, existing rows are left alone. */

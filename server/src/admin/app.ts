@@ -10,6 +10,7 @@ import { describeCancellation } from "../booking/unfinished-cancellations.ts";
 import { findBookings, getBooking } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { english } from "../lib/words.ts";
+import { time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
@@ -28,7 +29,7 @@ import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
 import { cancellationNotices, cancellationPages, declinePath } from "./cancellations.ts";
 import { couponPages } from "./coupons.ts";
-import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, time, words } from "./layout.ts";
+import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
 import { rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.

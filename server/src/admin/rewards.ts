@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
-import { localTime, withOffset } from "../lib/dates.ts";
+import { localTime, time, withOffset } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
@@ -20,7 +20,7 @@ import { paidSellersOf } from "../search/capabilities.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
-import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, noticeIn, page, pill, table, time, words } from "./layout.ts";
+import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 
 // Where staff run the points programme. The role is checked where these pages are mounted.
 

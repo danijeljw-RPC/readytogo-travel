@@ -620,14 +620,15 @@ export async function cancel(
       finished = await supplier.cancel(product, reference);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
-      if (asked && (error.kind === "Rejected" || error.kind === "Conflict")) await withdrawCancellation(db, component.id, asked.request, asked.earlier);
+      if (asked && (error.kind === "Rejected" || error.kind === "Conflict")) await withdrawCancellation(db, component.id, asked);
       await checkSoon();
       return released(502, checkout, "supplier_unavailable");
     }
     if (!finished) {
       await db.transaction(async (tx) => {
-        const accepted = await acceptCancellation(tx, component.id, asked.request, now());
-        await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
+        const accepted = await acceptCancellation(tx, component.id, asked, now());
+        // The customer already knows of a refund that was accepted before.
+        if (accepted.refundAcceptedAt === accepted.lastAcceptedAt) await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
         await checkSoon(tx);
       });
       return completed(202, checkout);

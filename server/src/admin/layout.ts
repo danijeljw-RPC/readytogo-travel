@@ -58,14 +58,6 @@ export function words(code: string | null): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const sydney = new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-export function time(value: Date | string): string {
-  const parts = Object.fromEntries(sydney.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
-}
-
 const tones: Record<string, string> = {
   Completed: "good", Confirmed: "good", Captured: "good", Closed: "good", Refunded: "good", PartlyRefunded: "good",
   Failed: "bad", RequiresSupport: "bad", OutcomeUnknown: "bad", Urgent: "bad", HasAProblem: "bad",

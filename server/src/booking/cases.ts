@@ -10,6 +10,11 @@ export const openCase = async (
   [uuidv7(now), problem.componentId, `${problem.scope}:${sha256Hex([...problem.key, problem.reason].join("\u001f")).toUpperCase()}`,
     problem.category, problem.reason, now]))?.id;
 
+/** Cases about a cancellation that the supplier accepted but did not finish. */
+export const cancellationCategory = "Cancellation";
+export const openCancellationCases = (db: Db, componentId: string) => db.query<{ id: string }>(
+  "select id from booking.operational_cases where component_booking_id = $1 and category = $2 and resolved_at is null", [componentId, cancellationCategory]);
+
 const maximumResults = 50;
 
 export interface ProblemCase {

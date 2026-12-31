@@ -6,13 +6,13 @@ import {
 } from "../coupons/coupons.ts";
 import type { Benefit } from "../coupons/discount.ts";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
-import { formatDate } from "../lib/dates.ts";
+import { formatDate, time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, formatMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { findTicket } from "../support/tickets.ts";
 import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
-import { canIssueCoupons, code, empty, facts, type Html, isAgent, lines, type Notice, notice, page, pill, table, time, words } from "./layout.ts";
+import { canIssueCoupons, code, empty, facts, type Html, isAgent, lines, type Notice, notice, page, pill, table, words } from "./layout.ts";
 
 // Where staff issue coupons and look after them. The role is checked where these pages are mounted.
 

@@ -7,6 +7,15 @@ export const formatDate = (isoDate: string): string =>
 /** "2027-02-11T21:45:00…" becomes "11 Feb 2027 21:45". */
 export const formatDateTime = (iso: string): string => `${formatDate(iso)} ${iso.slice(11, 16)}`;
 
+const sydney = new Intl.DateTimeFormat("en-AU", {
+  timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+/** A moment as staff read it, in Sydney's time. */
+export function time(value: Date | string): string {
+  const parts = Object.fromEntries(sydney.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
+}
+
 /** Drops fractions of a second, so a stored time always compares equal to the original. */
 export const wholeSecond = (value: Date): Date => new Date(Math.floor(value.getTime() / 1000) * 1000);
 

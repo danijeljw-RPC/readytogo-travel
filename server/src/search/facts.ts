@@ -3,7 +3,7 @@ import type { FlightSegment } from "./flights.ts";
 
 /** What was chosen, as separate details. The conditions are the same English ones the customer accepts. */
 export type OfferFacts =
-  | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string }
+  | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string; timeZone?: string | null }
   | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string };
 
 /** Which details belong together: the room, when it happens, and the conditions. */

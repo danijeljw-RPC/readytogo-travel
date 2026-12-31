@@ -3,7 +3,7 @@ import { withOffset } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { attemptSend, claimNext, type SendResult, settleMessage } from "../lib/queue.ts";
-import { type AcceptedCancellation, type CancellationRequest, isCustomersOwn, readCancellation } from "./cancellations.ts";
+import { type AcceptedCancellation, isCustomersOwn, readCancellation, refundAcceptedAt } from "./cancellations.ts";
 import { openCase } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, hasPaid, lastPayment, refundOf } from "./checkout.ts";
 import type { Severity, Trip } from "./versions.ts";
@@ -80,7 +80,7 @@ export const enqueueBookingChange = (
 });
 
 export const enqueueCancellationRequested = (db: Db, now: Date, checkout: Checkout, componentId: string, request: AcceptedCancellation): Promise<number> =>
-  enqueue(db, now, { ...about(checkout, componentId), occasion: request.acceptedAt, template: "cancellation-requested-v1", payload: request });
+  enqueue(db, now, { ...about(checkout, componentId), occasion: refundAcceptedAt(request), template: "cancellation-requested-v1", payload: request });
 export const enqueueCancellationDeclined = (db: Db, now: Date, checkout: Checkout, componentId: string, { acceptedAt }: AcceptedCancellation): Promise<number> =>
   enqueue(db, now, { ...about(checkout, componentId), occasion: acceptedAt, template: "cancellation-declined-v1" });
 
@@ -169,8 +169,9 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
        from booking.component_bookings c where c.id = $1`, [componentId]);
   if (!found || !statuses.includes(found.status)) return false;
   if (template === "cancellation-requested-v1" || template === "cancellation-declined-v1") {
-    const acceptedAt = (await readCancellation(db, componentId!))?.acceptedAt ?? null;
-    return acceptedAt === (template === "cancellation-declined-v1" ? null : (JSON.parse(payload) as CancellationRequest).acceptedAt);
+    const request = await readCancellation(db, componentId!);
+    if (!request?.acceptedAt) return template === "cancellation-declined-v1";
+    return template === "cancellation-requested-v1" && refundAcceptedAt(request as AcceptedCancellation) === refundAcceptedAt(JSON.parse(payload) as AcceptedCancellation);
   }
   if (template === "booking-reminder-v1") {
     const trip = await latestTrip(db, componentId!);
