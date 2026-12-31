@@ -68,8 +68,11 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
   });
 }
 
-/** The names of charges that are not taxes. A name that says neither, or nothing, is a tax. */
-const feeName = /\bservice charge|\b(resort|property|facility|destination|cleaning|booking|processing) fee/i;
+/**
+ * The names of charges that are not taxes, from the supplier's examples and its list of categories. A name that says neither, or
+ * nothing, is a tax, and so are the fees of cities and tourism boards.
+ */
+const feeName = /\bservice (charge|fee)|\bextra (person|child) charge|^(total )?surcharges?$|\b(resort|property|facility|facilities|destination|amenity|maintenance|crib|rollaway|cleaning|booking|processing) fee/i;
 
 /** What the rates list as part of their price. Null when any of them has no list, or one that cannot be added up. */
 function listedCharges(rates: readonly Json[], currency: string): StatedCharges | null {

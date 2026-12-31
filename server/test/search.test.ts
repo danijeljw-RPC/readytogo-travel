@@ -259,10 +259,12 @@ describe("search API", () => {
 
     it("tells a hotel's fees from its taxes by their names", async () => {
       const [fees, taxes] = [
-        ["Property service charge", "14, Service charge on accommodation", "Resort Fee", "LODGING FACILITY FEE", "property fee", "Destination fee", "Cleaning fee", "Booking fee", "Processing Fee"],
-        ["Sales tax", "VAT", "19, VAT National taxes on accommodation", "", "LODGING", "Taxes and fees", "Property tax", "Destination tax"],
+        ["Property service charge", "14, Service charge on accommodation", "Resort Fee", "LODGING FACILITY FEE", "property fee", "Destination fee", "Cleaning fee", "Booking fee", "Processing Fee",
+          "Facility Fee", "Daily Facilities Fee", "Service fee", "Destination amenity fee", "Local amenity usage/maintenance fee", "Extra person charge", "Extra child charge", "Crib fee", "Rollaway fee", "Surcharge", "Total surcharges"],
+        ["Sales tax", "VAT", "19, VAT National taxes on accommodation", "", "LODGING", "Taxes and fees", "Property tax", "Destination tax",
+          "NYC Javits Center Fee", "City hotel fee", "Local Government fee", "Local ordinance surcharge", "Tourism marketing fee", "Miscellaneous"],
       ];
-      expect(await kept([...fees.map((name) => charge(name, 1.1)), ...taxes.map((name) => charge(name, 2.3))])).toEqual({ base: 706.51, taxes: 18.4, fees: 9.9 });
+      expect(await kept([...fees.map((name) => charge(name, 1.1)), ...taxes.map((name) => charge(name, 2.3))])).toEqual({ base: 680.61, taxes: 32.2, fees: 22 });
     });
 
     it("adds up all rooms, and leaves out what is paid at the hotel", async () => {
