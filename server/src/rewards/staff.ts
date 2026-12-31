@@ -5,7 +5,7 @@ import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import type { AwardOutcome } from "./earn.ts";
 import type { EntryKind } from "./ledger.ts";
-import type { Product, Rule } from "./settings.ts";
+import type { Product } from "./settings.ts";
 
 // What staff see of the points programme and customers do not.
 
@@ -14,14 +14,6 @@ const upcoming = <T>(db: Db, table: "programme_changes" | "point_values", column
   `select ${column} as value, created_at as "from" from rewards.${table} where created_at > $1 order by created_at desc, id desc limit 1`, [now]);
 export const upcomingRunning = (db: Db, now: Date) => upcoming<boolean>(db, "programme_changes", "is_running", now);
 export const upcomingValue = (db: Db, now: Date) => upcoming<number>(db, "point_values", "points_per_aud", now);
-
-/** The rule of exactly this product and provider, without falling back to the product's. */
-export const ownRuleAt = async (db: Db, product: Product, provider: string | null, at: Date): Promise<Rule | null> => {
-  const newest = await db.one<Omit<Rule, "percentage"> & { percentage: number | null }>(
-    `select id, percentage, maximum_points as "maximumPoints" from rewards.earning_rules
-      where product = $1 and provider is not distinct from $2 and starts_at <= $3 order by starts_at desc, id desc limit 1`, [product, provider, at]);
-  return newest && newest.percentage !== null ? { ...newest, percentage: newest.percentage } : null;
-};
 
 export interface ListedRule { product: Product; provider: string | null; percentage: number | null; maximumPoints: number | null; startsAt: Date }
 /** The rules that apply now, and every one still to start. */
@@ -92,19 +84,28 @@ export const memberEntries = (db: Db, customerId: string, offset: number, limit:
      left join rewards.awards a on a.id = e.award_id left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
 
-export interface JudgedBooking { componentId: string; outcome: AwardOutcome; percentage: number | null; paid: number; points: number; createdAt: Date }
-/** The paid bookings of a customer and what each earned. Found through their checkouts, which have an index by customer. */
+export interface JudgedBooking { componentId: string; outcome: AwardOutcome; percentage: number | null; paid: number | null; points: number | null; createdAt: Date }
+/** The paid bookings of a customer and what each earned. What was paid while they were no member stays unread. Found through their checkouts, which have an index by customer. */
 export const judgedBookings = (db: Db, customerId: string, offset: number, limit: number): Promise<JudgedBooking[]> => db.query<JudgedBooking>(
-  `select a.component_booking_id as "componentId", a.outcome, r.percentage, a.paid, a.points, a.created_at as "createdAt"
+  `select a.component_booking_id as "componentId", a.outcome, r.percentage, a.created_at as "createdAt",
+          case when a.outcome <> 'NotMember' then a.paid end as paid, case when a.outcome <> 'NotMember' then a.points end as points
      from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id join rewards.awards a on a.component_booking_id = c.id
-     left join rewards.earning_rules r on r.id = a.rule_id
+     left join rewards.earning_rules r on r.id = a.rule_id and a.outcome <> 'NotMember'
     where s.customer_id = $1 order by a.id desc offset $2 limit $3`, [customerId, offset, limit]);
 
 export interface BookingName { checkoutId: string; title: string; currency: string }
-/** What these bookings of a customer are called in English, by booking ID. Those that are gone, or another's, are left out. */
+/**
+ * What these bookings of a customer are called in English, by booking ID. Those that are gone, or another's, are left out, and so are
+ * those from when they were no member.
+ */
 export const bookingNames = async (db: Db, customerId: string, componentIds: readonly string[]): Promise<Map<string, BookingName>> => {
-  const checkouts = componentIds.length === 0 ? [] : await loadCheckouts(
-    db, "where s.customer_id = $1 and s.id in (select checkout_session_id from booking.component_bookings where id = any($2::uuid[]))", [customerId, componentIds]);
-  return new Map(checkouts.flatMap((checkout) => checkout.components.map(({ id }) =>
-    [id, { checkoutId: checkout.id, title: titleOf({ ...checkout, customerLocale: "en-AU" }, id), currency: currentRevision(checkout).transactionCurrency }] as const)));
+  const found = componentIds.length === 0 ? [] : await db.query<{ id: string; checkoutId: string }>(
+    `select c.id, s.id as "checkoutId" from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id
+      where c.id = any($2::uuid[]) and s.customer_id = $1
+        and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id and a.outcome = 'NotMember')`, [customerId, componentIds]);
+  const checkouts = found.length === 0 ? [] : await loadCheckouts(db, "where s.id = any($1::uuid[])", [found.map(({ checkoutId }) => checkoutId)]);
+  return new Map(found.flatMap(({ id, checkoutId }) => {
+    const checkout = checkouts.find((each) => each.id === checkoutId);
+    return checkout ? [[id, { checkoutId, title: titleOf({ ...checkout, customerLocale: "en-AU" }, id), currency: currentRevision(checkout).transactionCurrency }] as const] : [];
+  }));
 };

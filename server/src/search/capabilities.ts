@@ -37,6 +37,10 @@ export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }
   ];
 }
 
+/** The suppliers that can sell a product, once they are connected. */
+export const sellersOf = (product: "Hotel" | "Flight"): string[] => [...new Set(capabilitiesFor({ liteApi: true, duffel: true })
+  .filter((capability) => capability.product === (product === "Hotel" ? "Accommodation" : "Flight")).map(({ provider }) => provider))];
+
 const coversCarrier = (capability: Capability, carrierCode: string): boolean =>
   capability.carrierCode === "*" || capability.carrierCode === carrierCode;
 

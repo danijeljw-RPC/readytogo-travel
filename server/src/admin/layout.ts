@@ -76,6 +76,11 @@ export const pill = (status: string, tone = tones[status] ?? "plain") => html`<s
 export type Notice = [text: string, isError?: boolean];
 export const notice = ([text, isError]: Notice) =>
   html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
+/** What a page says after a change, by the name in its address. Anybody can type one that does not exist. */
+export const noticeIn = (c: Ctx, notices: Record<string, Notice>): Notice | undefined => {
+  const done = c.req.query("done") ?? "";
+  return Object.hasOwn(notices, done) ? notices[done] : undefined;
+};
 
 /** Tags side by side, with a gap that stays when they wrap onto two lines. */
 export const pills = (...statuses: string[]) => html`<div class="pills">${statuses.map((status) => pill(status))}</div>`;

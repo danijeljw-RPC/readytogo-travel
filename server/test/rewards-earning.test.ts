@@ -380,9 +380,9 @@ describe("points for bookings", () => {
 
     it("follow the provider's own rule and maximum", async () => {
       const customer = await addMember();
-      await rule(10, { provider: DUFFEL, maximumPoints: 7_500 });
+      await rule(10, { product: "Flight", provider: DUFFEL, maximumPoints: 7_500 });
       now = after(1);
-      await book(customer, { provider: DUFFEL });
+      await book(customer, { products: ["Flight"], provider: DUFFEL });
       now = after(2);
       await book(customer);
       expect(await judged()).toEqual([["Earned", 7_500], ["Earned", 2_000]]);
@@ -602,6 +602,26 @@ describe("points for bookings", () => {
       }
       expect(await judge(20 * days + 1)).toBe(50);
       expect(await judge(20 * days + 2)).toBe(52);
+    });
+
+    it("are looked for again the next minute when another run held the first 50", async () => {
+      const customer = await addMember();
+      const ids: string[] = [];
+      for (let index = 0; index < 80; index++) {
+        now = after(1 + index / 60);
+        ids.push((await book(customer)).components[0]!.id);
+      }
+      now = after(20 * days);
+      let second: Promise<void>;
+      await database.db.transaction(async (tx) => {
+        await tx.run("insert into rewards.looks (component_booking_id, next_at) select unnest($1::uuid[]), $2", [ids.slice(0, 50), after(20 * days + 60)]);
+        second = awardPoints(services);
+        await vi.waitFor(async () => expect(await tx.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).toHaveLength(1));
+      });
+      await second!;
+      expect([(await awards()).length, await database.db.query("select 1 from rewards.full_looks")]).toEqual([0, []]);
+      expect(await judge(20 * days + 1)).toBe(30);
+      expect(await database.db.query("select 1 from rewards.full_looks")).toHaveLength(1);
     });
 
     it("are looked for although another clock was far ahead", async () => {

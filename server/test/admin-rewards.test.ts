@@ -9,12 +9,13 @@ import type { Services } from "../src/lib/api.ts";
 import type { Db } from "../src/lib/db.ts";
 import { addEntry, adjust, balanceOf, exposure } from "../src/rewards/ledger.ts";
 import { join, leave } from "../src/rewards/members.ts";
-import { isRunningAt, publishRule, publishTerms, publishValue, type RuleInput, setRunning } from "../src/rewards/settings.ts";
+import { isRunningAt, publishRule, publishTerms, publishValue, ruleAt, type RuleInput, setRunning } from "../src/rewards/settings.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 
-vi.spyOn(console, "warn").mockImplementation(() => {});
-const logs = [vi.spyOn(console, "info").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
+/** Every way to write to the log. */
+const logs = (Object.keys(console) as (keyof Console)[]).filter((name) => typeof console[name] === "function" && name !== "Console")
+  .map((name) => vi.spyOn(console, name as "log").mockImplementation(() => {}));
 
 const origin = "https://admin.example.test";
 const area = "/staff/rewards";
@@ -318,6 +319,20 @@ describe("the staff points pages", () => {
       expect(await count(table)).toBe(before + 3);
     });
 
+    it.each(Object.keys(forms))("takes other values after a preview, and none after saving: %s", async (kind) => {
+      await launch();
+      later(1);
+      const { table, form } = forms[kind]!;
+      const before = await count(table);
+      const seen = hidden((await preview(kind)).html);
+      const other = { ...seen, reason: "Changed" };
+      expect((await site().post(`${settings}/${kind}/preview`, other)).status).toBe(200);
+      expect((await site().post(`${settings}/${kind}`, other)).status).toBe(303);
+      const { status, html } = await site().post(`${settings}/${kind}`, seen);
+      expect([status, html.includes(messages.rewards_request_reused!), shown(html)]).toEqual([409, true, form]);
+      expect([await count(table), await database.db.one(`select reason from rewards.${table} order by id desc limit 1`)]).toEqual([before + 1, { reason: "Changed" }]);
+    });
+
     it.each(Object.keys(forms))("needs a reason, and keeps what was typed: %s", async (kind) => {
       await launch();
       const { table, form } = forms[kind]!;
@@ -365,7 +380,11 @@ describe("the staff points pages", () => {
       ["rule", { start: "later", startsAt: "2027-02-30T09:00" }, "Enter the date and time it starts."],
       // Clocks go forward at 02:00 on this day.
       ["rule", { start: "later", startsAt: "2027-10-03T02:30" }, "Enter the date and time it starts."],
+      // And back at 03:00 on this one.
+      ["rule", { start: "later", startsAt: "2027-04-04T02:00" }, "Clocks go back then. Choose another time."],
+      ["rule", { start: "later", startsAt: "2027-04-04T02:59" }, "Clocks go back then. Choose another time."],
       ["rule", { start: "later", startsAt: "2026-12-28T18:59" }, "The start has passed."],
+      ["rule", { provider: "Duffel" }, "This provider does not sell this product."],
       ["value", { pointsPerAud: "" }, "Enter a whole number of points from 1 to 10,000."],
       ["value", { pointsPerAud: "0" }, "Enter a whole number of points from 1 to 10,000."],
       ["value", { pointsPerAud: "10001" }, "Enter a whole number of points from 1 to 10,000."],
@@ -387,15 +406,62 @@ describe("the staff points pages", () => {
   });
 
   describe("a rule", () => {
+    const after = "<h2>After the change</h2>";
+    const pays = (provider: string, rule: string, ...points: [string, string]) =>
+      ({ "Provider": provider, "Rule": rule, "Points for AUD 100.00": points[0], "Points for AUD 1,000.00": points[1] });
+
+    it("for any provider does not promise what a provider's own rule does not pay", async () => {
+      await launch();
+      await rule({ provider: "LiteAPI", percentage: 5 });
+      await rule({ product: "Flight", provider: "LiteAPI", percentage: 4, maximumPoints: 1_000 });
+      later(1);
+      const hotels = (await preview("rule", { provider: "any", percentage: "10" })).html;
+      expect([fact(hotels, "Percentage"), fact(hotels, "Replaces")]).toEqual(["10%", "2%"]);
+      expect(rows(hotels, after)).toEqual([pays("Nuitée", "Nuitée, 5%", "500 (AUD 5.00)", "5,000 (AUD 50.00)")]);
+      const flights = (await preview("rule", { product: "Flight", provider: "any", percentage: "10" })).html;
+      expect(rows(flights, after)).toEqual([
+        pays("Nuitée", "Nuitée, 4%, at most 1,000 points", "400 (AUD 4.00)", "1,000 (AUD 10.00)"), pays("Duffel", "Any provider, 10%", "1,000 (AUD 10.00)", "10,000 (AUD 100.00)"),
+      ]);
+      expect(hotels).not.toContain("<h2>Scheduled</h2>");
+    });
+
+    it("shows what goes on after a withdrawal, and pays just that", async () => {
+      await launch();
+      await rule({ product: "Flight", percentage: 1 });
+      await rule({ product: "Flight", provider: "Duffel", percentage: 3 });
+      later(1);
+      const withdrawal = { action: "withdraw", product: "Flight", percentage: "" };
+      const general = (await preview("rule", { ...withdrawal, provider: "any" })).html;
+      expect(rows(general, after)).toEqual([pays("Nuitée", "None", "0 (AUD 0.00)", "0 (AUD 0.00)"), pays("Duffel", "Duffel, 3%", "300 (AUD 3.00)", "3,000 (AUD 30.00)")]);
+      const own = (await preview("rule", { ...withdrawal, provider: "Duffel" })).html;
+      expect(rows(own, after)).toEqual(["Nuitée", "Duffel"].map((provider) => pays(provider, "Any provider, 1%", "100 (AUD 1.00)", "1,000 (AUD 10.00)")));
+      await site().post(`${settings}/rule`, hidden(general));
+      expect([await ruleAt(database.db, "Flight", "LiteAPI", now), (await ruleAt(database.db, "Flight", "Duffel", now))?.percentage]).toEqual([null, 3]);
+    });
+
+    it("shows every later change that is scheduled for the product", async () => {
+      await launch();
+      await rule({ percentage: 7, startsAt: new Date("2027-01-05T00:00:00Z") });
+      await rule({ provider: "LiteAPI", percentage: null, startsAt: new Date("2027-02-01T00:00:00Z") });
+      await rule({ product: "Flight", percentage: 9, startsAt: new Date("2027-01-06T00:00:00Z") });
+      later(1);
+      const [seventh, withdrawn] = [{ "Provider": "Any provider", "Rule": "7%", "From": "5 Jan 2027, 11:00 Sydney" }, { "Provider": "Nuitée", "Rule": "withdrawn", "From": "1 Feb 2027, 11:00 Sydney" }];
+      const now = (await preview("rule", { provider: "any" })).html;
+      expect([rows(now, "<h2>Scheduled</h2>"), fact(now, "Replaces")]).toEqual([[seventh, withdrawn], "2%"]);
+      // The first has begun by then.
+      const then = (await preview("rule", { provider: "any", start: "later", startsAt: "2027-01-10T09:00" })).html;
+      expect([rows(then, "<h2>Scheduled</h2>"), fact(then, "Replaces")]).toEqual([[withdrawn], "7%"]);
+    });
+
     it("is shown with what it pays and what it replaces", async () => {
       await launch();
       later(1);
       const first = (await preview("rule", { maximumPoints: "2000" })).html;
       const facts = {
-        "Product": "Hotels", "Provider": "Nuitée", "Percentage": "2.5%", "Maximum points": "2,000", "Starts": "At once",
-        "Points for AUD 100.00": "250 (AUD 2.50)", "Points for AUD 1,000.00": "2,000 (AUD 20.00)", "Replaces": "None",
+        "Product": "Hotels", "Provider": "Nuitée", "Percentage": "2.5%", "Maximum points": "2,000", "Starts": "At once", "Replaces": "None",
       };
       for (const [name, value] of Object.entries(facts)) expect(fact(first, name), name).toBe(value);
+      expect(rows(first, after)).toEqual([pays("Nuitée", "Nuitée, 2.5%, at most 2,000 points", "250 (AUD 2.50)", "2,000 (AUD 20.00)")]);
       await publish("rule", { maximumPoints: "2000" });
       later(1);
       expect(fact((await preview("rule")).html, "Replaces")).toBe("2.5%, at most 2,000 points");
@@ -409,10 +475,8 @@ describe("the staff points pages", () => {
       later(1);
       const withdrawal = { action: "withdraw", percentage: "" };
       const own = (await preview("rule", withdrawal)).html;
-      expect(["Percentage", "Replaces", "Applies after", "Points for AUD 100.00", "Points for AUD 1,000.00"].map((name) => fact(own, name)))
-        .toEqual(["Withdrawn", "5%", "Any provider, 2%", "200 (AUD 2.00)", "2,000 (AUD 20.00)"]);
-      const general = (await preview("rule", { ...withdrawal, provider: "any" })).html;
-      expect(["Provider", "Replaces", "Applies after", "Points for AUD 100.00"].map((name) => fact(general, name))).toEqual(["Any provider", "2%", "None", "0 (AUD 0.00)"]);
+      expect(["Percentage", "Replaces"].map((name) => fact(own, name))).toEqual(["Withdrawn", "5%"]);
+      expect(rows(own, after)).toEqual([pays("Nuitée", "Any provider, 2%", "200 (AUD 2.00)", "2,000 (AUD 20.00)")]);
       await publish("rule", withdrawal);
       expect(await database.db.one("select percentage, maximum_points, provider from rewards.earning_rules order by id desc limit 1")).toEqual({ percentage: null, maximum_points: null, provider: "LiteAPI" });
     });
@@ -433,9 +497,15 @@ describe("the staff points pages", () => {
       ]);
     });
 
+    it("may start just before and just after the hour that comes twice", async () => {
+      for (const [startsAt, saved] of [["2027-04-04T01:59", "2027-04-03T14:59:00Z"], ["2027-04-04T03:00", "2027-04-03T17:00:00Z"]] as const) {
+        await publish("rule", { start: "later", startsAt });
+        expect(await database.db.one("select starts_at from rewards.earning_rules order by id desc limit 1")).toEqual({ starts_at: new Date(saved) });
+      }
+    });
+
     it("shows no money without a point value", async () => {
-      const { html } = await preview("rule");
-      expect([fact(html, "Points for AUD 100.00"), fact(html, "Points for AUD 1,000.00")]).toEqual(["–", "–"]);
+      expect(rows((await preview("rule")).html, after)).toEqual([{ "Provider": "Nuitée", "Rule": "Nuitée, 2.5%", "Points for AUD 100.00": "–", "Points for AUD 1,000.00": "–" }]);
     });
   });
 
@@ -475,6 +545,8 @@ describe("the staff points pages", () => {
       expect(await problem("")).toEqual([409, "The programme cannot start. Missing: terms.", "Launch"]);
       await terms();
       expect(fact((await site().get(settings)).html, "Missing")).toBeUndefined();
+      const { html } = await preview("start");
+      expect([fact(html, "Programme"), fact(html, "Now"), fact(html, "Starts")]).toEqual(["Running", "Paused", "At once"]);
       await publish("start");
       expect(await count("programme_changes")).toBe(1);
     });
@@ -490,6 +562,13 @@ describe("the staff points pages", () => {
       const { html } = await preview("pause");
       expect([fact(html, "Programme"), fact(html, "Now")]).toEqual(["Paused", "Running"]);
     });
+  });
+
+  it("ignores a result in the address that it does not know", async () => {
+    for (const done of ["constructor", "__proto__", "toString", "x"]) {
+      const { status, html } = await site().get(`${settings}?done=${done}`);
+      expect([status, html.includes('role="status"')], done).toEqual([200, false]);
+    }
   });
 
   describe("a clock that was ahead", () => {
@@ -562,6 +641,7 @@ describe("the staff points pages", () => {
         const none = await site().post(members, { query });
         expect([none.status, none.html.includes("No customer matches."), none.html.includes("<b>"), shown(none.html).query], query).toEqual([200, true, false, query.replaceAll("\0", "")]);
       }
+      expect(logs.length).toBeGreaterThan(15);
       expect(JSON.stringify(logs.flatMap((log) => log.mock.calls)).toLowerCase()).not.toContain("example.com");
     });
 
@@ -661,7 +741,7 @@ describe("the staff points pages", () => {
       await launch();
       const id = await addMember();
       const subject = await subjectOf(id);
-      const outcomes = { Earned: "Earned", NotMember: "Not a member", NotRunning: "Programme paused", NoRule: "No rule", NoValue: "No point value", NotAud: "Not in AUD", TooSmall: "Amount too small" };
+      const outcomes = { Earned: "Earned", NotMember: "Not a member", NotRunning: "Programme paused", NoRule: "No points by rule", NoValue: "No point value", NotAud: "Not in AUD", TooSmall: "Amount too small" };
       const made: Awaited<ReturnType<typeof addAward>>[] = [];
       for (const outcome of Object.keys(outcomes)) {
         made.unshift(await addAward(id, subject, outcome, outcome === "Earned" ? 2_000 : 0, { ruled: outcome !== "NoRule", currency: outcome === "NotAud" ? "NZD" : "AUD" }));
@@ -669,12 +749,39 @@ describe("the staff points pages", () => {
       const { html } = await site().get(`${members}/${id}`);
       const listed = rows(html, "<h2>Paid bookings</h2>");
       expect(listed.map((row) => row.Result)).toEqual(Object.values(outcomes).reverse());
-      expect(listed.map((row) => row.Paid)).toEqual(listed.map((row) => (row.Result === "Not in AUD" ? "NZD 1,000.00" : "AUD 1,000.00")));
-      expect(listed.map((row) => row.Percentage)).toEqual(listed.map((row) => (row.Result === "No rule" ? "–" : "2%")));
+      const { Time: _, ...before } = listed.find((row) => row.Result === "Not a member")!;
+      expect(before).toEqual({ "Booking": "–", "Booking ID": made.at(-2)!.componentId, "Paid": "–", "Percentage": "–", "Points": "–", "Result": "Not a member" });
+      expect(listed.filter((row) => row.Booking === "–")).toHaveLength(1);
+      expect(listed.map((row) => row.Paid)).toEqual(listed.map((row) => (row.Result === "Not a member" ? "–" : row.Result === "Not in AUD" ? "NZD 1,000.00" : "AUD 1,000.00")));
+      expect(listed.map((row) => row.Percentage)).toEqual(listed.map((row) => (["No points by rule", "Not a member"].includes(row.Result!) ? "–" : "2%")));
       expect([listed.at(-1)!.Points, listed[0]!.Points]).toEqual(["2,000", "0"]);
       expect(listed.map((row) => row["Booking ID"])).toEqual(made.map(({ componentId }) => componentId));
       expect(html).not.toContain("/staff/bookings");
-      expect((await site(both).get(`${members}/${id}`)).html).toContain(`href="/staff/bookings/${made[0]!.checkoutId}"`);
+      const linked = (await site(both).get(`${members}/${id}`)).html;
+      expect(linked).toContain(`href="/staff/bookings/${made[0]!.checkoutId}"`);
+      expect(linked).not.toContain(made.at(-2)!.checkoutId);
+    });
+
+    it("never reads what somebody booked who was no member then", async () => {
+      await launch();
+      const [id, stranger] = [await addMember(), await addCustomer()];
+      const { componentId } = await addAward(id, await subjectOf(id), "NotMember", 0, { paid: 1_234.56 });
+      const unseen = await addAward(stranger, await subjectOf(stranger), "NotMember", 0, { paid: 1_234.56 });
+      // Staff may name the booking all the same.
+      await adjust(services, "staff-1", { customerId: id, points: 5, reason: "Goodwill", componentBookingId: componentId }, randomUUID());
+      const found: unknown[] = [];
+      const watched: Db = {
+        ...database.db,
+        one: async <T>(sql: string, values?: unknown[]) => { const row = await database.db.one<T>(sql, values); found.push(row); return row; },
+        query: async <T>(sql: string, values?: unknown[]) => { const all = await database.db.query<T>(sql, values); found.push(all); return all; },
+      };
+      services.db = watched;
+      const page = (await site(both).get(`${members}/${id}`)).html;
+      expect([rows(page, "<h2>Entries</h2>")[0]!.Booking, rows(page, "<h2>Paid bookings</h2>").length]).toEqual([componentId, 1]);
+      const other = await site(both).get(`${members}/${stranger}`);
+      expect([other.status, other.html.includes("Paid bookings"), other.html.includes("Booking ID")]).toEqual([200, false, false]);
+      expect(JSON.stringify(found)).not.toMatch(/1234\.56|Novotel/);
+      expect(JSON.stringify(found)).not.toContain(unseen.componentId);
     });
 
     it("lists entries and bookings 50 at a time", async () => {
@@ -725,12 +832,25 @@ describe("the staff points pages", () => {
         .toEqual({ reason: "Late <b>", actor_subject: "staff-1", component_booking_id: componentId });
     });
 
+    it("is made once from one form, also with other values", async () => {
+      await launch();
+      const id = await addMember();
+      const formId = randomUUID();
+      expect((await site().post(`${members}/${id}/adjust`, { ...goodwill, formId })).status).toBe(303);
+      for (const change of [{ points: "+50" }, { reason: "Other" }]) {
+        const { status, html } = await site().post(`${members}/${id}/adjust`, { ...goodwill, ...change, formId });
+        expect([status, html.includes(messages.rewards_request_reused!)]).toEqual([409, true]);
+      }
+      expect((await balanceOf(database.db, id)).available).toBe(500);
+    });
+
     it("keeps one form's change to the member it was made for", async () => {
       await launch();
       const [one, two] = [await addMember(), await addMember()];
       const formId = randomUUID();
-      for (const id of [one, two]) expect((await site().post(`${members}/${id}/adjust`, { ...goodwill, formId })).status).toBe(303);
-      expect([(await balanceOf(database.db, one)).available, (await balanceOf(database.db, two)).available]).toEqual([500, 500]);
+      const statuses = [];
+      for (const id of [one, two]) statuses.push((await site().post(`${members}/${id}/adjust`, { ...goodwill, formId })).status);
+      expect([...statuses, (await balanceOf(database.db, one)).available, (await balanceOf(database.db, two)).available]).toEqual([303, 409, 500, 0]);
     });
 
     it.each([

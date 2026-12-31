@@ -13,13 +13,14 @@ import {
   runningProblem, setRunning, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
 } from "../rewards/settings.ts";
 import {
-  bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, ownRuleAt, type SettingsChange, settingsHistory,
+  bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, type SettingsChange, settingsHistory,
   upcomingRunning, upcomingValue,
 } from "../rewards/staff.ts";
+import { sellersOf } from "../search/capabilities.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
-import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, page, pill, table, time, words } from "./layout.ts";
+import { code, empty, facts, type Html, isAgent, lines, type Notice, notice, noticeIn, page, pill, table, time, words } from "./layout.ts";
 
 // Where staff run the points programme. The role is checked where these pages are mounted.
 
@@ -125,6 +126,7 @@ export const messages: Record<string, string> = {
   rewards_percentage_invalid: "Enter a percentage from 0 to 100, such as 2.5.", rewards_maximum_invalid: "Enter a whole number of points above zero, or leave it empty.",
   rewards_percentage_not_needed: "Remove the percentage and the maximum, or set a rule.",
   rewards_start_required: "Choose when it starts.", rewards_start_invalid: "Enter the date and time it starts.", rewards_start_in_past: "The start has passed.",
+  rewards_provider_not_seller: "This provider does not sell this product.", rewards_start_twice: "Clocks go back then. Choose another time.",
   rewards_start_not_needed: "Remove the date and time, or choose a later start.",
   rewards_value_invalid: "Enter a whole number of points from 1 to 10,000.", rewards_not_ready: "The programme cannot start.",
   rewards_member_not_found: "This customer never joined.", rewards_points_invalid: "Enter whole points up to 1,000,000, such as +500 or -500.",
@@ -207,7 +209,8 @@ ${Object.entries(form).map(([name, value]) => html`<input type="hidden" name="${
     .post("/", withForm(async (c, form) => {
       const input = change.read(form, c);
       const result = typeof input === "string" ? { ok: false as const, code: input }
-        : await change.save(c, input, requestIdFor(form.formId!, signedIn(c).subject, input));
+        // Without the values, so that going back and changing them does not make a second change.
+        : await change.save(c, input, requestIdFor(form.formId!, signedIn(c).subject, {}));
       return result.ok ? c.redirect(change.done(c), 303) : showForm(c, form, result.code);
     }));
 }
@@ -247,6 +250,8 @@ const sydneyTime = (typed: string): Date | null => {
   const at = written && new Date(written);
   return at && localTime(at, sydney) === `${typed}:00` ? at : null;
 };
+/** Whether clocks in Sydney show the same time an hour earlier or later, as they do on one night in autumn. */
+const comesTwice = (at: Date): boolean => [-1, 1].some((hours) => localTime(new Date(at.getTime() + hours * 3_600_000), sydney) === localTime(at, sydney));
 const wholeOf = (typed: string): number => (/^\d{1,16}$/.test(typed) ? Number(typed) : Number.NaN);
 
 const ruleChange: Change<RuleInput> = {
@@ -269,6 +274,7 @@ ${reasonField(form)}`,
     if (form.start === "now" && form.startsAt) return "rewards_start_not_needed";
     const startsAt = form.start === "now" ? null : sydneyTime(form.startsAt!);
     if (form.start === "later" && !startsAt) return "rewards_start_invalid";
+    if (startsAt && comesTwice(startsAt)) return "rewards_start_twice";
     return {
       product: form.product, provider: form.provider === "any" ? null : form.provider!, percentage: form.action === "withdraw" ? null : amountOf(form.percentage!),
       maximumPoints: form.maximumPoints ? wholeOf(form.maximumPoints) : null, startsAt, reason: form.reason!,
@@ -280,22 +286,29 @@ ${reasonField(form)}`,
     const at = now();
     const { product, provider, percentage, maximumPoints } = input;
     const start = input.startsAt ?? await nextTime(db, "earning_rules", at);
-    const [replaced, general, pointsPerAud] = await Promise.all([ownRuleAt(db, product, provider, start), ownRuleAt(db, product, null, start), valueAt(db, start)]);
-    // Without a provider's own rule the product's applies, and without that one none.
-    const next = provider === null ? null : general;
-    const applies = percentage === null ? next : { percentage, maximumPoints };
-    const earned = (paid: number): string => {
-      if (pointsPerAud === null) return none;
-      return withWorth(applies ? pointsFor(paid, applies.percentage, pointsPerAud, applies.maximumPoints) : 0, pointsPerAud);
-    };
-    return facts([
+    const [rules, pointsPerAud] = await Promise.all([listRules(db, start), valueAt(db, start)]);
+    const ofProduct = rules.filter((rule) => rule.product === product);
+    const inForce = (of: string | null) => ofProduct.find((rule) => rule.provider === of && rule.startsAt <= start);
+    const scheduled = ofProduct.filter(({ startsAt }) => startsAt > start);
+    const replaced = inForce(provider);
+    /** The rule of exactly this provider once the change is made. */
+    const afterwards = (of: string | null) => (of !== provider ? inForce(of) : percentage === null ? undefined : { provider, percentage, maximumPoints });
+    const earned = (paid: number, rule: ReturnType<typeof afterwards>): string => (pointsPerAud === null ? none
+      : withWorth(rule ? pointsFor(paid, rule.percentage!, pointsPerAud, rule.maximumPoints) : 0, pointsPerAud));
+    const paid = [100, 1_000];
+    return html`${facts([
       ["Product", products[product]], ["Provider", providerText(provider)], ["Percentage", percentage === null ? "Withdrawn" : `${percentage}%`],
       ["Maximum points", maximumPoints === null ? "None" : pointsText(maximumPoints)], ["Starts", startText(start, at)],
-      ...[100, 1_000].map((paid): [string, string] => [`Points for ${aud(paid)}`, earned(paid)]),
-      ["Replaces", replaced ? rateText(replaced.percentage, replaced.maximumPoints) : "None"],
-      ...(percentage === null ? [["Applies after", next ? `Any provider, ${rateText(next.percentage, next.maximumPoints)}` : "None"]] as Facts : []),
-      ["Reason", lines(input.reason)],
-    ]);
+      ["Replaces", replaced ? rateText(replaced.percentage, replaced.maximumPoints) : "None"], ["Reason", lines(input.reason)],
+    ])}
+<h2>After the change</h2>
+${table(["Provider", "Rule", ...paid.map((amount) => `Points for ${aud(amount)}`)], sellersOf(product).map((seller) => {
+      // As ruleAt chooses: a provider's own rule goes first.
+      const rule = afterwards(seller) ?? afterwards(null);
+      return [providerText(seller), rule ? `${providerText(rule.provider)}, ${rateText(rule.percentage, rule.maximumPoints)}` : "None", ...paid.map((amount) => earned(amount, rule))];
+    }))}
+${scheduled.length === 0 ? "" : html`<h2>Scheduled</h2>
+${table(["Provider", "Rule", "From"], scheduled.map((rule) => [providerText(rule.provider), rateText(rule.percentage, rule.maximumPoints), time(rule.startsAt)]))}`}`;
   },
   save: (c, input, requestId) => publishRule(c.get("services"), signedIn(c).subject, input, requestId),
 };
@@ -371,7 +384,7 @@ async function showSettings(c: Ctx) {
     isRunningAt(db, at), upcomingRunning(db, at), valueAt(db, at), upcomingValue(db, at), listRules(db, at), currentTerms(db), missingAt(db, at),
     settingsHistory(db, (shown - 1) * pageSize, pageSize + 1)]);
   const missingText = partsText(missing);
-  const saved = savedNotices[c.req.query("done") ?? ""];
+  const saved = noticeIn(c, savedNotices);
   const button = (kind: string, label: string) => (rewardsEnabled || kind === "pause" ? html`<a class="button" href="${settingsArea}/${kind}">${label}</a>` : "");
   return page(c, "Points settings", html`<div class="title"><h1>Settings</h1>${statePill(c, isRunning)}</div>
 ${areaViews("/settings")}
@@ -428,7 +441,7 @@ ${reasonField(form)}`,
 };
 
 const outcomes: Record<AwardOutcome, string> = {
-  Earned: "Earned", NotMember: "Not a member", NotRunning: "Programme paused", NoRule: "No rule", NoValue: "No point value", NotAud: "Not in AUD", TooSmall: "Amount too small",
+  Earned: "Earned", NotMember: "Not a member", NotRunning: "Programme paused", NoRule: "No points by rule", NoValue: "No point value", NotAud: "Not in AUD", TooSmall: "Amount too small",
 };
 
 async function showMember(c: Ctx) {
@@ -437,7 +450,8 @@ async function showMember(c: Ctx) {
   const [entriesPage, bookingsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1];
   const [balance, pointsPerAud, { total, events }, entries, bookings] = await Promise.all([
     balanceOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
-    judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1)]);
+    // What somebody booked who never joined is no business of the programme.
+    hasJoined ? judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1) : []]);
   const [shownEntries, shownBookings] = [entries.slice(0, pageSize), bookings.slice(0, pageSize)];
   const names = await bookingNames(db, id, [...shownEntries, ...shownBookings].flatMap(({ componentId }) => componentId ?? []));
   const newest = events[0];
@@ -463,12 +477,13 @@ ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "
     entry.reason ? written(entry.reason) : entry.percentage !== null ? `${entry.percentage}% of ${aud(entry.paid)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
   ]))}
 ${pageLinks((number) => `${path}?entries=${number}`, entriesPage, entries.length > pageSize)}
-<h2>Paid bookings</h2>
-${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking", "Booking ID", "Paid", "Percentage", "Points", "Result", "Time"], shownBookings.map((booking) => [
-    bookingLink(booking.componentId), code(booking.componentId), displayMoney(names.get(booking.componentId)?.currency ?? "", booking.paid),
-    booking.percentage === null ? none : `${booking.percentage}%`, pointsText(booking.points), outcomes[booking.outcome], time(booking.createdAt),
-  ]))}
-${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.length > pageSize)}
+${!hasJoined ? "" : html`<h2>Paid bookings</h2>
+${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking", "Booking ID", "Paid", "Percentage", "Points", "Result", "Time"], shownBookings.map(({ componentId, paid, percentage, points, outcome, createdAt }) => {
+    const name = names.get(componentId);
+    return [name ? bookingLink(componentId) : none, code(componentId), name && paid !== null ? displayMoney(name.currency, paid) : none,
+      percentage === null ? none : `${percentage}%`, points === null ? none : pointsText(points), outcomes[outcome], time(createdAt)];
+  }))}
+${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.length > pageSize)}`}
 <h2>Membership</h2>
 ${total > events.length ? html`<p class="meta">Newest ${events.length} of ${total}</p>` : ""}
 ${events.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Terms", "Time"], events.map(({ action, termsVersion, createdAt }) =>

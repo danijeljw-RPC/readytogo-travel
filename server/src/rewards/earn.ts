@@ -33,9 +33,8 @@ export type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "N
 export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Promise<void> {
   if (!rewardsEnabled) return;
   const at = now();
-  /** Returns how many bookings it took. */
-  const judge = async (openedFrom: Date, limit: number): Promise<number> => {
-    const ids = await take(db, at, limit,
+  const judge = async (openedFrom: Date, limit: number): Promise<{ taken: number; found: number }> => {
+    const { ids, found } = await take(db, at, limit,
       `select c.id, min(p.created_at) as since from booking.payment_attempts p join booking.component_bookings c on c.checkout_session_id = p.checkout_session_id
         where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= $4 and p.created_at >= $5
           and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
@@ -45,22 +44,23 @@ export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Pr
       await award(tx, now, id);
       await letGo(tx, id);
     });
-    return ids.length;
+    return { taken: ids.length, found };
   };
-  const left = atOnce - await judge(new Date(at.getTime() - newForMs), atOnce);
+  const left = atOnce - (await judge(new Date(at.getTime() - newForMs), atOnce)).taken;
   // Another Worker's clock may have been ahead.
   if (await db.one("select 1 from rewards.full_looks where at > $1 and at <= $2", [new Date(at.getTime() - fullLookEveryMs), at])) return;
   // Written last, and only when there was room for every booking, so that a look that fails, dies or is full is made again in the next run.
-  if (await judge(new Date(0), left) < left) {
+  // Bookings found and left to another run count too: they may have filled the places of others.
+  if ((await judge(new Date(0), left)).found < left) {
     await db.run("insert into rewards.full_looks (at) values ($1) on conflict (is_only) do update set at = excluded.at", [at]);
   }
 }
 
 /**
  * Takes the bookings that waited longest, of those that `candidates` finds as id and since. The note is saved first, so that one that
- * fails, or a run that dies, keeps nobody else waiting. Overlapping runs never take the same one.
+ * fails, or a run that dies, keeps nobody else waiting. Overlapping runs never take the same one, so `found` can be more than were taken.
  */
-const take = async (db: Db, now: Date, limit: number, candidates: string, values: unknown[] = []): Promise<string[]> => (await db.query<{ id: string }>(
+const take = async (db: Db, now: Date, limit: number, candidates: string, values: unknown[] = []): Promise<{ ids: string[]; found: number }> => (await db.one<{ ids: string[]; found: number }>(
   `with found as (
      select f.id, f.since from (${candidates}) f
       where not exists (select 1 from rewards.looks o where o.component_booking_id = f.id and o.next_at > $1) order by f.since, f.id limit $3
@@ -68,7 +68,8 @@ const take = async (db: Db, now: Date, limit: number, candidates: string, values
      insert into rewards.looks as l (component_booking_id, next_at) select id, $2::timestamptz from found order by id
      on conflict (component_booking_id) do update set next_at = excluded.next_at where l.next_at <= $1 returning component_booking_id as id
    )
-   select id from found join taken using (id) order by since, id`, [now, new Date(now.getTime() + againAfterMs), limit, ...values])).map(({ id }) => id);
+   select (select count(*) from found) as found, coalesce(array_agg(id::text order by since, id), '{}') as ids from found join taken using (id)`,
+  [now, new Date(now.getTime() + againAfterMs), limit, ...values]))!;
 const letGo = (tx: Db, componentId: string) => tx.run("delete from rewards.looks where component_booking_id = $1", [componentId]);
 
 /** Works on each booking in a transaction of its own. */
@@ -129,7 +130,7 @@ const nextLook = (end: string | null, now: Date): Date => {
 /** Takes points back when a booking has stopped, and makes the others available after the trip. It goes on while the programme is paused or switched off. */
 export async function settlePoints({ db, now }: Pick<Services, "db" | "now">): Promise<void> {
   const at = now();
-  const stopped = await take(db, at, atOnce,
+  const { ids: stopped } = await take(db, at, atOnce,
     `select c.id, a.created_at as since from booking.component_bookings c join rewards.awards a on a.component_booking_id = c.id
       where c.status in ('Cancelled', 'Failed', 'RefundRequired') and a.points > 0
         and not exists (select 1 from rewards.entries e where e.award_id = a.id and e.kind = 'Reversed')`);

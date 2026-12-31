@@ -331,6 +331,7 @@ describe("points programme settings", () => {
       ["rewards_reason_invalid", { reason: "Lau\0nch" }], ["rewards_reason_invalid", { reason: "Launch \ud83d" }],
       ["rewards_product_unknown", { product: "Cruise" as Product }], ["rewards_product_unknown", { product: "Ho\0tel" as Product }],
       ["rewards_provider_unknown", { provider: "Lite\0API" }], ["rewards_provider_unknown", { provider: "Sabre" }], ["rewards_provider_unknown", { provider: "" }],
+      ["rewards_provider_not_seller", { provider: DUFFEL }], ["rewards_provider_not_seller", { provider: DUFFEL, percentage: null }],
       ["rewards_percentage_invalid", { percentage: 1.005 }], ["rewards_percentage_invalid", { percentage: -1 }],
       ["rewards_percentage_invalid", { percentage: 100.01 }], ["rewards_percentage_invalid", { percentage: NaN }],
       ["rewards_maximum_invalid", { maximumPoints: 0 }], ["rewards_maximum_invalid", { maximumPoints: 1.5 }],
@@ -343,7 +344,7 @@ describe("points programme settings", () => {
 
     it("takes the greatest and least of everything", async () => {
       const reason = "x".repeat(500);
-      for (const change of [{ startsAt: start, percentage: 100, maximumPoints: 1, reason }, { provider: DUFFEL, maximumPoints: Number.MAX_SAFE_INTEGER }]) {
+      for (const change of [{ startsAt: start, percentage: 100, maximumPoints: 1, reason }, { product: "Flight" as Product, provider: DUFFEL, maximumPoints: Number.MAX_SAFE_INTEGER }]) {
         expect(await addRule(change)).toMatchObject({ ok: true });
       }
       for (const value of [1, 10_000]) expect(await addValue(value)).toMatchObject({ ok: true });
@@ -387,6 +388,14 @@ describe("points programme settings", () => {
         await addRule({ product: "Flight", startsAt: day(3) });
         await addRule({ product: "Flight", percentage: null, startsAt: day(3) });
         expect(await run(true)).toEqual(refused("rewards_not_ready"));
+      });
+
+      it("does not start on a rule for what its provider does not sell", async () => {
+        await database.db.run(`insert into rewards.earning_rules (request_id, product, provider, percentage, starts_at, reason, created_by, created_at)
+          values ($1, 'Hotel', $2, 5, $3, 'Old', 'staff-1', $3)`, [randomUUID(), DUFFEL, start]);
+        expect(await run(true)).toEqual(refused("rewards_not_ready"));
+        await addRule({ product: "Flight", provider: DUFFEL });
+        expect(await run(true)).toMatchObject({ ok: true });
       });
 
       it("does not start on a rule whose later withdrawal has come", async () => {

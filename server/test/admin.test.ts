@@ -254,6 +254,7 @@ describe("the staff site", () => {
     const id = await ticket({ bookingReference: "RZ/1 2" });
     expect((await agent().get("/staff/support")).html).toContain(`<a href="/staff/support/${id}">Traveller safety</a>`);
     const { html } = await agent().get(`/staff/support/${id}`);
+    expect((await agent().get(`/staff/support/${id}?done=constructor`)).status).toBe(200);
     expect(html).toContain("Help &lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("Gale &lt;b&gt;");
     expect(html).toContain("/staff/bookings?query=RZ%2F1%202");
@@ -323,6 +324,7 @@ describe("the staff site", () => {
         ('customer', 'Cy Customer', 'cy@example.com', true, '')`);
       await raise();
       const path = `/staff/problem-cases/${(await ids())[0]}`;
+      expect((await agent().get(`${path}?done=constructor`)).status).toBe(200);
       const first = (await agent().get(path)).html;
       expect(first).toContain("Bo Agent");
       expect(first).not.toContain("Cy Customer");
@@ -481,6 +483,7 @@ describe("the staff site", () => {
     await app.ok("POST", `${page}/complete`);
     const path = `/staff/bookings/${checkout.id}`;
     const pay = (amount: string, as = agent()) => as.post(`${path}/refunds/${checkout.componentId}`, { amount });
+    expect((await agent().get(`${path}?done=constructor`)).status).toBe(200);
     expect((await agent().get(path)).html).toMatch(/Refund owed[\s\S]*AUD 734\.81[\s\S]*name="amount" value="734\.81"/);
     expect((await pay("734.81", officer())).status).toBe(403);
     for (const amount of ["", "abc", "0", "734.82", "1.234", "1e2"]) {
@@ -498,6 +501,7 @@ describe("the staff site", () => {
   });
 
   it("places and releases a legal hold", async () => {
+    expect((await officer().get("/staff/legal-holds?done=constructor")).status).toBe(200);
     const subject = randomUUID();
     const form = { matter: "M-1", reason: "Dispute", review: "2027-06-01", records: "AbandonedCheckoutState", subject };
     for (const change of [{ matter: "" }, { subject: "123" }, { records: "CanonicalBookingEvidence" }, { records: "toString" }, { review: "soon" }]) {

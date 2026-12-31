@@ -26,7 +26,7 @@ import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
 import { couponPages } from "./coupons.ts";
-import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, page, pill, pills, table, time, words } from "./layout.ts";
+import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, time, words } from "./layout.ts";
 import { rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
@@ -157,7 +157,7 @@ async function couponFacts(c: Ctx, checkoutId: string) {
 const newCouponLink = (c: Ctx, name: "booking" | "request", id: string) =>
   (canIssueCoupons(c) ? html`<a class="button" href="/staff/coupons/new?${name}=${id}">New coupon</a>` : "");
 
-async function showBooking(c: Ctx, shown = bookingNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
+async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
@@ -212,7 +212,7 @@ const caseNotices: Record<string, Notice> = {
 };
 const eventText = ({ action, assignedTo }: CaseEvent): string => (action === "Assigned" ? `Assigned to ${assignedTo}` : words(action));
 
-async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = caseNotices[c.req.query("done") ?? ""], status: 200 | 400 = 200) {
+async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = noticeIn(c, caseNotices), status: 200 | 400 = 200) {
   const { db } = c.get("services");
   const item = await findProblemCase(db, uuidParam(c));
   if (!item) throw requestFailed(404);
@@ -336,7 +336,7 @@ const staffTicket = async (c: Ctx) => {
   if (!ticket) throw requestFailed(404);
   return ticket;
 };
-async function showTicket(c: Ctx, draft = "", shown = ticketNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
+async function showTicket(c: Ctx, draft = "", shown = noticeIn(c, ticketNotices), status: 200 | 400 | 409 = 200) {
   const { id, customerSubject } = await staffTicket(c);
   const { db } = c.get("services");
   const [ticket, undelivered] = await Promise.all([ticketResponse(db, id), undeliveredEmails(db, id)]);
@@ -393,10 +393,10 @@ const holdable: Partial<Record<RecordClass, string>> = {
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
   AbandonedCheckoutState: "Unfinished checkouts", CustomerAccountClosure: "Closed customer account",
 };
-const holdNotices: Record<string, [string]> = { placed: ["The hold is in place."], released: ["The hold is released."] };
+const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }
 
-async function showHolds(c: Ctx, form?: HoldForm, shown: [string, boolean?] | undefined = holdNotices[c.req.query("done") ?? ""], status: 200 | 400 = 200) {
+async function showHolds(c: Ctx, form?: HoldForm, shown: Notice | undefined = noticeIn(c, holdNotices), status: 200 | 400 = 200) {
   const { db, now } = c.get("services");
   const inSixMonths = now();
   inSixMonths.setUTCMonth(inSixMonths.getUTCMonth() + 6);
