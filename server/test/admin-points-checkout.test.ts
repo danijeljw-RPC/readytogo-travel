@@ -243,11 +243,11 @@ describe("the staff pages about points at checkout", () => {
     });
   });
 
-  interface Copy { takenAt: string; status?: string; refund?: number | null; currency?: string; amount?: number; reference?: string }
+  interface Copy { heldAt: string; status?: string; refund?: number | null; currency?: string; amount?: number; reference?: string }
   /** More bookings like this one, straight into the tables, whose triggers would want a journey for each. */
   const copy = (member: OpenMember, copies: Copy[]) => database.db.transaction(async (tx: Db) => {
     await tx.run("set local session_replication_role = replica");
-    for (const [index, { takenAt, status = "Confirmed", refund, currency = "AUD", amount = 20, reference = `ref-${index}` }] of copies.entries()) {
+    for (const [index, { heldAt, status = "Confirmed", refund, currency = "AUD", amount = 20, reference = `ref-${index}` }] of copies.entries()) {
       const [checkoutId, componentId] = [randomUUID(), randomUUID()];
       const again = (table: string, where: string, change: object) => tx.run(
         `insert into ${table} select (jsonb_populate_record(t, $2::jsonb)).* from ${table} t where t.${where} = $1`,
@@ -256,7 +256,9 @@ describe("the staff pages about points at checkout", () => {
       await again("booking.checkout_revisions", "checkout_session_id", { id: randomUUID(), checkout_session_id: checkoutId, number: 1, total: 100 });
       await again("booking.component_bookings", "id", { id: componentId, checkout_session_id: checkoutId, status, provider_booking_reference: reference });
       await again("rewards.redemptions", "id", {
-        id: randomUUID(), checkout_session_id: checkoutId, component_booking_id: componentId, revision: 1, status: "Taken", points: amount * 100, amount, voucher_code: `copy-${index}-${randomUUID().slice(0, 8)}`, taken_at: takenAt,
+        id: randomUUID(), checkout_session_id: checkoutId, component_booking_id: componentId, revision: 1, status: "Taken", points: amount * 100, amount, voucher_code: `copy-${index}-${randomUUID().slice(0, 8)}`, created_at: heldAt,
+        // Known much later, which changes no month.
+        taken_at: new Date(Date.parse(heldAt) + 40 * 24 * 60 * 60_000),
       });
       if (refund !== undefined) {
         await tx.run("insert into booking.refunds (id, checkout_session_id, component_booking_id, amount, currency, is_estimate, created_at) values (gen_random_uuid(), $1, $2, $3, $4, false, now())",
@@ -291,10 +293,10 @@ describe("the staff pages about points at checkout", () => {
       now = new Date("2027-10-15T00:00:00Z");
       await copy(await pattern(), [
         // Summer time, 11 hours ahead, until 4 April.
-        { takenAt: "2027-03-31T12:59:59Z" }, { takenAt: "2027-03-31T13:00:00Z", amount: 30 },
+        { heldAt: "2027-03-31T12:59:59Z" }, { heldAt: "2027-03-31T13:00:00Z", amount: 30 },
         // Standard time, 10 hours ahead, until 3 October.
-        { takenAt: "2027-04-30T13:59:59Z", amount: 40 }, { takenAt: "2027-04-30T14:00:00Z" },
-        { takenAt: "2027-09-30T13:59:59Z" }, { takenAt: "2027-09-30T14:00:00Z", amount: 50 },
+        { heldAt: "2027-04-30T13:59:59Z", amount: 40 }, { heldAt: "2027-04-30T14:00:00Z" },
+        { heldAt: "2027-09-30T13:59:59Z" }, { heldAt: "2027-09-30T14:00:00Z", amount: 50 },
       ]);
       const { html } = await site().get(report);
       const of = (Month: string, Bookings: string, Points: string, AUD: string) => ({ ...zero, "Month (Sydney)": Month, Bookings, Points, AUD });
@@ -314,9 +316,9 @@ describe("the staff pages about points at checkout", () => {
       now = new Date("2027-05-20T00:00:00Z");
       const at = (minute: number) => `2027-05-02T00:${String(minute).padStart(2, "0")}:00Z`;
       await copy(await pattern(), [
-        { takenAt: at(9), reference: "nuitee-1" }, { takenAt: at(8), status: "Cancelled", refund: 100, amount: 30 }, { takenAt: at(7), status: "Cancelled", refund: 99.99 }, { takenAt: at(6), status: "Cancelled", refund: 0 },
-        { takenAt: at(5), status: "Cancelled", refund: null }, { takenAt: at(4), status: "Cancelled", refund: 100, currency: "USD" }, { takenAt: at(3), status: "RequiresSupport" },
-        { takenAt: at(2), status: "Failed", refund: 100, amount: 40 },
+        { heldAt: at(9), reference: "nuitee-1" }, { heldAt: at(8), status: "Cancelled", refund: 100, amount: 30 }, { heldAt: at(7), status: "Cancelled", refund: 99.99 }, { heldAt: at(6), status: "Cancelled", refund: 0 },
+        { heldAt: at(5), status: "Cancelled", refund: null }, { heldAt: at(4), status: "Cancelled", refund: 100, currency: "USD" }, { heldAt: at(3), status: "RequiresSupport" },
+        { heldAt: at(2), status: "Failed", refund: 100, amount: 40 },
       ]);
       const { html } = await site().get(`${report}/2027-05`);
       const found = rows(html, "<table>");
@@ -396,7 +398,7 @@ describe("the staff pages about points at checkout", () => {
       const again = (await loadCheckout(database.db, member.checkout.id))!;
       again.components[0]!.status = "Confirmed";
       await saveCheckout(database.db, again);
-      const month = (await member.redemptions())[0]!.taken_at.toISOString().slice(0, 7);
+      const month = (await member.redemptions())[0]!.created_at.toISOString().slice(0, 7);
       const [row] = rows((await site().get(`${report}/${month}`)).html, "<table>");
       expect(row!.State).toBe("Booked, points returned");
     });
@@ -416,7 +418,7 @@ describe("the staff pages about points at checkout", () => {
 
     it("has pages of 50, and files with everything", async () => {
       now = new Date("2031-06-15T00:00:00Z");
-      await copy(await pattern(), Array.from({ length: 53 }, (_, index) => ({ takenAt: `2027-01-10T00:${String(index).padStart(2, "0")}:00Z`, reference: `ref-${index}` })));
+      await copy(await pattern(), Array.from({ length: 53 }, (_, index) => ({ heldAt: `2027-01-10T00:${String(index).padStart(2, "0")}:00Z`, reference: `ref-${index}` })));
       const references = async (page: string) => rows((await site().get(`${report}/2027-01${page}`)).html, "<table>").map((row) => row["Nuitée booking ID"]);
       const [first, second] = [await references(""), await references("?page=2")];
       expect([first.length, first[0], second]).toEqual([50, "ref-52", ["ref-2", "ref-1", "ref-0"]]);
@@ -432,7 +434,7 @@ describe("the staff pages about points at checkout", () => {
     it("quotes what would break its file, and lets nothing run as a formula", async () => {
       now = new Date("2027-05-20T00:00:00Z");
       const odd = ["=1+1", "+1", "-1", "@SUM(A1)", "\tx", "\rx", 'a"b', "a,b", "a\nb", '=HYPERLINK("x","y")', "a=1", "é"];
-      await copy(await pattern(), odd.map((reference, index) => ({ takenAt: `2027-05-02T00:${59 - index}:00Z`, reference })));
+      await copy(await pattern(), odd.map((reference, index) => ({ heldAt: `2027-05-02T00:${59 - index}:00Z`, reference })));
       const { html } = await site().get(`${report}/2027-05/download`);
       const cells = [...html.matchAll(/^2027-05-02,[0-9a-f-]{36},(.*?),copy-/gms)].map(([, cell]) => cell);
       expect(cells).toEqual(["'=1+1", "'+1", "'-1", "'@SUM(A1)", "'\tx", "\"'\rx\"", '"a""b"', '"a,b"', '"a\nb"', `"'=HYPERLINK(""x"",""y"")"`, "a=1", "é"]);
