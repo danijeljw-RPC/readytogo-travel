@@ -404,15 +404,20 @@ export function oweRefund(
 export const refundOf = (checkout: Checkout, componentBookingId: string): Refund | undefined =>
   checkout.refunds.find((refund) => refund.componentBookingId === componentBookingId);
 
+/** What the customer paid for one booking. A discount only ever comes with a single booking, so all of it is that one's. */
+export function chargedFor(checkout: Checkout, componentId: string): number {
+  const { components, discount } = currentRevision(checkout);
+  const { offerId } = checkout.components.find((item) => item.id === componentId)!;
+  const price = components.find((item) => item.offerId === offerId)?.minimumTotal ?? 0;
+  return fromCents(Math.max(toCents(price) - toCents(discount), 0));
+}
+
 /** Records money already sent back. It never moves any. */
 export function recordRefundPaid(checkout: Checkout, componentBookingId: string, amount: number, paidBy: string, now: Date): string | null {
   const refund = refundOf(checkout, componentBookingId);
   if (!refund || refund.amount === 0) return "refund_not_owed";
   if (refund.paidAt) return "refund_already_paid";
-  const { components, transactionCurrency } = currentRevision(checkout);
-  const { offerId } = checkout.components.find((item) => item.id === componentBookingId)!;
-  const charged = components.find((item) => item.offerId === offerId)?.minimumTotal ?? 0;
-  const isTooMuch = refund.currency === transactionCurrency && toCents(amount) > toCents(charged);
+  const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(chargedFor(checkout, componentBookingId));
   if (!(amount > 0) || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
   Object.assign(refund, { paidAmount: amount, paidBy, paidAt: now.toISOString() });
   move(checkout, checkout.status, now);

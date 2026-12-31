@@ -1,7 +1,7 @@
 import type { Db } from "../lib/db.ts";
 import type { Services } from "../lib/api.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid } from "./checkout.ts";
+import { chargedFor, type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid } from "./checkout.ts";
 import { enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
 import { loadCheckout, saveCheckout, StaleCheckout } from "./store.ts";
 
@@ -10,20 +10,19 @@ export async function oweRefunds(db: Db, checkout: Checkout, before: ReadonlyMap
   const payment = lastPayment(checkout);
   if (!hasPaid(payment) || !payment!.isCollected) return;
   const now = new Date(checkout.updatedAt);
-  const revision = currentRevision(checkout);
   for (const component of checkout.components) {
     const earlier = before.get(component.id) ?? component.status;
     if (!isStopped(component.status) || isStopped(earlier)) continue;
     const request = await readCancellation(db, component.id);
-    const currency = revision.transactionCurrency;
+    const currency = currentRevision(checkout).transactionCurrency;
     if (component.status === "Cancelled" && isCustomersOwn(request, now)) {
       oweRefund(checkout, component.id, {
         amount: request.refundAmount, fee: request.cancellationFee, currency: request.currency ?? currency, isEstimate: request.isEstimate,
       }, now);
     } else {
       // A booking that was never made is owed in full. What a supplier's own cancellation gives back is not known yet.
-      const paid = revision.components.find((item) => item.offerId === component.offerId)?.minimumTotal ?? null;
-      oweRefund(checkout, component.id, { amount: isBooked(earlier) ? null : paid, fee: null, currency, isEstimate: false }, now);
+      const charged = chargedFor(checkout, component.id) || null;
+      oweRefund(checkout, component.id, { amount: isBooked(earlier) ? null : charged, fee: null, currency, isEstimate: false }, now);
     }
   }
 }

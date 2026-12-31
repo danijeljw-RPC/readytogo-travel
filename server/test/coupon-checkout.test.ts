@@ -4,6 +4,11 @@ import { type CouponInput, issueCoupon } from "../src/coupons/coupons.ts";
 import type { Benefit } from "../src/coupons/discount.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { Db } from "../src/lib/db.ts";
+import { payRefund } from "../src/booking/refunds.ts";
+import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { customerMessageSender } from "../src/email/bookings.ts";
+import { renderText } from "../src/email/layout.ts";
+import { createAccount, mailbox } from "./accounts.ts";
 import { useDatabase } from "./harness.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
@@ -398,19 +403,19 @@ describe("a coupon at checkout", () => {
     });
   });
 
-  describe("a use follows its booking", () => {
-    /** The payment page of a checkout with a coupon that has one use. */
-    const opened = async () => {
-      const app = start();
-      const { code } = await issue(app);
-      const checkout = await discounted(app, code);
-      return { app, code, checkout, page: await app.openPayment(checkout) };
-    };
-    const bookingWith = (change: object) => {
-      const { data } = JSON.parse(recording("hotel-booking"));
-      return { data: { ...data, ...change } };
-    };
+  /** The payment page of a checkout with a coupon that has one use. */
+  const opened = async (options?: Parameters<typeof start>[0]) => {
+    const app = start(options);
+    const { code } = await issue(app);
+    const checkout = await discounted(app, code);
+    return { app, code, checkout, page: await app.openPayment(checkout) };
+  };
+  const bookingWith = (change: object) => {
+    const { data } = JSON.parse(recording("hotel-booking"));
+    return { data: { ...data, ...change } };
+  };
 
+  describe("a use follows its booking", () => {
     it("is free again when the customer gives up", async () => {
       const { app, code, checkout, page } = await opened();
       app.supplier.paymentStatus = "requires_payment_method";
@@ -466,6 +471,70 @@ describe("a coupon at checkout", () => {
       const app = startJourney(watching(database.db));
       await app.ok("POST", `${await app.openPayment(await app.acceptOffer(true))}/complete`);
       expect(asked.filter((sql) => /booking\.coupon/.test(sql))).toEqual([]);
+    });
+  });
+
+  describe("refunds", () => {
+    const refundable = (amount: number, change: object = {}) => bookingWith({
+      cancellationPolicies: { refundableTag: "RFN", cancelPolicyInfos: amount === 734.81 ? [] : [{ cancelTime: "2026-12-01 00:00:00", amount: 734.81 - amount }] }, ...change,
+    });
+    /** Booked, with a hotel that gives this much back. */
+    const booked = async (refund: number, change?: object) => {
+      const booking = await opened();
+      await booking.app.ok("POST", `${booking.page}/complete`);
+      booking.app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", refundable(refund, change));
+      booking.app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", bookingWith({ status: "CANCELLED" }));
+      const path = `/checkouts/${booking.checkout.id}/components/${booking.checkout.componentId}`;
+      return { ...booking, quote: () => booking.app.ok("GET", `${path}/cancellation-quote`), cancel: (acceptedRefundAmount: number | null) => booking.app.send("POST", `${path}/cancellation`, { acceptedRefundAmount }) };
+    };
+
+    it.each([[734.81, 714.81, 0], [400, 380, 334.81], [20, 0, 714.81], [15, 0, 714.81], [0, 0, 714.81]])(
+      "gives back what the hotel does less the discount: %s becomes %s, with a fee of %s", async (supplier, refundAmount, cancellationFee) => {
+        const { app, checkout, quote, cancel } = await booked(supplier);
+        // Switching coupons off changes nothing for bookings already made.
+        app.services.couponsEnabled = false;
+        expect(await quote()).toEqual({ canCancel: true, isEstimate: false, refundAmount, cancellationFee, currency: "AUD", reasonCode: null });
+        if (supplier > 0) expect(codeOf(await cancel(supplier))).toEqual([409, "cancellation_quote_changed"]);
+        const cancelled = await cancel(refundAmount);
+        expect(cancelled.status).toBe(200);
+        expect(cancelled.body).toMatchObject({ status: "Cancelled", components: [{ refund: { amount: refundAmount, fee: cancellationFee, currency: "AUD" } }] });
+      });
+
+    it("never records more paid back than was charged", async () => {
+      const { app, checkout, cancel } = await booked(734.81);
+      await cancel(714.81);
+      const record = (amount: number) => payRefund(app.services, checkout.id, checkout.componentId, amount, "staff-1");
+      expect(await record(714.82)).toBe("refund_amount_invalid");
+      expect(await record(714.81)).toBeNull();
+      expect((await app.get(checkout)).payments).toMatchObject([{ status: "Refunded", amount: 714.81, refundedAmount: 714.81 }]);
+    });
+
+    it("leaves a refund in another currency to staff", async () => {
+      const { app, quote, cancel } = await booked(734.81, { currency: "NZD" });
+      expect(await quote()).toEqual({ canCancel: false, isEstimate: false, refundAmount: null, cancellationFee: null, currency: null, reasonCode: "refund_currency_differs" });
+      expect(codeOf(await cancel(null))).toEqual([409, "refund_currency_differs"]);
+      expect(app.supplier.count("PUT /v3.0/bookings/hotel-booking-1")).toBe(0);
+    });
+
+    it("owes what was charged for a booking that was never made", async () => {
+      const { app, checkout, page } = await opened();
+      app.supplier.reply(bookHotel, { error: { code: 2001, description: "sold out" } }, 400);
+      await app.ok("POST", `${page}/complete`);
+      expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", components: [{ refund: { amount: 714.81 } }] });
+      expect(await payRefund(app.services, checkout.id, checkout.componentId, 734.81, "staff-1")).toBe("refund_amount_invalid");
+    });
+
+    it("tells the customer by email what they paid", async () => {
+      const email = "coupon@b.co";
+      const { app, page } = await opened({ subject: await createAccount(database, email, "a long enough password") });
+      app.supplier.reply(bookHotel, { error: { code: 2001, description: "sold out" } }, 400);
+      await app.ok("POST", `${page}/complete`);
+      const mail = mailbox();
+      app.advance(1);
+      await deliverCustomerMessages({ ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+      const text = mail.emails.map(renderText).join("\n");
+      expect(text).toContain("AUD 714.81");
+      expect(text).not.toContain("734.81");
     });
   });
 });

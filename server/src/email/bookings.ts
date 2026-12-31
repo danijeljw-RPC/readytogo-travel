@@ -219,7 +219,7 @@ export const accountClosedEmail = (to: string, words = english): Email => {
 
 async function findBooked(db: Db, componentId: string): Promise<Booked | undefined> {
   const found = await db.one<Omit<Booked, "trip"> & { metadata: string | null }>(
-    `select c.product, r.product_detail as detail, r.minimum_total as amount, v.transaction_currency as currency,
+    `select c.product, r.product_detail as detail, r.minimum_total - v.discount as amount, v.transaction_currency as currency,
             coalesce((select p.status from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id

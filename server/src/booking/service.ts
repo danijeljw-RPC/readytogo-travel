@@ -9,7 +9,7 @@ import { findOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer
 import { SupplierError } from "../suppliers/http.ts";
 import { type CancellationRequest, readCancellation, saveCancellation } from "./cancellations.ts";
 import {
-  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, type Checkout, type CheckoutOffer, type Component,
+  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, type Checkout, type CheckoutOffer, type Component,
   confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, recordBooking,
   dropPayment, isDropped, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
@@ -500,9 +500,25 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
   return { ...reply.value, status: reply.status as ContentfulStatusCode };
 }
 
+/**
+ * A voucher paid for part of the price, so that part does not go to the customer. Nuitée has not yet shown us what
+ * it refunds for such a booking: this takes its refund to be of the whole price.
+ */
+function lessDiscount(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
+  const { discount, transactionCurrency } = currentRevision(checkout);
+  if (discount === 0 || !quote.canCancel) return quote;
+  // The discount cannot be taken from other money, so staff handle it.
+  if (quote.currency !== null && quote.currency !== transactionCurrency) return notCancellable("refund_currency_differs");
+  if (quote.refundAmount === null) return { ...quote, cancellationFee: null };
+  const charged = toCents(chargedFor(checkout, component.id));
+  const refund = Math.min(Math.max(toCents(quote.refundAmount) - toCents(discount), 0), charged);
+  return { ...quote, refundAmount: fromCents(refund), cancellationFee: quote.cancellationFee === null ? null : fromCents(charged - refund) };
+}
+
 /** What a supplier gives back to us is not the customer's when they were never charged. */
-const forCustomer = (checkout: Checkout, quote: CancellationQuote): CancellationQuote =>
-  quote.canCancel && lastPayment(checkout)?.isCollected === false ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : quote;
+const forCustomer = (checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote =>
+  quote.canCancel && lastPayment(checkout)?.isCollected === false
+    ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessDiscount(checkout, component, quote);
 
 /** What cancelling would refund right now, or the code of what stopped the quote. */
 export async function quoteCancellation(
@@ -512,7 +528,7 @@ export async function quoteCancellation(
   if (component.status !== "Confirmed" || !reference) return notCancellable("booking_not_cancellable");
   try {
     const { supplier, product } = await bookedWith(services, reference);
-    return forCustomer(checkout, await supplier.quote(product, reference, services.now()));
+    return forCustomer(checkout, component, await supplier.quote(product, reference, services.now()));
   } catch (error) {
     if (error instanceof SupplierError) return { errorCode: "supplier_unavailable" };
     throw error;
@@ -539,7 +555,7 @@ export async function cancel(
     let finished: boolean;
     try {
       const { supplier, product } = await bookedWith(services, reference);
-      const quote = forCustomer(checkout, await supplier.quote(product, reference, now()));
+      const quote = forCustomer(checkout, component, await supplier.quote(product, reference, now()));
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.
