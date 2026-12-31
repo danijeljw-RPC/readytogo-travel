@@ -2407,7 +2407,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      const lose = 'Close account and lose points';
+      const lose = 'Lose points';
       Future<void> agree(WidgetTester tester) async {
         await tester.tap(inDialog(lose));
         await tester.pumpAndSettle();
@@ -2546,12 +2546,55 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: language.label);
           expect(find.descendant(of: dialog, matching: find.textContaining(RegExp(r'1[.,]234[.,]567.*AUD 12[.,]345[.,]67'))), findsOneWidget, reason: language.label);
-          await tester.ensureVisible(inDialog(texts.closeAccountLosePoints));
-          await tester.tap(inDialog(texts.closeAccountLosePoints));
+          await tester.ensureVisible(inDialog(texts.losePointsAction));
+          await tester.tap(inDialog(texts.losePointsAction));
           await tester.pumpAndSettle();
           expect(api.isClosed, isTrue, reason: language.label);
           await tester.pumpWidget(const SizedBox());
         }
+      });
+
+      testWidgets('are named in full with large text, in every language', (tester) async {
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final (size, scale) in [(const Size(320, 568), 2.0), (const Size(390, 844), 3.0)]) {
+          for (final language in Language.values) {
+            final reason = '${language.label} $scale';
+            tester.platformDispatcher.textScaleFactorTestValue = scale;
+            await open(tester, FakeApi(isSignedIn: true, locale: language.code)..rewards = pointsNow(available: 1234567), at: '/account', language: language, size: size);
+            final texts = lookupTexts(language.locale);
+            await press(tester, texts.closeAccount);
+            await tester.tap(inDialog(texts.closeAccount));
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: reason);
+
+            final number = find.descendant(of: dialog, matching: find.textContaining(RegExp(r'1[.,]234[.,]567')));
+            final written = tester.renderObject<RenderParagraph>(find.descendant(of: number, matching: find.byType(RichText)));
+            expect(written.size.height, written.getMaxIntrinsicHeight(written.size.width), reason: reason);
+            expect(written.didExceedMaxLines, isFalse, reason: reason);
+            // Each end of it can be brought between the edges of what scrolls.
+            final view = find.descendant(of: dialog, matching: find.byType(Scrollable));
+            final seen = tester.getRect(view);
+            expect(seen.height, greaterThan(40 * scale), reason: reason);
+            final position = tester.state<ScrollableState>(view).position;
+            final box = tester.getRect(number);
+            for (final far in [box.top - seen.top, box.bottom - seen.bottom]) {
+              position.jumpTo(far.clamp(0, position.maxScrollExtent));
+              await tester.pump();
+              final now = tester.getRect(number);
+              expect(far == box.top - seen.top ? now.top >= seen.top - 0.1 && now.top < seen.bottom : now.bottom <= seen.bottom + 0.1 && now.bottom > seen.top, isTrue, reason: '$reason $now $seen');
+            }
+            expect(inDialog(texts.losePointsAction).hitTestable(), findsOneWidget, reason: reason);
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+      });
+
+      testWidgets('leave other questions as they were', (tester) async {
+        await open(tester, withPoints(pointsNow(available: 807)), at: '/account');
+        await press(tester, 'Close account');
+        expect(tester.widget<AlertDialog>(dialog).scrollable, isFalse);
+        await isSure(tester);
+        expect(tester.widget<AlertDialog>(dialog).scrollable, isTrue);
       });
 
       testWidgets('leave it open when nobody can tell whose it is', (tester) async {
