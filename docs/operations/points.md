@@ -134,6 +134,9 @@ Points can wait for good when nobody finds out what became of a booking, or what
 1. **The outcome of the booking is unknown, or it was never confirmed.** Ask Nuitée or the hotel. Then open the booking's problem case, also a closed one, and record the outcome: **Booked** or **Not booked**. The points follow by themselves. Nobody can do this for their own booking.
    - If its answer was lost, **Booked** needs the reference, and Nuitée has to show our booking under it.
    - If Nuitée has it but never confirmed it, no reference is asked for. A final answer from Nuitée decides, and otherwise what you record.
+   - **Not booked** is refused while Nuitée calls the booking pending and the trip is not over, because it can still be confirmed. Resolve the case instead, and Nuitée is asked again.
+   - Nuitée is still asked every day until the trip is over, whatever you record. If it says after **Not booked** that the booking was made, a case **Booking confirmed after it ended** opens.
+   - If Nuitée cancelled it with charges, it was made before. It ends as cancelled with an unknown refund: go on with step 2.
    - After **Not booked**, a case **Payment outcome unknown** can stay open. Ask Nuitée whether the card was charged, and record the refund on the booking's page: 0 if it was not.
 2. **The booking is cancelled, and its refund is unknown.** Ask Nuitée. Then record the refund on the booking's page. It can be 0 only while the amount owed is unknown or an estimate. The points follow by themselves, and with 0 none come back.
 3. **Nobody can find out, or the refund is in another currency.** Resolve all open cases of the booking, also **Points held for long**. A rewards manager then decides how many points come back, from none to all: **Settle**, beside the points on the member's page.
@@ -141,7 +144,7 @@ Points can wait for good when nobody finds out what became of a booking, or what
 **Settle** is not there yet while something may still decide it:
 
 - A booking whose answer was lost is looked for during 12 hours.
-- A booking that Nuitée calls pending is asked about until 7 days after check-out. Then a case, **Booking never confirmed**, opens. If Nuitée does not answer 8 times in a row, which takes about 3 hours, a case opens earlier. Record the outcome there if you can find it out. If you resolve such a case before those 7 days are over, Nuitée is asked again.
+- A booking that Nuitée calls pending is asked about until 7 days after check-out. Then a case, **Booking never confirmed**, opens. If Nuitée does not answer 8 times in a row, which takes about 2 hours, a case opens earlier. Record the outcome there if you can find it out. If you resolve such a case before those 7 days are over, Nuitée is asked again.
 - If a case, an outcome or a refund changed after the form was opened, open it again.
 
 What settling does:
@@ -177,6 +180,18 @@ Do not use Nuitée's voucher history as the record: a booking disappears from it
 
 **A partial refund of a booking with a voucher was never seen in the sandbox.** Only full refunds and none were. Nuitée states the refund and the fee on the price before the voucher, and we take a partial one to be the same: the customer gets the same share of the card payment and of the points. For the first ones, ask Nuitée what it sent to the customer's card, and compare it with the refund on the booking's page.
 
+### The First Deployment
+
+The new code no longer leaves a checkout waiting for a payment that nobody can ask about. Payment details are erased about a day after the payment expired, so each old checkout that still waits without them opens one case, **Payment outcome unknown**, within minutes of the deployment. Most were never paid.
+
+1. Before you deploy, list them with the query for migration `0036` in the [deployment guide](../deployment/cloudflare.md). Mark those that staff have already refunded outside the system.
+2. After the deployment, open the case of each, and ask the supplier whether the card was charged.
+3. If the case has a form for the outcome, record **Not booked**. The booking was never sent to the supplier.
+4. On the booking's page, record the refund: 0 if the card was not charged. If it was, pay the refund first. For one that was already paid, record that amount and do not pay it again.
+5. Close the case.
+
+The customer can get emails about it: that the payment is being checked, that the booking was not made, and what came of the payment.
+
 ### Going Back To Older Code
 
 Code from before migration 0036 cannot finish points held for a booking.
@@ -191,6 +206,8 @@ The older code also ends the pending bookings on your list, but leaves their poi
 
 - **Confirmed**: nothing to do. Its points are used.
 - **Not made, or cancelled in full**: switch its voucher off at Nuitée first. Then give its points back by an adjustment without the booking, and write that down.
+
+A request that the new code answered, and that an app sends again in the minutes after the change, gets that same answer from the older code without the titles and lines of its trip. Nothing is booked or paid twice, and opening the booking again shows them.
 
 When the new code is back, go through both lists again. Held points can still come back by themselves, for example when a refund is recorded. If you had given them back by hand, take that back.
 
@@ -219,7 +236,7 @@ Leave the booking out for goodwill. The points are available at once, and stay w
 | A problem case **Stopped after points were settled** | Staff settled that no points come back, and the booking was cancelled later. | Look at the refund. Give back the points by an adjustment without the booking, if the customer should have them. Then close the case. |
 | A problem case **Points held for long**, or points that stay **Held** | The payment or the booking has been under way for a day, or its outcome is unknown. | Follow the steps under [Settling Points](#settling-points). The case closes by itself once the booking is made or the points are back. To settle, close it yourself. |
 | A problem case **Refund after points were settled** | Staff settled the points, and a refund became known later. | Compare the refund with the points that went back. Give points by an adjustment without the booking, if the customer should have more. Then close the case. |
-| A problem case **Booking confirmed after it ended** | The booking failed or was recorded as not booked, and Nuitée now says that it is confirmed. The customer was told that there is no booking, and has the points back. | Ask Nuitée to cancel it without a charge, or ask the customer whether they want it. Then close the case. |
+| A problem case **Booking confirmed after it ended** | The booking failed or was recorded as not booked, and Nuitée now says that it is confirmed, or that it was cancelled with charges. The customer was told that there is no booking, and has the points back. | Ask Nuitée to cancel it without a charge, or to give the charge back, or ask the customer whether they want it. Then close the case. |
 | A form was already saved | One form makes one change. | Check the entries first, then open a new form. |
 
 Never write personal details in a reason. Customers see an adjustment, but not its reason or who made it.
