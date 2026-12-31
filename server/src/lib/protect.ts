@@ -16,7 +16,7 @@ export function seal(secret: string, purpose: string, owner: string, value: unkn
 export function unseal<T>([current, previous]: DataKeys, purpose: string, owner: string, text: string): T {
   const data = Buffer.from(text, "base64");
   const open = (secret: string) => {
-    const decipher = createDecipheriv("aes-256-gcm", keyFor(secret, purpose), data.subarray(0, 12))
+    const decipher = createDecipheriv("aes-256-gcm", keyFor(secret, purpose), data.subarray(0, 12), { authTagLength: 16 })
       .setAAD(Buffer.from(owner)).setAuthTag(data.subarray(12, 28));
     return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString("utf8")) as T;
   };
