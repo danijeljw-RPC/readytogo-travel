@@ -26,7 +26,7 @@ export const duffelOrder = {
 /** Answers supplier calls by method and path. A call nobody expected gets a 404. */
 export class SupplierStub {
   readonly calls: { route: string; body: any; url: string; headers: Headers }[] = [];
-  private readonly routes = new Map<string, () => Response>();
+  private readonly routes = new Map<string, () => Response | Promise<Response>>();
   /** What the payment processor reports for every payment. */
   paymentStatus = "succeeded";
   paidAmount: number | null = null;
@@ -58,6 +58,10 @@ export class SupplierStub {
     const content = typeof body === "string" ? body : JSON.stringify(body);
     this.routes.set(route, () => new Response(status === 204 ? null : content, { status }));
   }
+  /** Does something while the supplier is still answering. */
+  answer(route: string, reply: () => Promise<Response>) {
+    this.routes.set(route, reply);
+  }
   fail(route: string) {
     this.routes.set(route, () => { throw new TypeError("connection reset"); });
   }
@@ -65,9 +69,11 @@ export class SupplierStub {
   last = (route: string) => this.calls.findLast((call) => call.route === route)!;
 
   fetch = async (url: string, init: RequestInit): Promise<Response> => {
-    const route = `${init.method} ${new URL(url).pathname}`;
+    const { pathname, search } = new URL(url);
+    const route = `${init.method} ${pathname}`;
     this.calls.push({ route, url, headers: new Headers(init.headers), body: init.body ? JSON.parse(init.body as string) : undefined });
-    return this.routes.get(route)?.() ?? new Response(JSON.stringify({ error: { code: 404, description: `no stub for ${route}` } }), { status: 404 });
+    // A route with a query answers only that query, for supplier lists that come in pages.
+    return (this.routes.get(route + search) ?? this.routes.get(route))?.() ?? new Response(JSON.stringify({ error: { code: 404, description: `no stub for ${route}` } }), { status: 404 });
   };
 
   suppliers = (use: { liteApi?: boolean; duffel?: boolean; sellsDuffel?: boolean } = { liteApi: true }) => connectSuppliers(

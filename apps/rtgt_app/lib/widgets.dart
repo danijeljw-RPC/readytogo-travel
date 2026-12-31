@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
@@ -47,7 +48,34 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'ticket_locked' => texts.errorRequestLocked,
       'search_supplier_unavailable' || 'search_capability_unavailable' || 'search_rejected_by_supplier' => texts.errorSearch,
       'checkout_offer_not_found' || 'checkout_offer_expired' || 'checkout_offer_unavailable' || 'booking_capability_unavailable' ||
-      'checkout_cannot_be_repriced' || 'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' => texts.errorOfferGone,
+      'checkout_cannot_be_repriced' || 'checkout_expired' => texts.errorOfferGone,
+      'checkout_not_ready_for_payment' || 'checkout_not_awaiting_acceptance' when failure.booking?.state == BookingState.expired => texts.errorOfferGone,
+      'coupon_not_found' => texts.errorCouponNotFound,
+      'coupon_expired' => texts.errorCouponExpired,
+      'coupon_used_up' => texts.errorCouponUsedUp,
+      'coupon_minimum_not_met' => texts.errorCouponMinimum,
+      'coupon_not_for_this_booking' => texts.errorCouponBooking,
+      'coupon_exceeds_price' => texts.errorCouponPrice,
+      'coupon_change_not_allowed' => texts.errorCouponChange,
+      'rewards_off' => texts.errorPointsOff,
+      'rewards_not_running' => texts.errorPointsNotRunning,
+      'rewards_terms_changed' => texts.termsChanged,
+      'payouts_off' => texts.errorPayoutsOff,
+      'payout_open' => texts.errorPayoutOpen,
+      'payout_channel_closed' => texts.errorPayoutChannel,
+      'payout_recipient_invalid' => texts.errorRecipient,
+      'payout_points_invalid' => texts.errorWholeNumber,
+      'payout_points_too_few' => texts.errorPayoutTooFew,
+      'payout_points_too_many' => texts.errorPayoutMost,
+      'payout_amount_too_small' => texts.errorPayoutAmount,
+      'payout_changed' => texts.payoutChanged,
+      'payout_code_wrong' => texts.errorCode,
+      'payout_code_expired' => texts.errorCodeAttempts,
+      'payout_code_not_sent' => texts.errorCodeNotSent,
+      'too_many_codes' => texts.errorNoMoreCodes,
+      'payout_not_cancellable' => texts.errorPayoutNotCancellable,
+      'payout_being_paid' => texts.errorPayoutBeingPaid,
+      'flight_search_already_used' => texts.errorSearchAgain,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
       'traveller_party_mismatch' || 'invalid_checkout_travellers' => texts.errorParty,
@@ -72,20 +100,22 @@ class SunButton extends StatelessWidget {
   final bool isBusy;
   final IconData? icon;
 
+  bool get _isOff => onPressed == null;
+
   @override
   Widget build(BuildContext context) => TextButton(
         onPressed: isBusy ? null : onPressed,
         style: ButtonStyle(
           minimumSize: const WidgetStatePropertyAll(Size(48, 54)),
           padding: const WidgetStatePropertyAll(EdgeInsets.fromLTRB(22, 10, 22, 15)),
-          foregroundColor: const WidgetStatePropertyAll(Brand.ink),
+          foregroundColor: WidgetStatePropertyAll(_isOff ? Brand.muted : Brand.ink),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
           textStyle: WidgetStatePropertyAll(context.font(18, weight: 800, height: 1.2)),
           shape: const WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: _SunPainter.corners)),
-          backgroundBuilder: (context, states, child) => CustomPaint(painter: _SunPainter(states), child: child),
+          backgroundBuilder: (context, states, child) => CustomPaint(painter: _SunPainter(states, isOff: _isOff), child: child),
         ),
         child: Opacity(
-          opacity: isBusy ? .55 : 1,
+          opacity: isBusy && !_isOff ? .55 : 1,
           child: Row(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
             if (icon != null) ...[Icon(icon, size: 22), const SizedBox(width: 8)],
             Flexible(child: Text(label, textAlign: TextAlign.center)),
@@ -95,15 +125,17 @@ class SunButton extends StatelessWidget {
 }
 
 class _SunPainter extends CustomPainter {
-  _SunPainter(Set<WidgetState> states)
+  _SunPainter(Set<WidgetState> states, {required bool isOff})
       : strip = states.contains(WidgetState.pressed) ? 5 : 9,
-        fill = states.contains(WidgetState.hovered) ? Brand.sunLight : Brand.sun,
-        line = states.contains(WidgetState.focused) ? Brand.blue : Brand.outline;
+        fill = isOff ? Brand.skyPale : states.contains(WidgetState.hovered) ? Brand.sunLight : Brand.sun,
+        shade = isOff ? Brand.whiteShade : Brand.sunShade,
+        line = isOff ? Brand.muted : states.contains(WidgetState.focused) ? Brand.blue : Brand.outline;
 
   static const corners = BorderRadius.all(Radius.circular(16));
 
   final double strip;
   final Color fill;
+  final Color shade;
   final Color line;
 
   @override
@@ -112,21 +144,21 @@ class _SunPainter extends CustomPainter {
     canvas
       ..save()
       ..clipRRect(shape)
-      ..drawColor(Brand.sunShade, BlendMode.src)
+      ..drawColor(shade, BlendMode.src)
       ..drawRect(Offset.zero & Size(size.width, size.height - strip), Paint()..color = fill)
       ..restore()
       ..drawRRect(shape, Paint()..color = line..style = PaintingStyle.stroke..strokeWidth = line == Brand.blue ? 5 : Brand.line);
   }
 
   @override
-  bool shouldRepaint(_SunPainter old) => old.strip != strip || old.fill != fill || old.line != line;
+  bool shouldRepaint(_SunPainter old) => old.strip != strip || old.fill != fill || old.shade != shade || old.line != line;
 }
 
 /// A label above its box.
 class LabelledField extends StatelessWidget {
   const LabelledField({
     super.key, required this.label, required this.controller, this.helper, this.validator, this.autofill, this.keyboard,
-    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false,
+    this.onSubmitted, this.isCode = false, this.autofocus = false, this.maxLength, this.capitalise = false, this.isEnabled = true, this.textDirection, this.focus, this.isPrivate = false,
   });
 
   final String label;
@@ -140,13 +172,19 @@ class LabelledField extends StatelessWidget {
   final bool autofocus;
   final int? maxLength;
   final bool capitalise;
+  final bool isEnabled;
+  final TextDirection? textDirection;
+  final FocusNode? focus;
+
+  /// Keeps what is typed out of what the keyboard learns.
+  final bool isPrivate;
 
   @override
   Widget build(BuildContext context) => Labelled(
         label: label,
         child: TextFormField(
-          controller: controller, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
-          autocorrect: false, enableSuggestions: false, textCapitalization: capitalise ? TextCapitalization.words : TextCapitalization.none,
+          controller: controller, focusNode: focus, enabled: isEnabled, textDirection: textDirection, autofillHints: autofill, keyboardType: keyboard, autofocus: autofocus, maxLength: maxLength,
+          autocorrect: false, enableSuggestions: false, enableIMEPersonalizedLearning: !isPrivate, textCapitalization: capitalise ? TextCapitalization.words : TextCapitalization.none,
           style: isCode ? context.font(24, weight: 750, spacing: 4) : null,
           decoration: InputDecoration(helperText: helper, counterText: ''),
           validator: (value) => validator?.call(value ?? ''),
@@ -445,7 +483,9 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   Future<bool> send(Future<void> Function() work, {bool checksForm = true}) async {
     if (isBusy || (checksForm && !(form.currentState?.validate() ?? true))) return false;
     // The button cannot be pressed meanwhile, and its focus would go back to the last box and open the keyboard again.
-    FocusManager.instance.primaryFocus?.unfocus();
+    // Only a box or button gives it up: without the page's own scope, Tab would no longer go anywhere.
+    final focus = FocusManager.instance.primaryFocus;
+    if (focus is! FocusScopeNode) focus?.unfocus();
     setState(() { isBusy = true; error = null; });
     try {
       await work();
@@ -462,17 +502,43 @@ mixin Sending<T extends StatefulWidget> on State<T> {
   String? validEmail(String value) => RegExp(r'^\S+@\S+\.\S+$').hasMatch(value.trim()) ? null : context.texts.errorEmail;
 }
 
-Future<bool> confirm(BuildContext context, {required String title, String? detail, required String action, String? keep}) async =>
-    await showDialog<bool>(
+/// Asks a question about the page at [context]. It goes when that page does, and then the answer is no.
+/// A [warning] says what cannot be undone.
+Future<bool> confirm(BuildContext context, {required String title, String? detail, String? warning, Widget? content, required String action, String? keep}) async {
+  final page = ModalRoute.of(context);
+  final addresses = GoRouter.of(context).routerDelegate;
+  ModalRoute<Object?>? question;
+  bool isPageGone() => !context.mounted || !(page?.isActive ?? true);
+  // The back button of a browser changes the page below and leaves a dialog where it is.
+  void follow() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final open = question;
+        if (isPageGone() && open != null && open.isActive) open.navigator?.removeRoute(open);
+      });
+  addresses.addListener(follow);
+  try {
+    final answer = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title), content: detail == null ? null : Text(detail),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
-          OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
-        ],
-      ),
-    ) ?? false;
+      builder: (context) {
+        question = ModalRoute.of(context);
+        return AlertDialog(
+          // With large text a question is longer than a phone, and neither it nor its buttons may be cut off.
+          scrollable: true,
+          title: Text(title),
+          content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: Text(keep ?? context.texts.cancel)),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: warning == null ? null : OutlinedButton.styleFrom(foregroundColor: Brand.error), child: Text(action)),
+          ],
+        );
+      },
+    );
+    return answer == true && !isPageGone();
+  } finally {
+    addresses.removeListener(follow);
+  }
+}
 
 /// The frame around a form in a dialog.
 class FormDialog extends StatelessWidget {
@@ -541,11 +607,25 @@ String tripDates(BuildContext context, DateTime? start, DateTime? end) => switch
     };
 
 /// "AUD 1,234.50", with the customer's own separators. The code is spelled out because many currencies share a sign.
-String moneyText(BuildContext context, Money money) {
+///
+/// [isShort] leaves out cents that are zero, as in "AUD 20 off".
+String moneyText(BuildContext context, Money money, {bool isShort = false}) {
   final locale = Localizations.localeOf(context).toLanguageTag();
-  final digits = NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
+  final digits = isShort && money.amount == money.amount.roundToDouble() ? 0 : NumberFormat.simpleCurrency(name: money.currency).decimalDigits ?? 2;
   return '${money.currency} ${NumberFormat.decimalPatternDigits(locale: locale, decimalDigits: digits).format(money.amount)}';
 }
+
+/// "1,234 points", with a sign below zero. [isChange] puts one before what was added, too.
+/// The sign is also handed over by itself, for a language that says "two points" in one word.
+String pointsText(BuildContext context, int points, {bool isChange = false}) {
+  final digits = NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(points.abs());
+  final sign = points < 0 ? '−' : isChange && points > 0 ? '+' : '';
+  return context.texts.pointsCount(points.abs(), sign, sign.isEmpty ? digits : asWritten(context, '$sign$digits'));
+}
+
+/// "12.5%", as the customer's language writes it.
+String percentText(BuildContext context, double percentage) =>
+    (NumberFormat.percentPattern(Localizations.localeOf(context).toLanguageTag())..maximumFractionDigits = 2).format(percentage / 100);
 
 /// Scrolls what does not fit. Use this for every page and dialog, not a plain scroll view.
 ///

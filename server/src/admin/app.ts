@@ -1,14 +1,16 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { html } from "hono/html";
 import { type CaseChange, type CaseEvent, caseHistory, caseWorkers, changeCase, findProblemCase, listProblemCases } from "../booking/cases.ts";
-import { currentRevision } from "../booking/checkout.ts";
+import { currentRevision, priceOf } from "../booking/checkout.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
+import { describeCancellation } from "../booking/unfinished-cancellations.ts";
 import { findBookings, getBooking } from "../booking/views.ts";
 import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
 import { english } from "../lib/words.ts";
+import { time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, formatMoney } from "../lib/money.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
@@ -25,7 +27,11 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import { checkMessage } from "../support/routes.ts";
 import { closeTicket, findTicket, listTickets, lockTicket, reply, ticketResponse } from "../support/tickets.ts";
 import { addAccountPages, field, showSignIn, type StaffSignIn } from "./account.ts";
-import { areasFor, code, empty, facts, type Html, isAgent, isOfficer, page, pill, pills, table, time, words } from "./layout.ts";
+import { cancellationNotices, cancellationPages, declinePath } from "./cancellations.ts";
+import { couponPages } from "./coupons.ts";
+import { areasFor, canIssueCoupons, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
+import { payoutPages } from "./payouts.ts";
+import { rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
 
@@ -92,7 +98,7 @@ const refundForm = (checkoutId: string, componentId: string, { amount, currency,
   : html`<details><summary>Record the refund as paid</summary><form method="post" action="/staff/bookings/${checkoutId}/refunds/${componentId}">
 <label for="refund-${componentId}">Amount paid (${currency})</label><input id="refund-${componentId}" name="amount" value="${amount === null ? "" : formatMoney(amount)}" inputmode="decimal" autocomplete="off" required>
 <button class="primary" type="submit">Record as paid</button></form></details>`);
-const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."] };
+const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
@@ -142,15 +148,29 @@ ${lines("Overview", overview)}
 ${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>${facilities.map((name) => html`<li>${name}</li>`)}</ul></details>`}`;
 };
 
-async function showBooking(c: Ctx, shown = bookingNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
+/** What the customer pays, when a coupon took something off the price. */
+async function couponFacts(c: Ctx, checkoutId: string) {
+  const revision = currentRevision((await loadCheckout(c.get("services").db, checkoutId))!);
+  const { couponId, couponCode, discount, total, transactionCurrency: currency } = revision;
+  if (couponId === null) return "";
+  return facts([
+    ["Price", displayMoney(currency, priceOf(revision))], ["Discount", `−${displayMoney(currency, discount)}`], ["Total", displayMoney(currency, total)],
+    ["Coupon", isRewardsManager(c) ? html`<a href="/staff/coupons/${couponId}">${code(couponCode ?? "")}</a>` : code(couponCode ?? "")],
+  ]);
+}
+const newCouponLink = (c: Ctx, name: "booking" | "request", id: string) =>
+  (canIssueCoupons(c) ? html`<a class="button" href="/staff/coupons/new?${name}=${id}">New coupon</a>` : "");
+
+async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const hotels = await Promise.all(booking.components.map((component) => hotelFor(c, component)));
+  const [reduced, hotels] = await Promise.all([couponFacts(c, booking.checkoutId), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
 <p>Started ${time(booking.createdAt)}. Last changed ${time(booking.updatedAt)}.</p>
+${newCouponLink(c, "booking", booking.checkoutId)}
 ${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(booking.problemCases, false)}</section>`}
 ${booking.components.map((component, index) => html`<section class="panel">
 <div class="title"><h2>${component.product}</h2>${pill(component.status)}</div>
@@ -163,11 +183,14 @@ ${facts([
     ...(component.refund ? refundFacts(component.refund) : []),
   ])}
 ${hotelSection(hotels[index]!)}
+${component.cancellation ? html`<h3>Cancellation</h3>${facts(describeCancellation(component.cancellation, booking.currency))}
+<p><a class="button" href="${declinePath(booking.checkoutId, component.componentBookingId)}">Supplier declined to cancel</a></p>` : ""}
 ${component.refund ? refundForm(booking.checkoutId, component.componentBookingId, component.refund) : ""}
 ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
 </section>`)}
 <section class="panel"><h2>Payments</h2>
+${reduced}
 ${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
     : table(["Amount", "Status", "Our reference", "Started"], booking.payments.map((payment) => [
       displayMoney(payment.currency, payment.amount), html`${pill(payment.status)} ${words(payment.failureCode)}`,
@@ -195,7 +218,7 @@ const caseNotices: Record<string, Notice> = {
 };
 const eventText = ({ action, assignedTo }: CaseEvent): string => (action === "Assigned" ? `Assigned to ${assignedTo}` : words(action));
 
-async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = caseNotices[c.req.query("done") ?? ""], status: 200 | 400 = 200) {
+async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: string } = {}, shown = noticeIn(c, caseNotices), status: 200 | 400 = 200) {
   const { db } = c.get("services");
   const item = await findProblemCase(db, uuidParam(c));
   if (!item) throw requestFailed(404);
@@ -303,7 +326,6 @@ ${currentRevision(checkout).components.map((component) => {
 <p><a href="/staff/bookings/${checkout.id}">Open booking</a></p></section>`;
 }
 
-type Notice = [text: string, isError?: boolean];
 const ticketNotices: Record<string, Notice> = {
   replied: ["Your reply was added."],
   closed: ["The ticket is closed."],
@@ -314,15 +336,13 @@ const ticketNotices: Record<string, Notice> = {
   "link-not-sent": ["The old link no longer works, but the new one could not be sent.", true],
   "link-revoked": ["The customer's link no longer works."],
 };
-const notice = ([text, isError]: Notice) =>
-  html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
 
 const staffTicket = async (c: Ctx) => {
   const ticket = await findTicket(c.get("services").db, uuidParam(c));
   if (!ticket) throw requestFailed(404);
   return ticket;
 };
-async function showTicket(c: Ctx, draft = "", shown = ticketNotices[c.req.query("done") ?? ""], status: 200 | 400 | 409 = 200) {
+async function showTicket(c: Ctx, draft = "", shown = noticeIn(c, ticketNotices), status: 200 | 400 | 409 = 200) {
   const { id, customerSubject } = await staffTicket(c);
   const { db } = c.get("services");
   const [ticket, undelivered] = await Promise.all([ticketResponse(db, id), undeliveredEmails(db, id)]);
@@ -341,6 +361,7 @@ ${facts([
     ...(ticket.rating ? [["Customer's rating", starCount(ticket.rating)] as [string, string]] : []),
     ["Ticket ID", code(id)],
   ])}
+${newCouponLink(c, "request", id)}
 ${await bookingOf(c, ticket.bookingReference, customerSubject)}
 <section class="thread"><h2>Messages</h2>
 ${ticket.messages.map((message) => html`<article class="${message.authorType.toLowerCase()}"><p class="meta">${message.authorType}, ${time(message.createdAt)}</p><p class="body">${withLinks(message.body)}</p>${filesOf(ticket, message.id)}${notDelivered(message.id)}</article>`)}
@@ -376,12 +397,12 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  AbandonedCheckoutState: "Unfinished checkouts", CustomerAccountClosure: "Closed customer account",
+  AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
-const holdNotices: Record<string, [string]> = { placed: ["The hold is in place."], released: ["The hold is released."] };
+const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }
 
-async function showHolds(c: Ctx, form?: HoldForm, shown: [string, boolean?] | undefined = holdNotices[c.req.query("done") ?? ""], status: 200 | 400 = 200) {
+async function showHolds(c: Ctx, form?: HoldForm, shown: Notice | undefined = noticeIn(c, holdNotices), status: 200 | 400 = 200) {
   const { db, now } = c.get("services");
   const inSixMonths = now();
   inSixMonths.setUTCMonth(inSixMonths.getUTCMonth() + 6);
@@ -477,6 +498,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/bookings", showBookings)
     .get("/bookings/:id", (c) => showBooking(c))
     .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
+    .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))
     .post("/problem-cases/:id/:action", changeProblemCase)
@@ -509,8 +531,12 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/", (c) => showHolds(c))
     .post("/", placeHoldFromForm)
     .post("/:id/release", releaseHoldFromForm);
-  // Before the agents' pages, whose check would otherwise apply to it too.
+  const only = (has: (c: Ctx) => boolean, pages: Hono<AppEnv>) => new Hono<AppEnv>().use(requireAccess(has), limited("SUPPORT")).route("/", pages);
+  // Before the agents' pages, whose check would otherwise apply to them too.
   app.route("/staff/legal-holds", officers);
+  app.route("/staff/coupons", only(isRewardsManager, couponPages));
+  app.route("/staff/rewards", only(isRewardsManager, rewardsPages));
+  app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff", agents);
   return app;
 };

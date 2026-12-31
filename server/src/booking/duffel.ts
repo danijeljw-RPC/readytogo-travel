@@ -5,7 +5,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { type PassengerType, passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type Execution, executionOf, incomplete, logSupplierFailure, notBooked, notCancellable,
+  type BookingRequest, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, type LostOrder, notBooked, notCancellable,
   type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -15,6 +15,13 @@ const creditRefunds = new Set(["airline_credits", "voucher"]);
 export function duffelCheckout(client: DuffelClient): SupplierCheckout {
   const getOffer = (id: string) => client.get(`air/offers/${id}`, "offer check");
   const createCancellation = (reference: string) => client.post("air/order_cancellations", { order_id: reference }, "order cancellation quote");
+  /** Finds the order we made for this booking. Another booking's order for the same offer is not ours. */
+  const findOrder = async ({ offer, reference }: Pick<LostOrder, "offer" | "reference">): Promise<Execution | null> => {
+    if (!offer) return null;
+    const orders = await client.get(`air/orders?offer_id=${encodeURIComponent(offer.supplierOfferId)}`, "order lookup");
+    const order = (Array.isArray(orders) ? orders : []).find((item: Json) => text(item, "metadata", "reference") === reference);
+    return order ? mapOrder(order) : null;
+  };
   return {
     async hold(offer) {
       // Duffel has no prebook. Reading the offer again is its documented final price check.
@@ -22,17 +29,26 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
       const total = number(current, "total_amount");
       if (total === null) throw incomplete(DUFFEL, "offer check");
       return {
-        prebookId: null, transactionId: null, paymentSecret: null, total,
+        prebookId: null, transactionId: null, paymentSecret: null, total, charged: total,
         currency: text(current, "total_currency") ?? offer.currency, terms: offer.terms,
       };
     },
 
     async book(request) {
+      const isUnknown = notBooked("Unknown", "booking_outcome_unknown");
+      let offer: Json;
       try {
-        const offer = await getOffer(request.offer.supplierOfferId);
-        if (toCents(number(offer, "total_amount") ?? 0) !== toCents(request.prebook.amount)) return notBooked("Failed", "supplier_price_changed");
-        const passengers = assignPassengers(offer, request);
-        if (!passengers) return notBooked("Failed", "passenger_mismatch");
+        offer = await getOffer(request.offer.supplierOfferId);
+      } catch (error) {
+        // Nothing has been ordered yet.
+        if (!(error instanceof SupplierError)) throw error;
+        logSupplierFailure(error);
+        return notBooked("Failed", error.kind === "Rejected" || error.kind === "NotFound" ? "supplier_declined_booking" : "supplier_busy");
+      }
+      if (toCents(number(offer, "total_amount") ?? 0) !== toCents(request.prebook.amount)) return notBooked("Failed", "supplier_price_changed");
+      const passengers = assignPassengers(offer, request);
+      if (!passengers) return notBooked("Failed", "passenger_mismatch");
+      try {
         return mapOrder(await client.post("air/orders", {
           type: "instant",
           selected_offers: [request.offer.supplierOfferId],
@@ -43,11 +59,16 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
       } catch (error) {
         if (!(error instanceof SupplierError)) throw error;
         logSupplierFailure(error);
+        const found = await foundNow(findOrder(request));
+        if (found) return found;
+        // Duffel turned these away before asking the airline.
+        if (error.status === 429 || error.status === 503) return notBooked("Failed", "supplier_busy");
         // Duffel says not to retry after a 500, 502 or timeout: the airline may have booked it.
-        return error.kind === "Rejected" || error.kind === "NotFound"
-          ? notBooked("Failed", "supplier_declined_booking") : notBooked("Unknown", "booking_outcome_unknown");
+        return error.kind === "Rejected" || error.kind === "NotFound" ? notBooked("Failed", "supplier_declined_booking") : isUnknown;
       }
     },
+
+    findOrder,
 
     retrieve: async (_, reference) => mapOrder(await client.get(`air/orders/${encodeURIComponent(reference)}`, "order retrieval")),
 

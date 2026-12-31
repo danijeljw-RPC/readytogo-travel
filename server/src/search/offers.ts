@@ -21,6 +21,8 @@ export interface IssuedOffer {
   pointOfSale: string;
   product: "Hotel" | "Flight";
   supplierOfferId: string;
+  /** The supplier's search this came from, for a supplier that takes one order from each search. */
+  supplierSearchId?: string | null;
   /** The supplier's name for the hotel. Missing for flights, and on offers saved before it was kept. */
   hotelId?: string | null;
   productDetail: string;

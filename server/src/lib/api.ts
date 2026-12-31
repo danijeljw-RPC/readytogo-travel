@@ -1,12 +1,13 @@
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { SendCustomerMessage } from "../booking/customer-messages.ts";
+import type { SendPayoutCode } from "../rewards/payouts.ts";
 import type { SendStaffAlert } from "../support/alerts.ts";
 import type { SendSupportMessage } from "../support/notifications.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import type { Db } from "./db.ts";
 import { isUuid } from "./ids.ts";
-import { requestFailed } from "./problem.ts";
+import { Problem, requestFailed } from "./problem.ts";
 
 /** The signed-in person. */
 export interface Principal {
@@ -64,12 +65,20 @@ export interface Services {
   };
   /** Null until an email sender is connected. */
   sendCustomerMessage: SendCustomerMessage | null;
+  /** Emails the code that confirms a payout. It is sent at once, and never waits anywhere. Null until an email sender is connected. */
+  sendPayoutCode: SendPayoutCode | null;
   /** Tells the support mailbox what is new. Null until an email sender is connected. */
   sendAlert: SendStaffAlert | null;
   /** Without its secret, a supplier's webhook address does not exist. */
   webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; duffelSecret: string | null };
   /** Whether new customers can create an account here. */
   registrationOpen: boolean;
+  /** Whether coupons can be issued and used. Bookings that already used one keep working without it. */
+  couponsEnabled: boolean;
+  /** Whether customers see the points programme, can join it and earn. Points already earned go on without it. */
+  rewardsEnabled: boolean;
+  /** Whether customers can ask for their points as cash, while the programme is on too. Payouts already asked for go on without it. */
+  payoutsEnabled: boolean;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }
@@ -141,4 +150,11 @@ export const pathId = (c: Ctx, name: string): string => {
   const value = c.req.param(name) ?? "";
   if (!isUuid(value)) throw requestFailed(404);
   return value.toLowerCase();
+};
+
+/** What the caller sends again when it repeats a request. */
+export const idempotencyKey = (c: Ctx): string => {
+  const key = c.req.header("idempotency-key") ?? "";
+  if (!key.trim() || key.length > 255) throw new Problem(400, "idempotency_key_required", "Idempotency key required");
+  return key;
 };

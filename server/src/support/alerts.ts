@@ -6,8 +6,18 @@ import { type Category, isUrgent } from "./tickets.ts";
 export interface StaffAlert {
   requests: { category: Category; isUrgent: boolean; count: number }[];
   problems: { reason: string; count: number }[];
+  /** Payouts that customers asked for and that have not ended. */
+  payouts: number;
 }
 export type SendStaffAlert = (alert: StaffAlert) => Promise<SendResult>;
+
+/** The marked rows stay locked until the email is sent, so it may not take for ever. */
+const sendWithinMs = 10_000;
+const inTime = async (sending: Promise<SendResult>): Promise<SendResult> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<SendResult>((resolve) => { timer = setTimeout(() => resolve({ sent: false, retryable: true, errorCode: "timed_out" }), sendWithinMs); });
+  return Promise.race([sending, late]).finally(() => clearTimeout(timer));
+};
 
 const countOf = <T>(items: T[]): [T, number][] => [...Map.groupBy(items, (item) => item)].map(([item, same]) => [item, same.length]);
 
@@ -22,13 +32,18 @@ export async function alertStaff({ db, now, sendAlert }: Pick<Services, "db" | "
       ...await markIn<{ reason: string }>("booking.booking_recovery_cases", "reason"),
       ...await markIn<{ reason: string }>("booking.operational_cases", "reason"),
     ];
-    if (tickets.length + cases.length === 0) return;
-    const result = await sendAlert({
+    // One that somebody is changing now is left for the next run.
+    const payouts = await tx.run(
+      `update rewards.payouts set alerted_at = $1 where id = any(array(
+         select id from rewards.payouts where alerted_at is null and ended_at is null for no key update skip locked))`, [now()]);
+    if (tickets.length + cases.length + payouts === 0) return;
+    const result = await inTime(sendAlert({
       requests: countOf(tickets.map(({ category }) => category)).map(([category, count]) => ({ category, isUrgent: isUrgent(category), count }))
         .sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent)),
       problems: countOf(cases.map(({ reason }) => reason)).map(([reason, count]) => ({ reason, count })),
-    });
-    // Undoes the marks, so the next run tries again.
+      payouts,
+    }));
+    // Undoes the marks, so the next run tries again. While the mail service is too slow to confirm, staff can get it every minute, which is better than never.
     if (!result.sent) throw new Error(`Staff alert not sent: ${result.errorCode}`);
   });
 }

@@ -1,15 +1,17 @@
+import { sweepUses } from "../coupons/apply.ts";
 import { abandonPayment, completePayment } from "./service.ts";
 import type { BookingServices } from "./payment.ts";
+import { detailRetentionMs } from "./prebooks.ts";
 
 const minute = 60_000;
 /** Time for the customer's own browser to finish first. */
 const returnGraceMs = 3 * minute;
 const latePaymentMs = 15 * minute;
-const detailRetentionMs = 24 * 60 * minute;
 
 /**
- * Finishes bookings for customers who paid but closed the page before returning, or whose booking the
- * supplier made but the checkout never recorded. Then erases supplier offers, personal details and kept responses once they are no longer needed. Safe to run at any time.
+ * Finishes bookings for customers who paid but closed the page before returning, or whose booking was cut short.
+ * Then frees coupon uses that never reached payment, and erases supplier offers, personal details and kept
+ * responses once they are no longer needed. Safe to run at any time.
  */
 export async function sweepCheckouts(services: BookingServices): Promise<void> {
   const { db } = services;
@@ -19,9 +21,13 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
        select p.id from booking.supplier_prebooks p
         where p.created_at <= $1 and (
           (p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at >= $2)
-          or (p.status = 'Booked' and exists (
-            select 1 from booking.component_bookings c
-             where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null)))
+          -- Cut short while booking, however long ago. An attempt that is still running keeps everyone else out.
+          or exists (select 1 from booking.component_bookings c
+                      where c.checkout_session_id = p.checkout_id and c.status = 'BookingPending' and c.provider_booking_reference is null)
+          -- Paid and not begun, however long ago.
+          or exists (select 1 from booking.payment_attempts a join booking.checkout_sessions s on s.id = a.checkout_session_id
+                      where s.id = p.checkout_id and s.status = 'PaymentPending'
+                        and a.provider_payment_reference = p.payment_reference and a.status in ('Authorised', 'Captured')))
         order by p.last_checked_at nulls first, p.expires_at limit 50)
      returning checkout_id, payment_reference`,
     [new Date(now - returnGraceMs), new Date(now - latePaymentMs), new Date(now)]);
@@ -44,6 +50,7 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
       console.error(JSON.stringify({ message: "unpaid checkout could not be cleared", checkoutId, error: String(error) }));
     }
   }
+  await sweepUses(services);
   const cutoff = new Date(now - detailRetentionMs);
   await db.run("update booking.supplier_prebooks set protected_details = null where expires_at < $1 and protected_details is not null", [cutoff]);
   await db.run("delete from booking.supplier_offers where expires_at < $1", [cutoff]);

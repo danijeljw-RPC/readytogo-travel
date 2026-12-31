@@ -257,7 +257,21 @@ class Booking {
       [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
   late final FlightDetails? flight = _shown['flight'] == null ? null : FlightDetails.fromJson(_shown['flight'] as Json);
   String get detail => _chosen['productDetail'] as String;
-  Money get total => Money(revision['currency'] as String, _number(revision['total'])!);
+  int get number => revision['number'] as int;
+  Money _money(dynamic amount) => Money(revision['currency'] as String, _number(amount)!);
+  Money get total => _money(revision['total']);
+
+  /// Before the discount.
+  Money get price => _money(revision['price']);
+
+  /// What a coupon takes off. Null without one.
+  Money? get discount => (_number(revision['discount']) ?? 0) > 0 ? _money(revision['discount']) : null;
+  String? get couponCode => revision['couponCode'] as String?;
+}
+
+extension RefusedBooking on ApiFailure {
+  /// The booking as the API has it, when the refusal says.
+  Booking? get booking => switch (details['checkout']) { final Json json => Booking.fromJson(json), _ => null };
 }
 
 /// What these bookings come to, in each currency they were priced in.
@@ -350,6 +364,26 @@ class HotelDetails {
   final int roomCount;
   final List<HotelRoom> rooms;
   final List<HotelReview> reviews;
+}
+
+/// A discount that only this customer can use.
+class Coupon {
+  Coupon.fromJson(Json json) : this._(json, json['currency'] as String);
+  Coupon._(Json json, String currency)
+      : code = json['code'] as String, terms = json['terms'] as String, lastDay = DateTime.parse(json['endsOn'] as String),
+        minimumSpend = Money(currency, _number(json['minimumSpend'])!), percentage = json['kind'] == 'percentage' ? _number(json['value']) : null,
+        most = Money(currency, _number(json['kind'] == 'percentage' ? json['maximumDiscount'] : json['value'])!);
+
+  final String code;
+
+  /// Of the price. Null when the coupon takes off a fixed amount.
+  final double? percentage;
+
+  /// The fixed amount, or the most that the percentage takes off.
+  final Money most;
+  final Money minimumSpend;
+  final DateTime lastDay;
+  final String terms;
 }
 
 class CancellationQuote {
@@ -451,17 +485,23 @@ extension BookingApi on Api {
         'tripId': tripId, 'offerIds': [offerId], 'travellerAssignments': [for (final id in travellerIds) {'travellerId': id}],
       }) as Json);
 
+  Future<List<Coupon>> coupons() => _list('v1/me/coupons', Coupon.fromJson);
+
+  /// Takes the coupon off when [code] is null.
+  Future<Booking> changeCoupon(Booking booking, String? code) async =>
+      Booking.fromJson(await putOnce('v1/checkouts/${booking.id}/coupon', {'code': code}) as Json);
+
   Future<void> acceptPrice(Booking booking) => postOnce('v1/checkouts/${booking.id}/acceptance', {
         'revisionNumber': booking.revision['number'], 'acceptedTotal': booking.revision['total'], 'currency': booking.revision['currency'],
         'termsHash': booking.revision['termsHash'], 'policyVersion': 'checkout-v1',
       });
 
-  /// Returns the address of the payment page. Without [details], the page that is already open.
-  Future<Uri> paymentPage(String bookingId, [Map<String, Object?> details = const {}]) async {
+  /// Returns the address of the payment page, and the booking it is for. Without [details], the page that is already open.
+  Future<({Uri page, Booking booking})> paymentPage(String bookingId, [Map<String, Object?> details = const {}]) async {
     final answer = await postOnce('v1/checkouts/$bookingId/payment-session', details) as Json;
     final page = (answer['paymentSession'] as Json?)?['paymentUrl'] as String?;
     if (page == null) throw const ApiFailure(202, 'supplier_unavailable');
-    return Uri.parse(page);
+    return (page: Uri.parse(page), booking: Booking.fromJson(answer));
   }
 
   String _part(Booking booking) => 'v1/checkouts/${booking.id}/components/${booking.componentId}';

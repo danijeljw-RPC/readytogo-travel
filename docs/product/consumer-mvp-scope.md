@@ -44,7 +44,7 @@ If a route, carrier, rate or payment plan is not approved, feature controls supp
 - Manually added itinerary items.
 - Live gate, terminal, aircraft, diversion and actual-movement status.
 - Trip sharing and collaboration.
-- Loyalty and rewards.
+- Loyalty and rewards for customers. Goodwill coupons are built, but switched off for customers. Membership, earning and payouts in the RTGT travel points programme are built, but switched off for customers ([ADR-0017](../adr/accepted/ADR-0017-rtgt-travel-points-programme.md)).
 - Activities, rail, transfers, insurance and document vaults.
 - AI itinerary planning.
 

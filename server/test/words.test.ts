@@ -34,6 +34,14 @@ describe("customers' languages", () => {
     }
   });
 
+  it("name a payout in emails as the app does, and never as cash or as something redeemed", () => {
+    const texts = Object.entries(translations).filter(([key]) => /payout|paid out/.test(key));
+    expect(texts).toHaveLength(9);
+    for (const [key, all] of texts) expect(all.join("\n"), key).not.toMatch(/现金|兑现|兑换|نقد|chi trả|cobr|resgat|riscatt|efectivo|dinheiro|contanti|tiền mặt/i);
+    // "Not yet" would promise one.
+    expect(translations["No money was paid out, and your points are back in your balance."]![languages.indexOf("vi")]).toMatch(/^Không có khoản tiền nào /);
+  });
+
   it("are used in emails, with their own dates and amounts", () => {
     const email = bookingConfirmedEmail("a@b.co", booked, wordsIn("de"));
     const text = renderText(email);

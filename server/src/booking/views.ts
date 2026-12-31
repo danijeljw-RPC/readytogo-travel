@@ -1,10 +1,12 @@
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
+import type { CancellationRequest } from "./cancellations.ts";
 import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
 import { listProblemCases } from "./cases.ts";
 import { refundResponse } from "./contracts.ts";
 import { loadCheckout, loadCheckouts } from "./store.ts";
+import { isUnfinished } from "./unfinished-cancellations.ts";
 
 // Read-only views of bookings, for the customer's history and for support staff.
 
@@ -56,10 +58,14 @@ export async function findBookings(db: Db, query: string) {
   });
 }
 
+const cancellationsOf = async (db: Db, checkout: Checkout) => (await db.query<{ id: string; request: CancellationRequest | null }>(
+  "select id, cancellation_request as request from booking.component_bookings where checkout_session_id = $1", [checkout.id]))
+  .flatMap(({ id, request }) => (isUnfinished(checkout.components.find((component) => component.id === id)!.status, request) ? [{ id, request }] : []));
+
 export async function getBooking(db: Db, checkoutId: string) {
   const checkout = await loadCheckout(db, checkoutId);
   if (!checkout) return null;
-  const [versions, problemCases] = await Promise.all([versionsOf(db, checkout), listProblemCases(db, { checkoutId })]);
+  const [versions, problemCases, requests] = await Promise.all([versionsOf(db, checkout), listProblemCases(db, { checkoutId }), cancellationsOf(db, checkout)]);
   const revision = currentRevision(checkout);
   const travellers = new Map(checkout.travellers.map((traveller) => [traveller.travellerId, traveller]));
   return {
@@ -72,6 +78,8 @@ export async function getBooking(db: Db, checkoutId: string) {
       status: component.status, supplier: parseBinding(component.providerBinding)?.provider ?? "",
       supplierReference: component.providerBookingReference, failureCode: component.failureCode, lastCheckedAt: component.lastReconciledAt,
       refund: refundResponse(refundOf(checkout, component.id)),
+      /** What the supplier has accepted and not finished. */
+      cancellation: requests.find(({ id }) => id === component.id)?.request ?? null,
       changes: versions.filter((version) => version.component_booking_id === component.id).reverse()
         .map((version) => ({ version: version.version_number, observedAt: version.observed_at, source: version.source, severity: version.severity })),
     })),

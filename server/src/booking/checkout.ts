@@ -30,10 +30,18 @@ export interface CheckoutOffer {
   expiresAt: string;
 }
 export type RevisionComponent = Omit<CheckoutOffer, "currency"> & { id: string; resolvedAt: string };
+/** A coupon and what it takes off one price. */
+export interface Discount { couponId: string; code: string; amount: number }
 export interface Revision {
   id: string;
   number: number;
+  /** What the customer pays: the price less the discount. */
   total: number;
+  couponId: string | null;
+  /** Kept with the coupon, not with the revision. */
+  couponCode: string | null;
+  /** Zero without a coupon. */
+  discount: number;
   transactionCurrency: string;
   termsHash: string;
   expiresAt: string;
@@ -153,6 +161,13 @@ const productOrder: Product[] = ["Hotel", "Flight"];
 const byProduct = (a: { product: Product }, b: { product: Product }) => productOrder.indexOf(a.product) - productOrder.indexOf(b.product);
 
 export const currentRevision = (checkout: Checkout): Revision => checkout.revisions.reduce((a, b) => (b.number > a.number ? b : a));
+/** The price before any discount. */
+export const priceOf = ({ total, discount }: Revision): number => fromCents(toCents(total) + toCents(discount));
+/** The offers behind a revision, as they were accepted. */
+export const offersOf = ({ components, transactionCurrency }: Revision): CheckoutOffer[] =>
+  components.map(({ id: _, resolvedAt: __, ...offer }) => ({ ...offer, currency: transactionCurrency }));
+/** Whether its price, or its coupon, may still change. */
+export const isOpenToChange = ({ status }: Checkout): boolean => status === "AwaitingAcceptance" || status === "ReadyForPayment";
 export const lastPayment = (checkout: Checkout): Payment | undefined => checkout.payments.at(-1);
 export const isPaid = (payment: Payment | undefined): boolean => payment?.status === "Authorised" || payment?.status === "Captured";
 /** Whether we hold the customer's money, including any we have to give back. */
@@ -170,7 +185,7 @@ export function createCheckout(
     : offers.some((offer) => offer.expiresAt <= at) ? "checkout_offer_expired"
     : moneyError(offers);
   if (code) return { ok: false, code };
-  const revision = createRevision(1, offers, now);
+  const revision = createRevision(1, offers, null, now);
   return {
     ok: true,
     checkout: {
@@ -188,20 +203,31 @@ export function createCheckout(
   };
 }
 
-/** Any change to what the customer accepted makes a new revision that must be accepted again. */
-export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOffer[], now: Date): string | null {
-  if (checkout.status !== "AwaitingAcceptance" && checkout.status !== "ReadyForPayment") return "checkout_cannot_be_repriced";
+/** Any change to what the customer accepted makes a new revision that must be accepted again. Without a discount, a coupon is dropped. */
+export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOffer[], now: Date, discount: Discount | null = null): string | null {
+  if (!isOpenToChange(checkout)) return "checkout_cannot_be_repriced";
   const code = validComposition(offers) ? moneyError(offers) : "invalid_checkout_composition";
   if (code) return code;
   if (offers.some((offer) => offer.expiresAt <= now.toISOString())) return "checkout_offer_expired";
+  revise(checkout, offers, discount, now);
+  return null;
+}
+
+/** Puts a coupon on the price as it stands, or takes it off with null. */
+export function changeDiscount(checkout: Checkout, discount: Discount | null, now: Date): string | null {
+  if (!isOpenToChange(checkout)) return "coupon_change_not_allowed";
+  revise(checkout, offersOf(currentRevision(checkout)), discount, now);
+  return null;
+}
+
+function revise(checkout: Checkout, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): void {
   const current = currentRevision(checkout);
-  const candidate = createRevision(current.number + 1, offers, now);
-  if (essence(candidate) === essence(current)) return null;
+  const candidate = createRevision(current.number + 1, offers, discount, now);
+  if (essence(candidate) === essence(current)) return;
   checkout.revisions.push(candidate);
   checkout.expiresAt = candidate.expiresAt;
   checkout.acceptance = null;
   move(checkout, "AwaitingAcceptance", now);
-  return null;
 }
 
 export type AcceptanceRequest = Omit<Acceptance, "acceptedAt">;
@@ -244,7 +270,7 @@ export function dropPayment(checkout: Checkout, now: Date): string | null {
   return null;
 }
 export const isDropped = (checkout: Checkout): boolean => checkout.status === "Expired" && lastPayment(checkout)?.status === "ActionRequired";
-/** They paid after all, in a window that was still open, so they get what they paid for. */
+/** They paid after all, in a window that was still open. They get what they paid for, unless their coupon has no use left. */
 export const restorePayment = (checkout: Checkout, now: Date): void => move(checkout, "PaymentPending", now);
 
 const paymentSteps: Partial<Record<PaymentStatus, PaymentStatus[]>> = {
@@ -334,6 +360,17 @@ export function recordBooking(checkout: Checkout, componentId: string, report: B
   return null;
 }
 
+/** A booking whose outcome was unknown turned out to be made. */
+export function recordFoundBooking(checkout: Checkout, componentId: string, report: BookingReport, now: Date): string | null {
+  const component = checkout.components.find((item) => item.id === componentId);
+  if (checkout.status !== "RequiresSupport" || component?.status !== "RequiresSupport" || component.providerBookingReference) return "booking_not_in_doubt";
+  move(component, "BookingPending", now);
+  move(checkout, "BookingPending", now);
+  const code = recordBooking(checkout, componentId, report, now);
+  if (code === null && report.status === "Confirmed") confirmPaymentCaptured(checkout, now);
+  return code;
+}
+
 /** Applies what a later check with the supplier found. */
 export function applyRetrievedStatus(checkout: Checkout, component: Component, status: RetrievedStatus, now: Date): void {
   // A supplier still working on a change does not undo a booking it already confirmed.
@@ -369,15 +406,20 @@ export function oweRefund(
 export const refundOf = (checkout: Checkout, componentBookingId: string): Refund | undefined =>
   checkout.refunds.find((refund) => refund.componentBookingId === componentBookingId);
 
+/** What the customer paid for one booking. A discount only ever comes with a single booking, so all of it is that one's. */
+export function chargedFor(checkout: Checkout, componentId: string): number {
+  const { components, discount } = currentRevision(checkout);
+  const { offerId } = checkout.components.find((item) => item.id === componentId)!;
+  const price = components.find((item) => item.offerId === offerId)?.minimumTotal ?? 0;
+  return fromCents(Math.max(toCents(price) - toCents(discount), 0));
+}
+
 /** Records money already sent back. It never moves any. */
 export function recordRefundPaid(checkout: Checkout, componentBookingId: string, amount: number, paidBy: string, now: Date): string | null {
   const refund = refundOf(checkout, componentBookingId);
   if (!refund || refund.amount === 0) return "refund_not_owed";
   if (refund.paidAt) return "refund_already_paid";
-  const { components, transactionCurrency } = currentRevision(checkout);
-  const { offerId } = checkout.components.find((item) => item.id === componentBookingId)!;
-  const charged = components.find((item) => item.offerId === offerId)?.minimumTotal ?? 0;
-  const isTooMuch = refund.currency === transactionCurrency && toCents(amount) > toCents(charged);
+  const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(chargedFor(checkout, componentBookingId));
   if (!(amount > 0) || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
   Object.assign(refund, { paidAmount: amount, paidBy, paidAt: now.toISOString() });
   move(checkout, checkout.status, now);
@@ -429,12 +471,13 @@ const moneyError = (offers: readonly CheckoutOffer[]): string | null => {
   return exact && cents.reduce((a, b) => a + b, 0) <= maximumCents ? null : "checkout_price_invalid";
 };
 
-function createRevision(number: number, offers: readonly CheckoutOffer[], now: Date): Revision {
+function createRevision(number: number, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): Revision {
   const resolvedAt = now.toISOString();
   const components = offers.toSorted(byProduct).map(({ currency: _, ...offer }) => ({ id: uuidv7(now), ...offer, facts: offer.facts ?? null, resolvedAt }));
   return {
     id: uuidv7(now), number, components, resolvedAt,
-    total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0)),
+    total: fromCents(components.reduce((sum, component) => sum + toCents(component.minimumTotal), 0) - toCents(discount?.amount ?? 0)),
+    couponId: discount?.couponId ?? null, couponCode: discount?.code ?? null, discount: discount?.amount ?? 0,
     transactionCurrency: offers[0]!.currency,
     termsHash: sha256Hex(components.map((component) => component.termsHash).join("|")).toUpperCase(),
     expiresAt: components.map((component) => component.expiresAt).sort()[0]!,
@@ -443,7 +486,7 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], now: D
 
 /** Everything the customer agreed to, for comparing two revisions. */
 const essence = (revision: Revision): string => JSON.stringify([
-  revision.total, revision.transactionCurrency,
+  revision.total, revision.transactionCurrency, revision.couponId, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
     component.providerRevision, component.termsHash, component.expiresAt,

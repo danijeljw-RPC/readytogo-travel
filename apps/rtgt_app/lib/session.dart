@@ -1,8 +1,9 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
 import 'api.dart';
 import 'files.dart';
 import 'language.dart';
+import 'rewards.dart';
 
 enum SessionStatus { loading, unavailable, signedOut, needsProfile, signedIn }
 
@@ -45,6 +46,8 @@ class Session extends ChangeNotifier {
   Language language;
 
   SessionStatus status = SessionStatus.loading;
+  /// Whose pages these are. Null until they have a profile.
+  String? customerId;
   String email = '';
   String name = '';
   bool hasTwoStep = false;
@@ -52,8 +55,10 @@ class Session extends ChangeNotifier {
   /// Kept in the account, to fill in the next booking.
   Contact contact = const Contact();
   bool registrationOpen = false;
+  bool couponsEnabled = false;
+  bool rewardsEnabled = false;
 
-  /// Set when the person chose to leave, so whoever signs in next starts afresh.
+  /// Set when the person chose to leave, or somebody else took their place, so whoever is next starts afresh.
   bool hasSignedOut = false;
 
   /// Set when the person signed in to an account that they had closed.
@@ -65,6 +70,8 @@ class Session extends ChangeNotifier {
     try {
       final platform = await api.get('v1/platform') as Map<String, dynamic>;
       registrationOpen = platform['registrationOpen'] == true;
+      couponsEnabled = platform['couponsEnabled'] == true;
+      rewardsEnabled = platform['rewardsEnabled'] == true;
       await _load();
     } on ApiFailure {
       status = SessionStatus.unavailable;
@@ -93,6 +100,7 @@ class Session extends ChangeNotifier {
   Future<void> _saveProfile() => api.put('v1/me', {'preferredLocale': language.code, 'adultConfirmed': true});
 
   Future<void> _load() async {
+    api.era++;
     final found = await api.get('auth/get-session') as Map<String, dynamic>?;
     if (found == null) return _ended();
     final user = found['user'] as Map<String, dynamic>;
@@ -103,6 +111,7 @@ class Session extends ChangeNotifier {
     hasSignedOut = false;
     try {
       final profile = await api.get('v1/me') as Map<String, dynamic>;
+      customerId = profile['id'] as String;
       if (profile['status'] != 'Active') {
         isClosed = true;
         return await signOut();
@@ -114,6 +123,7 @@ class Session extends ChangeNotifier {
       if (chosen != null) _useLanguage(chosen);
     } on ApiFailure catch (failure) {
       if (failure.code != 'profile_not_found') rethrow;
+      customerId = null;
       status = SessionStatus.needsProfile;
     }
     notifyListeners();
@@ -121,10 +131,54 @@ class Session extends ChangeNotifier {
 
   void _ended() {
     status = SessionStatus.signedOut;
+    _forget();
+    notifyListeners();
+  }
+
+  void _forget() {
+    api.era++;
     email = '';
     contact = const Contact();
     hasTwoStep = false;
+  }
+
+  /// Asks whether the person these pages belong to is still the one who is signed in. Browser tabs share the session, so
+  /// another tab can change that. When it is somebody else, or nobody, this starts afresh and answers false.
+  /// Fails, and changes nothing, when the API cannot tell. Each call asks anew, because an earlier answer may already be out of date.
+  Future<bool> isSamePerson() async {
+    if (status != SessionStatus.signedIn && status != SessionStatus.needsProfile) return false;
+    final asked = api.era;
+    String? found;
+    try {
+      final profile = await api.get('v1/me') as Map<String, dynamic>;
+      found = profile['status'] == 'Active' ? profile['id'] as String : null;
+    } on ApiFailure catch (failure) {
+      // The API has already said that nobody is, and the session has ended.
+      if (failure.status == 401) return false;
+      if (failure.code != 'profile_not_found') rethrow;
+    }
+    if (api.era != asked) return false;
+    if (found == customerId) return true;
+    _forget();
+    hasSignedOut = true;
+    status = SessionStatus.loading;
     notifyListeners();
+    // The router only leaves the page with a frame, and has to be gone before the next person is known.
+    await WidgetsBinding.instance.endOfFrame;
+    await start();
+    return false;
+  }
+
+  Future<bool>? _asking;
+
+  /// The app or its tab is in front again. Coming back twice is one question.
+  Future<void> cameBack() async {
+    if (status != SessionStatus.signedIn && status != SessionStatus.needsProfile) return;
+    try {
+      await (_asking ??= isSamePerson().whenComplete(() => _asking = null));
+    } on ApiFailure {
+      // Nobody can tell, so the page stays. What matters asks again before it is sent.
+    }
   }
 
   /// The page that saves is the only one showing it, and telling the router would reload a checkout.
@@ -189,8 +243,15 @@ class Session extends ChangeNotifier {
     _ended();
   }
 
-  Future<void> closeAccount() async {
-    await api.post('v1/me/close');
+  /// Returns the points that would be lost, when there are any and [pointsLost] is not their number. The account is open then.
+  Future<LostPoints?> closeAccount({int? pointsLost}) async {
+    try {
+      await api.post('v1/me/close', {'pointsLost': ?pointsLost});
+    } on ApiFailure catch (failure) {
+      if (failure.code != 'points_would_be_lost') rethrow;
+      return lostPoints(failure.details);
+    }
     await signOut();
+    return null;
   }
 }

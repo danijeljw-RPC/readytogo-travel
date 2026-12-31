@@ -9,11 +9,11 @@ import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { PaymentReport, RevisionComponent } from "./checkout.ts";
 import type { Party } from "./party.ts";
-import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, type Prebook, protect, readDetails } from "./prebooks.ts";
+import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 /** What booking code needs from outside. */
-export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments">;
+export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled">;
 
 export interface PaymentSession {
   paymentReference: string;
@@ -26,11 +26,14 @@ const paymentWindowMs = 30 * 60_000;
 
 /**
  * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",
- * after saving the supplier's new price, when that is not what the customer accepted.
+ * after saving the supplier's new price, when that is not what the customer accepted,
+ * "search_used" when the supplier would refuse the order because another was made from the same search, and
+ * "voucher_refused" when the voucher would not bring the charge down to exactly what the customer accepted.
  */
 export async function preparePayment(
   services: BookingServices, checkoutId: string, component: RevisionComponent, party: Party, returnTo: string, operationKey: string,
-): Promise<PaymentSession | "offer_changed"> {
+  { voucherCode, total: accepted }: { voucherCode: string | null; total: number },
+): Promise<PaymentSession | "offer_changed" | "search_used" | "voucher_refused"> {
   const { db, suppliers, payments } = services;
   const sessionFor = (prebook: Prebook): PaymentSession | null => {
     const token = readDetails(payments.dataKeys, prebook)?.browserToken;
@@ -46,10 +49,13 @@ export async function preparePayment(
   const { provider, offerId } = parseBinding(component.providerBinding)!;
   const offer = await findOffer(db, offerId);
   if (!offer) throw new SupplierError(provider, "offer lookup", "NotFound", null);
-  const hold = await supplierCheckout(suppliers, provider).hold(offer, party).catch((error: unknown) => {
+  const supplierSearchId = offer.supplierSearchId ?? null;
+  if (supplierSearchId && await isSearchUsed(db, provider, supplierSearchId)) return "search_used";
+  const hold = await supplierCheckout(suppliers, provider).hold(offer, party, voucherCode).catch((error: unknown) => {
     if (error instanceof SupplierError) logSupplierFailure(error);
     throw error;
   });
+  if (hold === "voucher_refused") return hold;
   const total = fromCents(toCents(hold.total));
   if (total !== offer.total || hold.currency !== offer.currency || hold.terms !== offer.terms) {
     await replaceOffer(db, {
@@ -58,6 +64,11 @@ export async function preparePayment(
       ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms } } : {}),
     });
     return "offer_changed";
+  }
+  if (toCents(hold.charged) !== toCents(accepted)) {
+    console.error(JSON.stringify({ message: "supplier would charge another total", checkoutId, accepted, charged: hold.charged }));
+    // Without a voucher, another checkout has just been given a new price for this offer.
+    return voucherCode === null ? "offer_changed" : "voucher_refused";
   }
   const canCheck = hold.paymentSecret === null ? suppliers.environment !== "Production" : paymentIntentId(hold.paymentSecret) !== null;
   if (!canCheck) {
@@ -69,11 +80,11 @@ export async function preparePayment(
   const browserToken = randomBytes(32).toString("hex");
   const paymentReference = `rtgtpay_${uuidv7(now).replaceAll("-", "")}`;
   const prebook: Prebook = {
-    id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, provider, product: component.product,
+    id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, supplierSearchId, provider, product: component.product,
     supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
     protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
-    browserTokenHash: hashToken(browserToken), returnTo, amount: total, currency: hold.currency, status: "AwaitingPayment",
-    bookingReference: null, createdAt: now, expiresAt: new Date(now.getTime() + paymentWindowMs),
+    browserTokenHash: hashToken(browserToken), returnTo, amount: fromCents(toCents(hold.charged)), currency: hold.currency, status: "AwaitingPayment",
+    bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
   };
   // If another request got there first, both customers' tabs must show its page.
   const kept = (await addPrebook(db, prebook)) ? prebook : await findPrebookByOperation(db, operationKey);

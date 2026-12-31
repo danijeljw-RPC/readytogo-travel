@@ -5,7 +5,7 @@ import { answerPublicAuth, authenticateBearer, authenticateCookie, createAuth, c
 import { createCustomerApp } from "./customer-app.ts";
 import { recordBounces } from "./email/bounces.ts";
 import { customerMessageSender } from "./email/bookings.ts";
-import { alertSender, supportSender } from "./email/messages.ts";
+import { alertSender, payoutCodeSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
 import { type JobServices, runJobs } from "./jobs.ts";
 import type { DataKeys, LimitName } from "./lib/api.ts";
@@ -36,8 +36,12 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     payments: { baseUrl: env.API_ORIGIN, dataKeys, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` }, homeUrl: `${env.APP_ORIGIN}/trips` },
     support: { linkKeys: dataKeys, send: supportSender(sendEmail, env.API_ORIGIN) },
     sendCustomerMessage: customerMessageSender(sendEmail, db),
+    sendPayoutCode: payoutCodeSender(sendEmail),
     sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
     registrationOpen: false,
+    couponsEnabled: env.COUPONS_ENABLED === "true",
+    rewardsEnabled: env.REWARDS_ENABLED === "true",
+    payoutsEnabled: env.PAYOUTS_ENABLED === "true",
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),

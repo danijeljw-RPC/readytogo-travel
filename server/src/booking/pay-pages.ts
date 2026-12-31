@@ -6,7 +6,7 @@ import { localDetail, type Words, wordsFor, wordsIn } from "../lib/words.ts";
 import { describe } from "../search/facts.ts";
 import type { FlightSegment } from "../search/flights.ts";
 import { findOffer } from "../search/offers.ts";
-import { type Checkout, isDropped, lastPayment } from "./checkout.ts";
+import { type Checkout, currentRevision, isDropped, lastPayment, priceOf } from "./checkout.ts";
 import { paymentFormEnvironment } from "./payment.ts";
 import { findPrebookByToken, type Prebook, readDetails } from "./prebooks.ts";
 import { abandonPayment, completePayment } from "./service.ts";
@@ -143,12 +143,17 @@ async function show(c: Ctx) {
   const chosen = describe(words, offer?.facts);
   const total = words.money(prebook.currency, prebook.amount);
   const secret = details.paymentSecret;
+  const revision = currentRevision(checkout);
+  const part = (label: string, amount: string) => html`<div class="part"><span>${label}</span><bdi>${amount}</bdi></div>`;
+  const parts = revision.discount === 0 ? "" : html`${part(t`Price`, words.money(prebook.currency, priceOf(revision)))}
+  ${part(t`Discount`, `−${words.money(prebook.currency, revision.discount)}`)}
+  `;
   const summary = html`<section aria-labelledby="summary">
   <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>
   ${chosen.lines.length === 0 ? html`<p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>` : html`<p class="chosen">${offer?.facts?.product === "Flight" ? offer.facts.carrier : chosen.title}</p>
   ${offer?.facts?.product === "Flight" ? flightWays(words, offer.facts.ways) : ""}
   <dl>${chosen.lines.filter(({ kind }) => offer?.facts?.product !== "Flight" || kind !== "time").map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>`}
-  <div class="total"><span>${secret === null ? t`Total` : t`Total to pay now`}</span><strong>${total}</strong></div>
+  ${parts}<div class="total"><span>${secret === null ? t`Total` : t`Total to pay now`}</span><strong>${total}</strong></div>
 </section>`;
   const unpaid = c.req.query("unpaid") === undefined ? ""
     : html`<p class="error" role="alert">${t`That payment was not completed, so you have not been booked. Try again below.`}</p>`;

@@ -15,6 +15,7 @@ api_origin="http://localhost:$api_port"
 app_origin="http://localhost:$app_port"
 staff_origin="http://admin.localhost:$staff_port"
 staff_email="staff@example.com"
+staff_roles="support-agent,legal-hold-officer,rewards-manager,payout-officer"
 secrets="$root/deploy/local/.env.demo"
 staff_secrets="$root/deploy/local/.env.demo-staff"
 
@@ -58,8 +59,10 @@ done
   [ -f "$staff_secrets" ] || echo "RTGT_ACCOUNT_PASSWORD=$(openssl rand -hex 12)" > "$staff_secrets"
 )
 if [ -z "$(docker exec rtgt-demo-db psql -U postgres -Atc "select 1 from auth.\"user\" where email = '$staff_email'")" ]; then
-  (cd server && PLANETSCALE_DATABASE_URL="$db_url" node --env-file="$staff_secrets" db/create-account.ts "$staff_email" "Demo Staff" support-agent,legal-hold-officer)
+  (cd server && PLANETSCALE_DATABASE_URL="$db_url" node --env-file="$staff_secrets" db/create-account.ts "$staff_email" "Demo Staff" "$staff_roles")
 fi
+# An account from an earlier run gets roles added since then.
+docker exec rtgt-demo-db psql -q -U postgres -c "update auth.\"user\" set roles = '$staff_roles' where email = '$staff_email'"
 
 if [ -z "${NO_BUILD:-}" ] || [ ! -f apps/rtgt_app/build/web/index.html ]; then
   frk -C apps/rtgt_app build web --prod --no-bump
@@ -82,7 +85,7 @@ serve_api() {
   exec npx wrangler dev --name "$1" --port "$3" --inspector-port "$4" --local-upstream "$2:$3" --upstream-protocol http \
     --env-file "$secrets" --show-interactive-dev-session=false \
     --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "ADMIN_ORIGIN:$staff_origin" \
-    --var "REGISTRATION_OPEN:true" --var "LOCAL_DEMO:true"
+    --var "REGISTRATION_OPEN:true" --var "COUPONS_ENABLED:true" --var "REWARDS_ENABLED:true" --var "PAYOUTS_ENABLED:true" --var "LOCAL_DEMO:true"
 }
 (serve_api rtgt-api localhost "$api_port" 9331) > >(show_emails) 2>&1 &
 # Without --local-upstream, Wrangler changes the Origin header to the live address and the API refuses it.

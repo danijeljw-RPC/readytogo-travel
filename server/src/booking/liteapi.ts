@@ -9,12 +9,24 @@ import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, type Execution, executionOf, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
-const paymentNotCompleted = "2014";
-const duplicateReference = "4005";
+const paymentNotCompleted = "payment not completed";
+/** Refusals that Nuitée may give after it has booked. Only the words here, if any, mean that it has made nothing. */
+const unclearRefusals: Record<string, string | null> = {
+  "2013": "booking not confirmed", "2014": paymentNotCompleted, "4005": null, "5000": null,
+};
+/** Whether Nuitée has certainly made no booking. */
+const isDeclined = ({ kind, supplierCode, supplierDescription }: SupplierError): boolean => {
+  const words = unclearRefusals[supplierCode ?? ""];
+  return (kind === "Rejected" || kind === "NotFound") && (words === undefined || (words !== null && words === supplierDescription));
+};
+const refusedOffer = "4002";
+/** Nuitée would not take the voucher. The same code also covers other refusals, so its words decide. */
+const isVoucherRefusal = ({ status, supplierCode, supplierDescription }: SupplierError): boolean =>
+  status === 400 && supplierCode === refusedOffer && /voucher/i.test(supplierDescription ?? "");
 const need = <T>(value: T | null | undefined, operation: string): T => {
   if (value === null || value === undefined) throw incomplete(LITEAPI, operation);
   return value;
@@ -59,15 +71,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     return mapHotel(need(at(reply, "data"), "hotel booking"));
   };
 
-  const findHotel = async (clientReference: string): Promise<Execution> => {
-    try {
-      const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
-      const reference = text(firstItem(reply, "data"), "bookingId");
-      return reference ? mapHotel(await getHotel(reference)) : notBooked("Unknown", "booking_outcome_unknown");
-    } catch (error) {
-      if (error instanceof SupplierError) return notBooked("Unknown", "booking_outcome_unknown");
-      throw error;
-    }
+  const findHotel = async (clientReference: string): Promise<Execution | null> => {
+    const reply = await client.getBooking(`bookings?clientReference=${encodeURIComponent(clientReference)}`, "hotel lookup");
+    const reference = text(firstItem(reply, "data"), "bookingId");
+    return reference ? mapHotel(await getHotel(reference)) : null;
   };
 
   const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {
@@ -76,25 +83,39 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       payment: { method: "TRANSACTION_ID", transactionId: prebook.supplierTransactionId },
     }, "flight booking");
     // Documented as idempotent per prebook: a repeat returns the existing booking.
-    const reply = await send().catch((error: unknown) => {
-      if (error instanceof SupplierError && error.kind === "Unavailable") return send();
-      throw error;
+    const reply = await send().catch((unanswered: unknown) => {
+      if (!(unanswered instanceof SupplierError) || unanswered.kind !== "Unavailable") throw unanswered;
+      return send().catch((error: unknown) => {
+        if (!(error instanceof SupplierError)) throw error;
+        logSupplierFailure(error);
+        // The first request may have booked it, so refusing its repeat proves nothing.
+        throw unanswered;
+      });
     });
     return mapFlight(flightBooking(reply, "flight booking"));
   };
 
   return {
-    async hold(offer, party) {
+    async hold(offer, party, voucherCode) {
       if (offer.product === "Hotel") {
         const operation = "hotel prebook";
-        const data = need(at(await client.postBooking("rates/prebook",
-          { offerId: offer.supplierOfferId, usePaymentSdk: true }, operation), "data"), operation);
+        const reply = await client.postBooking("rates/prebook",
+          { offerId: offer.supplierOfferId, usePaymentSdk: true, ...(voucherCode === null ? {} : { voucherCode }) }, operation,
+        ).catch((error: unknown) => {
+          if (voucherCode === null || !(error instanceof SupplierError) || !isVoucherRefusal(error)) throw error;
+          logSupplierFailure(error);
+          return "voucher_refused" as const;
+        });
+        if (reply === "voucher_refused") return reply;
+        const data = need(at(reply, "data"), operation);
         const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
         const currency = text(data, "currency") ?? offer.currency;
         const { refundable, freeUntil, board, payAtProperty } = readRates(rates, currency);
+        const total = need(number(data, "price"), operation);
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-          paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation), currency,
+          paymentSecret: need(text(data, "secretKey"), operation), total,
+          charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
           terms: hotelTerms(rates.length > 0 && refundable, freeUntil, offer.timeZone ?? null, board, payAtProperty, currency),
         };
       }
@@ -113,9 +134,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           gender: passenger.gender, nationality: passenger.nationality,
         })),
       }, operation), "data"), operation);
+      const total = need(number(data, "price"), operation);
       return {
         prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-        paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "price"), operation),
+        paymentSecret: need(text(data, "secretKey"), operation), total, charged: total,
         // Fare wording is only published on the search offer, so a changed fare shows up as price.
         currency: text(data, "currency") ?? offer.currency, terms: offer.terms,
       };
@@ -127,16 +149,16 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return await (hotel ? bookHotel(request) : bookFlight(request));
       } catch (error) {
         if (!(error instanceof SupplierError)) throw error;
-        if (error.supplierCode === paymentNotCompleted) return notBooked("Failed", "payment_not_completed");
+        if (isDeclined(error) && error.supplierCode === "2014") return notBooked("Failed", "payment_not_completed");
         logSupplierFailure(error);
-        if (hotel && (error.supplierCode === duplicateReference || error.kind === "Unavailable" || error.kind === "Conflict")) {
-          // The outcome is unknown, so ask whether our reference was booked instead of booking again.
-          return findHotel(request.reference);
-        }
-        return error.kind === "Rejected" || error.kind === "NotFound"
-          ? notBooked("Failed", "supplier_declined_booking") : notBooked("Unknown", "booking_outcome_unknown");
+        if (isDeclined(error)) return notBooked("Failed", "supplier_declined_booking");
+        // Ask whether our reference was booked instead of booking again.
+        return (hotel ? await foundNow(findHotel(request.reference)) : null) ?? notBooked("Unknown", "booking_outcome_unknown");
       }
     },
+
+    // Flights are booked without our reference, so they cannot be found by it.
+    findOrder: async ({ product, reference }) => (product === "Hotel" ? findHotel(reference) : null),
 
     retrieve: async (product, reference) => product === "Hotel" ? mapHotel(await getHotel(reference)) : mapFlight(await getFlight(reference)),
 
@@ -163,7 +185,13 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         return isCancelled(text(need(at(reply, "data"), "hotel cancellation"), "status"));
       }
       await client.postData(`flights/bookings/${encodeURIComponent(reference)}/cancellations`, {}, "flight cancellation");
-      return isCancelled(text(await getFlight(reference), "status"));
+      // Nuitée has taken it by now, so a read that fails says nothing against it.
+      const booking = await getFlight(reference).catch((error: unknown) => {
+        if (!(error instanceof SupplierError)) throw error;
+        logSupplierFailure(error);
+        return undefined;
+      });
+      return isCancelled(text(booking, "status"));
     },
   };
 }

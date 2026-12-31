@@ -5,10 +5,16 @@ export type Html = ReturnType<typeof html>;
 
 export const isAgent = (c: Ctx): boolean => c.get("principal")?.roles.includes("support-agent") ?? false;
 export const isOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("legal-hold-officer") ?? false;
+export const isRewardsManager = (c: Ctx): boolean => c.get("principal")?.roles.includes("rewards-manager") ?? false;
+export const isPayoutOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("payout-officer") ?? false;
+/** Coupons already given out can be looked after even while no new ones are. */
+export const canIssueCoupons = (c: Ctx): boolean => isRewardsManager(c) && c.get("services").couponsEnabled;
 
 /** The areas this person may open. */
 export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isAgent(c) ? [["/staff/support", "Support queue"], ["/staff/bookings", "Bookings"], ["/staff/problem-cases", "Problem cases"]] as const : []),
+  ...(isRewardsManager(c) ? [["/staff/rewards", "Points"], ["/staff/coupons", "Coupons"]] as const : []),
+  ...(isPayoutOfficer(c) ? [["/staff/payouts", "Payouts"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 
@@ -54,23 +60,24 @@ export function words(code: string | null): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const sydney = new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-});
-export function time(value: Date | string): string {
-  const parts = Object.fromEntries(sydney.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
-}
-
 const tones: Record<string, string> = {
   Completed: "good", Confirmed: "good", Captured: "good", Closed: "good", Refunded: "good", PartlyRefunded: "good",
   Failed: "bad", RequiresSupport: "bad", OutcomeUnknown: "bad", Urgent: "bad", HasAProblem: "bad",
   BookingPending: "wait", PaymentPending: "wait", RefundRequired: "wait", Authorised: "wait", Processing: "wait", WaitingOnSupport: "wait", Active: "wait",
 };
-export const pill = (status: string) => html`<span class="pill ${tones[status] ?? "plain"}">${words(status)}</span>`;
+export const pill = (status: string, tone = tones[status] ?? "plain") => html`<span class="pill ${tone}">${words(status)}</span>`;
+
+export type Notice = [text: string, isError?: boolean];
+export const notice = ([text, isError]: Notice) =>
+  html`<p class="notice ${isError ? "error" : "success"}" role="${isError ? "alert" : "status"}">${text}</p>`;
+/** What a page says after a change, by the name in its address. Anybody can type one that does not exist. */
+export const noticeIn = (c: Ctx, notices: Record<string, Notice>): Notice | undefined => {
+  const done = c.req.query("done") ?? "";
+  return Object.hasOwn(notices, done) ? notices[done] : undefined;
+};
 
 /** Tags side by side, with a gap that stays when they wrap onto two lines. */
-export const pills = (...statuses: string[]) => html`<div class="pills">${statuses.map(pill)}</div>`;
+export const pills = (...statuses: string[]) => html`<div class="pills">${statuses.map((status) => pill(status))}</div>`;
 
 /** A table that turns into labelled rows on a phone. */
 export const table = (headings: string[], rows: (Html | string)[][]) => html`<div class="table"><table>
@@ -83,3 +90,5 @@ export const facts = (items: [name: string, value: Html | string][]) =>
 
 export const empty = (text: string) => html`<div class="empty"><img src="/admin/assets/empty.svg" alt="" width="352" height="264"><p>${text}</p></div>`;
 export const code = (value: string) => html`<code>${value}</code>`;
+/** Text as it was typed, line by line. */
+export const lines = (text: string) => html`<span class="body">${text}</span>`;

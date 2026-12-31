@@ -137,7 +137,7 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       freeCancellationUntil: freeUntil?.toISOString() ?? null, payAtProperty,
     },
     issued: {
-      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms },
+      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone },
       offerId, provider: LITEAPI, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Hotel", supplierOfferId, hotelId: text(hotel, "id"),
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),

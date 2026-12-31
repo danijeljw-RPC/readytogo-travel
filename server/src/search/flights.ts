@@ -73,7 +73,7 @@ export const describeFlight = (ways: readonly (readonly FlightSegment[])[], term
 
 /** Pairs what the customer sees with the private record needed to book it. */
 export function issueFlight(search: FlightSearch, context: SearchContext, found: {
-  provider: string; supplierOfferId: string; price: OfferPrice; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; expiresAt: Date;
+  provider: string; supplierOfferId: string; supplierSearchId?: string | null; price: OfferPrice; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; expiresAt: Date;
 }): { offer: FlightOffer; issued: IssuedOffer } {
   const offerId = newOfferId();
   const expiresAt = wholeSecond(found.expiresAt).toISOString();
@@ -90,7 +90,8 @@ export function issueFlight(search: FlightSearch, context: SearchContext, found:
     issued: {
       facts: { product: "Flight", carrier: found.carrierName ?? marketingCarrier, ways: found.ways, terms },
       offerId, provider: found.provider, environment: context.environment, pointOfSale: search.pointOfSale,
-      product: "Flight", supplierOfferId: found.supplierOfferId, productDetail: describeFlight(found.ways, terms),
+      product: "Flight", supplierOfferId: found.supplierOfferId, supplierSearchId: found.supplierSearchId ?? null,
+      productDetail: describeFlight(found.ways, terms),
       total: found.price.minimumTotal, currency: found.price.returnedCurrency, terms, carrierCode: marketingCarrier,
       party: flightParty(search), travelDate: search.legs.at(-1)!.departureDate,
       issuedAt: context.searchedAt.toISOString(), expiresAt,

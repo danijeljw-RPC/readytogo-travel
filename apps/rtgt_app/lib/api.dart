@@ -33,12 +33,17 @@ class Api {
   /// Called when the API no longer knows who is asking.
   void Function()? onSignedOut;
 
+  /// Counts the sign-ins, sign-outs and profile loads. An answer to a question from before the last one says nothing about who is here now.
+  int era = 0;
+
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{});
 
   /// For requests that must take effect only once, however often the network repeats them.
-  Future<dynamic> postOnce(String path, [Object? body]) => _send('POST', path, body ?? const <String, Object?>{}, _newKey());
+  /// With a [key] of its own, a request can be sent again after its answer was lost.
+  Future<dynamic> postOnce(String path, [Object? body, String? key]) => _send('POST', path, body ?? const <String, Object?>{}, key ?? newKey());
   Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
+  Future<dynamic> putOnce(String path, Object body) => _send('PUT', path, body, newKey());
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
   /// Sends a file as it is. Big ones take a while on a phone.
@@ -50,7 +55,7 @@ class Api {
     return _answer(request, path, const Duration(minutes: 5));
   }
 
-  static String _newKey() {
+  static String newKey() {
     final random = Random.secure();
     return [for (var i = 0; i < 16; i++) random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
   }
@@ -68,6 +73,7 @@ class Api {
   }
 
   Future<dynamic> _answer(http.Request request, String path, Duration patience) async {
+    final asked = era;
     final http.Response response;
     try {
       response = await http.Response.fromStream(await _client.send(request).timeout(patience));
@@ -81,7 +87,7 @@ class Api {
       throw ApiFailure(response.statusCode, 'UNREADABLE');
     }
     if (response.statusCode < 400) return answer;
-    if (response.statusCode == 401 && path.startsWith('v1/')) onSignedOut?.call();
+    if (response.statusCode == 401 && path.startsWith('v1/') && era == asked) onSignedOut?.call();
     final code = answer is Map ? answer['code'] : null;
     throw ApiFailure(response.statusCode, code is String ? code : 'UNKNOWN', answer is Map<String, dynamic> ? answer : const {});
   }
@@ -101,13 +107,17 @@ class Contact {
   factory Contact.typed({required String givenName, required String familyName, required String dialCode, required String phone}) {
     String digits(String text) => text.replaceAll(RegExp(r'\D'), '');
     final code = digits(dialCode);
+    final number = digits(phone);
+    // Gabon's numbers of before have eight digits with their zero. With nine, the zero is dialled only at home.
+    final keeps = keepsZero.contains(code) && !(code == '241' && number.length == 9);
     return Contact(
       givenName: givenName.trim(), familyName: familyName.trim(), dialCode: code,
-      phone: _keepsZero.contains(code) ? digits(phone) : digits(phone).replaceFirst(RegExp('^0'), ''));
+      phone: keeps ? number : number.replaceFirst(RegExp('^0'), ''));
   }
 
-  /// Italy, San Marino, Ivory Coast, the Congo and Benin, where the first zero is part of the number from abroad too.
-  static const _keepsZero = {'39', '378', '225', '242', '229'};
+  /// Italy, San Marino, Ivory Coast, Burkina Faso, Benin, Gabon, the Congo and Tajikistan, where the first zero can be part of the number from abroad too.
+  /// The API has the same countries in `homeZero`, in `server/src/rewards/payout-recipient.ts`.
+  static const keepsZero = {'39', '378', '225', '226', '229', '241', '242', '992'};
 
   Contact.fromJson(Map<String, dynamic>? json)
       : givenName = json?['givenName'] as String? ?? '', familyName = json?['familyName'] as String? ?? '',

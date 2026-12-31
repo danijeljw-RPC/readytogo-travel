@@ -4,11 +4,11 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
+  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import { languages } from "../src/lib/translations.ts";
 import { wordsIn } from "../src/lib/words.ts";
@@ -48,6 +48,7 @@ const support = (template: SupportTemplate, change: object = {}): Email => suppo
   dedupeKey: "k", recipientEmail: to, template,
   payload: { contactName: "Marlowe", ticketId: "t", category: "General", isGuest: false, isFromSupport: false, ...change },
 } as Parameters<typeof supportEmail>[0], "https://api.readytogo.travel");
+const payout = { channel: "PayPal" as const, points: 1234, fee: 1, amount: 11.34, recipient: { name: "M••• P•••", account: "m•••@example.com" } };
 const guest = { isGuest: true, guestToken: "example" };
 
 interface Sample { id: string; group: string; name: string; email: Email }
@@ -68,6 +69,8 @@ export const samples: Sample[] = [
   ...group("Other languages", Object.fromEntries(languages.map((language) => [language, bookingConfirmedEmail(to, language === "ar" ? stay : flight, wordsIn(language))]))),
   ...group("Cancellations", {
     "Cancellation requested": cancellationRequestedEmail(to, flight, flightRequest),
+    "Declined by the airline": cancellationDeclinedEmail(to, flight),
+    "Declined by the hotel": cancellationDeclinedEmail(to, stay),
     "Cancelled, with refund": bookingCancelledEmail(to, stay, request),
     "Cancelled, estimated refund": bookingCancelledEmail(to, flight, { ...flightRequest, isEstimate: true }),
     "Cancelled, refund not known": bookingCancelledEmail(to, flight, { ...flightRequest, refundAmount: null, cancellationFee: null }),
@@ -90,12 +93,22 @@ export const samples: Sample[] = [
     "Already has an account": accountExistsEmail(to),
     "Reset password": passwordCodeEmail(to, "48213907"),
     "Password changed": passwordChangedEmail(to),
-    "Account closed": accountClosedEmail(to),
+    "Account closed": accountClosedEmail(to, {}),
+    "Account closed, with points": accountClosedEmail(to, { pointsLost: 807 }),
+  }),
+  ...group("Payouts", {
+    "Confirm a payout": payoutCodeEmail(to, "48213907", payout),
+    "Payout requested": payoutRequestedEmail(to, payout),
+    "Payout paid": payoutPaidEmail(to, payout),
+    "Payout not approved": payoutRejectedEmail(to, payout),
+    "Payout failed": payoutFailedEmail(to, payout),
+    "Payout failed, account closed": payoutFailedEmail(to, payout, undefined, { isLost: true }),
   }),
   ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to),
     "New for support": staffAlertEmail({
       requests: [{ category: "TravelWithin24Hours", isUrgent: true, count: 1 }, { category: "General", isUrgent: false, count: 2 }],
       problems: [{ reason: "refund_required", count: 1 }],
+      payouts: 2,
     }, "https://admin.readytogo.travel"),
   }),
   ...group("Support", {

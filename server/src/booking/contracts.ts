@@ -1,6 +1,6 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { type Checkout, currentRevision, type Refund, refundedPayment, refundOf } from "./checkout.ts";
+import { type Checkout, currentRevision, priceOf, type Refund, refundedPayment, refundOf } from "./checkout.ts";
 import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
 import { describe, type OfferFacts } from "../search/facts.ts";
@@ -19,6 +19,8 @@ export const acceptanceBody = z.strictObject({
   revisionNumber: z.int(), acceptedTotal: z.number(), currency: z.string(), termsHash: z.string(), policyVersion: z.string(),
 });
 export const returnBody = z.strictObject({ completionReference: z.string() });
+/** Null takes the coupon off. */
+export const couponBody = z.strictObject({ code: z.string().nullable() });
 export const emptyBody = z.strictObject({});
 /** The customer sends back the quoted refund, so a changed quote is shown again, never silently applied. */
 export const cancellationBody = z.strictObject({ acceptedRefundAmount: z.number().nullish() });
@@ -36,6 +38,15 @@ const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "F
   ways: facts.ways.map((way) => way.map((segment) => ({ ...segment, originName: segment.originName ?? null, destinationName: segment.destinationName ?? null }))),
 };
 
+/** The hotel, or the airline and route, as the booking stands now. */
+export const titleOf = (checkout: Checkout, componentId: string): string => {
+  const offerId = checkout.components.find(({ id }) => id === componentId)?.offerId;
+  const booked = currentRevision(checkout).components.find((component) => component.offerId === offerId);
+  const words = wordsIn(checkout.customerLocale);
+  const detail = booked?.productDetail ?? "";
+  return describe(words, changedFacts(checkout, componentId, booked?.facts) ?? booked?.facts, detail).title ?? localDetail(words, detail);
+};
+
 /** The checkout as customers see it. Supplier names, references and bindings are left out. */
 export function toResponse(checkout: Checkout, paymentSession: PaymentSession | null = null, retryAfterSeconds: number | null = null) {
   const revision = currentRevision(checkout);
@@ -47,7 +58,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
   return {
     id: checkout.id, tripId: checkout.tripId, status: checkout.status as string,
     currentRevision: {
-      number: revision.number, total: revision.total, currency: revision.transactionCurrency,
+      number: revision.number, price: priceOf(revision), discount: revision.discount, couponCode: revision.couponCode, total: revision.total, currency: revision.transactionCurrency,
       termsHash: revision.termsHash, expiresAt: revision.expiresAt,
       components: revision.components.map((component) => ({
         product: component.product, offerId: component.offerId, productDetail: localDetail(words, component.productDetail),
@@ -75,7 +86,7 @@ export const creationPending = (tripId: string) => {
   const never = "0001-01-01T00:00:00.000Z";
   return {
     id: "00000000-0000-0000-0000-000000000000", tripId, status: "CreationPending",
-    currentRevision: { number: 0, total: 0, currency: "", termsHash: "", expiresAt: never, components: [] },
+    currentRevision: { number: 0, price: 0, discount: 0, couponCode: null, total: 0, currency: "", termsHash: "", expiresAt: never, components: [] },
     acceptance: null, travellers: [], components: [], payments: [], paymentSession: null, recoveryCaseCount: 0,
     createdAt: never, updatedAt: never, expiresAt: never, retryAfterSeconds: null,
   } satisfies CheckoutResponse;

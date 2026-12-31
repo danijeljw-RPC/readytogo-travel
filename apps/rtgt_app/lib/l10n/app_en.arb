@@ -99,6 +99,26 @@
   "closeAccount": "Close account",
   "closeAccountQuestion": "Close your account?",
   "closeAccountDetail": "You will be signed out and won't be able to use this account again.",
+  "losePointsAction": "Lose points",
+  "losePoints": "You will lose {points}",
+  "@losePoints": {
+    "placeholders": {
+      "points": {
+        "type": "String"
+      }
+    }
+  },
+  "losePointsWorth": "You will lose {points} ({value})",
+  "@losePointsWorth": {
+    "placeholders": {
+      "points": {
+        "type": "String"
+      },
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "pageNotFound": "We can't find that page",
   "goToTrips": "Go to your trips",
   "errorRequired": "Fill this in",
@@ -383,6 +403,7 @@
   "errorSameAirport": "Choose two different airports",
   "errorSearch": "We could not search just now. Try again shortly.",
   "errorOfferGone": "This offer is no longer available. Go back and choose another.",
+  "errorSearchAgain": "These results have already been used for a booking. Search again.",
   "errorSupplier": "The airline or hotel did not answer. Try again shortly.",
   "errorParty": "The travellers don't match the number and ages you searched for.",
   "errorContact": "Check the contact details, including the mobile number.",
@@ -571,5 +592,159 @@
   "stayAndFlight": "Stay and flight",
   "stepOneOfTwo": "Step 1 of 2: Stay",
   "stepTwoOfTwo": "Step 2 of 2: Flight",
-  "restOfTrip": "Rest of your trip"
+  "restOfTrip": "Rest of your trip",
+  "couponCode": "Coupon code",
+  "apply": "Apply",
+  "price": "Price",
+  "discount": "Discount",
+  "coupons": "Coupons",
+  "couponAmount": "{amount} off",
+  "@couponAmount": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "couponPercentage": "{percent} off, up to {amount}",
+  "@couponPercentage": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "couponMinimum": "Minimum spend {amount}",
+  "@couponMinimum": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "couponLastDay": "Valid until {date}",
+  "@couponLastDay": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "couponLost": "Coupon no longer valid",
+  "errorCouponNotFound": "We can't find that coupon.",
+  "errorCouponExpired": "This coupon has expired.",
+  "errorCouponUsedUp": "This coupon is used up.",
+  "errorCouponMinimum": "The price is below this coupon's minimum spend.",
+  "errorCouponBooking": "This coupon can't be used for this booking.",
+  "errorCouponPrice": "The price is too low for this coupon.",
+  "errorCouponChange": "The coupon can no longer be changed.",
+  "points": "Points",
+  "pointsProgramme": "RTGT travel points",
+  "pointsCount": "{count, plural, one{{shown} point} other{{shown} points}}",
+  "@pointsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "sign": {
+        "type": "String"
+      },
+      "shown": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsAvailable": "Available",
+  "pointsValue": "Value",
+  "pointsPending": "Pending",
+  "pointsReserved": "Reserved",
+  "memberSince": "Member since {date}",
+  "@memberSince": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "pointsTerms": "Terms",
+  "acceptTerms": "I accept these terms",
+  "termsChanged": "The terms have changed",
+  "joinPoints": "Join",
+  "leavePoints": "Leave",
+  "leavePointsQuestion": "Leave RTGT travel points?",
+  "leftPoints": "You left RTGT travel points",
+  "pointsKept": "You keep",
+  "pointsActivity": "Activity",
+  "noActivity": "No activity yet",
+  "loadMore": "Load more",
+  "activityAvailable": "Became available",
+  "activityReversed": "Reversed",
+  "activityAdjusted": "Adjusted",
+  "activityOther": "Updated",
+  "errorPointsOff": "Points are not available.",
+  "errorPointsNotRunning": "Points are not open to new members.",
+  "getPaidOut": "Get paid out",
+  "payouts": "Payouts",
+  "payoutChannel": "Payout method",
+  "payoutMinimum": "Smallest payout",
+  "payoutFee": "Fee",
+  "payoutAmount": "Amount",
+  "allPoints": "All",
+  "recipient": "Recipient",
+  "recipientName": "Recipient's name",
+  "accountPayPal": "PayPal email",
+  "accountWise": "Wise email or Wisetag",
+  "accountRevolut": "Revtag or mobile number",
+  "recipientTag": "Tag",
+  "reviewPayout": "Check your payout",
+  "termsVersion": "Version {number}",
+  "@termsVersion": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "confirmPayout": "Confirm payout",
+  "cancelPayout": "Cancel payout",
+  "cancelPayoutQuestion": "Cancel this payout?",
+  "keepPayout": "Keep payout",
+  "payoutIsCancelled": "Payout cancelled",
+  "payoutDate": "Requested on",
+  "payoutRequested": "Requested",
+  "payoutApproved": "Approved",
+  "payoutPaying": "Being paid",
+  "payoutPaid": "Paid",
+  "payoutRejected": "Not approved",
+  "payoutFailed": "Not paid",
+  "activityHeld": "Held for a payout",
+  "activityGivenBack": "Given back",
+  "activityPaidOut": "Paid out",
+  "payoutChanged": "The amount has changed",
+  "errorName": "Enter a name in letters only",
+  "errorWise": "Enter an email address, or a Wisetag that starts with @",
+  "errorRevolut": "Enter a Revtag that starts with @, or a mobile number that starts with + and the country code",
+  "errorWholeNumber": "Enter a whole number, in digits only",
+  "errorPayoutFewest": "Enter at least {points}",
+  "@errorPayoutFewest": {
+    "placeholders": {
+      "points": {
+        "type": "String"
+      }
+    }
+  },
+  "errorPayoutTooFew": "That is less than the smallest payout",
+  "errorPayoutMost": "That is more than you have available",
+  "errorPayoutAmount": "Nothing is left after the fee",
+  "errorRecipient": "This recipient can't be used",
+  "errorPayoutChannel": "This payout method is not available now",
+  "errorPayoutsOff": "Payouts are not available.",
+  "errorPayoutOpen": "A payout is still under way.",
+  "errorNoMoreCodes": "No more codes can be sent right now.",
+  "errorCodeNotSent": "The code could not be sent. Try again.",
+  "errorPayoutNotCancellable": "This payout can no longer be cancelled.",
+  "errorPayoutBeingPaid": "This account can't be closed while a payout is being paid."
 }

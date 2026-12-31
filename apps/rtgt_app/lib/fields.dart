@@ -136,25 +136,30 @@ class PickField<T extends Object> extends StatelessWidget {
 }
 
 class ChoiceField<T extends Object> extends StatelessWidget {
-  const ChoiceField({super.key, required this.label, required this.options, required this.value, required this.onChanged});
+  const ChoiceField({super.key, required this.label, required this.options, required this.value, required this.onChanged, this.focus, this.error, this.isEnabled = true});
 
   final String label;
   final Map<T, String> options;
   final T? value;
   final ValueChanged<T> onChanged;
+  final FocusNode? focus;
+
+  /// Why there is no value, when it is not that nobody chose one yet.
+  final String? error;
+  final bool isEnabled;
 
   @override
   Widget build(BuildContext context) => Labelled(
         label: label,
         child: DropdownButtonFormField<T>(
-          initialValue: value, isExpanded: true, borderRadius: BorderRadius.circular(14), dropdownColor: Brand.white,
+          focusNode: focus, initialValue: value, isExpanded: true, borderRadius: BorderRadius.circular(14), dropdownColor: Brand.white,
           // Next to another field on a phone, a long name gets smaller rather than being cut off.
           selectedItemBuilder: (_) => [
             for (final name in options.values) FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(name)),
           ],
           items: [for (final MapEntry(:key, value: name) in options.entries) DropdownMenuItem(value: key, child: Text(name, overflow: TextOverflow.ellipsis))],
-          onChanged: (next) => next == null ? null : onChanged(next),
-          validator: (chosen) => chosen == null ? context.texts.errorRequired : null,
+          onChanged: isEnabled ? (next) => next == null ? null : onChanged(next) : null,
+          validator: (chosen) => chosen == null ? error ?? context.texts.errorRequired : null,
         ),
       );
 }

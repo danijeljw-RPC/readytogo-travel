@@ -7,7 +7,7 @@ import { databaseConfig, setting } from "./connection.ts";
 // Public sign-up is closed, so this is how accounts are made.
 const [email, name, roles = ""] = process.argv.slice(2);
 if (!email || !name) throw new Error("Usage: create-account.ts EMAIL NAME [ROLE,ROLE]");
-const unknown = roles.split(",").filter((role) => role && !["support-agent", "legal-hold-officer"].includes(role));
+const unknown = roles.split(",").filter((role) => role && !["support-agent", "legal-hold-officer", "rewards-manager", "payout-officer"].includes(role));
 if (unknown.length) throw new Error(`Unknown role: ${unknown.join(", ")}`);
 
 const pool = new pg.Pool({ ...databaseConfig(), max: 2 });

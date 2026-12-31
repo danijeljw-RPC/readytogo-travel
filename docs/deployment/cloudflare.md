@@ -16,6 +16,21 @@ npm run migrate     # uses PLANETSCALE_DATABASE_URL from deploy/local/.env
 npm run deploy
 ```
 
+Migrate before deploying: the running version works with the new tables, but the new version does not work with the old ones. Once a customer has used a coupon, never go back to a version from before migration `0020`. It does not know about discounts, so it would refund more than the customer paid.
+
+After the first deployment that includes migration `0018`, run the update in `server/db/migrations/0022_bookings_cut_short.sql` once more, for bookings that the older version cut short after the migration.
+
+Before the first deployment that includes migration `0022`, list the paid checkouts that were never booked and whose details are erased. The sweep will open a refund case for each, including any that staff have already refunded outside the system:
+
+```sql
+select s.id, a.status, a.amount, a.currency, a.created_at
+  from booking.checkout_sessions s
+  join booking.payment_attempts a on a.checkout_session_id = s.id and a.status in ('Authorised', 'Captured')
+  join booking.supplier_prebooks p on p.checkout_id = s.id and p.payment_reference = a.provider_payment_reference
+ where s.status = 'PaymentPending' and p.protected_details is null
+ order by a.created_at;
+```
+
 ## Customer app
 
 The app needs `rtgt-api` deployed first, because it passes `/api/*` to it. Build with [`frk`](https://pub.dev/packages/flutter_release_kit) from `apps/rtgt_app/`, then deploy:
@@ -44,8 +59,8 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | Secret | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Signs sessions. Changing it signs everyone out. |
-| `DATA_KEY` | Encrypts held payment details and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
-| `PREVIOUS_DATA_KEY` | Optional. Still opens payments and guest links made before `DATA_KEY` changed. Delete it a day after the change. |
+| `DATA_KEY` | Encrypts held payment details and payout recipients, and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
+| `PREVIOUS_DATA_KEY` | Optional. Still opens payments, guest links and payout recipients from before `DATA_KEY` changed. Delete it, or change `DATA_KEY` a second time, only after a day and once every payout requested before the change has ended. |
 | `LITEAPI_PRIVATE_KEY` | LiteAPI key. Only sandbox keys are accepted. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel token. Only test tokens are accepted. |
 | `DUFFEL_WEBHOOK_SECRET` | Checks Duffel events. Duffel shows it once, when the webhook is created. |
@@ -56,7 +71,7 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 Public sign-up is closed on the live site. Create an account with:
 
 ```bash
-RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer]
+RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer,rewards-manager,payout-officer]
 ```
 
 Staff set up two-step sign-in the first time they sign in. If someone loses both their phone and their backup codes, check that it is really them, then run:

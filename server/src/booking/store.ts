@@ -1,11 +1,11 @@
+import { followBooking } from "../coupons/apply.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
+import { changeCase, openCancellationCases } from "./cases.ts";
 import type { Checkout, Component, ComponentStatus, Product } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
 import { oweRefunds } from "./refunds.ts";
-
-/** Someone else changed the checkout after it was read. Read it again before deciding anything. */
-export class StaleCheckout extends Error {}
+import { StaleCheckout } from "./stale.ts";
 
 /** When each loaded checkout was last saved, and how its bookings stood, so a save can tell what is new. */
 const saved = new WeakMap<Checkout, { at: string; statuses: ReadonlyMap<string, ComponentStatus> }>();
@@ -30,7 +30,8 @@ const loadSql = `
     'id', s.id, 'customerId', s.customer_id, 'tripId', s.trip_id, 'status', s.status, 'customerLocale', s.customer_locale,
     'notificationTimeZoneId', s.notification_time_zone_id, 'createdAt', s.created_at, 'updatedAt', s.updated_at, 'expiresAt', s.expires_at,
     'revisions', (select json_agg(json_build_object(
-        'id', r.id, 'number', r.number, 'total', r.total, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
+        'id', r.id, 'number', r.number, 'total', r.total, 'couponId', r.coupon_id,
+        'couponCode', (select k.code from booking.coupons k where k.id = r.coupon_id), 'discount', r.discount, 'transactionCurrency', r.transaction_currency, 'termsHash', r.terms_hash,
         'expiresAt', r.expires_at, 'resolvedAt', r.resolved_at,
         'components', ${rows("id product offerId providerBinding productDetail facts minimumTotal providerRevision termsHash expiresAt resolvedAt",
           "booking.checkout_revision_components", "x.product desc")} where x.checkout_revision_id = r.id)
@@ -86,7 +87,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
 
     const checkoutSessionId = checkout.id;
     const owned = <T extends object>(items: readonly T[]) => items.map((item) => ({ ...item, checkoutSessionId }));
-    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, ...revision }) => revision)));
+    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, couponCode: __, ...revision }) => revision)));
     await upsert(tx, "checkout_revision_components",
       checkout.revisions.flatMap((revision) => revision.components.map((component) => ({ ...component, checkoutRevisionId: revision.id }))));
     if (!version) await upsert(tx, "traveller_snapshots", owned(checkout.travellers));
@@ -105,9 +106,23 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     if (last) await oweRefunds(tx, checkout, last.statuses);
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
-    if (last) await enqueueProgress(tx, checkout, last.statuses);
+    await followBooking(tx, checkout);
+    if (last) {
+      await enqueueProgress(tx, checkout, last.statuses);
+      await closeCancellations(tx, checkout, last.statuses);
+    }
   });
   remember(checkout);
+}
+
+/** Once the supplier has cancelled a booking, staff have nothing left to ask it. */
+async function closeCancellations(tx: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus>): Promise<void> {
+  for (const { id: componentId, status } of checkout.components) {
+    if (status !== "Cancelled" || before.get(componentId) === status) continue;
+    for (const { id } of await openCancellationCases(tx, componentId)) {
+      await changeCase(tx, new Date(checkout.updatedAt), id, "supplier-check", { action: "resolve", note: "The supplier has cancelled the booking." });
+    }
+  }
 }
 
 /** Writes rows whose property names match the table's columns. Without columns to update, existing rows are left alone. */

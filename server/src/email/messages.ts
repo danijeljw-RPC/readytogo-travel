@@ -1,8 +1,9 @@
 import { words as plain } from "../admin/layout.ts";
+import type { PayoutReview, SendPayoutCode } from "../rewards/payouts.ts";
 import type { SendStaffAlert, StaffAlert } from "../support/alerts.ts";
 import { english, type Words, wordsIn } from "../lib/words.ts";
 import type { SendSupportMessage, SupportMessage, SupportTemplate } from "../support/notifications.ts";
-import { contact, type Email } from "./layout.ts";
+import { contact, type Email, type Fact } from "./layout.ts";
 import type { SendAnEmail } from "./send.ts";
 
 export const codeMinutes = 10;
@@ -39,6 +40,43 @@ export const backupCodeUsedEmail = (to: string, words = english): Email => write
   to, subject: t`A backup code was used`,
   paragraphs: [t`Someone signed in to your account with your password and one of your backup codes. That code no longer works.`,
     t`If this was not you, reset your password now and reply to this email.`],
+}));
+
+/** Where a payout goes, masked. The marks keep hidden parts in place when the text around them runs from right to left. */
+const recipientFact = ({ t, direction }: Words, { channel, recipient }: PayoutReview): Fact => ({
+  label: t`Recipient`, value: [channel, recipient.name, recipient.account].map((line) => (direction === "rtl" ? `\u2068${line}\u2069` : line)),
+});
+const payoutFacts = (words: Words, payout: PayoutReview): Fact[] => [{ label: words.t`Amount`, value: words.money("AUD", payout.amount) }, recipientFact(words, payout)];
+export const payoutCodeEmail = (to: string, code: string, review: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`Confirm your payout`, paragraphs: [t`Enter this code to have your points paid out as shown here.`],
+  facts: payoutFacts(words, review), code,
+  closing: [t`It works for ${codeMinutes} minutes.`, t`If this was not you, reset your password now and reply to this email.`],
+}));
+export const payoutRequestedEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`We have your payout request`, paragraphs: [t`We will check it and email you again when it is decided.`],
+  facts: [
+    { label: t`Points`, value: words.number(payout.points) }, { label: t`Fee`, value: words.money("AUD", payout.fee) },
+    ...payoutFacts(words, payout),
+  ],
+  closing: [t`If this was not you, reset your password now and reply to this email.`],
+}));
+
+export const payoutPaidEmail = (to: string, payout: PayoutReview, words = english): Email => write(words, (t) => ({
+  to, subject: t`Your payout has been paid`, paragraphs: [t`We have paid out your points. The money may take a few days to arrive.`],
+  facts: payoutFacts(words, payout), closing: [t`Reply to this email if you need help.`],
+}));
+/** A closed account has no balance for the points to go back to. `isLost` when they were taken as the payout ended, and not with the closing. */
+interface Closed { isLost: boolean }
+const notPaid = (t: Words["t"], closed: Closed | null) => (closed ? t`No money was paid out.` : t`No money was paid out, and your points are back in your balance.`);
+const notPaidFacts = (words: Words, payout: PayoutReview, closed: Closed | null): Fact[] =>
+  [...payoutFacts(words, payout), ...(closed?.isLost ? [{ label: words.t`Points lost`, value: words.number(payout.points) }] : [])];
+export const payoutRejectedEmail = (to: string, payout: PayoutReview, words = english, closed: Closed | null = null): Email => write(words, (t) => ({
+  to, subject: t`We could not approve your payout request`, paragraphs: [notPaid(t, closed)],
+  facts: notPaidFacts(words, payout, closed), closing: [t`Reply to this email if you need help.`],
+}));
+export const payoutFailedEmail = (to: string, payout: PayoutReview, words = english, closed: Closed | null = null): Email => write(words, (t) => ({
+  to, subject: t`Your payout did not go through`, paragraphs: [notPaid(t, closed)],
+  facts: notPaidFacts(words, payout, closed), closing: [t`Reply to this email if you need help.`],
 }));
 
 export function supportEmail({ recipientEmail, template, payload, locale }: SupportMessage, siteUrl: string): Email {
@@ -78,22 +116,26 @@ function guestSupportEmail(to: string, template: SupportTemplate, isFromSupport:
         closing: ["Keep this email. Anyone with the link can read and answer your request, and it works for 30 days."] };
   }
 }
+export const payoutCodeSender = (send: SendAnEmail): SendPayoutCode => (to, code, review, locale) => send(payoutCodeEmail(to, code, review, wordsIn(locale)));
 const total = (items: { count: number }[]) => items.reduce((sum, { count }) => sum + count, 0);
 const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
 const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);
 /** Says what is new for staff, never who it is about. */
-export function staffAlertEmail({ requests, problems }: StaffAlert, staffUrl: string): Email {
+export function staffAlertEmail({ requests, problems, payouts }: StaffAlert, staffUrl: string): Email {
   const [requestCount, problemCount] = [total(requests), total(problems)];
-  const subject = [
-    ...(requestCount > 0 ? [newOf(requestCount, "support request")] : []), ...(problemCount > 0 ? [newOf(problemCount, "problem case")] : []),
-  ].join(" and ");
-  const path = problemCount === 0 ? "/staff/support" : requestCount === 0 ? "/staff/problem-cases" : "/";
+  const news = [
+    { count: requestCount, name: "support request", path: "/staff/support" }, { count: problemCount, name: "problem case", path: "/staff/problem-cases" },
+    { count: payouts, name: "payout request", path: "/staff/payouts" },
+  ].filter(({ count }) => count > 0);
+  const subject = new Intl.ListFormat("en-AU").format(news.map(({ count, name }) => newOf(count, name)));
+  const path = news.length === 1 ? news[0]!.path : "/";
   return {
     to: contact, subject, paragraphs: [],
     facts: [
       ...(requestCount > 0 ? [{ label: "Support requests",
         value: requests.map(({ category, isUrgent, count }) => counted(`${plain(category)}${isUrgent ? " (urgent)" : ""}`, count)) }] : []),
       ...(problemCount > 0 ? [{ label: "Problem cases", value: problems.map(({ reason, count }) => counted(plain(reason), count)) }] : []),
+      ...(payouts > 0 ? [{ label: "Payout requests", value: String(payouts) }] : []),
     ],
     button: { label: "Open the staff site", url: staffUrl + path },
   };

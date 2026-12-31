@@ -1,11 +1,11 @@
 import { Hono } from "hono";
-import { type AppEnv, type Ctx, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
+import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody, requireRole, requireUser, signedIn } from "../lib/api.ts";
 import { isUuid } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import { wordsIn } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { Checkout, Component } from "./checkout.ts";
-import { acceptanceBody, cancellationBody, type CheckoutResult, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, returnBody, toResponse } from "./contracts.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
@@ -15,6 +15,7 @@ import { findBookings, getBooking, getHistory } from "./views.ts";
 
 const titles: Record<string, string> = {
   checkout_not_found: "Checkout not found",
+  coupon_not_found: "Coupon not found",
   booking_capability_unavailable: "Booking capability unavailable",
   price_acceptance_required: "Price acceptance required",
   idempotency_conflict: "Idempotency conflict",
@@ -29,12 +30,6 @@ const problem = ({ status, value, errorCode, retryAfterSeconds }: CheckoutResult
 const respond = (c: Ctx, result: CheckoutResult): Response => {
   if (result.errorCode !== null || !result.value) throw problem(result);
   return c.json(result.value, result.status as 200, result.status === 201 ? { location: `/api/v1/checkouts/${result.value.id}` } : {});
-};
-
-const idempotencyKey = (c: Ctx): string => {
-  const key = c.req.header("idempotency-key") ?? "";
-  if (!key.trim() || key.length > 255) throw new Problem(400, "idempotency_key_required", "Idempotency key required");
-  return key;
 };
 
 async function owned(c: Ctx): Promise<Checkout> {
@@ -67,6 +62,10 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .post("/:checkoutId/acceptance", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, acceptanceBody)];
     return respond(c, await service.accept(c.get("services"), await owned(c), body, key));
+  })
+  .put("/:checkoutId/coupon", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, couponBody)];
+    return respond(c, await service.changeCoupon(c.get("services"), await owned(c), body.code, key));
   })
   .post("/:checkoutId/payment-session", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, paymentBody)];

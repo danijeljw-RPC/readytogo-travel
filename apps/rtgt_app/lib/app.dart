@@ -9,8 +9,10 @@ import 'screens/account.dart';
 import 'screens/bookings.dart';
 import 'screens/checkout.dart';
 import 'screens/help.dart';
+import 'screens/payout.dart';
 import 'screens/register.dart';
 import 'screens/reset_password.dart';
+import 'screens/rewards.dart';
 import 'screens/hotel.dart';
 import 'screens/search.dart';
 import 'screens/sign_in.dart';
@@ -33,15 +35,19 @@ class RtgtApp extends StatefulWidget {
 class _RtgtAppState extends State<RtgtApp> {
   late final GoRouter _router = _createRouter(widget.session, widget.initialLocation);
 
+  late final AppLifecycleListener _lifecycle;
+
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(widget.session.cameBack()));
     useOneKindOfDigits();
     unawaited(widget.session.start());
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _router.dispose();
     super.dispose();
   }
@@ -78,7 +84,7 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       final path = state.uri.path;
       switch (session.status) {
         case SessionStatus.loading || SessionStatus.unavailable:
-          return path == '/loading' ? null : withFrom('/loading', state);
+          return path == '/loading' ? null : session.hasSignedOut ? '/loading' : withFrom('/loading', state);
         case SessionStatus.signedOut:
           if (path == '/confirm-email' && state.extra is! NewAccount) return '/sign-in';
           if (path == '/register' && !session.registrationOpen) return '/sign-in';
@@ -106,7 +112,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
     ),
     routes: [
       GoRoute(path: '/', builder: (_, _) => const LoadingPage()),
-      GoRoute(path: '/loading', builder: (_, _) => const LoadingPage()),
+      // Without a transition, so that the page before is gone once this one shows, and can open again right after.
+      GoRoute(path: '/loading', pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: const LoadingPage())),
       GoRoute(path: '/sign-in', builder: (_, state) => SignInPage(passwordChanged: state.uri.queryParameters.containsKey('changed'))),
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(path: '/confirm-email', builder: (_, state) => ConfirmEmailPage(account: state.extra! as NewAccount)),
@@ -118,6 +125,12 @@ GoRouter _createRouter(Session session, String? initialLocation) {
           for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage()),
               ('/help', const HelpPage())])
             GoRoute(path: path, pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
+          for (final (path, page) in [('/rewards', const RewardsPage()), ('/rewards/payout', const PayoutPage())])
+            GoRoute(
+              path: path,
+              // While the programme is off this is an address like any that does not exist.
+              redirect: (_, _) => session.rewardsEnabled ? null : throw GoException('points are off'),
+              pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), TripPage(id: state.pathParameters['id']!)))),
           for (final (path, isFlight) in [('stays', false), ('flights', true)])
@@ -163,7 +176,7 @@ class LoadingPage extends StatelessWidget {
   }
 }
 
-/// A signed-in page: centred, and scrolling by itself.
+/// A signed-in page: centred, and scrolling by itself. It starts anew for another person.
 class PageBody extends StatelessWidget {
   const PageBody(this.child, {super.key});
 
@@ -171,6 +184,7 @@ class PageBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PageScroll(
+        key: ValueKey(context.session.customerId),
         padding: EdgeInsets.symmetric(horizontal: context.isWide ? 32 : 18, vertical: context.isWide ? 40 : 24),
         child: Center(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 1120), child: SizedBox(width: double.infinity, child: child))),
       );
@@ -190,7 +204,8 @@ class AppFrame extends StatelessWidget {
       ('/trips', texts.trips, Icons.luggage_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
       ('/help', texts.help, Icons.help_outline), ('/account', texts.account, Icons.person_outline),
     ];
-    final selected = path.startsWith('/bookings') ? 0 : places.indexWhere((place) => path.startsWith(place.$1));
+    final place = path.startsWith('/bookings') ? '/trips' : path.startsWith('/rewards') ? '/account' : path;
+    final selected = places.indexWhere((shown) => place.startsWith(shown.$1));
     return Scaffold(
       body: Column(children: [
         Container(

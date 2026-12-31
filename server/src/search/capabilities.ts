@@ -37,6 +37,12 @@ export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }
   ];
 }
 
+/** Whether customers pay through the supplier. Confirming with one that has no payment form takes no money from them. */
+const collectsPayment: Record<string, boolean> = { [LITEAPI]: true, [DUFFEL]: false };
+/** The suppliers that can sell a product, once they are connected, and collect a payment for it. */
+export const paidSellersOf = (product: "Hotel" | "Flight"): string[] => [...new Set(capabilitiesFor({ liteApi: true, duffel: true })
+  .filter((capability) => capability.product === (product === "Hotel" ? "Accommodation" : "Flight")).map(({ provider }) => provider))].filter((provider) => collectsPayment[provider]);
+
 const coversCarrier = (capability: Capability, carrierCode: string): boolean =>
   capability.carrierCode === "*" || capability.carrierCode === carrierCode;
 

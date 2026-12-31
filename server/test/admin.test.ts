@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
-import { time, words } from "../src/admin/layout.ts";
+import { words } from "../src/admin/layout.ts";
+import { time } from "../src/lib/dates.ts";
 import { authenticateCookie, createAuth, staffSignIn } from "../src/auth.ts";
 import { listProblemCases, openCase } from "../src/booking/cases.ts";
 import { openRecoveryCase } from "../src/booking/checkout.ts";
@@ -254,6 +255,7 @@ describe("the staff site", () => {
     const id = await ticket({ bookingReference: "RZ/1 2" });
     expect((await agent().get("/staff/support")).html).toContain(`<a href="/staff/support/${id}">Traveller safety</a>`);
     const { html } = await agent().get(`/staff/support/${id}`);
+    expect((await agent().get(`/staff/support/${id}?done=constructor`)).status).toBe(200);
     expect(html).toContain("Help &lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).toContain("Gale &lt;b&gt;");
     expect(html).toContain("/staff/bookings?query=RZ%2F1%202");
@@ -323,6 +325,7 @@ describe("the staff site", () => {
         ('customer', 'Cy Customer', 'cy@example.com', true, '')`);
       await raise();
       const path = `/staff/problem-cases/${(await ids())[0]}`;
+      expect((await agent().get(`${path}?done=constructor`)).status).toBe(200);
       const first = (await agent().get(path)).html;
       expect(first).toContain("Bo Agent");
       expect(first).not.toContain("Cy Customer");
@@ -481,6 +484,7 @@ describe("the staff site", () => {
     await app.ok("POST", `${page}/complete`);
     const path = `/staff/bookings/${checkout.id}`;
     const pay = (amount: string, as = agent()) => as.post(`${path}/refunds/${checkout.componentId}`, { amount });
+    expect((await agent().get(`${path}?done=constructor`)).status).toBe(200);
     expect((await agent().get(path)).html).toMatch(/Refund owed[\s\S]*AUD 734\.81[\s\S]*name="amount" value="734\.81"/);
     expect((await pay("734.81", officer())).status).toBe(403);
     for (const amount of ["", "abc", "0", "734.82", "1.234", "1e2"]) {
@@ -498,6 +502,7 @@ describe("the staff site", () => {
   });
 
   it("places and releases a legal hold", async () => {
+    expect((await officer().get("/staff/legal-holds?done=constructor")).status).toBe(200);
     const subject = randomUUID();
     const form = { matter: "M-1", reason: "Dispute", review: "2027-06-01", records: "AbandonedCheckoutState", subject };
     for (const change of [{ matter: "" }, { subject: "123" }, { records: "CanonicalBookingEvidence" }, { records: "toString" }, { review: "soon" }]) {
@@ -509,6 +514,10 @@ describe("the staff site", () => {
       "select l.id, s.customer_id, l.authorized_owner_subject as owner from retention.legal_holds l join retention.legal_hold_scopes s on s.legal_hold_id = l.id");
     expect(hold).toMatchObject({ customer_id: subject, owner: "staff-1" });
     expect((await officer().get("/staff/legal-holds")).html).toContain("Unfinished checkouts");
+    const payouts = randomUUID();
+    expect((await officer().post("/staff/legal-holds", { ...form, records: "PayoutRecipient", subject: payouts })).location).toBe("/staff/legal-holds?done=placed");
+    expect(await database.db.query("select customer_id from retention.legal_hold_scopes where record_class = 'PayoutRecipient'")).toEqual([{ customer_id: payouts }]);
+    expect((await officer().get("/staff/legal-holds")).html).toContain("Recipients of points payouts");
     expect((await officer().post(`/staff/legal-holds/${hold!.id}/release`, { reason: "" })).status).toBe(400);
     await officer().post(`/staff/legal-holds/${hold!.id}/release`, { reason: "Settled" });
     expect((await officer().get("/staff/legal-holds")).html).toMatch(/Released .* Sydney: Settled/);

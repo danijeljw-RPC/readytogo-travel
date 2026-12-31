@@ -1,11 +1,13 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import type { SendCustomerMessage, Template } from "../booking/customer-messages.ts";
+import type { AccountClosedPayload, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
+import { isForfeited, payoutOf } from "../rewards/payouts.ts";
+import { payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail } from "./messages.ts";
 import type { SendAnEmail } from "./send.ts";
 
 /** A booking as its emails describe it. */
@@ -144,6 +146,17 @@ export function cancellationRequestedEmail(to: string, booked: Booked, request: 
   };
 }
 
+export function cancellationDeclinedEmail(to: string, booked: Booked, words = english): Email {
+  const { t } = words;
+  return {
+    to, words, subject: t`Your booking was not cancelled`,
+    paragraphs: [
+      choose(booked.product, t`The hotel did not accept your request to cancel.`, t`The airline did not accept your request to cancel.`), t`Your booking still stands.`,
+    ],
+    facts: [...referenceOf(words, booked), chosen(words, booked), paid(words, booked)], closing: [seeBooking(words)],
+  };
+}
+
 const supplierCancelledEmail = (to: string, booked: Booked, words: Words): Email => {
   const { t } = words;
   return {
@@ -208,18 +221,19 @@ export function refundPaidEmail(to: string, booked: Booked, { amount, currency }
   };
 }
 
-export const accountClosedEmail = (to: string, words = english): Email => {
+export const accountClosedEmail = (to: string, { pointsLost }: AccountClosedPayload, words = english): Email => {
   const { t } = words;
   return {
     to, words, subject: t`Your account is closed`,
     paragraphs: [t`Your Ready To Go Travel account is closed, as you asked.`, t`Closing it did not cancel any bookings.`],
+    ...(pointsLost ? { facts: [{ label: t`Points lost`, value: words.number(pointsLost) }] } : {}),
     closing: [t`If this was not you, or you need help with a booking, reply to this email.`],
   };
 };
 
 async function findBooked(db: Db, componentId: string): Promise<Booked | undefined> {
   const found = await db.one<Omit<Booked, "trip"> & { metadata: string | null }>(
-    `select c.product, r.product_detail as detail, r.minimum_total as amount, v.transaction_currency as currency,
+    `select c.product, r.product_detail as detail, r.minimum_total - v.discount as amount, v.transaction_currency as currency,
             coalesce((select p.status from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
@@ -237,27 +251,40 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
   return { ...booked, trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
-function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1">, payload: unknown, booked: Booked, words: Words): Email {
+function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | PayoutTemplate>, payload: unknown, booked: Booked, words: Words): Email {
   switch (template) {
     case "booking-confirmed-v1": return bookingConfirmedEmail(to, booked, words);
     case "booking-pending-v1": return bookingPendingEmail(to, booked, words);
     case "booking-failed-v1": return bookingFailedEmail(to, booked, words);
     case "booking-cancelled-v1": return bookingCancelledEmail(to, booked, payload as CancellationRequest, words);
     case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest, words);
+    case "cancellation-declined-v1": return cancellationDeclinedEmail(to, booked, words);
     case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
 }
 
+const payoutEmails = {
+  "payout-requested-v1": payoutRequestedEmail, "payout-paid-v1": payoutPaidEmail, "payout-rejected-v1": payoutRejectedEmail, "payout-failed-v1": payoutFailedEmail,
+} satisfies Record<PayoutTemplate, unknown>;
+const isPayouts = (template: Template): template is PayoutTemplate => Object.hasOwn(payoutEmails, template);
+
 /** Customers are written to at the address they signed up with. */
 export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMessage => async (message) => {
-  const account = await db.one<{ email: string }>(
-    `select u.email from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
+  const account = await db.one<{ email: string; isClosed: boolean }>(
+    `select u.email, c.status = 'Closed' as "isClosed" from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
   const words = wordsIn(message.locale);
-  if (message.template === "account-closed-v1") return send(accountClosedEmail(account.email, words));
+  const { template } = message;
+  if (template === "account-closed-v1") return send(accountClosedEmail(account.email, message.payload as AccountClosedPayload, words));
+  if (isPayouts(template)) {
+    const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);
+    if (!payout) return { sent: false, retryable: false, errorCode: "payout_unavailable" };
+    const closed = account.isClosed ? { isLost: await isForfeited(db, payout.id) } : null;
+    return send(payoutEmails[template](account.email, payout, words, closed));
+  }
   const booked = message.componentBookingId ? await findBooked(db, message.componentBookingId) : undefined;
   if (!booked) return { sent: false, retryable: false, errorCode: "booking_unavailable" };
-  return send(bookingEmail(account.email, message.template, message.payload, booked, words));
+  return send(bookingEmail(account.email, template, message.payload, booked, words));
 };

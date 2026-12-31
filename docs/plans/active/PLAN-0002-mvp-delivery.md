@@ -65,7 +65,7 @@ Deliver the consumer MVP through independently testable vertical slices while pr
 
 - Each slice has a reviewed specification or accepted ADR input, a detailed implementation plan, TDD, documentation updates, fresh verification and its own commit history.
 - Every production supplier/payment capability defaults off and requires its recorded activation evidence.
-- No slice introduces native mobile, live operational flight status, insurance, stored value, credit, sharing, loyalty, AI planning or other deferred scope.
+- No slice introduces native mobile, live operational flight status, insurance, stored value, credit, sharing, loyalty, AI planning or other deferred scope. [ADR-0017](../../adr/accepted/ADR-0017-rtgt-travel-points-programme.md) allows RTGT travel points and goodwill coupons to be built switched off, outside these slices.
 - Provider payloads never become the platform public contract.
 - A combined journey keeps component payment, booking, confirmation, cancellation and refund outcomes explicit.
 

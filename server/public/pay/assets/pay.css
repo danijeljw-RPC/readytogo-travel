@@ -29,6 +29,7 @@ p { margin: 0 0 1rem; }
 dl { margin: 0; display: grid; gap: .75rem; }
 dt { font-size: .9375rem; color: var(--muted, inherit); }
 dd { margin: 0; font-weight: var(--weight-strong); }
+.part { display: flex; justify-content: space-between; gap: 1rem; margin: .75rem 0 0; font-variant-numeric: tabular-nums; }
 .total { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; margin: 1rem 0 0; padding-top: 1rem; border-top: 2px solid var(--white-shade); }
 .total strong { font-size: 1.6rem; font-weight: var(--weight-display); font-variant-numeric: tabular-nums; }
 .error { color: var(--error); font-weight: var(--weight-strong); }
