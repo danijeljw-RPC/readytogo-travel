@@ -91,9 +91,16 @@ const planPayout = async (
 };
 
 const wrongTriesAllowed = 5;
+const codesPerHour = 5;
+const codesPerDay = 10;
+const hour = 3_600_000;
 /** Binds a code to the customer and to every detail they confirm with it. */
 const hashCode = (key: string, customerId: string, { channel, points, termsVersion }: PayoutDetails, { name, account }: Recipient, code: string): string =>
   keyedHash(key, "payout-code", JSON.stringify([customerId, channel, points, termsVersion, name, account, code]));
+
+/** Makes closing the account wait. Undefined when it is closed. Lock the customer before the member, as closing does. */
+const lockActive = (tx: Db, customerId: string) => tx.one<{ subject: string; locale: string }>(
+  "select subject, preferred_locale as locale from consumer.customers where id = $1 and status = 'Active' for no key update", [customerId]);
 
 type CodeServices = Switches & Pick<Services, "db" | "now" | "payments" | "sendPayoutCode" | "allow">;
 /** Emails a new code for exactly these details. The one before it stops working. */
@@ -109,17 +116,26 @@ export async function sendCode(
   if (!(await allow("EMAIL_CODE", customer.email.toLowerCase()))) return refused("too_many_codes");
   const { review, recipient, valueId, channelId } = planned.plan;
   const code = String(randomInt(100_000_000)).padStart(8, "0");
-  const expiresAt = new Date(now().getTime() + codeMinutes * 60_000);
-  await db.transaction(async (tx) => {
+  const saved = await db.transaction(async (tx): Promise<{ ok: true; expiresAt: Date } | Refused> => {
+    if (!(await lockActive(tx, customer.id))) return refused("profile_required");
     await lockMember(tx, customer.id);
+    const at = now();
+    const sent = (await tx.one<{ hour: number; day: number }>(
+      "select count(*) filter (where sent_at > $2) as hour, count(*) as day from rewards.payout_code_sends where customer_id = $1 and sent_at > $3",
+      [customer.id, new Date(at.getTime() - hour), new Date(at.getTime() - 24 * hour)]))!;
+    if (sent.hour >= codesPerHour || sent.day >= codesPerDay) return refused("too_many_codes");
+    await tx.run("insert into rewards.payout_code_sends (customer_id, sent_at) values ($1, $2)", [customer.id, at]);
+    const expiresAt = new Date(at.getTime() + codeMinutes * 60_000);
     await tx.run(
       `insert into rewards.payout_codes (customer_id, code_hash, value_id, channel_id, expires_at) values ($1, $2, $3, $4, $5)
        on conflict (customer_id) do update set code_hash = excluded.code_hash, value_id = excluded.value_id, channel_id = excluded.channel_id,
          expires_at = excluded.expires_at, wrong_tries = 0`,
       [customer.id, hashCode(payments.dataKeys[0], customer.id, details, recipient, code), valueId, channelId, expiresAt]);
+    return { ok: true, expiresAt };
   });
+  if (!saved.ok) return saved;
   const isSent = await send(customer.email, code, review, customer.preferredLocale).then(({ sent }) => sent, () => false);
-  return isSent ? { ok: true, review, expiresAt } : refused("payout_code_not_sent");
+  return isSent ? { ok: true, review, expiresAt: saved.expiresAt } : refused("payout_code_not_sent");
 }
 
 /** Uses up the customer's code. Null when it was right, and shown with the same amount. */
@@ -151,9 +167,7 @@ export const requestPayout = async (services: RequestServices, customerId: strin
   const { db, now, payments } = services;
   if (request.customerId !== customerId) return refused("payout_other_customer");
   return db.transaction(async (tx) => {
-    // The customer before the member, as when an account is closed.
-    const customer = await tx.one<{ subject: string; locale: string }>(
-      "select subject, preferred_locale as locale from consumer.customers where id = $1 and status = 'Active' for no key update", [customerId]);
+    const customer = await lockActive(tx, customerId);
     if (!customer) return refused("profile_required");
     await lockMember(tx, customerId);
     const earlier = await askedBefore(tx, payments.dataKeys, customerId, request);
@@ -181,9 +195,11 @@ interface Held { id: string; customerId: string; status: PayoutStatus; points: n
 const held = `id, customer_id as "customerId", status, points`;
 /** Ends a payout that was not paid, and gives its points back. The caller has locked the member and the payout, and checked that it may end so. */
 const endUnpaid = async (tx: Db, { id, customerId, points }: Held, event: Omit<PayoutEvent, "payoutId"> & { action: "Cancelled" | "Rejected" | "Failed" }) => {
-  await tx.run("update rewards.payouts set status = $2, ended_at = $3 where id = $1", [id, event.action, event.at]);
-  await addEvent(tx, { ...event, payoutId: id });
-  await addEntry(tx, { customerId, kind: "Released", available: points, reserved: -points, payoutId: id, dedupeKey: `payout:${id}:released`, createdAt: event.at });
+  // Never before what came earlier: this Worker's clock may be behind the one that wrote it.
+  const { at } = (await tx.one<{ at: Date }>(
+    "update rewards.payouts set status = $2, ended_at = greatest($3, requested_at, claimed_at, unclear_at) where id = $1 returning ended_at as at", [id, event.action, event.at]))!;
+  await addEvent(tx, { ...event, payoutId: id, at });
+  await addEntry(tx, { customerId, kind: "Released", available: points, reserved: -points, payoutId: id, dedupeKey: `payout:${id}:released`, createdAt: at });
 };
 const subjectOf = async (tx: Db, customerId: string): Promise<string> =>
   (await tx.one<{ subject: string }>("select subject from consumer.customers where id = $1", [customerId]))!.subject;
@@ -210,14 +226,17 @@ export const cancelForClosing = async (tx: Db, at: Date, customerId: string): Pr
 
 /** What an earlier request with this key got, or null when there was none. */
 const askedBefore = async (tx: Db, keys: DataKeys, customerId: string, { key, channel, points, termsVersion, recipient }: PayoutRequest): Promise<PayoutResult | null> => {
-  const earlier = await tx.one<{ id: string; channel: Channel; points: number; termsVersion: number; name: string; account: string; recipient: string | null }>(
-    `select id, channel, points, terms_version as "termsVersion", masked_name as name, masked_account as account, recipient
+  const earlier = await tx.one<{ id: string; channel: Channel; points: number; termsVersion: number; recipient: string | null }>(
+    `select id, channel, points, terms_version as "termsVersion", recipient
        from rewards.payouts where customer_id = $1 and request_key = $2`, [customerId, key]);
   if (!earlier) return null;
-  const isSame = (left: Recipient, right: Recipient) => left.name === right.name && left.account === right.account;
+  const isSame = (sealed: string, { name, account }: Recipient) => {
+    const kept = openRecipient(keys, earlier.id, sealed);
+    return kept.name === name && kept.account === account;
+  };
   const asked = checkRecipient(channel, recipient);
   const isRepeat = earlier.channel === channel && earlier.points === points && earlier.termsVersion === termsVersion && asked !== null
-    // Once it is erased, only the masked form is left to compare.
-    && (earlier.recipient === null ? isSame(earlier, maskRecipient(asked)) : isSame(openRecipient(keys, earlier.id, earlier.recipient), asked));
+    // Once it is erased, nothing is left to compare.
+    && (earlier.recipient === null || isSame(earlier.recipient, asked));
   return isRepeat ? { ok: true, payout: (await payoutOf(tx, customerId, earlier.id))! } : refused("idempotency_conflict");
 };

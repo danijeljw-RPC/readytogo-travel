@@ -89,10 +89,16 @@ describe("the staff points pages", () => {
     expect(await join(services, id, 1)).toEqual({ ok: true });
     return id;
   };
-  /** Puts an entry in the ledger as a job or a payout would. */
-  const add = (customerId: string, kind: string, { pending = 0, available = 0, reserved = 0 }) => database.db.run(
-    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, dedupe_key, created_at)
-     values ($1, (select count(*) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7)`, [customerId, kind, pending, available, reserved, randomUUID(), now]);
+  /** Puts an entry in the ledger as a job or a payout would. Points are held for a payout of their own. */
+  const add = async (customerId: string, kind: string, { pending = 0, available = 0, reserved = 0 }) => {
+    const payoutId = kind === "Reserved" ? randomUUID() : null;
+    if (payoutId) await database.db.run(
+      `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
+       values ($1, $2, 'key', 'Requested', 'PayPal', $3, 100, 0, $4, 1, $5, 'M', 'm', 'x')`, [payoutId, customerId, reserved, reserved / 100, now]);
+    await database.db.run(
+      `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, payout_id, dedupe_key, created_at)
+       values ($1, (select count(*) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8)`, [customerId, kind, pending, available, reserved, payoutId, randomUUID(), now]);
+  };
   /** The figures of issue #109, spread over three members. */
   const addFixture = async () => {
     await launch();
@@ -176,7 +182,10 @@ describe("the staff points pages", () => {
       now = new Date(start.getTime() + minute);
       await value(3);
       // Two members with 50 points each have 33.33 together, not twice 16.66.
-      for (const id of [await addMember(), await addMember()]) await add(id, "Available", { available: 50, pending: 50, reserved: 50 });
+      for (const id of [await addMember(), await addMember()]) {
+        await add(id, "Available", { available: 100, pending: 50 });
+        await add(id, "Reserved", { available: -50, reserved: 50 });
+      }
       expect(await figures()).toMatchObject({ "Available": ["100", "AUD 33.33"], "Pending": ["100", "AUD 33.33"], "Reserved": ["100", "AUD 33.33"], "Total owed": ["300", "AUD 99.99"] });
     });
 

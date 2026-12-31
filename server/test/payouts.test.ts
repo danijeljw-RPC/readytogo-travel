@@ -87,6 +87,26 @@ describe("payout channels", () => {
     await expect(database.db.run("delete from rewards.payout_channels")).rejects.toThrow("append-only");
   });
 
+  it("can be closed and opened again, once for a form", async () => {
+    const close = (requestId: string, reason = "Stopped") => publishChannel(services(), "staff-1", "PayPal", null, reason, requestId);
+    await publish("PayPal");
+    await publish("Wise");
+    now = new Date(start.getTime() + 1000);
+    const form = randomUUID();
+    const closed = await close(form);
+    expect(closed).toMatchObject({ ok: true });
+    expect(await close(form)).toEqual(closed);
+    expect(await publish("PayPal", {}, "Stopped", form)).toEqual(refused("rewards_request_reused"));
+    expect(await channelsAt(database.db, now)).toMatchObject([{ channel: "Wise" }]);
+    expect(await channelsAt(database.db, new Date(start.getTime() + 1))).toMatchObject([{ channel: "PayPal" }, { channel: "Wise" }]);
+    expect((await rows()).at(-1)).toMatchObject({ channel: "PayPal", minimum_points: null, fee: null, reason: "Stopped" });
+    expect(await rows()).toHaveLength(3);
+    now = new Date(start.getTime() + 2000);
+    await publish("PayPal", { fee: 3 });
+    expect(await channelsAt(database.db, now)).toMatchObject([{ channel: "PayPal", fee: 3 }, { channel: "Wise" }]);
+    expect(await close(randomUUID(), " ")).toEqual(refused("rewards_reason_required"));
+  });
+
   it.each([
     ["payout_minimum_invalid", { minimumPoints: 0 }], ["payout_minimum_invalid", { minimumPoints: 1.5 }], ["payout_minimum_invalid", { minimumPoints: 2 ** 53 }], ["payout_minimum_invalid", { minimumPoints: NaN }],
     ["payout_fee_invalid", { fee: -1 }], ["payout_fee_invalid", { fee: 1.005 }], ["payout_fee_invalid", { fee: 10_000.01 }], ["payout_fee_invalid", { fee: NaN }],
@@ -109,17 +129,23 @@ describe("points held for a payout", () => {
   const at = new Date("2027-01-10T00:00:00.000Z");
   const add = (customerId: string, change: Partial<Entry>) =>
     database.db.transaction((tx) => addEntry(tx, { customerId, kind: "Available", dedupeKey: randomUUID(), createdAt: at, ...change }));
+  const payout = async (customer: string) => {
+    const id = randomUUID();
+    await database.db.run(
+      `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
+       values ($1, $2, $4, 'Requested', 'PayPal', 5000, 100, 0, 50, 1, $3, 'M', 'm', 'x')`, [id, customer, at, id]);
+    return id;
+  };
+  const end = (id: string) => database.db.run("update rewards.payouts set status = 'Cancelled', ended_at = requested_at where id = $1", [id]);
   /** A member with 5,000 points, and a payout of them all. */
   const member = async () => {
-    const [customer, payoutId] = [randomUUID(), randomUUID()];
+    const customer = randomUUID();
     await database.db.run(
       `insert into consumer.customers (id, subject, status, preferred_locale, display_currency, adult_confirmed_at, adult_policy_version, created_at, updated_at)
        values ($1, $3, 'Active', 'en-AU', 'AUD', $2, 'x', $2, $2)`, [customer, at, customer]);
     await database.db.run("insert into rewards.terms (request_id, version, body, reason, created_by, created_at) values ($1, 1, 'Terms', 'x', 'x', $2) on conflict do nothing", [randomUUID(), at]);
     await database.db.run("insert into rewards.members (customer_id, created_at) values ($1, $2)", [customer, at]);
-    await database.db.run(
-      `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
-       values ($1, $2, 'key', 'Requested', 'PayPal', 5000, 100, 0, 50, 1, $3, 'M', 'm', 'x')`, [payoutId, customer, at]);
+    const payoutId = await payout(customer);
     await add(customer, { available: 5000 });
     return { customer, payoutId };
   };
@@ -158,9 +184,27 @@ describe("points held for a payout", () => {
     await add(customer, { ...reserve, payoutId });
     await expect(add(customer, { ...reserve, payoutId })).rejects.toMatchObject({ constraint: "entries_payout_held_idx" });
     await add(customer, { ...release, payoutId });
-    // Points held for another payout do not pay this one.
-    await database.db.run("insert into rewards.entries (customer_id, number, kind, pending, available, reserved, dedupe_key, created_at) values ($1, 99, 'Reserved', 0, -5000, 5000, $2, $3)", [customer, randomUUID(), at]);
+    await expect(add(customer, { ...release, payoutId })).rejects.toThrow("more points than are held");
+    // Points held for another payout do not pay this one, nor one that holds none.
+    await end(payoutId);
+    const second = await payout(customer);
+    await add(customer, { ...reserve, payoutId: second });
     await expect(add(customer, { ...redeem, payoutId })).rejects.toMatchObject({ constraint: "entries_payout_settled_idx" });
+    await end(second);
+    const third = await payout(customer);
+    for (const change of [redeem, release]) await expect(add(customer, { ...change, payoutId: third })).rejects.toThrow("were not held");
+  });
+
+  it("are the payout's own customer's, and exactly its points", async () => {
+    const [mine, theirs] = [await member(), await member()];
+    await expect(add(mine.customer, { ...reserve, payoutId: theirs.payoutId })).rejects.toThrow("not the payout's");
+    for (const points of [4999, 5001]) {
+      await expect(add(mine.customer, { kind: "Reserved", available: -points, reserved: points, payoutId: mine.payoutId })).rejects.toThrow("not the payout's");
+    }
+    await add(mine.customer, { ...reserve, payoutId: mine.payoutId });
+    await expect(add(mine.customer, { kind: "Released", available: 4999, reserved: -4999, payoutId: mine.payoutId })).rejects.toThrow("not the payout's");
+    await expect(add(mine.customer, { kind: "Redeemed", reserved: -4999, payoutId: mine.payoutId })).rejects.toThrow("not the payout's");
+    expect(await balance(mine.customer)).toEqual({ available: 0, pending: 0, reserved: 5000 });
   });
 
   it("show in the customer's activity as what they change of the available points", async () => {
@@ -350,6 +394,23 @@ describe("asking for a payout", () => {
     expect(answer(await never.askCode())).toEqual([409, "payout_points_too_many"]);
   });
 
+  it("goes on with what was asked before a channel was closed, and with no code from before", async () => {
+    const [asked, coded] = [await someone(), await someone()];
+    const { body } = await asked.request();
+    const code = await coded.codeFor();
+    now = after(1000);
+    expect(await publishChannel(settings(), "staff-1", "PayPal", null, "Test", randomUUID())).toMatchObject({ ok: true });
+    expect(answer(await coded.ask(code))).toEqual([409, "payout_channel_closed"]);
+    expect(answer(await coded.askCode())).toEqual([409, "payout_channel_closed"]);
+    expect((await coded.send("GET", "")).body.channels).toEqual([]);
+    await move(body.id, "Paying");
+    expect(await asked.list()).toMatchObject([{ id: body.id, status: "Paying" }]);
+    now = after(2000);
+    await channel();
+    expect(answer(await coded.ask(code))).toEqual([409, "payout_changed"]);
+    expect((await coded.request()).status).toBe(201);
+  });
+
   it("wants terms that are still current", async () => {
     const person = await someone();
     const code = await person.codeFor();
@@ -455,6 +516,42 @@ describe("asking for a payout", () => {
       expect((await person.ask(code)).status).toBe(201);
     });
 
+    it("is only for the terms that were shown", async () => {
+      const person = await someone();
+      const code = await person.codeFor();
+      now = after(1000);
+      await terms();
+      expect(answer(await person.ask(code, { termsVersion: 2 }))).toEqual([400, "payout_code_wrong"]);
+      await expectNothing(person);
+    });
+
+    it("is sent five times an hour and ten times a day, used or not", async () => {
+      const [person, other] = [await someone(), await someone()];
+      const hour = 3_600_000;
+      const ask = async (at: number) => { now = after(at); return (await person.askCode()).status; };
+      const { body } = await person.request();
+      await person.send("POST", `/${body.id}/cancel`);
+      for (let count = 1; count < 5; count++) expect(await ask(count)).toBe(200);
+      expect(answer(await person.askCode())).toEqual([429, "request_failed"]);
+      expect(await ask(hour - 1)).toBe(429);
+      expect(emails).toHaveLength(5);
+      expect((await other.askCode()).status).toBe(200);
+      // The first one is an hour old, then the others.
+      expect([await ask(hour), await ask(hour)]).toEqual([200, 429]);
+      for (let count = 0; count < 4; count++) expect(await ask(2 * hour + count)).toBe(200);
+      expect(await ask(5 * hour)).toBe(429);
+      expect(await ask(24 * hour - 1)).toBe(429);
+      expect([await ask(24 * hour), await ask(24 * hour)]).toEqual([200, 429]);
+    });
+
+    it("stays as it was when no other can be sent", async () => {
+      const person = await someone();
+      for (let count = 0; count < 5; count++) await person.codeFor();
+      const code = emails.at(-1)!.code!;
+      expect((await person.askCode()).status).toBe(429);
+      expect((await person.ask(code)).status).toBe(201);
+    });
+
     it("is only for the amount that was shown", async () => {
       for (const change of [() => value(200), () => channel(1000, 2)]) {
         const person = await someone();
@@ -531,9 +628,10 @@ describe("asking for a payout", () => {
       const code = await person.codeFor();
       const { body } = await person.ask(code, {}, key);
       await person.send("POST", `/${body.id}/cancel`);
-      await database.db.run("update rewards.payouts set recipient = null, recipient_erased_at = now() where id = $1", [body.id]);
-      expect(await person.ask(code, {}, key)).toMatchObject({ status: 201, body: { id: body.id, status: "Cancelled" } });
-      expect(answer(await person.ask(code, { recipient: { ...own, account: "x@example.com" } }, key))).toEqual([409, "idempotency_conflict"]);
+      await erase(body.id);
+      expect(await person.ask(code, {}, key)).toMatchObject({ status: 201, body: { id: body.id, status: "Cancelled", recipient: { name: "•••", account: "Email" } } });
+      expect(answer(await person.ask(code, { points: 1235 }, key))).toEqual([409, "idempotency_conflict"]);
+      expect(answer(await person.ask(code, { recipient: { ...own, account: "x" } }, key))).toEqual([409, "idempotency_conflict"]);
     });
 
     it("can be corrected after a refusal, and belongs to one customer", async () => {
@@ -551,6 +649,9 @@ describe("asking for a payout", () => {
     await database.db.run("update rewards.payouts set status = 'Approved' where id = $1", [id]);
     if (status === "Paying") await database.db.run("update rewards.payouts set status = 'Paying', claimed_by = 'staff-1', claimed_at = $2 where id = $1", [id, now]);
   };
+  /** As the job will erase a recipient. */
+  const erase = (id: string) => database.db.run(
+    "update rewards.payouts set recipient = null, recipient_erased_at = ended_at + interval '90 days', masked_name = '•••', masked_account = rewards.recipient_kind(masked_account) where id = $1", [id]);
   const events = async (id: string) => (await database.db.query<{ action: string; actor: string; reason: string | null }>(
     "select action, actor_subject as actor, reason from rewards.payout_events where payout_id = $1 order by id", [id])).slice(1);
   const kinds = async (person: Person) => (await activityOf(database.db, person.id, null, 20)).items.map(({ kind, points }) => [kind, points]);
@@ -571,6 +672,17 @@ describe("asking for a payout", () => {
       const next = await person.request({ points: 5000 });
       expect(next.status).toBe(201);
       expect((await person.list()).map(({ id }: { id: string }) => id)).toEqual([next.body.id, body.id]);
+    });
+
+    it("never ends before it was asked, also by a clock that is behind", async () => {
+      const [cancelled, closed] = [await someone(), await someone()];
+      now = after(5000);
+      const { body } = await cancelled.request();
+      await closed.request();
+      now = start;
+      expect((await cancelled.send("POST", `/${body.id}/cancel`)).body).toMatchObject({ status: "Cancelled", endedAt: body.requestedAt });
+      expect((await testClient(database.db, base()).as(closed.subject).send("POST", "/me/close")).status).toBe(204);
+      expect(await payoutsIn(closed)).toMatchObject([{ status: "Cancelled", ended_at: after(5000) }]);
     });
 
     it("is only for a payout nobody has approved", async () => {
@@ -725,6 +837,22 @@ describe("asking for a payout", () => {
       }
     });
 
+    it("codes asked for at once stay within the limit", async () => {
+      const person = await someone();
+      for (let count = 0; count < 4; count++) await person.codeFor();
+      const replies = await together(person, [() => person.askCode(), () => person.askCode()]);
+      expect(replies.map(({ status }) => status).sort()).toEqual([200, 429]);
+      expect(emails).toHaveLength(5);
+    });
+
+    it("a code is not sent once the account is closed", async () => {
+      const person = await someone();
+      const work = [() => testClient(database.db, base()).as(person.subject).send("POST", "/me/close"), () => person.askCode()];
+      expect((await together(person, work, "consumer.customers", "id")).map(answer)).toEqual([[204, undefined], [409, "profile_required"]]);
+      expect(emails).toEqual([]);
+      expect(await database.db.query("select 1 from rewards.payout_codes")).toEqual([]);
+    });
+
     it("a cancellation and closing the account give the points back once", async () => {
       const person = await someone();
       const { body } = await person.request();
@@ -877,48 +1005,234 @@ describe("asking for a payout", () => {
 
   describe("the database", () => {
     const change = (id: string, sql: string) => database.db.run(`update rewards.payouts set ${sql} where id = $1`, [id]);
-    const paid = "status = 'Paid', ended_at = now(), settled_reference = 'Ref-1', settled_amount = amount, settled_on = '2027-01-10'";
+    const later = "requested_at + interval '1 minute'";
+    const claimed = `status = 'Paying', claimed_by = 'staff-1', claimed_at = ${later}`;
+    const paidAs = (reference: string) => `status = 'Paid', ended_at = claimed_at, settled_reference = ${reference}, settled_amount = amount, settled_on = '2027-01-10'`;
+    const paid = paidAs("id::text");
     const requested = async () => (await (await someone()).request()).body.id as string;
+    /** What brings a payout to each status from the one before it. */
+    const steps = {
+      Requested: [], Approved: ["status = 'Approved'"], Paying: ["status = 'Approved'", claimed], Cancelled: [`status = 'Cancelled', ended_at = ${later}`],
+      Rejected: [`status = 'Rejected', ended_at = ${later}`], Paid: ["status = 'Approved'", claimed, paid], Failed: ["status = 'Approved'", claimed, "status = 'Failed', ended_at = claimed_at"],
+    } as const;
+    type Status = keyof typeof steps;
+    const statuses = Object.keys(steps) as Status[];
+    const inStatus = async (status: Status) => {
+      const id = await requested();
+      for (const step of steps[status]) await change(id, step);
+      return id;
+    };
 
     it("never changes what was asked, deletes a payout, or changes an event", async () => {
       const id = await requested();
-      for (const sql of ["points = 1", "amount = 1", "fee = 0", "channel = 'Wise'", "points_per_aud = 1", "customer_id = gen_random_uuid()", "masked_account = 'x'", "requested_at = now()", "request_key = 'x'"]) {
+      for (const sql of ["points = 1", "amount = 1", "fee = 0", "channel = 'Wise'", "points_per_aud = 1", "customer_id = gen_random_uuid()", "masked_name = 'x'", "masked_account = 'x'",
+        "terms_version = 2", "requested_at = now()", "request_key = 'x'", "id = gen_random_uuid()"]) {
         await expect(change(id, sql), sql).rejects.toThrow("does not change");
       }
       await expect(change(id, "recipient = 'x'")).rejects.toThrow("only be erased");
-      await expect(change(id, "recipient = null, recipient_erased_at = now()")).rejects.toMatchObject({ code: "23514" });
       await expect(database.db.run("delete from rewards.payouts")).rejects.toThrow("append-only");
       for (const sql of ["update rewards.payout_events set reason = 'x'", "delete from rewards.payout_events"]) await expect(database.db.run(sql)).rejects.toThrow("append-only");
     });
 
-    it("only moves a payout forward, and never once it has ended", async () => {
-      const id = await requested();
-      await expect(change(id, "status = 'Paying', claimed_by = 'a', claimed_at = now()")).rejects.toThrow("does not go from Requested to Paying");
-      await change(id, "status = 'Approved'");
-      await expect(change(id, "status = 'Requested'")).rejects.toThrow("does not go from Approved to Requested");
-      await expect(change(id, "status = 'Paying'")).rejects.toMatchObject({ code: "23514" });
-      await change(id, "status = 'Paying', claimed_by = 'a', claimed_at = now()");
-      await change(id, "claimed_by = 'b', unclear_at = now()");
-      await expect(change(id, "claimed_at = now() + interval '1 day'")).rejects.toThrow("first claimed once");
-      await expect(change(id, "status = 'Cancelled', ended_at = now()")).rejects.toThrow("does not go from Paying to Cancelled");
-      await expect(change(id, "status = 'Paid', ended_at = now()")).rejects.toMatchObject({ code: "23514" });
-      await expect(change(id, paid.replace("= amount", "= amount + 1"))).rejects.toMatchObject({ code: "23514" });
-      await change(id, paid);
-      for (const sql of ["status = 'Failed'", "settled_reference = 'x'", "ended_at = now() + interval '1 day'", "claimed_by = 'c'"]) await expect(change(id, sql), sql).rejects.toThrow("does not change");
-      await change(id, "recipient = null, recipient_erased_at = now()");
-      await expect(change(id, "recipient = 'x', recipient_erased_at = null")).rejects.toThrow("only be erased");
+    it("moves a payout only forward, from every status to every other", async () => {
+      const allowed = ["Requested Approved", "Requested Cancelled", "Requested Rejected", "Approved Paying", "Approved Cancelled", "Approved Rejected", "Paying Paid", "Paying Failed"];
+      const moved: string[] = [];
+      for (const from of statuses) {
+        for (const to of statuses.filter((status) => status !== from)) {
+          const id = await inStatus(from);
+          const isClaimed = from === "Paying" || ["Paying", "Paid", "Failed"].includes(to);
+          // Everything the new status needs, so that only the step itself can be wrong.
+          const fields = {
+            claimed_by: isClaimed ? "'staff-1'" : "null", claimed_at: isClaimed ? `coalesce(claimed_at, ${later})` : "null",
+            ended_at: ["Requested", "Approved", "Paying"].includes(to) ? "null" : later,
+            settled_reference: to === "Paid" ? "'Ref-2'" : "null", settled_amount: to === "Paid" ? "amount" : "null", settled_on: to === "Paid" ? "'2027-01-10'" : "null",
+          };
+          const attempt = await change(id, [`status = '${to}'`, ...Object.entries(fields).map(([name, value]) => `${name} = ${value}`)].join(", ")).then(() => null, (error: Error) => error.message);
+          if (attempt === null) moved.push(`${from} ${to}`);
+          else expect(attempt, `${from} ${to}`).toMatch(["Requested", "Approved", "Paying"].includes(from) ? `does not go from ${from} to ${to}` : "does not change");
+        }
+      }
+      expect(moved.sort()).toEqual(allowed.sort());
     });
 
-    it("takes a reference once for each channel, and one open payout for each customer", async () => {
-      const [first, second] = [await requested(), await requested()];
-      for (const id of [first, second]) await move(id, "Paying");
-      await change(first, paid);
-      await expect(change(second, paid.replace("Ref-1", "REF-1"))).rejects.toMatchObject({ constraint: "payouts_reference_idx" });
-      await change(second, paid.replace("Ref-1", "Ref-2"));
-      const open = await requested();
-      await expect(database.db.run(
-        `insert into rewards.payouts select gen_random_uuid(), customer_id, 'other', status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient
-           from rewards.payouts where id = $1`, [open])).rejects.toMatchObject({ constraint: "payouts_one_open_idx" });
+    it("keeps how a payout ended, and since when it was claimed", async () => {
+      const id = await inStatus("Paying");
+      await change(id, "claimed_by = 'staff-2', unclear_at = claimed_at");
+      await expect(change(id, "claimed_at = claimed_at + interval '1 day', unclear_at = null")).rejects.toThrow("first claimed once");
+      await change(id, paid);
+      for (const sql of ["settled_reference = 'x'", "settled_on = '2027-01-11'", "ended_at = ended_at + interval '1 day'", "claimed_by = 'c'", "unclear_at = null"]) await expect(change(id, sql), sql).rejects.toThrow("does not change");
+    });
+
+    it("takes a new payout only as Requested, and not yet told to staff", async () => {
+      const id = await inStatus("Cancelled");
+      const copy = (status: string, columns: Record<string, string> = {}) => database.db.run(
+        `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient${Object.keys(columns).map((name) => `, ${name}`).join("")})
+         select gen_random_uuid(), customer_id, gen_random_uuid(), '${status}', channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, 'x'${Object.values(columns).map((value) => `, ${value}`).join("")}
+           from rewards.payouts where id = $1`, [id]);
+      const [claim, end] = [{ claimed_by: "'a'", claimed_at: "requested_at" }, { ended_at: "requested_at" }];
+      for (const [status, columns] of [["Approved", {}], ["Paying", claim], ["Paid", { ...claim, ...end, settled_reference: "'r'", settled_amount: "amount", settled_on: "'2027-01-10'" }],
+        ["Cancelled", end], ["Rejected", end], ["Failed", { ...claim, ...end }], ["Requested", { alerted_at: "requested_at" }]] as const) {
+        await expect(copy(status, columns), status).rejects.toThrow("starts as Requested");
+      }
+      await copy("Requested");
+      await expect(copy("Requested")).rejects.toMatchObject({ constraint: "payouts_one_open_idx" });
+    });
+
+    it("notes that staff were told, whatever became of the payout", async () => {
+      for (const status of statuses) {
+        const id = await inStatus(status);
+        for (const at of ["requested_at", later, "null"]) await change(id, `alerted_at = ${at}`);
+      }
+    });
+
+    it("shortens the mask to its kind when the recipient is erased, and changes it in no other way", async () => {
+      now = after(1000);
+      await channel(1000, 1, "Wise");
+      await channel(1000, 1, "Revolut");
+      now = after(2000);
+      const erasing = "recipient = null, recipient_erased_at = ended_at";
+      for (const [name, account, kind] of [["PayPal", "marlowe@pemberton.example", "Email"], ["PayPal", "m@pemberton.example", "Email"], ["PayPal", "+m@pemberton.example", "Email"],
+        ["Wise", "@marlowep", "Tag"], ["Revolut", "@marlowep", "Tag"], ["Revolut", "+61491570156", "Mobile number"]] as const) {
+        const person = await someone();
+        const { body } = await person.request({ channel: name, recipient: { ...own, account } });
+        const short = `masked_name = '•••', masked_account = '${kind}'`;
+        await expect(change(body.id, `${erasing.replace("ended_at", "now()")}, ${short}`)).rejects.toMatchObject({ code: "23514" });
+        await change(body.id, `status = 'Cancelled', ended_at = ${later}`);
+        await expect(change(body.id, short)).rejects.toThrow("does not change");
+        for (const sql of [erasing, `${erasing}, masked_name = '•••'`, `${erasing}, masked_account = '${kind}'`, `${erasing}, ${short.replace(kind, "x")}`, `${erasing}, ${short.replace("•••", "M•••")}`]) {
+          await expect(change(body.id, sql), sql).rejects.toThrow("only its kind");
+        }
+        await erase(body.id);
+        expect(await payoutsIn(person)).toMatchObject([{ recipient: null, masked_name: "•••", masked_account: kind }]);
+        for (const sql of ["recipient = 'x', recipient_erased_at = null", "recipient_erased_at = recipient_erased_at + interval '1 day'"]) await expect(change(body.id, sql), sql).rejects.toThrow("only be erased");
+        await expect(change(body.id, "masked_name = 'x'")).rejects.toThrow("does not change");
+      }
+    });
+
+    it("takes a reference once for each channel, however it is written", async () => {
+      now = after(1000);
+      await channel(1000, 1, "Wise");
+      const [first, second, wise] = [await inStatus("Paying"), await inStatus("Paying"), (await (await someone()).request({ channel: "Wise" })).body.id];
+      await change(first, paidAs("'Ref-1'"));
+      await expect(change(second, paidAs("'REF-1'"))).rejects.toMatchObject({ constraint: "payouts_reference_idx" });
+      await change(second, paidAs("'Ref-2'"));
+      for (const step of ["status = 'Approved'", claimed, paidAs("'Ref-1'")]) await change(wise, step);
+    });
+
+    it("has a row that fails each check", async () => {
+      const id = await inStatus("Paid");
+      const [open, paying, ended] = [await inStatus("Requested"), await inStatus("Paying"), await inStatus("Cancelled")];
+      const erased = await inStatus("Rejected");
+      await erase(erased);
+      const event = (values: string) => `insert into rewards.payout_events (payout_id, action, actor_subject, reason, created_at) values ('${id}', ${values}, now())`;
+      const entry = (kind: string, [pending, available, reserved]: number[], payout: string | null = id) =>
+        `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, payout_id, dedupe_key, created_at)
+         select customer_id, 1000, '${kind}', ${pending}, ${available}, ${reserved}, ${payout ? `'${payout}'` : "null"}, 'x', now() from rewards.payouts where id = '${id}'`;
+      const channelRow = (values: string) => `insert into rewards.payout_channels (request_id, channel, minimum_points, fee, reason, created_by, created_at) values (gen_random_uuid(), ${values}, 'a', now())`;
+      const codeRow = (hash: string, tries = 0) => `insert into rewards.payout_codes (customer_id, code_hash, value_id, channel_id, wrong_tries, expires_at) values (gen_random_uuid(), '${hash}', 1, 1, ${tries}, now())`;
+      const hash = "a".repeat(64);
+      const on = (row: string, sql: string) => `update rewards.payouts set ${sql} where id = '${row}'`;
+      const long = "x".repeat(501);
+      const cases: [string, string][] = [
+        ["payout_channels_channel_check", channelRow("'Bank', 1, 0, 'x'")],
+        ["payout_channels_minimum_points_check", channelRow("'Wise', 0, 0, 'x'")], ["payout_channels_minimum_points_check", channelRow("'Wise', 9007199254740992, 0, 'x'")],
+        ["payout_channels_fee_check", channelRow("'Wise', 1, -1, 'x'")], ["payout_channels_fee_check", channelRow("'Wise', 1, 10000.01, 'x'")], ["payout_channels_fee_check", channelRow("'Wise', 1, 0.001, 'x'")],
+        ["payout_channels_reason_check", channelRow(`'Wise', 1, 0, '${long}'`)],
+        ["payout_channels_closed_check", channelRow("'Wise', null, 0, 'x'")], ["payout_channels_closed_check", channelRow("'Wise', 1, null, 'x'")],
+        ["payout_codes_code_hash_check", codeRow("12345678")], ["payout_codes_wrong_tries_check", codeRow(hash, 6)], ["payout_codes_wrong_tries_check", codeRow(hash, -1)],
+        ["payouts_status_check", on(open, "status = 'Lost'")], ["payouts_channel_check", on(open, "channel = 'Bank'")],
+        ["payouts_points_check", on(open, "points = 0, amount = 1, fee = 0")], ["payouts_points_per_aud_check", on(open, "points_per_aud = 10001, points = 10001 * 11, amount = 10")],
+        ["payouts_fee_check", on(open, "fee = -1, amount = 13.34")], ["payouts_amount_check", on(open, "fee = 12.34, amount = 0")],
+        ["payouts_worth_check", on(open, "amount = 11.35")], ["payouts_worth_check", on(open, "amount = 11.33")], ["payouts_worth_check", on(open, "points = 1235")], ["payouts_worth_check", on(open, "fee = 2")],
+        ["payouts_claimed_by_check", on(paying, "claimed_by = ''")], ["payouts_claimed_by_check", on(paying, "claimed_by = ' '")],
+        ["payouts_settled_reference_check", on(id, "settled_reference = ''")], ["payouts_settled_reference_check", on(id, "settled_reference = ' x'")], ["payouts_settled_reference_check", on(id, "settled_reference = 'x '")],
+        ["payouts_settled_reference_check", on(id, "settled_reference = e'x\\u00a0'")], ["payouts_settled_reference_check", on(id, "settled_reference = e'\\tx'")],
+        ["payouts_ended_check", on(open, `ended_at = ${later}`)], ["payouts_ended_check", on(ended, "ended_at = null")],
+        ["payouts_erased_check", on(ended, "recipient = null")], ["payouts_erased_check", on(ended, "recipient_erased_at = ended_at")], ["payouts_erased_ended_check", on(open, "recipient = null, recipient_erased_at = now()")],
+        ["payouts_claimed_check", on(open, `claimed_by = 'a', claimed_at = ${later}`)], ["payouts_claimed_check", on(paying, "claimed_by = null, claimed_at = null")],
+        ["payouts_claimed_at_check", on(paying, "claimed_at = null")], ["payouts_unclear_check", on(ended, "unclear_at = requested_at")],
+        ["payouts_paid_check", on(id, "settled_reference = null, settled_amount = null, settled_on = null")], ["payouts_paid_check", on(paying, "settled_reference = 'x', settled_amount = amount, settled_on = '2027-01-10'")],
+        ["payouts_settled_check", on(id, "settled_amount = null")], ["payouts_settled_check", on(id, "settled_on = null")], ["payouts_settled_amount_check", on(id, "settled_amount = amount + 1")],
+        ["payouts_times_check", on(paying, "claimed_at = requested_at - interval '1 ms'")], ["payouts_times_check", on(paying, "unclear_at = claimed_at - interval '1 ms'")],
+        ["payouts_times_check", on(ended, "ended_at = requested_at - interval '1 ms'")], ["payouts_times_check", on(id, "ended_at = claimed_at - interval '1 ms'")],
+        ["payouts_times_check", on(id, "unclear_at = ended_at + interval '1 ms'")], ["payouts_times_check", on(erased, "recipient_erased_at = ended_at - interval '1 ms'")],
+        ["payout_events_action_check", event("'Lost', 'a', 'x'")], ["payout_events_actor_check", event("'Approved', null, null")], ["payout_events_reason_check", event(`'Approved', 'a', '${long}'`)],
+        ...["Rejected", "TakenOver", "Failed"].map((action): [string, string] => ["payout_events_why_check", event(`'${action}', 'a', null`)]),
+        ...["Reserved", "Released", "Redeemed"].map((kind): [string, string] => ["entries_payout_check", entry(kind, kind === "Reserved" ? [0, -5, 5] : [0, kind === "Released" ? 5 : 0, -5], null)]),
+        ["entries_payout_check", entry("Available", [0, 5, 0])], ["entries_payout_check", entry("Available", [0, 5, 5], null)],
+        ["entries_payout_check", entry("Reserved", [0, 5, -5])], ["entries_payout_check", entry("Reserved", [0, -4, 5])], ["entries_payout_check", entry("Reserved", [1, -5, 5])],
+        ["entries_payout_check", entry("Released", [0, -5, 5])], ["entries_payout_check", entry("Released", [0, 4, -5])], ["entries_payout_check", entry("Redeemed", [0, 5, -5])], ["entries_payout_check", entry("Redeemed", [0, 0, 5])],
+      ];
+      for (const [constraint, sql] of cases) {
+        // Without the triggers, which refuse some of these first. All of it is undone.
+        const attempt = database.db.transaction(async (tx) => {
+          for (const table of ["payouts", "payout_events", "payout_codes", "entries"]) await tx.run(`alter table rewards.${table} disable trigger all`);
+          await tx.run(sql);
+          throw new Error("was taken");
+        });
+        await expect(attempt, sql).rejects.toMatchObject({ constraint });
+      }
+      const checks = await database.db.query<{ name: string }>(
+        `select conname as name from pg_constraint where contype = 'c' and (conrelid::regclass::text like 'rewards.payout%' or conname = 'entries_payout_check')`);
+      expect([...new Set(cases.map(([name]) => name))].sort()).toEqual(checks.map(({ name }) => name).sort());
+    });
+
+    it("takes every step that staff and the jobs will make", async () => {
+      const [alert, count] = ["update rewards.payouts set alerted_at = $1 where alerted_at is null and ended_at is null returning id", "select count(*) as count from rewards.payouts where alerted_at is null and ended_at is null"];
+      const event = (id: string, action: string, actor: string | null, reason: string | null = null) => database.db.run(
+        "insert into rewards.payout_events (payout_id, action, actor_subject, reason, request_id, created_at) values ($1, $2, $3, $4, $5, $6)", [id, action, actor, reason, randomUUID(), now]);
+      const settle = async (person: Person, id: string, kind: "Released" | "Redeemed") =>
+        give(person.id, { kind, available: kind === "Released" ? 1234 : 0, reserved: -1234, payoutId: id, dedupeKey: `payout:${id}:${kind.toLowerCase()}` });
+
+      const [person, unpaid, early, approved, gone] = [await someone(), await someone(), await someone(), await someone(), await someone()];
+      const ids: string[] = [];
+      for (const each of [person, unpaid, early, approved, gone]) ids.push((await each.request()).body.id);
+      const [id, failed, rejected, refusedLater, cancelled] = ids as [string, string, string, string, string];
+      // Cancelled before staff heard of it, so there is nothing to tell.
+      await gone.send("POST", `/${cancelled}/cancel`);
+      expect(await database.db.one(count)).toEqual({ count: 4 });
+      expect(await database.db.query(alert, [now])).toHaveLength(4);
+      expect(await database.db.one(count)).toEqual({ count: 0 });
+
+      now = after(60_000);
+      for (const each of [id, failed, refusedLater]) { await change(each, "status = 'Approved'"); await event(each, "Approved", "staff-1"); }
+      for (const [who, each] of [[early, rejected], [approved, refusedLater]] as const) {
+        await database.db.run("update rewards.payouts set status = 'Rejected', ended_at = $2 where id = $1", [each, now]);
+        await event(each, "Rejected", "staff-1", "Not theirs");
+        await settle(who, each, "Released");
+        expect(await who.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+      }
+      for (const each of [id, failed]) {
+        await database.db.run("update rewards.payouts set status = 'Paying', claimed_by = 'staff-1', claimed_at = $2 where id = $1", [each, now]);
+        await event(each, "Claimed", "staff-1");
+        await event(each, "RecipientViewed", "staff-1");
+      }
+      now = after(120_000);
+      await database.db.run("update rewards.payouts set unclear_at = $2 where id = $1", [id, now]);
+      await event(id, "MarkedUnclear", "staff-1");
+      await change(id, "claimed_by = 'staff-2'");
+      await event(id, "TakenOver", "staff-2", "On leave");
+      now = after(180_000);
+      await database.db.run("update rewards.payouts set status = 'Paid', ended_at = $2, settled_reference = 'Ref-9', settled_amount = 11.34, settled_on = '2027-01-10' where id = $1", [id, now]);
+      await event(id, "Paid", "staff-2");
+      await settle(person, id, "Redeemed");
+      expect(await person.balance()).toEqual({ available: 3766, pending: 0, reserved: 0 });
+      await database.db.run("update rewards.payouts set status = 'Failed', ended_at = $2 where id = $1", [failed, now]);
+      await event(failed, "Failed", "staff-1", "Refused by PayPal");
+      await settle(unpaid, failed, "Released");
+      expect(await unpaid.balance()).toEqual({ available: 5000, pending: 0, reserved: 0 });
+
+      // The erasure, and an alert that is noted late.
+      now = after(91 * 86_400_000);
+      expect(await database.db.query(
+        `update rewards.payouts set recipient = null, recipient_erased_at = $1, masked_name = '•••', masked_account = rewards.recipient_kind(masked_account)
+          where recipient is not null and ended_at < $1::timestamptz - interval '90 days' returning id`, [now])).toHaveLength(5);
+      for (const each of ids) await event(each, "RecipientErased", null);
+      await database.db.run("update rewards.payouts set alerted_at = $2 where id = $1", [cancelled, now]);
+      expect(await person.list()).toMatchObject([{ status: "Paid", amount: 11.34, recipient: { name: "•••", account: "Email" } }]);
+      expect((await events(id)).map(({ action }) => action)).toEqual(["Approved", "Claimed", "RecipientViewed", "MarkedUnclear", "TakenOver", "Paid", "RecipientErased"]);
+      // What was used up can be cleaned away.
+      await database.db.run("delete from rewards.payout_code_sends where sent_at < $1", [now]);
     });
   });
 
@@ -929,24 +1243,39 @@ describe("asking for a payout", () => {
     };
 
     it.each([
-      ["PayPal", "marlowe@example.com", "m•••@example.com"], ["PayPal", " m@example.com ", "m•••@example.com"],
-      ["Wise", "marlowe@example.com", "m•••@example.com"], ["Wise", "@MarloweP12", "@m•••2"],
-      ["Revolut", "@marlowep", "@m•••p"], ["Revolut", "+61 491 570 156", "+61•••156"], ["Revolut", "+1 (202) 555-0143", "+12•••143"],
+      ["PayPal", "marlowe@example.com", "m•••@example.com"], ["PayPal", " m@example.com ", "•••@example.com"], ["PayPal", "mp@example.com", "•••@example.com"], ["PayPal", "mpx@example.com", "m•••@example.com"], ["PayPal", "+mar@example.com", "+•••@example.com"],
+      ["Wise", "marlowe@example.com", "m•••@example.com"], ["Wise", "@MarloweP12", "@m•••"],
+      ["Revolut", "@marlowep", "@m•••"], ["Revolut", "+61 491 570 156", "+61•••156"], ["Revolut", "+1 (202) 555-0143", "+12•••143"],
       ["PayPal", "@marlowep", null], ["PayPal", "+61491570156", null], ["Wise", "+61491570156", null], ["Revolut", "marlowe@example.com", null],
       ["PayPal", "marlowe", null], ["PayPal", "", null], ["PayPal", "a@b.com,c@d.com", null], ["PayPal", `${"a".repeat(250)}@example.com`, null],
       ["Wise", "marlowep", null], ["Wise", "@4111111111111111", null], ["Revolut", "@4111111111111111", null], ["Wise", "@mar lowe", null], ["Revolut", "@ab", null],
       ["Revolut", `@${"a".repeat(17)}`, null], ["Revolut", "0491570156", null], ["Revolut", "+0491570156", null], ["Revolut", "+6149157", null], ["Revolut", `+${"1".repeat(16)}`, null],
+      ["Wise", "@ab", null], ["Wise", "@abc", "@a•••"], ["Wise", `@${"a".repeat(30)}`, "@a•••"], ["Wise", `@${"a".repeat(31)}`, null],
+      ["Revolut", "@abc", "@a•••"], ["Revolut", `@${"a".repeat(16)}`, "@a•••"],
+      ["Wise", "@GB33BUKB20201555555555", null], ["Wise", "@no9386011117947", null], ["Wise", "@no938601111794", "@n•••"], ["Wise", "@nor9386011117947", "@n•••"], ["Revolut", "@no9386011117947", null],
+      ["Revolut", "+61 (0) 491 570 156", null], ["Revolut", "+61(0)491570156", null], ["Revolut", "+61 ( 0 ) 491570156", null], ["Revolut", "+12345678", "+12•••678"], ["Revolut", "+1234567", null],
+      ["Revolut", "+123456789012345", "+12•••345"],
       ["Wise", "GB33BUKB20201555555555", null], ["PayPal", "4111 1111 1111 1111", null], ["Wise", "marlowe@example.com\u202e", null],
     ] satisfies [Channel, string, string | null][])("of %s at %j is masked as %j", (channelName, account, shown) => {
       expect(masked(channelName, own.name, account)).toBe(shown);
     });
 
+    it("has a name with the marks that names have", () => {
+      for (const [name, shown] of [
+        ["'t Hooft", "••• H•••"], ["’Abdul ‘Aziz", "A••• A•••"], ["ʻAnakē Kealoha", "ʻ••• K•••"], ["O‘Neil O`Neil", "O••• O•••"], ["Anne‐Marie Anne‑Marie", "A••• A•••"], ["Gal·la Coll", "G••• C•••"],
+        ["マリア・ロペス", "マ•••"], ["Arun S/O Kumar", "A••• K•••"], ["علی\u200cرضا کریمی", "ع••• ک•••"], ["ක්\u200dරිස්ටි පෙරේරා", "ක••• ප•••"], ["王明", "•••"], ["Bo Li", "••• •••"], ["x".repeat(100), "x•••"],
+      ] as const) {
+        const found = checkRecipient("PayPal", { ...own, name });
+        expect(found && [found.name, maskRecipient(found).name], name).toEqual([name, shown]);
+      }
+    });
+
     it("has a name of letters", () => {
       const nameOf = (name: string) => { const found = checkRecipient("PayPal", { ...own, name }); return found && [found.name, maskRecipient(found).name]; };
       expect(["  Marlowe   de Pemberton ", "王小明", "محمد علي", "Seán O’Brien-Smith", "J. R. Smith", "Zoe\u0308 X"].map(nameOf)).toEqual([
-        ["Marlowe de Pemberton", "M••• P•••"], ["王小明", "王•••"], ["محمد علي", "م••• ع•••"], ["Seán O’Brien-Smith", "S••• O•••"], ["J. R. Smith", "J••• S•••"], ["Zoë X", "Z••• X•••"],
+        ["Marlowe de Pemberton", "M••• P•••"], ["王小明", "王•••"], ["محمد علي", "م••• ع•••"], ["Seán O’Brien-Smith", "S••• O•••"], ["J. R. Smith", "••• S•••"], ["Zoë X", "Z••• •••"],
       ]);
-      for (const name of ["", " ", "4111 1111 1111 1111", "Marlowe 4111111111111111", "-", "a\0b", "Marlowe\u202e", "<b>", "x".repeat(101)]) expect(nameOf(name), JSON.stringify(name)).toBeNull();
+      for (const name of ["", " ", "4111 1111 1111 1111", "Marlowe 4111111111111111", "-", "a\0b", "Marlowe\u202e", "<b>", "x".repeat(101), "Marlowe & Co", "Marlowe 2", "''Marlowe", "'", "/Marlowe", "\u200dMarlowe", "Marlowe\u200d", "Marlowe \u200dP", "Mar\u200d\u200dlowe"]) expect(nameOf(name), JSON.stringify(name)).toBeNull();
     });
   });
 });

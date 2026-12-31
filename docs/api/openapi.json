@@ -9552,7 +9552,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "With most characters hidden."
+        "description": "With most characters hidden. Some time after the payout ended the recipient is erased, and `account` is then only `Email`, `Tag` or `Mobile number`."
       },
       "PayoutChannel": {
         "required": [

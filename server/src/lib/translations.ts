@@ -1625,7 +1625,7 @@ export const translations: Record<string, string[]> = {
   "Enter this code to have your points paid out as shown here.": [
     "请输入此验证码，按以下信息将您的积分兑换为现金。",
     "أدخل هذا الرمز لصرف نقاطك نقدًا كما هو موضح هنا.",
-    "Nhập mã này để đổi điểm của bạn thành tiền mặt như dưới đây.",
+    "Nhập mã này để đổi điểm của bạn thành tiền như dưới đây.",
     "Introduce este código para cobrar tus puntos en dinero como se indica aquí.",
     "Digite este código para receber seus pontos em dinheiro como mostrado aqui.",
     "Inserisci questo codice per ricevere i tuoi punti in denaro come indicato qui.",
