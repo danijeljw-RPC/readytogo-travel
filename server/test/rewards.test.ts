@@ -1238,11 +1238,11 @@ describe("points programme members", () => {
         expect(await emailed()).toEqual([{ payload: "{}" }]);
       });
 
-      it("asks nothing about less than one point, and takes it", async () => {
+      it.each([["Pending", 0.4, 0], ["Available", 0, 0.4]] as const)("asks nothing about less than one point, and takes it: %s", async (kind, pending, available) => {
         const { id, api } = await joined();
-        await add(id, { pending: 0.4 });
+        await add(id, { kind, pending, available });
         expect((await close(api)).status).toBe(204);
-        expect(await moved(id)).toEqual([["Pending", 0.4, 0], ["Forfeited", -0.4, 0]]);
+        expect(await moved(id)).toEqual([[kind, pending, available], ["Forfeited", 0 - pending, 0 - available]]);
         expect([await balance(id), await emailed()]).toEqual([none, [{ payload: "{}" }]]);
       });
 

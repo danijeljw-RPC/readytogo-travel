@@ -18,9 +18,9 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
 - Release the app that shows fractions before the first booking earns one. An older app cannot open its points page once an entry has a fraction.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
 
-To roll back only to the code from before migrations 0032 to 0034, first correct every balance that has a fraction, or leave points switched off: that code stops with an error when it reads one, also when such an account is closed. The migrations stay.
+Do not go back to code from before migrations 0032 to 0034 once an entry has a fraction: it stops with an error for that customer, also when they close the account, and for all totals. Fix the new code instead. To keep that way back open at first, publish earning settings with **To the nearest whole point** before the first booking earns. The migrations stay in any case.
 
-To roll back further, set `PAYOUTS_ENABLED` and `REWARDS_ENABLED` to `false` first, and finish every open payout before deploying code from before payouts, as in [Points Payouts](payouts.md). Then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
+To roll back to the code from before points, set `PAYOUTS_ENABLED` and `REWARDS_ENABLED` to `false` first, and finish every open payout before deploying code from before payouts, as in [Points Payouts](payouts.md). Then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
 
 ## What Earns Points
 
