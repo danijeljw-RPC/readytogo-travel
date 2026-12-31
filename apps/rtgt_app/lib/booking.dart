@@ -47,6 +47,7 @@ class StayOffer {
   StayOffer.fromJson(Json json)
       : id = json['offerId'] as String, name = json['propertyName'] as String, room = json['roomName'] as String, board = json['rateName'] as String,
         price = _priceOf(json), isRefundable = json['refundable'] as bool, freeUntil = _moment(json['freeCancellationUntil']),
+        freeUntilLocal = _moment(json['freeCancellationUntilLocal'] == null ? null : '${json['freeCancellationUntilLocal']}Z'),
         address = json['address'] as String?, image = json['imageUrl'] as String?, stars = _number(json['starRating']),
         score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!;
 
@@ -57,6 +58,9 @@ class StayOffer {
   final Money price;
   final bool isRefundable;
   final DateTime? freeUntil;
+
+  /// The hotel's clock at that moment. Held as UTC so that no daylight saving of the device's moves it.
+  final DateTime? freeUntilLocal;
   final String? address;
   final String? image;
   final double? stars;
