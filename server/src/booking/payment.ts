@@ -3,6 +3,7 @@ import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer } from "../search/offers.ts";
+import type { Breakdown } from "../search/price.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
@@ -21,6 +22,8 @@ export interface PaymentSession {
   browserTokenExpiresAt: string;
   paymentUrl: string;
 }
+/** The breakdown is that of this very hold, and never for the customer. Missing when the hold was made by an earlier attempt. */
+export interface PreparedPayment { session: PaymentSession; breakdown?: Breakdown | null }
 
 const paymentWindowMs = 30 * 60_000;
 
@@ -33,7 +36,7 @@ const paymentWindowMs = 30 * 60_000;
 export async function preparePayment(
   services: BookingServices, checkoutId: string, component: RevisionComponent, party: Party, returnTo: string, operationKey: string,
   { voucherCode, total: accepted }: { voucherCode: string | null; total: number },
-): Promise<PaymentSession | "offer_changed" | "search_used" | "voucher_refused"> {
+): Promise<PreparedPayment | "offer_changed" | "search_used" | "voucher_refused"> {
   const { db, suppliers, payments } = services;
   const sessionFor = (prebook: Prebook): PaymentSession | null => {
     const token = readDetails(payments.dataKeys, prebook)?.browserToken;
@@ -44,7 +47,7 @@ export async function preparePayment(
   };
   const existing = await findPrebookByOperation(db, operationKey);
   const waiting = existing && sessionFor(existing);
-  if (waiting) return waiting;
+  if (waiting) return { session: waiting };
 
   const { provider, offerId } = parseBinding(component.providerBinding)!;
   const offer = await findOffer(db, offerId);
@@ -91,10 +94,11 @@ export async function preparePayment(
     bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
   };
   // If another request got there first, both customers' tabs must show its page.
-  const kept = (await addPrebook(db, prebook)) ? prebook : await findPrebookByOperation(db, operationKey);
+  const isAdded = await addPrebook(db, prebook);
+  const kept = isAdded ? prebook : await findPrebookByOperation(db, operationKey);
   const session = kept && sessionFor(kept);
   if (!session) throw new SupplierError(provider, "payment preparation", "Unavailable", null, "payment_details_erased");
-  return session;
+  return isAdded ? { session, breakdown } : { session };
 }
 
 /**

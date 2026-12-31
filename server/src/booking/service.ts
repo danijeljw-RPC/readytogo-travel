@@ -242,9 +242,9 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     return askAgain();
   };
   const open = async (voucherCode: string | null): Promise<Reply> => {
-    let session: PaymentSession | Exclude<Awaited<ReturnType<typeof preparePayment>>, PaymentSession>;
+    let prepared: Awaited<ReturnType<typeof preparePayment>>;
     try {
-      session = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`,
+      prepared = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}`,
         { voucherCode, total: accepted.total });
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
@@ -253,12 +253,16 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
       return error.kind === "NotFound" || error.kind === "Conflict"
         ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
     }
-    if (session === "search_used") return released(409, checkout, "flight_search_already_used");
-    if (session === "voucher_refused") return dropCoupon();
-    if (session === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
-    // The final price check may have had a new breakdown of the same price.
-    const held = await findOffer(db, component.offerId);
-    if (held?.total === component.minimumTotal) component.breakdown = held.breakdown ?? null;
+    if (prepared === "search_used") return released(409, checkout, "flight_search_already_used");
+    if (prepared === "voucher_refused") return dropCoupon();
+    if (prepared === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
+    const { session, breakdown } = prepared;
+    // The final price check may have had a new breakdown of the same price. An earlier attempt left its own with the offer.
+    if (breakdown !== undefined) component.breakdown = breakdown;
+    else {
+      const held = await findOffer(db, component.offerId);
+      if (held?.total === component.minimumTotal) component.breakdown = held.breakdown ?? null;
+    }
     const prebook = await findPrebookByPayment(db, session.paymentReference);
     const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
     const code = beginPayment(checkout, session.paymentReference, isCollected, now());
