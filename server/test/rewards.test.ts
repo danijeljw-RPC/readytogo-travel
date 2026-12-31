@@ -1136,6 +1136,23 @@ describe("points programme members", () => {
       }
     });
 
+    it("plans no correction for somebody who joins while it is made", async () => {
+      const { id, api } = await someone();
+      let locks = 0;
+      // They join once the lock has found nobody, and close the account before the entry would be added.
+      const between: typeof database.db = { ...database.db, transaction: (work) => database.db.transaction((tx) => work({ ...tx, one: async (sql, values) => {
+        const isLock = /from rewards\.members .* for no key update/.test(sql);
+        if (isLock && ++locks === 2) expect((await api.send("POST", "/me/close")).status).toBe(204);
+        const row = await tx.one(sql, values);
+        if (isLock && locks === 1) expect(await join(services(), id, 1)).toEqual({ ok: true });
+        return row as any;
+      } })) };
+      const request = { customerId: id, points: 5, reason: "Test", componentBookingId: null };
+      expect(await adjust({ ...services(), db: between }, "staff-1", request, randomUUID())).toEqual(refused("rewards_member_not_found"));
+      expect(locks).toBe(1);
+      expect(await balance(id)).toEqual(none);
+    });
+
     describe("closing an account with points", () => {
       const close = (api: ReturnType<typeof client>, body?: unknown) => api.send("POST", "/me/close", body);
       const moved = async (id: string) => (await entries(id)).map(({ kind, pending, available }) => [kind, pending, available]);

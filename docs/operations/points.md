@@ -10,10 +10,10 @@ Points are off unless `REWARDS_ENABLED` is `true`. It is `false` in `server/wran
 
 - Staff need the `rewards-manager` role.
 - Run migrations 0023 to 0026 before deploying the code. Closing an account reads their tables even while points are off, and fails without them. Run 0025 at a quiet time, with a short lock timeout: new bookings wait while it runs.
-- Run migration 0030 right before deploying the code that comes with it. Without it, closing an account that has points fails. With it and older code, closing one that has a payout under way fails, and other points of a closed account stay owed. Everything that reads or changes points waits while it checks the ledger.
+- Run migrations 0030 and 0031 right before deploying the code that comes with them, at a quiet time and with a short lock timeout. 0030 waits for every open transaction that has read the ledger, and everything that reads or changes points waits behind it: about 0.7 seconds with 2 million entries, and longer while a slow reader is still going. If the timeout stops it, nothing has changed, and it can be run again. 0031 looks at no entries, so it is done at once, but it waits for open transactions that have changed the ledger, and other changes wait behind it. Without 0030, closing an account that has points fails. With it and older code, closing one that has a payout under way fails, and other points of a closed account stay owed.
 - Nobody can join until a point value, terms and a rule are published and the programme is started, under **Points**, then **Settings**. There are no default rates.
 
-To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
+To roll back, set `PAYOUTS_ENABLED` and `REWARDS_ENABLED` to `false` first, and finish every open payout before deploying code from before payouts, as in [Points Payouts](payouts.md). Then deploy the code from before points. It runs with the new tables in place. Never drop them: they hold what customers earned. Until the new code is back, points of cancelled bookings are not taken back, and closing an account neither ends its membership nor takes its points. The first is caught up afterwards; the others are not.
 
 ## What Earns Points
 
@@ -41,7 +41,7 @@ Closing an account takes all its points, also while points are switched off. The
 - A payout that is not being paid yet is cancelled, and its points are lost too. While one is being paid, the account cannot be closed.
 - A balance below zero stays as it is, and needs no confirmation. Pending points first make up for what is missing.
 - The points are no longer counted under **Total owed**. The entry is **Forfeited**, and the email about the closed account names the points.
-- Nothing changes the points afterwards: bookings earn nothing, a cancellation takes nothing back, and staff cannot adjust them.
+- Nothing changes the points afterwards: bookings earn nothing, a cancellation takes nothing back, and staff cannot adjust them. The one exception is a payout that was still open because older code closed the account: staff finish it as usual, and points that it gives back are forfeited at once.
 
 Accounts closed before migration 0030 keep the points they had, and those still count under **Total owed**.
 
@@ -91,7 +91,7 @@ Run with `deploy/local/start.sh` against the sandboxes, in a headless desktop br
 | Take 100 points from the second booking's 407, then cancel that booking | The remaining 307 were taken back. Only the 500 credited without a booking were left. |
 | Name a cancelled booking in a correction, or take more than its booking holds | Both refused. |
 | Go back and resend a saved correction | "This form was already saved", and no second entry. |
-| Ask to close an account with 807 points | The question shows them. |
+| Ask to close an account with 807 points | The question after it names the points, and they are gone once confirmed. |
 | Look up a customer who never joined | Not a member. No bookings are shown. |
 | Sign in as somebody else in a second tab | The first tab dropped the first person's points as soon as it was used again. |
 | Leave, pause, and close an account that is a member | Points kept and still listed. Nobody can join while paused. Closing the account ended the membership. |

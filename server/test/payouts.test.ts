@@ -1662,7 +1662,125 @@ describe("asking for a payout", () => {
       });
     });
 
+    describe("of an account that was closed with it still open", () => {
+      /** As code from before payouts closes accounts: it knows of no payout, and takes no points. */
+      const closeAsBefore = (customerId: string) => database.db.run("update consumer.customers set status = 'Closed', closed_at = $2 where id = $1", [customerId, now]);
+      const ends = [
+        ["Requested", "reject as requested", "Rejected"], ["Approved", "reject as approved", "Rejected"],
+        ["Paying", "recordPaid", "Paid"], ["Unclear", "recordPaid", "Paid"], ["Paying", "recordFailed", "Failed"], ["Unclear", "recordFailed", "Failed"],
+      ] as const;
+
+      it.each(ends)("%s: %s ends it, and leaves no points behind", async (situation, action, status) => {
+        const { person, id } = await inSituation(situation);
+        // Nothing else is left, as with an account that has 1,234 points.
+        await give(person.id, { kind: "Adjusted", available: -3766, reason: "Test", actorSubject: "staff-1" });
+        await closeAsBefore(person.id);
+        const form = randomUUID();
+        const first = await actions[action](id, form);
+        expect(first).toMatchObject({ ok: true });
+        expect(await rowOf(id)).toMatchObject({ status });
+        expect((await kinds(person)).slice(0, -3)).toEqual(status === "Paid" ? [["Redeemed", 0]] : [["Forfeited", -1234], ["Released", 1234]]);
+        expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
+        await expectAgreement();
+        const after = await all();
+        expect(await actions[action](id, form)).toEqual(first);
+        expect(await all()).toEqual(after);
+      });
+
+      it.each([3766, -300])("takes only what the payout held when %i others are there", async (others) => {
+        const { person, id } = await inSituation("Paying");
+        if (others !== 3766) await give(person.id, { kind: "Adjusted", available: others - 3766, reason: "Test", actorSubject: "staff-1" });
+        await closeAsBefore(person.id);
+        await expectOk(actions.recordFailed(id, randomUUID()));
+        expect(await person.balance()).toEqual({ available: others, pending: 0, reserved: 0 });
+      });
+
+      it("can go through every step before the last one", async () => {
+        const { person, id } = await inSituation("Requested");
+        await closeAsBefore(person.id);
+        await expectOk(approve(services(), ben, id, randomUUID()));
+        await expectOk(claim(services(), ana, id, randomUUID()));
+        await expectOk(markUnclear(services(), ana, id, "No answer", randomUUID()));
+        await expectOk(actions.recordPaid(id, randomUUID()));
+      });
+
+      it("takes no other entry, before or after", async () => {
+        const { person, id } = await inSituation("Paying");
+        await closeAsBefore(person.id);
+        const closed = "the account is closed, and its points do not change";
+        const others: Partial<Entry>[] = [
+          { kind: "Available", available: 5 }, { kind: "Pending", pending: 5 }, { kind: "Adjusted", available: 5 }, { kind: "Adjusted", available: -5 }, { kind: "Reversed", available: -5 },
+          { kind: "Forfeited", available: -1234 }, { kind: "Forfeited", available: -3766 },
+        ];
+        const expectNoOther = async () => { for (const entry of others) await expect(give(person.id, entry), JSON.stringify(entry)).rejects.toThrow(closed); };
+        await expectNoOther();
+        // What is released is taken in full, or not at all.
+        await expect(database.db.transaction(async (tx) => {
+          await addEntry(tx, { customerId: person.id, kind: "Released", available: 1234, reserved: -1234, payoutId: id, dedupeKey: randomUUID(), createdAt: now });
+          await addEntry(tx, { customerId: person.id, kind: "Forfeited", available: -1235, dedupeKey: randomUUID(), createdAt: now });
+        })).rejects.toThrow(closed);
+        await expectOk(actions.recordFailed(id, randomUUID()));
+        await expectNoOther();
+        for (const kind of ["Released", "Redeemed"] as const) {
+          await expect(give(person.id, { kind, available: kind === "Released" ? 1234 : 0, reserved: -1234, payoutId: id }), kind).rejects.toThrow("more points than are held");
+        }
+      });
+
+      it.each([3766, 0])("cannot be closed by code that gives the points back and leaves them, with %i others", async (others) => {
+        const { person, id } = await inSituation("Requested");
+        if (others === 0) await give(person.id, { kind: "Adjusted", available: -3766, reason: "Test", actorSubject: "staff-1" });
+        const before = await all();
+        // As code did that knew of payouts and took no points.
+        await expect(database.db.transaction(async (tx) => {
+          await tx.run("update consumer.customers set status = 'Closed', closed_at = $2 where id = $1", [person.id, now]);
+          await tx.run("update rewards.payouts set status = 'Cancelled', ended_at = $2 where id = $1", [id, now]);
+          await addEntry(tx, { customerId: person.id, kind: "Released", available: 1234, reserved: -1234, payoutId: id, dedupeKey: randomUUID(), createdAt: now });
+        })).rejects.toThrow("points of a closed account were given back and not taken");
+        expect(await database.db.one("select status from consumer.customers where id = $1", [person.id])).toEqual({ status: "Active" });
+        expect(await all()).toEqual(before);
+      });
+
+      it("can be closed when the points given back only fill a balance below zero", async () => {
+        const { person } = await inSituation("Requested");
+        await give(person.id, { kind: "Adjusted", available: -5000, reason: "Test", actorSubject: "staff-1" });
+        expect((await closeAccount(person)).status).toBe(204);
+        expect((await kinds(person))[0]).toEqual(["Released", 1234]);
+        expect(await person.balance()).toEqual({ available: 0, pending: 0, reserved: 0 });
+      });
+
+      it("loses nothing that no payout gave back", async () => {
+        const person = await someone(1234);
+        await closeAsBefore(person.id);
+        await expect(give(person.id, { kind: "Forfeited", available: -1234 })).rejects.toThrow("the account is closed");
+      });
+
+      it.each([["Requested", "reject as requested", true], ["Paying", "recordFailed", true], ["Paying", "recordPaid", false]] as const)("%s: tells the customer after %s what became of the points", async (situation, action, isLost) => {
+        const { person, id } = await inSituation(situation);
+        await signUp(person);
+        await closeAsBefore(person.id);
+        await expectOk(actions[action](id, randomUUID()));
+        const [email, ...more] = await deliver();
+        expect(more).toEqual([]);
+        expect(email!.facts?.filter(({ label }) => label === "Points lost")).toEqual(isLost ? [{ label: "Points lost", value: "1,234" }] : []);
+        expect(renderText(email!)).not.toContain("back in your balance");
+        if (isLost) expect(renderText(email!)).toContain("No money was paid out.");
+      });
+    });
+
     describe("tells the customer", () => {
+      it("nothing of lost points when the account was closed only after the payout had ended", async () => {
+        for (const [action, situation] of [["reject as requested", "Requested"], ["recordFailed", "Paying"]] as const) {
+          const { person, id } = await inSituation(situation);
+          await signUp(person);
+          await expectOk(actions[action](id, randomUUID()));
+          expect((await closeAccount(person, 5000)).status).toBe(204);
+          const email = (await deliver()).find(({ subject }) => !/closed/.test(subject))!;
+          const text = renderText(email);
+          expect(text).toContain("No money was paid out.");
+          expect(text).not.toMatch(/Points lost|back in your balance/);
+        }
+      });
+
       it.each([
         ["Paid", "Your payout has been paid", null], ["Rejected", "We could not approve your payout request", "back in your balance"], ["Failed", "Your payout did not go through", "back in your balance"],
       ] as const)("once when it is %s, with the amount and the masked recipient", async (situation, subject, back) => {

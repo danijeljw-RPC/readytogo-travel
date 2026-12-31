@@ -78,7 +78,7 @@
   "closeAccount": "Encerrar conta",
   "closeAccountQuestion": "Encerrar sua conta?",
   "closeAccountDetail": "Você sairá e não poderá usar esta conta novamente.",
-  "closeAccountLosePoints": "Encerrar conta e perder os pontos",
+  "losePointsAction": "Perder os pontos",
   "losePoints": "Você perderá {points}",
   "losePointsWorth": "Você perderá {points} ({value})",
   "pageNotFound": "Não encontramos essa página",

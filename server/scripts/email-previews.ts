@@ -102,6 +102,7 @@ export const samples: Sample[] = [
     "Payout paid": payoutPaidEmail(to, payout),
     "Payout not approved": payoutRejectedEmail(to, payout),
     "Payout failed": payoutFailedEmail(to, payout),
+    "Payout failed, account closed": payoutFailedEmail(to, payout, undefined, { isLost: true }),
   }),
   ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to),
     "New for support": staffAlertEmail({

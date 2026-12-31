@@ -34,7 +34,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
           if (lost == null || !mounted) return;
           final points = pointsText(context, lost.points);
           final warning = switch (lost.value) { null => texts.losePoints(points), final value => texts.losePointsWorth(points, moneyText(context, value)) };
-          isSure = await confirm(context, title: texts.closeAccountQuestion, warning: warning, action: texts.closeAccountLosePoints);
+          isSure = await confirm(context, title: texts.closeAccountQuestion, warning: warning, action: texts.losePointsAction);
         }
       });
 

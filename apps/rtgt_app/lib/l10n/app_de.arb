@@ -78,7 +78,7 @@
   "closeAccount": "Konto schließen",
   "closeAccountQuestion": "Dein Konto schließen?",
   "closeAccountDetail": "Du wirst abgemeldet und kannst dieses Konto nicht mehr verwenden.",
-  "closeAccountLosePoints": "Konto schließen und Punkte verlieren",
+  "losePointsAction": "Punkte verlieren",
   "losePoints": "Du verlierst {points}",
   "losePointsWorth": "Du verlierst {points} ({value})",
   "pageNotFound": "Wir können diese Seite nicht finden",

@@ -102,11 +102,9 @@ class _ProgrammeState extends State<_Programme> with Sending {
       if (!latest.isMember) return;
       final isSure = await confirm(
         context, title: texts.leavePointsQuestion, action: texts.leavePoints,
-        content: PageScroll(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, spacing: 8, children: [
-            Text(texts.pointsKept), PointsRows(latest),
-          ]),
-        ),
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+          Text(texts.pointsKept), PointsRows(latest),
+        ]),
       );
       // The question may have stood there for a while.
       if (!isSure || !await session.isSamePerson() || !mounted) return;

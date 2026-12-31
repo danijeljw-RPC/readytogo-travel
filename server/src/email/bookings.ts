@@ -6,7 +6,7 @@ import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
-import { payoutOf } from "../rewards/payouts.ts";
+import { isForfeited, payoutOf } from "../rewards/payouts.ts";
 import { payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail } from "./messages.ts";
 import type { SendAnEmail } from "./send.ts";
 
@@ -272,15 +272,17 @@ const isPayouts = (template: Template): template is PayoutTemplate => Object.has
 
 /** Customers are written to at the address they signed up with. */
 export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMessage => async (message) => {
-  const account = await db.one<{ email: string }>(
-    `select u.email from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
+  const account = await db.one<{ email: string; isClosed: boolean }>(
+    `select u.email, c.status = 'Closed' as "isClosed" from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
   const words = wordsIn(message.locale);
   const { template } = message;
   if (template === "account-closed-v1") return send(accountClosedEmail(account.email, message.payload as AccountClosedPayload, words));
   if (isPayouts(template)) {
     const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);
-    return payout ? send(payoutEmails[template](account.email, payout, words)) : { sent: false, retryable: false, errorCode: "payout_unavailable" };
+    if (!payout) return { sent: false, retryable: false, errorCode: "payout_unavailable" };
+    const closed = account.isClosed ? { isLost: await isForfeited(db, payout.id) } : null;
+    return send(payoutEmails[template](account.email, payout, words, closed));
   }
   const booked = message.componentBookingId ? await findBooked(db, message.componentBookingId) : undefined;
   if (!booked) return { sent: false, retryable: false, errorCode: "booking_unavailable" };

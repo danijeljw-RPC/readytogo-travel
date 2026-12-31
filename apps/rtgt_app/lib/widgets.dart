@@ -521,6 +521,8 @@ Future<bool> confirm(BuildContext context, {required String title, String? detai
       builder: (context) {
         question = ModalRoute.of(context);
         return AlertDialog(
+          // With large text a question is longer than a phone, and neither it nor its buttons may be cut off.
+          scrollable: true,
           title: Text(title),
           content: content ?? (warning != null ? ErrorNote(warning) : detail == null ? null : Text(detail)),
           actions: [

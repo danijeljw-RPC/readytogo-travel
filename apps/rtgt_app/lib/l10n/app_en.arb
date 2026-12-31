@@ -99,7 +99,7 @@
   "closeAccount": "Close account",
   "closeAccountQuestion": "Close your account?",
   "closeAccountDetail": "You will be signed out and won't be able to use this account again.",
-  "closeAccountLosePoints": "Close account and lose points",
+  "losePointsAction": "Lose points",
   "losePoints": "You will lose {points}",
   "@losePoints": {
     "placeholders": {
