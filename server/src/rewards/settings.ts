@@ -7,6 +7,7 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 
 export type Product = "Hotel" | "Flight";
 export interface Rule { id: number; percentage: number; maximumPoints: number | null }
+export interface PointValue { id: number; pointsPerAud: number }
 export interface Terms { version: number; body: string }
 
 export interface RuleInput {
@@ -35,9 +36,10 @@ export const ruleAt = async (db: Db, product: Product, provider: string, at: Dat
             order by provider, starts_at desc, id desc) newest
     where percentage is not null order by provider nulls last limit 1`, [product, provider, at])) ?? null;
 
+export const pointValueAt = async (db: Db, at: Date): Promise<PointValue | null> => (await db.one<PointValue>(
+  `select id, points_per_aud as "pointsPerAud" from rewards.point_values where created_at <= $1 order by created_at desc, id desc limit 1`, [at])) ?? null;
 /** How many points make A$1. */
-export const valueAt = async (db: Db, at: Date): Promise<number | null> => (await db.one<{ value: number }>(
-  "select points_per_aud as value from rewards.point_values where created_at <= $1 order by created_at desc, id desc limit 1", [at]))?.value ?? null;
+export const valueAt = async (db: Db, at: Date): Promise<number | null> => (await pointValueAt(db, at))?.pointsPerAud ?? null;
 
 export const isRunningAt = async (db: Db, at: Date): Promise<boolean> => (await db.one<{ isRunning: boolean }>(
   `select is_running as "isRunning" from rewards.programme_changes where created_at <= $1 order by created_at desc, id desc limit 1`, [at]))?.isRunning ?? false;

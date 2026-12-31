@@ -1,0 +1,186 @@
+import { chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
+import { isBooked, isStopped } from "../booking/customer-messages.ts";
+import { loadCheckouts } from "../booking/store.ts";
+import type { Services } from "../lib/api.ts";
+import type { Db } from "../lib/db.ts";
+import { parseBinding } from "../search/offers.ts";
+import { addEntry } from "./ledger.ts";
+import { lockMember, wasMemberAt } from "./members.ts";
+import { pointsFor } from "./points.ts";
+import { isRunningAt, pointValueAt, ruleAt } from "./settings.ts";
+
+// Gives points for paid bookings. It only reads bookings, and each one is worked on by itself, so nothing here can stop a booking or another's points.
+
+const minute = 60_000;
+const hour = 60 * minute;
+const day = 24 * hour;
+/** Time for clocks and commits that lag, so that who was a member then can no longer change. */
+const settledAfterMs = 10 * minute;
+/** When a booking that was taken, and not finished, may be taken again. */
+const againAfterMs = hour;
+const atOnce = 50;
+
+type EarnServices = Pick<Services, "db" | "now" | "rewardsEnabled">;
+type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall";
+
+/** Judges each paid booking once: what it earns goes by the moment its payment was opened. */
+export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Promise<void> {
+  if (!rewardsEnabled) return;
+  const ids = await take(db, now(), atOnce,
+    `select c.id, min(p.created_at) as since from booking.payment_attempts p join booking.component_bookings c on c.checkout_session_id = p.checkout_session_id
+      where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= $4
+        and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
+        and c.status in ('Confirmed', 'Completed') and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id)
+      group by c.id`, [new Date(now().getTime() - settledAfterMs)]);
+  await each(db, ids, "points could not be awarded", async (tx, id) => {
+    await award(tx, now, id);
+    await letGo(tx, id);
+  });
+}
+
+/**
+ * Takes the bookings that waited longest, of those that `candidates` finds as id and since. The note is saved first, so that one that
+ * fails, or a run that dies, keeps nobody else waiting. Overlapping runs never take the same one.
+ */
+const take = async (db: Db, now: Date, limit: number, candidates: string, values: unknown[] = []): Promise<string[]> => (await db.query<{ id: string }>(
+  `with found as (
+     select f.id, f.since from (${candidates}) f
+      where not exists (select 1 from rewards.looks o where o.component_booking_id = f.id and o.next_at > $1) order by f.since, f.id limit $3
+   ), taken as (
+     insert into rewards.looks as l (component_booking_id, next_at) select id, $2::timestamptz from found order by id
+     on conflict (component_booking_id) do update set next_at = excluded.next_at where l.next_at <= $1 returning component_booking_id as id
+   )
+   select id from found join taken using (id) order by since, id`, [now, new Date(now.getTime() + againAfterMs), limit, ...values])).map(({ id }) => id);
+const letGo = (tx: Db, componentId: string) => tx.run("delete from rewards.looks where component_booking_id = $1", [componentId]);
+
+/** Works on each booking in a transaction of its own. */
+async function each(db: Db, componentIds: readonly string[], failure: string, work: (tx: Db, componentId: string) => Promise<void>): Promise<void> {
+  for (const componentId of componentIds) {
+    // The ID alone: an error can name the customer.
+    await db.transaction((tx) => work(tx, componentId)).catch(() => console.error(JSON.stringify({ message: failure, componentId })));
+  }
+}
+
+/** Reads a booking once its customer's points are locked, so that it is as it stands now. */
+async function lockBooking(tx: Db, componentId: string): Promise<{ checkout: Checkout; component: Component }> {
+  const { customerId } = (await tx.one<{ customerId: string }>(
+    `select s.customer_id as "customerId" from booking.checkout_sessions s join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1`, [componentId]))!;
+  await lockMember(tx, customerId);
+  const [checkout] = await loadCheckouts(tx, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1", [componentId]);
+  return { checkout: checkout!, component: checkout!.components.find(({ id }) => id === componentId)! };
+}
+
+async function award(tx: Db, now: () => Date, componentId: string): Promise<void> {
+  const { checkout, component } = await lockBooking(tx, componentId);
+  const payment = checkout.payments.findLast((item) => isPaid(item) && item.isCollected);
+  if (!payment || !isBooked(component.status)) return;
+  const { customerId } = checkout;
+  const at = new Date(payment.createdAt);
+  const rule = await ruleAt(tx, component.product, parseBinding(component.providerBinding)?.provider ?? "", at);
+  const value = await pointValueAt(tx, at);
+  const paid = chargedFor(checkout, componentId);
+  let points = 0;
+  let outcome: AwardOutcome;
+  if (!(await wasMemberAt(tx, customerId, at))) outcome = "NotMember";
+  else if (!(await isRunningAt(tx, at))) outcome = "NotRunning";
+  else if (!rule || rule.percentage === 0) outcome = "NoRule";
+  else if (!value) outcome = "NoValue";
+  else if (payment.currency !== "AUD") outcome = "NotAud";
+  else {
+    points = pointsFor(paid, rule.percentage, value.pointsPerAud, rule.maximumPoints);
+    outcome = points > 0 ? "Earned" : "TooSmall";
+  }
+  const createdAt = now();
+  const saved = await tx.one<{ id: number }>(
+    `insert into rewards.awards (component_booking_id, customer_id, outcome, rule_id, value_id, paid, points, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (component_booking_id) do nothing returning id`,
+    [componentId, customerId, outcome, rule?.id ?? null, value?.id ?? null, paid, points, createdAt]);
+  if (!saved || points === 0) return;
+  await addEntry(tx, { customerId, kind: "Pending", pending: points, awardId: saved.id, componentBookingId: componentId, dedupeKey: `award:${saved.id}`, createdAt });
+  await tx.run("insert into rewards.releases (award_id, due_at) values ($1, $2)", [saved.id, nextLook(endOfTrip(checkout, componentId), createdAt)]);
+}
+
+/** One whole day after the last day of the trip. NaN, which no time reaches, when that is not known or not a date. */
+const availableAt = (end: string | null): number => (end === null ? NaN : Date.parse(end) + 2 * day);
+/** At least daily, because dates can move. */
+const nextLook = (end: string | null, now: Date): Date => {
+  const [available, tomorrow] = [availableAt(end), now.getTime() + day];
+  return new Date(available < tomorrow ? available : tomorrow);
+};
+
+/** Takes points back when a booking has stopped, and makes the others available after the trip. It goes on while the programme is paused or switched off. */
+export async function settlePoints({ db, now }: Pick<Services, "db" | "now">): Promise<void> {
+  const at = now();
+  const stopped = await take(db, at, atOnce,
+    `select c.id, a.created_at as since from booking.component_bookings c join rewards.awards a on a.component_booking_id = c.id
+      where c.status in ('Cancelled', 'Failed', 'RefundRequired') and a.points > 0
+        and not exists (select 1 from rewards.entries e where e.award_id = a.id and e.kind = 'Reversed')`);
+  await each(db, stopped, "points could not be reversed", async (tx, id) => {
+    await reverse(tx, now, id);
+    await letGo(tx, id);
+  });
+  // Each look is moved on first, so that a booking that fails or is held keeps nobody else waiting.
+  const due = await db.query<{ id: string }>(
+    `with due as materialized (select award_id from rewards.releases where due_at <= $1 order by due_at, award_id limit $3 for update skip locked)
+     update rewards.releases r set due_at = $2 from due join rewards.awards a on a.id = due.award_id where r.award_id = due.award_id
+      returning a.component_booking_id as id`, [at, new Date(at.getTime() + againAfterMs), atOnce - stopped.length]);
+  await each(db, due.map(({ id }) => id), "points could not be released", (tx, id) => release(tx, now, id));
+}
+
+/** The award of a booking, and what its own entries still hold. */
+const heldBy = async (tx: Db, componentId: string): Promise<{ awardId: number; pending: number; available: number }> => (await tx.one(
+  `select a.id as "awardId", coalesce(sum(e.pending), 0) as pending, coalesce(sum(e.available), 0) as available
+     from rewards.awards a left join rewards.entries e on e.award_id = a.id where a.component_booking_id = $1 group by a.id`, [componentId]))!;
+const forget = (tx: Db, awardId: number) => tx.run("delete from rewards.releases where award_id = $1", [awardId]);
+
+async function release(tx: Db, now: () => Date, componentId: string): Promise<void> {
+  const { checkout, component } = await lockBooking(tx, componentId);
+  const { awardId, pending } = await heldBy(tx, componentId);
+  const createdAt = now();
+  const end = endOfTrip(checkout, componentId);
+  if (!(createdAt.getTime() >= availableAt(end))) {
+    await tx.run("update rewards.releases set due_at = $2 where award_id = $1", [awardId, nextLook(end, createdAt)]);
+    return;
+  }
+  if (!isBooked(component.status) || await hasOpenCase(tx, checkout, componentId)) return;
+  // Another run may have been first.
+  if (pending !== 0) {
+    await addEntry(tx, {
+      customerId: checkout.customerId, kind: "Available", pending: -pending, available: pending, awardId, componentBookingId: componentId, dedupeKey: `release:${awardId}`, createdAt,
+    });
+  }
+  await forget(tx, awardId);
+}
+
+/** Final: a booking that comes back to life gets no points by itself. */
+async function reverse(tx: Db, now: () => Date, componentId: string): Promise<void> {
+  const { checkout, component } = await lockBooking(tx, componentId);
+  if (!isStopped(component.status)) return;
+  const { awardId, pending, available } = await heldBy(tx, componentId);
+  // Another run may have been first.
+  if (pending !== 0 || available !== 0) {
+    await addEntry(tx, {
+      customerId: checkout.customerId, kind: "Reversed", pending: -pending, available: -available, awardId, componentBookingId: componentId,
+      dedupeKey: `reversal:${awardId}`, createdAt: now(),
+    });
+  }
+  await forget(tx, awardId);
+}
+
+/** Whether staff still have a problem to solve with this booking, or with its checkout as a whole. */
+const hasOpenCase = async (tx: Db, { recoveryCases }: Checkout, componentId: string): Promise<boolean> =>
+  recoveryCases.some((item) => !item.resolvedAt && (item.componentBookingId === null || item.componentBookingId === componentId))
+  || await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and resolved_at is null", [componentId]) !== undefined;
+
+/** The local date a booking's trip ends, as the supplier last described it, or else as it was booked. Null when neither says. */
+export const endOfTrip = (checkout: Checkout, componentId: string): string | null => {
+  const latest = checkout.trips.find((trip) => trip.componentId === componentId)?.latest;
+  const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
+  const booked = currentRevision(checkout).components.find((item) => item.offerId === offerId)?.facts;
+  return latest?.hotel?.checkOut ?? lastDay(latest?.flights.map(({ scheduledArrival }) => scheduledArrival))
+    ?? (booked?.product === "Hotel" ? booked.checkOut : lastDay(booked?.ways.flat().map(({ arrival }) => arrival)));
+};
+
+/** The local date of the last of these moments, which are written with their own offset. */
+const lastDay = (moments: readonly string[] = []): string | null =>
+  moments.toSorted((a, b) => Date.parse(a) - Date.parse(b)).at(-1)?.slice(0, 10) ?? null;
