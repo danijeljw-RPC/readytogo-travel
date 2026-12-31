@@ -45,10 +45,13 @@ export const isRunningAt = async (db: Db, at: Date): Promise<boolean> => (await 
 export const currentTerms = async (db: Db): Promise<Terms | null> =>
   (await db.one<Terms>("select version, body from rewards.terms order by created_at desc, id desc limit 1")) ?? null;
 
+/** Postgres cannot keep a NUL, nor half of a surrogate pair. */
+const canBeKept = (value: string): boolean => !value.includes("\0") && value.isWellFormed();
 const textProblem = (name: "reason" | "terms", value: string, longest: number): string | null =>
-  value.trim() === "" ? `rewards_${name}_required` : value.trim().length > longest ? `rewards_${name}_too_long` : null;
+  !canBeKept(value) ? `rewards_${name}_invalid` : value.trim() === "" ? `rewards_${name}_required` : value.trim().length > longest ? `rewards_${name}_too_long` : null;
 
-const ruleProblem = ({ provider, percentage, maximumPoints, startsAt }: RuleInput, now: Date): string | null => {
+const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt }: RuleInput, now: Date): string | null => {
+  if (product !== "Hotel" && product !== "Flight") return "rewards_product_unknown";
   if (provider !== null && provider !== LITEAPI && provider !== DUFFEL) return "rewards_provider_unknown";
   if (percentage !== null && !(hasCents(percentage) && percentage >= 0 && percentage <= 100)) return "rewards_percentage_invalid";
   if (maximumPoints !== null && (percentage === null || !Number.isSafeInteger(maximumPoints) || maximumPoints < 1)) return "rewards_maximum_invalid";
@@ -56,21 +59,30 @@ const ruleProblem = ({ provider, percentage, maximumPoints, startsAt }: RuleInpu
   return Number.isNaN(startsAt.getTime()) ? "rewards_start_invalid" : startsAt < now ? "rewards_start_in_past" : null;
 };
 
+const isSame = (left: unknown, right: unknown): boolean =>
+  left instanceof Date && right instanceof Date ? left.getTime() === right.getTime() : left === right;
+
 /** Adds one row per request ID, once `problem` finds nothing wrong. `values` are the row's own columns. */
 const publish = async (
   { db, now }: RewardServices, table: "programme_changes" | "point_values" | "terms" | "earning_rules", staffSubject: string, reason: string, requestId: string,
-  problem: (tx: Db, at: Date) => string | null | Promise<string | null>, values: (tx: Db, at: Date) => Record<string, unknown> | Promise<Record<string, unknown>>,
+  problem: (tx: Db, at: Date) => string | null | Promise<string | null>, values: (at: Date) => Record<string, unknown>,
 ): Promise<PublishResult> => {
   if (!isUuid(requestId)) return { ok: false, code: "rewards_request_invalid" };
+  const written = (at: Date) => ({ ...values(at), reason: reason.trim(), created_by: staffSubject, created_at: at });
   return db.transaction(async (tx) => {
-    // One at a time, and timed once it is our turn, so that rows, versions and times are in the same order.
+    // One at a time, so that IDs, versions and times are in the same order.
     await tx.run(`lock table rewards.${table} in share row exclusive mode`);
-    const earlier = await tx.one<{ id: number }>(`select id from rewards.${table} where request_id = $1`, [requestId]);
-    if (earlier) return { ok: true, id: earlier.id };
-    const at = now();
+    const earlier = await tx.one<Record<string, unknown> & { id: number; created_at: Date }>(`select * from rewards.${table} where request_id = $1`, [requestId]);
+    if (earlier) {
+      const isRepeat = Object.entries(written(earlier.created_at)).every(([column, value]) => isSame(value, earlier[column]));
+      return isRepeat ? { ok: true, id: earlier.id } : { ok: false, code: "rewards_request_reused" };
+    }
+    // Always after the newest row: this Worker's clock may be behind the one that added it.
+    const { newest } = (await tx.one<{ newest: Date | null }>(`select max(created_at) as newest from rewards.${table}`))!;
+    const at = new Date(Math.max(now().getTime(), newest ? newest.getTime() + 1 : 0));
     const code = textProblem("reason", reason, 500) ?? await problem(tx, at);
     if (code) return { ok: false, code };
-    const row = { request_id: requestId, ...await values(tx, at), reason: reason.trim(), created_by: staffSubject, created_at: at };
+    const row = { request_id: requestId, ...written(at), ...(table === "terms" ? { version: await nextVersion(tx) } : {}) };
     const columns = Object.keys(row);
     const { id } = (await tx.one<{ id: number }>(
       `insert into rewards.${table} (${columns.join(", ")}) values (${columns.map((_, index) => `$${index + 1}`).join(", ")}) returning id`, Object.values(row)))!;
@@ -78,8 +90,11 @@ const publish = async (
   });
 };
 
+const nextVersion = async (db: Db): Promise<number> =>
+  (await db.one<{ next: number }>("select coalesce(max(version), 0) + 1 as next from rewards.terms"))!.next;
+
 export const publishRule = (services: RewardServices, staffSubject: string, input: RuleInput, requestId: string): Promise<PublishResult> =>
-  publish(services, "earning_rules", staffSubject, input.reason, requestId, (_, at) => ruleProblem(input, at), (_, at) => ({
+  publish(services, "earning_rules", staffSubject, input.reason, requestId, (_, at) => ruleProblem(input, at), (at) => ({
     product: input.product, provider: input.provider, percentage: input.percentage, maximum_points: input.maximumPoints, starts_at: input.startsAt ?? at,
   }));
 
@@ -90,17 +105,15 @@ export const publishValue = (services: RewardServices, staffSubject: string, { p
 
 /** Publishes the terms as the next version. */
 export const publishTerms = (services: RewardServices, staffSubject: string, { body, reason }: TermsInput, requestId: string): Promise<PublishResult> =>
-  publish(services, "terms", staffSubject, reason, requestId, () => textProblem("terms", body, 10_000), async (tx) => ({
-    version: (await tx.one<{ next: number }>("select coalesce(max(version), 0) + 1 as next from rewards.terms"))!.next, body: body.trim(),
-  }));
+  publish(services, "terms", staffSubject, reason, requestId, () => textProblem("terms", body, 10_000), () => ({ body: body.trim() }));
 
-/** A rule counts from the day it is published, even if it starts later, until another takes its place. */
+/** A rule counts from the day it is published, even if it starts later, until another takes its place. The newest rule may be ahead of our clock. */
 const isReady = async (db: Db, now: Date): Promise<boolean> => (await db.one<{ isReady: boolean }>(
   `select exists (select 1 from rewards.point_values) and exists (select 1 from rewards.terms) and exists (
      select 1 from rewards.earning_rules r where r.percentage > 0 and not exists (
        select 1 from rewards.earning_rules n
         where n.product = r.product and n.provider is not distinct from r.provider
-          and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz))) as "isReady"`, [now]))!.isReady;
+          and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as "isReady"`, [now]))!.isReady;
 
 /** Starts or pauses the programme. */
 export const setRunning = (services: RewardServices, staffSubject: string, { isRunning, reason }: RunningInput, requestId: string): Promise<PublishResult> =>

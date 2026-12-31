@@ -4,6 +4,8 @@ import { toCents } from "../lib/money.ts";
 export const pointsFor = (paid: number, percentage: number, pointsPerAud: number, maximum: number | null): number => {
   // Cents times hundredths of a percent, so a million to the point. Large bookings pass what a number holds exactly.
   const share = BigInt(toCents(paid)) * BigInt(toCents(percentage)) * BigInt(pointsPerAud);
-  const points = Number((share + 500_000n) / 1_000_000n);
-  return maximum === null ? points : Math.min(points, maximum);
+  const earned = Number((share + 500_000n) / 1_000_000n);
+  const points = maximum === null ? earned : Math.min(earned, maximum);
+  if (!Number.isSafeInteger(points) || points < 0) throw new RangeError("not a whole number of points");
+  return points;
 };

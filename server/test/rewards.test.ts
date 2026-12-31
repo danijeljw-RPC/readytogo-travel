@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pointsFor } from "../src/rewards/points.ts";
 import {
   currentTerms, isRunningAt, type Product, publishRule, publishTerms, publishValue, ruleAt, setRunning, valueAt,
@@ -24,6 +24,12 @@ describe("points for a booking", () => {
     [99_999_971.48, 99.97, 7_777, null, 777_466_468_267],
   ])("pays %s at %s percent and %s points a dollar, up to %s, with %s", (paid, percentage, pointsPerAud, maximum, points) => {
     expect(pointsFor(paid, percentage, pointsPerAud, maximum)).toBe(points);
+  });
+
+  it.each([
+    [90_000_000_000_000, 100, 10_000, null], [-1, 2, 100, null], [1_000, 2, 100, 1.5], [1_000, 2, 100, -5], [1_000, 2, 100, NaN],
+  ])("gives no answer that is not a safe whole number: %s, %s, %s, %s", (paid, percentage, pointsPerAud, maximum) => {
+    expect(() => pointsFor(paid, percentage, pointsPerAud, maximum)).toThrow("not a whole number of points");
   });
 });
 
@@ -86,6 +92,56 @@ describe("points programme settings", () => {
     });
   });
 
+  describe("the database", () => {
+    const written = { reason: "Launch", created_by: "staff-1", created_at: start };
+    const complete = {
+      programme_changes: { ...written, is_running: true },
+      point_values: { ...written, points_per_aud: 100 },
+      terms: { ...written, version: 1, body: "Terms" },
+      earning_rules: { ...written, product: "Hotel", provider: LITEAPI, percentage: 2, maximum_points: 500, starts_at: start },
+    };
+    type Table = keyof typeof complete;
+    const tables = Object.keys(complete) as Table[];
+    const add = (table: Table, change: Record<string, unknown> = {}) => {
+      const row = { request_id: randomUUID(), ...complete[table], ...change };
+      return database.db.run(`insert into rewards.${table} (${Object.keys(row).join(", ")}) values (${Object.keys(row).map((_, index) => `$${index + 1}`).join(", ")})`, Object.values(row));
+    };
+    const refusal = { code: "23514" };
+
+    it.each(tables)("never changes or deletes a row of %s", async (table) => {
+      await add(table);
+      await expect(database.db.run(`update rewards.${table} set reason = 'Other'`)).rejects.toThrow("append-only");
+      await expect(database.db.run(`delete from rewards.${table}`)).rejects.toThrow("append-only");
+    });
+
+    it.each([
+      ["point_values", { points_per_aud: 0 }], ["point_values", { points_per_aud: 10_001 }],
+      ["earning_rules", { product: "Cruise" }], ["earning_rules", { provider: "" }], ["earning_rules", { provider: " " }],
+      ["earning_rules", { percentage: -0.01 }], ["earning_rules", { percentage: 100.01 }], ["earning_rules", { percentage: "NaN" }],
+      ["earning_rules", { percentage: 2.005 }], ["earning_rules", { percentage: null }],
+      ["earning_rules", { maximum_points: 0 }], ["earning_rules", { maximum_points: "9007199254740992" }],
+      ["earning_rules", { starts_at: new Date(start.getTime() - 1) }], ["earning_rules", { starts_at: "infinity" }],
+    ] satisfies [Table, Record<string, unknown>][])("refuses %s with %j", async (table, change) => {
+      await expect(add(table, change)).rejects.toMatchObject(refusal);
+    });
+
+    it("takes the greatest and least values", async () => {
+      for (const points_per_aud of [1, 10_000]) await add("point_values", { points_per_aud });
+      for (const percentage of [0, 0.01, 99.99, 100]) await add("earning_rules", { percentage, maximum_points: Number.MAX_SAFE_INTEGER });
+    });
+
+    it("wants more than white space, as the code does", async () => {
+      const spaces = Array.from({ length: 0xffff }, (_, index) => String.fromCharCode(index + 1)).filter((character) => character.trim() === "");
+      expect(spaces.length).toBeGreaterThan(20);
+      for (const space of [...spaces, spaces.join("")]) {
+        for (const table of tables) await expect(add(table, { reason: space }), `${table} ${space.charCodeAt(0)}`).rejects.toMatchObject(refusal);
+        await expect(add("terms", { body: space }), `body ${space.charCodeAt(0)}`).rejects.toMatchObject(refusal);
+      }
+      // These two look empty, but count as text in JavaScript.
+      for (const text of ["\u0085", "\u200b"]) expect(await add("point_values", { reason: text })).toBe(1);
+    });
+  });
+
   it("goes by when a value, a state and terms were added, and the newest wins a tie", async () => {
     const { db } = database;
     const add = (table: string, column: string, value: unknown, at: Date) => db.run(
@@ -119,6 +175,7 @@ describe("points programme settings", () => {
     const rows = (table: string) => database.db.query<Record<string, unknown>>(`select * from rewards.${table} order by id`);
     const counts = async () => (await Promise.all(["earning_rules", "point_values", "terms", "programme_changes"].map(rows))).map((found) => found.length);
     const refused = (code: string) => ({ ok: false, code });
+    const moment = (days: number, ms: number) => new Date(day(days).getTime() + ms);
 
     it("saves what was published, with who, when and why", async () => {
       const kept = { reason: "Launch", created_by: "staff-1", created_at: start };
@@ -168,6 +225,94 @@ describe("points programme settings", () => {
       expect(first).toMatchObject({ ok: true });
     });
 
+    it("does not take a used request for something else", async () => {
+      const reused = refused("rewards_request_reused");
+      const id = randomUUID();
+      const first = await addRule({ startsAt: day(1) }, id);
+      const changes = [
+        { product: "Flight" }, { provider: LITEAPI }, { percentage: 3 }, { percentage: null }, { maximumPoints: 500 }, { startsAt: day(2) }, { startsAt: null }, { reason: "Other" },
+      ] satisfies Partial<typeof rule>[];
+      for (const change of changes) expect(await addRule({ startsAt: day(1), ...change }, id), JSON.stringify(change)).toEqual(reused);
+      expect(await publishRule(services(), "staff-2", { ...rule, startsAt: day(1) }, id)).toEqual(reused);
+      expect(await addRule({ startsAt: day(1), reason: " Launch " }, id)).toEqual(first);
+
+      await addValue(100, "Launch", id);
+      expect([await addValue(101, "Launch", id), await addValue(100, "Other", id)]).toEqual([reused, reused]);
+      const terms = await addTerms("Terms", "Launch", id);
+      await addTerms("Newer terms");
+      expect([await addTerms("Terms!", "Launch", id), await addTerms(" Terms ", "Launch", id)]).toEqual([reused, terms]);
+      await run(false, "Launch", id);
+      expect(await run(true, "Launch", id)).toEqual(reused);
+      expect(await counts()).toEqual([1, 1, 2, 1]);
+    });
+
+    describe("with a clock that is behind", () => {
+      // The second one is published a day earlier, by its own clock.
+      const publishBoth = async (first: () => Promise<unknown>, second: () => Promise<unknown>) => {
+        now = day(1);
+        expect(await first()).toMatchObject({ ok: true });
+        now = day(0);
+        expect(await second()).toMatchObject({ ok: true });
+      };
+      const next = moment(1, 1);
+
+      it("replaces a rule and leaves the past alone", async () => {
+        await publishBoth(() => addRule({ percentage: 2 }), () => addRule({ percentage: 3 }));
+        expect(await rows("earning_rules")).toMatchObject([{ created_at: day(1), starts_at: day(1) }, { created_at: next, starts_at: next }]);
+        const found = await Promise.all([day(0), day(1), next].map((at) => ruleAt(database.db, "Hotel", LITEAPI, at)));
+        expect(found.map((each) => each?.percentage)).toEqual([undefined, 2, 3]);
+      });
+
+      it("replaces a value and leaves the past alone", async () => {
+        await publishBoth(() => addValue(100), () => addValue(200));
+        expect(await Promise.all([day(0), day(1), next].map((at) => valueAt(database.db, at)))).toEqual([null, 100, 200]);
+      });
+
+      it("replaces the terms", async () => {
+        await publishBoth(() => addTerms("Old"), () => addTerms("New"));
+        expect(await currentTerms(database.db)).toEqual({ version: 2, body: "New" });
+        expect(await rows("terms")).toMatchObject([{ created_at: day(1) }, { created_at: next }]);
+      });
+
+      it("pauses and leaves the past alone", async () => {
+        await addValue();
+        await addTerms();
+        await addRule();
+        await publishBoth(() => run(true), () => run(false));
+        expect(await Promise.all([day(0), day(1), next].map((at) => isRunningAt(database.db, at)))).toEqual([false, true, false]);
+      });
+
+      it("refuses a start before the newest rule was added", async () => {
+        now = day(1);
+        await addRule();
+        now = day(0);
+        expect(await addRule({ startsAt: day(1) })).toEqual(refused("rewards_start_in_past"));
+        expect(await addRule({ startsAt: next })).toMatchObject({ ok: true });
+      });
+
+      it("does not start the programme on a rule already withdrawn", async () => {
+        await addValue();
+        await addTerms();
+        await addRule();
+        now = day(1);
+        await addRule({ percentage: null });
+        now = day(0);
+        expect(await run(true)).toEqual(refused("rewards_not_ready"));
+      });
+    });
+
+    it("takes the time once it is its turn", async () => {
+      let publishing: Promise<unknown> | undefined;
+      await database.db.transaction(async (tx) => {
+        await tx.run("lock table rewards.point_values in share row exclusive mode");
+        publishing = addValue();
+        await vi.waitFor(async () => expect(await tx.one("select 1 from pg_locks where relation = 'rewards.point_values'::regclass and not granted")).toBeDefined());
+        now = day(1);
+      });
+      expect(await publishing).toMatchObject({ ok: true });
+      expect((await rows("point_values"))[0]).toMatchObject({ created_at: day(1) });
+    });
+
     it("gives terms published at once different versions", async () => {
       const saved = await Promise.all(["A", "B", "C", "D", "E", "F"].map((body) => addTerms(body)));
       expect(saved.every((result) => result.ok)).toBe(true);
@@ -176,15 +321,26 @@ describe("points programme settings", () => {
 
     it.each([
       ["rewards_reason_required", { reason: " " }], ["rewards_reason_too_long", { reason: "x".repeat(501) }],
-      ["rewards_provider_unknown", { provider: "Sabre" }], ["rewards_provider_unknown", { provider: "" }],
+      ["rewards_reason_invalid", { reason: "Lau\0nch" }], ["rewards_reason_invalid", { reason: "Launch \ud83d" }],
+      ["rewards_product_unknown", { product: "Cruise" as Product }], ["rewards_product_unknown", { product: "Ho\0tel" as Product }],
+      ["rewards_provider_unknown", { provider: "Lite\0API" }], ["rewards_provider_unknown", { provider: "Sabre" }], ["rewards_provider_unknown", { provider: "" }],
       ["rewards_percentage_invalid", { percentage: 1.005 }], ["rewards_percentage_invalid", { percentage: -1 }],
       ["rewards_percentage_invalid", { percentage: 100.01 }], ["rewards_percentage_invalid", { percentage: NaN }],
       ["rewards_maximum_invalid", { maximumPoints: 0 }], ["rewards_maximum_invalid", { maximumPoints: 1.5 }],
       ["rewards_maximum_invalid", { maximumPoints: 2 ** 53 }], ["rewards_maximum_invalid", { percentage: null, maximumPoints: 500 }],
       ["rewards_start_invalid", { startsAt: new Date(NaN) }], ["rewards_start_in_past", { startsAt: new Date(start.getTime() - 1) }],
     ] satisfies [string, Partial<typeof rule>][])("refuses a rule: %s for %j", async (code, change) => {
-      expect(await addRule(change)).toEqual(refused(code));
+      await expect(addRule(change)).resolves.toEqual(refused(code));
       expect(await counts()).toEqual([0, 0, 0, 0]);
+    });
+
+    it("takes the greatest and least of everything", async () => {
+      const reason = "x".repeat(500);
+      for (const change of [{ startsAt: start, percentage: 100, maximumPoints: 1, reason }, { provider: DUFFEL, maximumPoints: Number.MAX_SAFE_INTEGER }]) {
+        expect(await addRule(change)).toMatchObject({ ok: true });
+      }
+      for (const value of [1, 10_000]) expect(await addValue(value)).toMatchObject({ ok: true });
+      expect(await addTerms("x".repeat(10_000))).toMatchObject({ ok: true });
     });
 
     it("refuses a value, terms or a change that is not complete", async () => {
@@ -192,6 +348,7 @@ describe("points programme settings", () => {
       expect(await addValue(100, " ")).toEqual(refused("rewards_reason_required"));
       expect(await addTerms(" ")).toEqual(refused("rewards_terms_required"));
       expect(await addTerms("x".repeat(10_001))).toEqual(refused("rewards_terms_too_long"));
+      await expect(addTerms("Te\0rms")).resolves.toEqual(refused("rewards_terms_invalid"));
       expect(await addTerms("Terms", " ")).toEqual(refused("rewards_reason_required"));
       expect(await run(false, " ")).toEqual(refused("rewards_reason_required"));
       expect(await addValue(100, "Launch", "not-a-uuid")).toEqual(refused("rewards_request_invalid"));
@@ -211,14 +368,36 @@ describe("points programme settings", () => {
       expect(await isRunningAt(database.db, start)).toBe(true);
     });
 
-    it("does not start on a rule that was withdrawn", async () => {
-      await addValue();
-      await addTerms();
-      await addRule();
-      await addRule({ percentage: null });
-      await addRule({ product: "Flight", startsAt: day(3) });
-      await addRule({ product: "Flight", percentage: null, startsAt: day(3) });
-      expect(await run(true)).toEqual(refused("rewards_not_ready"));
+    describe("with a value and terms", () => {
+      beforeEach(async () => {
+        await addValue();
+        await addTerms();
+      });
+
+      it("does not start on a rule that was withdrawn", async () => {
+        await addRule();
+        await addRule({ percentage: null });
+        await addRule({ product: "Flight", startsAt: day(3) });
+        await addRule({ product: "Flight", percentage: null, startsAt: day(3) });
+        expect(await run(true)).toEqual(refused("rewards_not_ready"));
+      });
+
+      it("does not start on a rule whose later withdrawal has come", async () => {
+        await addRule();
+        await addRule({ percentage: null, startsAt: day(1) });
+        now = day(2);
+        expect(await run(true)).toEqual(refused("rewards_not_ready"));
+      });
+
+      it.each([
+        ["another product's rule is withdrawn", { product: "Flight", percentage: null }],
+        ["another provider's rule is withdrawn", { provider: LITEAPI, percentage: null }],
+        ["its own withdrawal is still to come", { percentage: null, startsAt: day(3) }],
+      ] satisfies [string, Partial<typeof rule>][])("starts on a rule when %s", async (_, change) => {
+        await addRule();
+        await addRule(change);
+        expect(await run(true)).toMatchObject({ ok: true });
+      });
     });
 
     it("can always be paused", async () => {
