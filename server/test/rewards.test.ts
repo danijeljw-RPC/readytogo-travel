@@ -10,6 +10,7 @@ import { audFor, pointsFor } from "../src/rewards/points.ts";
 import {
   currentTerms, isRunningAt, type Product, publishRule, publishTerms, publishValue, ruleAt, setRunning, valueAt,
 } from "../src/rewards/settings.ts";
+import { listRules } from "../src/rewards/staff.ts";
 import type { Breakdown } from "../src/search/price.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { DUFFEL } from "../src/suppliers/duffel.ts";
@@ -145,6 +146,11 @@ describe("points programme settings", () => {
       const newest = await save(null, 3);
       expect((await rule())!.id).toBe(newest);
     });
+
+    it("is listed as the newest of two that start together, also before they start", async () => {
+      for (const percentage of [2, 3]) for (let index = 0; index < 12; index++) await save(`P${index}`, percentage, day(3));
+      expect((await listRules(database.db, day(1))).map(({ percentage }) => percentage)).toEqual(Array(12).fill(3));
+    });
   });
 
   describe("the earning settings of a booking", () => {
@@ -191,6 +197,13 @@ describe("points programme settings", () => {
       await save(null, null, { basis: "Gross" });
       const newest = await save(null, null, { basis: "WithoutTaxes" });
       expect((await found()).id).toBe(newest);
+    });
+
+    it("are listed as the newest of two that start together, also before they start", async () => {
+      const older = { ...proposed, basis: "Gross" } as const;
+      for (const choices of [older, proposed]) for (let index = 0; index < 12; index++) await save("Hotel", `P${index}`, choices, day(3));
+      const listed = await listEarningSettings(database.db, day(1));
+      expect(listed.map(({ choices }) => choices)).toEqual(Array(12).fill(proposed));
     });
   });
 

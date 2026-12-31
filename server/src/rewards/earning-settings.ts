@@ -41,7 +41,7 @@ export const listEarningSettings = async (db: Db, now: Date): Promise<ListedSett
      select * from (select distinct on (product, provider) * from rewards.earning_settings where starts_at <= $1 order by product, provider, starts_at desc, id desc) newest
       where basis is not null
      union all
-     select distinct on (product, provider, starts_at) * from rewards.earning_settings where starts_at > $1 order by product, provider, starts_at, id desc
+     select * from (select distinct on (product, provider, starts_at) * from rewards.earning_settings where starts_at > $1 order by product, provider, starts_at, id desc) scheduled
    ) s order by product desc nulls first, provider nulls first, starts_at`, [now])).map(({ product, provider, startsAt, ...choices }) =>
   ({ product, provider, startsAt, choices: choices.basis === null ? null : choices }));
 

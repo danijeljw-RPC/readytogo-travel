@@ -28,7 +28,7 @@ export const listRules = (db: Db, now: Date): Promise<ListedRule[]> => db.query<
      select * from (select distinct on (product, provider) * from rewards.earning_rules where starts_at <= $1 order by product, provider, starts_at desc, id desc) newest
       where percentage is not null
      union all
-     select distinct on (product, provider, starts_at) * from rewards.earning_rules where starts_at > $1 order by product, provider, starts_at, id desc
+     select * from (select distinct on (product, provider, starts_at) * from rewards.earning_rules where starts_at > $1 order by product, provider, starts_at, id desc) scheduled
    ) r order by product desc, provider nulls first, starts_at`, [now]);
 
 export type SettingsChange = { reason: string; actor: string; createdAt: Date } & (
