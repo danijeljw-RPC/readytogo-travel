@@ -88,6 +88,7 @@ Production may launch only when every mandatory item is:
 | Travel insurance disabled or authorised | Product, Legal/Compliance | Feature flag or AFSL/AR evidence | Pending |
 | No unapproved wallet/remittance/FX/credit | Architecture, Legal/Compliance | Scope review | Pending |
 | Travel points and cash payouts reviewed as stored value or a financial product (ADR-0017) | Product, Finance, Legal/Compliance | Australian legal advice, programme terms | Pending |
+| Identity checks for cash payouts, record keeping, and the points of closed accounts decided (ADR-0017) | Product, Finance, Legal/Compliance | Australian legal advice, programme terms, privacy policy | Pending |
 | Package/bundling role approved | Product, Legal/Compliance | Product/legal matrix | Pending |
 | Sanctions/destination control process approved | Legal/Compliance, Operations | Procedure | Pending |
 

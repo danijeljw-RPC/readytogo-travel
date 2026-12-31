@@ -2,7 +2,7 @@
 
 # Travel Points
 
-How staff run the RTGT travel points programme, and what to do when something goes wrong. The rules behind it are in the [task plan](../superpowers/plans/2026-12-31-points-membership-ledger.md) and [ADR-0017](../adr/accepted/ADR-0017-rtgt-travel-points-programme.md). Points cannot be paid out or spent yet.
+How staff run the RTGT travel points programme, and what to do when something goes wrong. The rules behind it are in the [task plan](../superpowers/plans/2026-12-31-points-membership-ledger.md) and [ADR-0017](../adr/accepted/ADR-0017-rtgt-travel-points-programme.md). Paying them out is described in [Points Payouts](payouts.md). They cannot be spent on bookings yet.
 
 ## Before Switching On
 
@@ -28,6 +28,7 @@ To roll back, set `REWARDS_ENABLED` to `false` first, then deploy the code from 
 | Available | 12:00 UTC two days after check-out or the last arrival. |
 | Reversed | The booking was cancelled or failed. All its points go, whatever fee was kept, even when the balance falls below zero. |
 | Adjusted | Staff corrected the points, with a reason. |
+| Held, then paid out or given back | The customer asked for a payout. |
 
 Rules, point values and terms are never edited: publish a new one. A new rule counts for payments opened after it starts. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
 

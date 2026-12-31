@@ -33,7 +33,7 @@ The periods below are project policy, not a claim that Australian law requires e
 | Customer-notification rendered content | 90 days | Final delivery attempt | Destroy rendered content; retain recipient reference, template/version, locale, status and timestamps for 2 years. |
 | Diagnostic application logs | 90 days | Log event | Delete through the log-platform lifecycle. Logs must not contain complete supplier payloads or sensitive traveller/payment data. |
 | Security and privileged-access audit records | 2 years | Audit event | Destroy unless linked to an active investigation, incident or legal hold. |
-| Points programme membership, accepted terms and points ledger | Kept. No deletion yet; the period is to be decided with legal advice. | To be decided | None yet. Rows can only be added, so a reason that staff typed cannot be edited or removed. Reasons must not contain personal details. |
+| Points programme membership, accepted terms, points ledger, and payouts with their history | Kept. No deletion yet; the period is to be decided with legal advice. | To be decided | None yet. Rows can only be added, so a reason that staff typed cannot be edited or removed. Reasons must not contain personal details. |
 | Name and account of a points payout's recipient | 90 days | The payout was paid, cancelled, rejected or failed | Erase both, and shorten the masked form that staff and the customer see to its kind, such as "Email". Keep the amount, the history and the provider's reference. A legal hold on the customer stops it. |
 | Search results, abandoned offers and unconfirmed checkout state | 30 days | Last customer or system activity | Destroy unless needed for an ambiguous payment/booking investigation. |
 
