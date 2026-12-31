@@ -116,7 +116,7 @@ export async function sendCode(
   if (!(await allow("EMAIL_CODE", customer.email.toLowerCase()))) return refused("too_many_codes");
   const { review, recipient, valueId, channelId } = planned.plan;
   const code = String(randomInt(100_000_000)).padStart(8, "0");
-  const saved = await db.transaction(async (tx): Promise<{ ok: true; expiresAt: Date } | Refused> => {
+  const saved = await db.transaction(async (tx): Promise<{ ok: true; sentAt: Date; expiresAt: Date } | Refused> => {
     if (!(await lockActive(tx, customer.id))) return refused("profile_required");
     await lockMember(tx, customer.id);
     const at = now();
@@ -131,11 +131,16 @@ export async function sendCode(
        on conflict (customer_id) do update set code_hash = excluded.code_hash, value_id = excluded.value_id, channel_id = excluded.channel_id,
          expires_at = excluded.expires_at, wrong_tries = 0`,
       [customer.id, hashCode(payments.dataKeys[0], customer.id, details, recipient, code), valueId, channelId, expiresAt]);
-    return { ok: true, expiresAt };
+    return { ok: true, sentAt: at, expiresAt };
   });
   if (!saved.ok) return saved;
   const isSent = await send(customer.email, code, review, customer.preferredLocale).then(({ sent }) => sent, () => false);
-  return isSent ? { ok: true, review, expiresAt: saved.expiresAt } : refused("payout_code_not_sent");
+  if (isSent) return { ok: true, review, expiresAt: saved.expiresAt };
+  // It does not count towards the limits. One row, because others may have the same time.
+  await db.run(
+    `delete from rewards.payout_code_sends where ctid = (
+       select ctid from rewards.payout_code_sends where customer_id = $1 and sent_at = $2 limit 1 for update skip locked)`, [customer.id, saved.sentAt]);
+  return refused("payout_code_not_sent");
 }
 
 /** Uses up the customer's code. Null when it was right, and shown with the same amount. */

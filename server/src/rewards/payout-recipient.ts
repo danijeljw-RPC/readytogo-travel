@@ -11,8 +11,8 @@ const email = (text: string): string | null => (text.length <= 254 && z.email().
 const tag = (longest: number) => (text: string): string | null =>
   new RegExp(`^@(?=.*[a-z])(?![a-z]{2}\\d{2}[a-z0-9]{11})[a-z0-9]{3,${longest}}$`, "i").test(text) ? text.toLowerCase() : null;
 const mobile = (text: string): string | null => {
-  // As in "+44 (0)20": a zero that is not dialled from abroad.
-  if (/\(\s*0\s*\)/.test(text)) return null;
+  // As in "+44 (0)20" or "+44 (020)": a zero that is not dialled from abroad.
+  if (/\(\s*0/.test(text)) return null;
   const digits = text.replace(/[\s().-]/g, "");
   return /^\+[1-9]\d{7,14}$/.test(digits) ? digits : null;
 };

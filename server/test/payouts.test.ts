@@ -589,6 +589,17 @@ describe("asking for a payout", () => {
       const broken = async () => { throw new Error("down"); };
       for (const sendPayoutCode of [null, failed, broken]) expect(answer(await person.askCode({}, { sendPayoutCode }))).toEqual([503, "payout_code_not_sent"]);
     });
+
+    it("does not count when it could not be sent", async () => {
+      const person = await someone();
+      const failed = payoutCodeSender(async () => ({ sent: false, retryable: true, errorCode: "email_down" }));
+      const broken = async () => { throw new Error("down"); };
+      await person.codeFor();
+      for (let count = 0; count < 12; count++) expect((await person.askCode({}, { sendPayoutCode: count % 2 ? failed : broken })).status).toBe(503);
+      // Each at the same time as the first, whose own mark stays.
+      for (let count = 0; count < 4; count++) expect((await person.askCode()).status).toBe(200);
+      expect((await person.askCode()).status).toBe(429);
+    });
   });
 
   describe("again with the same key", () => {
@@ -1000,6 +1011,7 @@ describe("asking for a payout", () => {
       expect(reasons("/me/rewards/payouts")).toEqual([...both, "payout_changed", "payout_code_wrong", "payout_code_expired", "idempotency_conflict", "idempotency_key_required"].sort());
       expect(reasons("/me/rewards/payouts/{payoutId}/cancel")).toEqual(["payout_not_cancellable", "payout_not_found", "profile_required", "rewards_off"]);
       expect(reasons("/me/close")).toEqual(["payout_being_paid"]);
+      expect(described("POST", "/me/rewards/payouts/code").responses["429"]!.description).toMatch(/5 codes an hour.*10 a day/);
     });
   });
 
@@ -1253,7 +1265,7 @@ describe("asking for a payout", () => {
       ["Wise", "@ab", null], ["Wise", "@abc", "@a•••"], ["Wise", `@${"a".repeat(30)}`, "@a•••"], ["Wise", `@${"a".repeat(31)}`, null],
       ["Revolut", "@abc", "@a•••"], ["Revolut", `@${"a".repeat(16)}`, "@a•••"],
       ["Wise", "@GB33BUKB20201555555555", null], ["Wise", "@no9386011117947", null], ["Wise", "@no938601111794", "@n•••"], ["Wise", "@nor9386011117947", "@n•••"], ["Revolut", "@no9386011117947", null],
-      ["Revolut", "+61 (0) 491 570 156", null], ["Revolut", "+61(0)491570156", null], ["Revolut", "+61 ( 0 ) 491570156", null], ["Revolut", "+12345678", "+12•••678"], ["Revolut", "+1234567", null],
+      ["Revolut", "+61 (0) 491 570 156", null], ["Revolut", "+61(0)491570156", null], ["Revolut", "+61 ( 0 ) 491570156", null], ["Revolut", "+44 (020) 7946 0958", null], ["Revolut", "+61 ( 04) 91570156", null], ["Revolut", "+1 (202) 555-0100", "+12•••100"], ["Revolut", "+12345678", "+12•••678"], ["Revolut", "+1234567", null],
       ["Revolut", "+123456789012345", "+12•••345"],
       ["Wise", "GB33BUKB20201555555555", null], ["PayPal", "4111 1111 1111 1111", null], ["Wise", "marlowe@example.com\u202e", null],
     ] satisfies [Channel, string, string | null][])("of %s at %j is masked as %j", (channelName, account, shown) => {

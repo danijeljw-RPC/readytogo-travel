@@ -1107,7 +1107,7 @@
             }
           },
           "429": {
-            "description": "Too many requests. Wait a minute and try again.",
+            "description": "Too many requests. Wait a minute and try again. A customer is sent at most 5 codes an hour and 10 a day; one that could not be sent does not count.",
             "content": {
               "application/problem+json": {
                 "schema": {
