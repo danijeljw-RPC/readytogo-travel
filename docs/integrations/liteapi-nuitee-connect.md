@@ -62,6 +62,15 @@ Checked directly against the sandbox with a hotel paid by test card, booked, and
 
 So a refund of a payment that has no booking cannot be seen by our system.
 
+### Checking a flight before payment (2027-01-02)
+
+Every chosen flight is checked with `/flights/verify` twice: when the checkout starts, and again right before the prebook. The answer replaces the price, flights, conditions and end time of our offer. Nuitée's `offerId` stays the same.
+
+- If the price, any flight or its times, or the conditions changed, the checkout gets a new revision, and the customer has to accept it before anything is held or paid. A longer validity alone asks nothing.
+- If the flight is gone, or now has another route or day, the customer is asked to choose again. If Nuitée does not answer, nothing has happened and the customer can try again. Neither opens a payment.
+
+In the sandbox, 8 of 10 checked offers gave the same price as the search, and a new end time about 15 minutes away. For four of them the conditions, times and taxes were compared too, and were the same. Two gave HTTP 502 with code 52023, "the provider returned an error for this offer". An unknown offer gives HTTP 404 with code 42004. The answer also says whether the airline needs a travel document: `unknown` for the Jetstar fares seen, `optional` from New York to London. The sandbox often lists flights of other days first, and these are left out.
+
 ### Who is charged (documentation read on 2027-01-02)
 
 | Topic | Documentation | For us |

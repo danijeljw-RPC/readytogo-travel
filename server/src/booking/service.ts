@@ -4,10 +4,12 @@ import { checkCoupon, discountFor, findByEnteredCode, holdsUse, releaseUse, repo
 import { checkPoints, pointsFitting } from "../rewards/checkout-points.ts";
 import { canComeBack, giveBack, type Hold, holdPoints, keepsPoints, makeVoucher, pointsForRefund, type Redemption, reportUnreturned, requireHeld, returnPointsOf } from "../rewards/redemptions.ts";
 import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
+import { wholeSecond } from "../lib/dates.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
-import { isOnSale, type OfferParty, findOffer, type IssuedOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
+import { describeFlight } from "../search/flights.ts";
+import { findOffer, isOnSale, type IssuedOffer, type OfferParty, offerRevision, offerTermsHash, providerBinding, replaceOffer, resolveOffer } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
@@ -32,7 +34,7 @@ type Reply = OnceReply<Stored>;
 
 const pendingRetrySeconds = 15;
 /** Longer than any supplier may take to answer, so a second attempt never overlaps the first. */
-const holdLeaseMs = 2 * 60_000;
+const holdLeaseMs = 2.5 * 60_000;
 /** With points, a voucher is made and perhaps looked for first, and may be switched off after it. */
 const pointsLeaseMs = 5 * 60_000;
 /** Duffel may take 130 seconds for each of the offer check, the order and the lookup. */
@@ -41,7 +43,7 @@ const bookLeaseMs = 7 * 60_000;
 const completed = (status: number, checkout: Checkout | null, errorCode: string | null = null, session: PaymentSession | null = null): Reply =>
   ({ outcome: "Completed", status, value: { value: checkout && toResponse(checkout, session), errorCode, retryAfterSeconds: null } });
 /** Nothing was charged or booked, so the same key may be used again. */
-const released = (status: number, checkout: Checkout, errorCode: string): Reply =>
+const released = (status: number, checkout: Checkout | null, errorCode: string): Reply =>
   ({ ...completed(status, checkout, errorCode), outcome: "Released" });
 const waitingValue = (checkout: Checkout): Stored =>
   ({ value: toResponse(checkout, null, pendingRetrySeconds), errorCode: null, retryAfterSeconds: pendingRetrySeconds });
@@ -84,6 +86,31 @@ async function resolveCheckoutOffer(
       expiresAt: new Date(offer.expiresAt).toISOString(),
     },
   };
+}
+
+/** Asks the supplier about a flight again, and keeps what it says now. Without an answer it throws a supplier error, and nothing has changed. */
+async function verifyFlight({ db, suppliers }: BookingServices, offerId: string): Promise<void> {
+  const offer = await findOffer(db, offerId);
+  if (!offer) return;
+  const found = await supplierCheckout(suppliers, offer.provider).verify?.(offer).catch((error: unknown) => {
+    if (error instanceof SupplierError) logSupplierFailure(error);
+    throw error;
+  });
+  if (!found) return;
+  const { total, currency, terms, carrier, ways } = found;
+  const isSamePrice = total === offer.total && currency === offer.currency;
+  await replaceOffer(db, {
+    ...offer, total, currency, terms, breakdown: found.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null),
+    productDetail: describeFlight(ways, terms), facts: { product: "Flight", carrier, ways, terms }, carrierCode: ways[0]![0]!.marketingCarrier,
+    expiresAt: found.expiresAt ? wholeSecond(found.expiresAt).toISOString() : offer.expiresAt,
+  });
+}
+
+/** What a supplier's refusal to check or hold an offer means for the customer. Neither takes money, so they may correct it and try again. */
+function refusedOffer(checkout: Checkout | null, error: unknown): Reply {
+  if (!(error instanceof SupplierError)) throw error;
+  if (error.kind === "NotFound" || error.kind === "Conflict") return released(409, checkout, "checkout_offer_unavailable");
+  return error.kind === "Rejected" ? released(400, checkout, "supplier_rejected_details") : released(502, checkout, "supplier_unavailable");
 }
 
 const resolveOnSale = async ({ db, suppliers }: BookingServices, checkout: Checkout): Promise<boolean> => {
@@ -130,8 +157,18 @@ export async function create(services: BookingServices, subject: string, request
     const inRooms = resolved.offer.product === "Hotel" ? allocateRooms(resolved.party, going)
       : going.every((guest) => guest.roomNumber === null && !guest.isLead) ? { ok: true as const, guests: going } : { ok: false as const, code: "room_allocation_invalid" };
     if (!inRooms.ok) return completed(400, null, inRooms.code);
-    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [resolved.offer], inRooms.guests, services.now());
+    try {
+      if (resolved.offer.product === "Flight") await verifyFlight(services, offerId);
+    } catch (error) {
+      return refusedOffer(null, error);
+    }
+    const verified = resolved.offer.product === "Flight" ? await resolveCheckoutOffer(services, offerId) : resolved;
+    if (!verified.ok) return completed(verified.status, null, verified.code);
+    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [{ ...resolved.offer, expiresAt: verified.offer.expiresAt }], inRooms.guests, services.now());
     if (!created.ok) return completed(400, null, created.code);
+    // What the customer chose from the results is the first revision, so that they are told when it is another one by now.
+    const code = repriceCheckout(created.checkout, [verified.offer], services.now());
+    if (code) return completed(400, null, code);
     await saveCheckout(services.db, created.checkout);
     return completed(201, created.checkout);
   });
@@ -298,11 +335,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
       prepared = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}${redemption ? `:${compact(redemption.id)}` : ""}`,
         { voucherCode, total: accepted.total });
     } catch (error) {
-      if (!(error instanceof SupplierError)) throw error;
-      // Holding an offer takes no money, so the customer may correct and retry.
-      if (error.kind === "Rejected") return released(400, checkout, "supplier_rejected_details");
-      return error.kind === "NotFound" || error.kind === "Conflict"
-        ? released(409, checkout, "checkout_offer_unavailable") : released(502, checkout, "supplier_unavailable");
+      return refusedOffer(checkout, error);
     }
     if (prepared === "search_used") return released(409, checkout, "flight_search_already_used");
     if (prepared === "voucher_refused") return dropDiscount();
@@ -343,6 +376,14 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
     }
   };
 
+  if (component.product === "Flight") {
+    if (!(await resolveOnSale(services, checkout))) return released(503, checkout, "booking_capability_unavailable");
+    try {
+      await verifyFlight(services, component.offerId);
+    } catch (error) {
+      return refusedOffer(checkout, error);
+    }
+  }
   const changed = await reprice();
   if (changed) return changed;
   if (accepted.points !== null) return payWithPoints();

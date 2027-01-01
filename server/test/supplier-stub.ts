@@ -45,6 +45,14 @@ export class SupplierStub {
       return Response.json({ data: { ...data, clientReference } });
     });
     this.reply("GET /v3.0/data/hotel", recording("hotel-details"));
+    // Unless a test says otherwise, a flight is still what the search found.
+    this.routes.set("POST /v3.0/flights/verify", async () => {
+      const { data } = await (await this.routes.get("POST /v3.0/flights/rates")!()).json() as any;
+      const { offerId } = this.last("POST /v3.0/flights/verify").body;
+      const found = data.flatMap((group: any) => group.journeys).find(({ cheapestOffer }: any) => cheapestOffer.offerId === offerId);
+      const { offerId: _, ...offer } = found.cheapestOffer;
+      return Response.json({ data: [{ journey: { ...offer, segments: found.segments } }] });
+    });
     this.reply("POST /v3.0/flights/prebooks", recording("flight-prebook"));
     this.reply("POST /v3.0/flights/bookings/", recording("flight-booking"));
     this.reply("GET /v3.0/flights/bookings/flight-booking-1", recording("flight-booking"));

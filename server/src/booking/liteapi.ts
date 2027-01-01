@@ -1,4 +1,4 @@
-import { flightCharges, liteApiSegment, timeZones } from "../search/liteapi-flights.ts";
+import { flightCharges, liteApiSegment, timeZones, verifyLiteApiFlight } from "../search/liteapi-flights.ts";
 import { readRates } from "../search/liteapi-hotels.ts";
 import type { AirportCache } from "../search/places.ts";
 import { breakdownOf } from "../search/price.ts";
@@ -101,6 +101,8 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
   };
 
   return {
+    verify: (offer) => verifyLiteApiFlight(client, airports, offer),
+
     async hold(offer, party, voucherCode) {
       if (offer.product === "Hotel") {
         const operation = "hotel prebook";
@@ -144,7 +146,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       return {
         prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
         paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, flightCharges(at(data, "booking", "journey"), currency)), charged: total,
-        // Fare wording is only published on the search offer, so a changed fare shows up as price.
+        // The fare's wording is not repeated here. It was checked just before.
         currency, terms: offer.terms,
       };
     },

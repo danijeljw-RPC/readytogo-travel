@@ -571,11 +571,15 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], discou
   };
 }
 
-/** Everything the customer agreed to, for comparing two revisions. */
+/** Every flight and its times. The sentence about an offer names only the first of each way. */
+const flightsOf = (facts: OfferFacts | null | undefined): string[][] => facts?.product !== "Flight" ? [] : facts.ways.map((way) =>
+  way.map(({ marketingCarrier, flightNumber, origin, destination, departure, arrival }) => [marketingCarrier + flightNumber, origin, destination, departure, arrival].join(" ")));
+
+/** Everything the customer agreed to, for comparing two revisions. How long an offer stands is not part of it. */
 const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, component.expiresAt,
+    component.providerRevision, component.termsHash, flightsOf(component.facts),
   ]),
 ]);
