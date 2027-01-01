@@ -70,6 +70,13 @@ export const withdrawCancellation = (db: Db, componentId: string, { id }: { id: 
   await saveCancellation(tx, componentId, without((await lockCancellation(tx, componentId)).request, id));
 });
 
+/** Puts an accepted request on record, under any that the customer made after it and the supplier has not answered yet. */
+const under = (newer: CancellationRequest | null | undefined, accepted: AcceptedCancellation): AcceptedCancellation => {
+  if (!newer || newer.id === accepted.id || !isUnanswered(newer) || newer.requestedAt < accepted.requestedAt) return accepted;
+  const { acceptedAt, lastAcceptedAt: last, refundAcceptedAt: refundAt } = accepted;
+  return { ...newer, acceptedAt, lastAcceptedAt: last!, refundAcceptedAt: refundAt!, requestedAt: laterThan(newer.requestedAt, last), earlier: under(newer.earlier, accepted) };
+};
+
 export async function acceptCancellation(tx: Db, componentId: string, request: CancellationRequest, now: Date): Promise<AcceptedCancellation> {
   const { request: found } = await lockCancellation(tx, componentId);
   const before = found && isAccepted(found) ? lastAccepted(found) : null;
@@ -77,7 +84,7 @@ export async function acceptCancellation(tx: Db, componentId: string, request: C
   const isSameRefund = before !== null && before.refundAmount === request.refundAmount && before.currency === request.currency;
   const { earlier: _, ...asked } = request;
   const accepted = { ...asked, acceptedAt: before?.acceptedAt ?? at, lastAcceptedAt: at, refundAcceptedAt: isSameRefund ? refundAcceptedAt(before) : at };
-  await saveCancellation(tx, componentId, accepted);
+  await saveCancellation(tx, componentId, under(found, accepted));
   return accepted;
 }
 

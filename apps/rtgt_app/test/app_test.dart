@@ -2849,6 +2849,37 @@ void main() {
       expect(find.textContaining('did not answer'), findsOneWidget);
     });
 
+    testWidgets('shows a cancellation that is under way, with the refund that was agreed', (tester) async {
+      final api = signedIn()..isCancellingSlow = true..bookings.add(FakeApi.booking(status: 'Completed', payment: 'Captured'));
+      await open(tester, api, at: '/bookings/b1');
+      await press(tester, 'Cancel booking');
+      await press(tester, 'Cancel booking');
+      // Also when it is opened again.
+      for (final _ in [1, 2]) {
+        expect(find.text('Cancellation requested'), findsOneWidget);
+        expect(find.text('Booked'), findsNothing);
+        expect(find.text('Cancel booking'), findsNothing);
+        expect(find.text('Refund agreed'), findsOneWidget);
+        expect(find.text('AUD 400.00'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: '/bookings/b1');
+      }
+      for (final (cancellation, texts) in [
+        (FakeApi.underWay(300, isEstimate: true, points: 1163.5), ['Estimated refund', 'AUD 300.00', 'Points back: about 1,163.5 points']),
+        (FakeApi.underWay(null), ['Refund agreed', 'Amount to be confirmed', 'Points back: not known yet']),
+      ]) {
+        api.bookings.last = FakeApi.booking(status: 'Completed', payment: 'Captured', points: 2327, discount: 20, cancellation: cancellation);
+        for (final at in ['/bookings/b1', '/trips/a']) {
+          await tester.pumpWidget(const SizedBox());
+          await open(tester, api, at: at);
+          for (final text in ['Cancellation requested', ...texts]) {
+            expect(find.text(text), findsOneWidget, reason: '$at $text');
+          }
+        }
+      }
+      expect(find.text('Trip total'), findsOneWidget);
+    });
+
     testWidgets('cancels only at the refund that was shown', (tester) async {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
       await open(tester, api, at: '/bookings/b1');

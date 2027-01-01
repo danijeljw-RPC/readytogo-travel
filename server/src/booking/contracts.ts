@@ -1,8 +1,10 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
-import { type Checkout, currentRevision, isOpenToChange, priceOf, type Refund, refundedPayment, refundOf } from "./checkout.ts";
+import { type Checkout, type Component, currentRevision, isOpenToChange, priceOf, type Refund, refundedPayment, refundOf } from "./checkout.ts";
 import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
+import { lastAccepted } from "./cancellations.ts";
+import { isUnfinished } from "./unfinished-cancellations.ts";
 import { describe, type OfferFacts } from "../search/facts.ts";
 import { fareOf } from "../search/terms.ts";
 import { localDetail, type Words, wordsFor } from "../lib/words.ts";
@@ -36,6 +38,14 @@ export const refundResponse = (refund: Refund | undefined) => {
 
 /** What the customer gets back. Null when that is nothing. */
 const customerRefund = (refund: Refund | undefined) => ((refund?.paidAmount ?? refund?.amount) === 0 ? null : refundResponse(refund));
+
+/** A cancellation that the supplier has accepted and not finished, with the refund the customer agreed to. */
+const cancellationOf = (checkout: Checkout, { id, status }: Pick<Component, "id" | "status">) => {
+  const request = checkout.cancellations.find(({ componentId }) => componentId === id)?.request ?? null;
+  if (!isUnfinished(status, request)) return null;
+  const { requestedAt, refundAmount, cancellationFee, currency, isEstimate, pointsReturned = null } = lastAccepted(request);
+  return { requestedAt, refundAmount, cancellationFee, currency: currency ?? currentRevision(checkout).transactionCurrency, isEstimate, pointsReturned };
+};
 
 /** A flight as separate details. Null for hotels, and for flights booked before those were kept. */
 const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null : {
@@ -72,6 +82,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
       id, product, offerId, status, failureCode, refund: customerRefund(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
+      cancellation: cancellationOf(checkout, { id, status }),
       itinerary: changedFacts(checkout, id, revision.components.find((component) => component.offerId === offerId)?.facts),
     })),
     payments: checkout.payments.map((payment) => {
@@ -99,7 +110,8 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (
-      { ...component, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...describe(words, itinerary), flight: flightOf(itinerary) }) })),
+      // An answer that was kept before cancellations were part of it has none.
+      { ...component, cancellation: component.cancellation ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...describe(words, itinerary), flight: flightOf(itinerary) }) })),
   };
 }
 export type CheckoutResponse = ReturnType<typeof worded>;

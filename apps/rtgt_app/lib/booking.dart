@@ -200,10 +200,10 @@ class Choice {
 }
 
 enum BookingState {
-  unfinished, unpaid, confirming, booked, checking, failed, cancelled, expired;
+  unfinished, unpaid, confirming, booked, cancelling, checking, failed, cancelled, expired;
 
   /// The customer has it, or may still get it, so it must not be booked again.
-  bool get isStanding => const {unpaid, confirming, booked, checking}.contains(this);
+  bool get isStanding => const {unpaid, confirming, booked, cancelling, checking}.contains(this);
 }
 
 class Refund {
@@ -214,6 +214,9 @@ class Refund {
   final double? amount;
   final double? paid;
 }
+
+/// A cancellation that the airline or hotel has accepted and not finished, with what the customer agreed to get back. Nulls are not known yet.
+typedef AgreedRefund = ({double? amount, String currency, bool isEstimate, num? points});
 
 /// What became of the points that a payment took.
 typedef BookedPoints = ({num returned, bool isReturning});
@@ -228,6 +231,10 @@ class Booking {
           {'returned': final num returned, 'isReturning': final bool isReturning} => (returned: returned, isReturning: isReturning),
           _ => null,
         },
+        agreedRefund = switch (_part(json)['cancellation']) {
+          {'currency': final String currency, 'isEstimate': final bool isEstimate, 'refundAmount': final amount, 'pointsReturned': final num? points} => (amount: _number(amount), currency: currency, isEstimate: isEstimate, points: points),
+          _ => null,
+        },
         travellers = [for (final person in json['travellers'] as List) '${(person as Json)['givenName']} ${person['familyName']}'],
         state = _stateOf(json);
 
@@ -239,7 +246,7 @@ class Booking {
       'AwaitingAcceptance' || 'ReadyForPayment' => BookingState.unfinished,
       'PaymentPending' => payments.isNotEmpty && (payments.last as Json)['status'] == 'ActionRequired' ? BookingState.unpaid : BookingState.confirming,
       'BookingPending' => BookingState.confirming,
-      'Completed' => BookingState.booked,
+      'Completed' => _part(json)['cancellation'] == null ? BookingState.booked : BookingState.cancelling,
       'Failed' => BookingState.failed,
       'Cancelled' => BookingState.cancelled,
       'Expired' => BookingState.expired,
@@ -254,6 +261,9 @@ class Booking {
   final String componentId;
   final bool isFlight;
   final Refund? refund;
+
+  /// Null unless a cancellation is under way.
+  final AgreedRefund? agreedRefund;
 
   /// Null without any, and until payment opens.
   final BookedPoints? paidPoints;

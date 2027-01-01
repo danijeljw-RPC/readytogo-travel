@@ -6644,6 +6644,53 @@
         },
         "additionalProperties": false
       },
+      "CancellationUnderWay": {
+        "required": [
+          "requestedAt",
+          "isEstimate",
+          "refundAmount",
+          "cancellationFee",
+          "currency",
+          "pointsReturned"
+        ],
+        "type": "object",
+        "properties": {
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isEstimate": {
+            "type": "boolean"
+          },
+          "refundAmount": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "The refund the customer agreed to. Null while nobody knows."
+          },
+          "cancellationFee": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "pointsReturned": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "How many points come back, to three decimals. Null without any, or while nobody knows."
+          }
+        },
+        "additionalProperties": false
+      },
       "CapabilityHttpResponse": {
         "required": [
           "provider",
@@ -6739,7 +6786,8 @@
           "failureCode",
           "refund",
           "points",
-          "itinerary"
+          "itinerary",
+          "cancellation"
         ],
         "type": "object",
         "properties": {
@@ -6849,6 +6897,17 @@
                   }
                 },
                 "additionalProperties": false
+              }
+            ]
+          },
+          "cancellation": {
+            "description": "A cancellation that the airline or hotel has accepted and not finished yet. Null otherwise.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CancellationUnderWay"
               }
             ]
           }
