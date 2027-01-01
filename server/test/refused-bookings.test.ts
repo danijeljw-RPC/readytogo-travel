@@ -751,6 +751,25 @@ describe("bookings that were not made", () => {
         for (const _ of [1, 2]) await deliverCustomerMessages({ ...tell(sent), db: database.db, now: app.services.now });
         expect(sent).toEqual(isTold ? ["booking-pending-v1", "booking-failed-v1"] : []);
       });
+
+      it.each([["booked", null, ["booking-pending-v1"]], ["refused", { error: { code: 2001, description: "sold out" } }, ["booking-pending-v1", "booking-failed-v1"]]] as const)(
+        "is not told of an unpaid booking that was paid and %s before that could be sent", async (_, refusal, expected) => {
+          const { app, checkout } = await seen(11);
+          const sent: string[] = [];
+          const deliver = () => deliverCustomerMessages({ ...tell(sent), db: database.db, now: app.services.now });
+          await deliver();
+          app.supplier.paymentStatus = "requires_payment_method";
+          await sweepFor(app, 50, 5);
+          expect((await app.get(checkout)).status).toBe("Expired");
+          expect(await emailsOf(checkout)).toContain("booking-failed-v1");
+          app.supplier.paymentStatus = "succeeded";
+          if (refusal) app.supplier.reply(bookHotel, refusal, 400);
+          else app.supplier.reply(bookHotel, recording("hotel-booking"));
+          await sweepFor(app, 20, 5);
+          expect((await app.get(checkout)).status).toBe(refusal ? "RequiresSupport" : "Completed");
+          await deliver();
+          expect(sent.filter((template) => template !== "booking-confirmed-v1")).toEqual(expected);
+        });
     });
   });
 
