@@ -88,7 +88,7 @@ async function showProduct(c: Ctx, problem?: string, status: 200 | 400 | 409 = 2
 <div class="title"><h1>${(current ?? latest).name}</h1><div class="pills">${current ? pill("Published", "good") : pill("Not published", "plain")}${product.isStopped ? pill("Stopped", "bad") : ""}</div></div>
 ${problem ? messageFor(problem) : saved ? notice(saved) : ""}
 <section class="panel">${facts([["SKU", code(sku)], ["Supplier", `${product.issuer}, ${product.environment.toLowerCase()}`], ["Version", current ? `${current.number} of ${latest.number}` : `${latest.number}, not published`]])}</section>
-${canPublishEsims(c) ? html`${publishedId === latestId ? "" : change("publish", `Publish version ${latest.number}`)}${current ? change("withdraw", "Withdraw") : ""}${stopForm(`${path}/stop`, product.isStopped, product.isStopped ? "Let sales go on" : "Stop sales")}` : ""}
+${canPublishEsims(c) ? html`${publishedId === latestId ? "" : change("publish", `Publish version ${latest.number}`)}${current ? change("withdraw", "Withdraw") : ""}${stopForm(`${path}/stop`, product.isStoppedAlone, product.isStoppedAlone ? "Let sales go on" : "Stop sales")}` : ""}
 <h2>Prices</h2>
 ${lines.length === 0 ? empty("No prices, rules or drafts.") : table(["Currency", "Cost", "Price now", "Suggested", "Drafts", "After expenses"], lines.map((line) => [
     line.currency, cost(line.costCurrency, line.cost), minor(line.currency, line.currentMinor), minor(line.currency, line.suggestedMinor),

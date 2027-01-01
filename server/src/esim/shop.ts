@@ -37,10 +37,10 @@ export const browse = (db: Db, at: Date, { sku, country, region, family, gap, ma
                else (select esim.suggested_price(s.converted * power(10::numeric, u.digits), r) from esim.rule_at(s.id, $2, $1) r, fx.currencies u where u.code = $2) end as "proposedMinor"
      from page s order by s.sku, s.id`, [at, currency, sku, family, country, region, marginBelow, draftId, offset, limit]);
 
-export interface ProductHead { productId: string; sku: string; publishedId: number | null; latestId: number; isStopped: boolean; issuer: string; environment: string }
+export interface ProductHead { productId: string; sku: string; publishedId: number | null; latestId: number; /** By itself or with everything. */ isStopped: boolean; isStoppedAlone: boolean; issuer: string; environment: string }
 export const findProduct = (db: Db, productId: string, at: Date): Promise<ProductHead | undefined> => db.one(
   `select p.id as "productId", p.sku, (select version_id from esim.products_at($2) where product_id = p.id) as "publishedId", (select id from esim.product_versions where product_id = p.id order by number desc limit 1) as "latestId",
-          esim.is_stopped(p.id, $2) as "isStopped", a.issuer, a.environment from esim.products p join esim.supplier_accounts a on a.id = p.account_id where p.id = $1`, [productId, at]);
+          esim.is_stopped(p.id, $2) as "isStopped", coalesce((select is_stopped from esim.sales_stops where product_id = p.id and created_at <= $2 order by id desc limit 1), false) as "isStoppedAlone", a.issuer, a.environment from esim.products p join esim.supplier_accounts a on a.id = p.account_id where p.id = $1`, [productId, at]);
 
 export interface PriceLine { currency: string; cost: number | null; costCurrency: string | null; currentMinor: number | null; suggestedMinor: number | null; drafts: { id: string; name: string; amountMinor: number }[]; leftPercent: number | null; isLow: boolean }
 /** Every currency that the product has or could have a price in. */

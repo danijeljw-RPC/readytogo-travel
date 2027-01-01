@@ -164,6 +164,21 @@ describe("the staff's eSIM shop", () => {
     for (const path of [`${products}/x`, `${products}/${crypto.randomUUID()}`, `${prices}/drafts/${crypto.randomUUID()}`]) expect((await site(viewer!).get(path)).status).toBe(404);
   });
 
+  it("stop one product while everything is stopped, so that it stays stopped afterwards", async () => {
+    await open();
+    await publish(await suggest("AUD"));
+    const ids = await Promise.all(["au_1", "fr_1"].map(idOf));
+    await site(publisher!).post(`${products}/stop`, { stop: "yes", reason: "Outage" });
+    const path = `${products}/${ids[0]}`;
+    const form = async () => ({ ...hidden((await site(publisher!).get(path)).html, `${path}/stop`), reason: "Wrong network" });
+    expect(await form()).toMatchObject({ stop: "yes" });
+    expect((await site(publisher!).get(path)).html).toContain("Stopped");
+    await site(publisher!).post(`${path}/stop`, await form());
+    expect(await form()).toMatchObject({ stop: "no" });
+    await site(publisher!).post(`${products}/stop`, { stop: "no", reason: "Over" });
+    expect((await offersAt(database.db, now, "AUD", ids)).map(({ productId }) => productId)).toEqual([ids[1]]);
+  });
+
   it("withdraw a product and bring it back", async () => {
     await open();
     await publish(await suggest("AUD"));
