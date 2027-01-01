@@ -847,5 +847,22 @@
   "refundUpTo": "Você pode receber até {amount} de volta. A companhia aérea decide o valor final.",
   "cancelsEveryone": "Isto cancela todos os voos de {names}.",
   "airlineChangedFirst": "A companhia aérea alterou seus voos, então você pode ter direito a mais. Fale conosco antes de cancelar.",
-  "serviceFeeMay": "A Nuitée também pode cobrar uma taxa de serviço de {amount}."
+  "serviceFeeMay": "A Nuitée também pode cobrar uma taxa de serviço de {amount}.",
+  "changeFlights": "Alterar seus voos",
+  "contact": "Contato",
+  "hours": "Horário",
+  "languages": "Idiomas",
+  "deskTopic": "Do que você precisa?",
+  "deskDates": "Outras datas ou voos",
+  "deskName": "Corrigir um nome",
+  "deskCabin": "Cabine superior",
+  "deskOneTraveller": "Cancelar para um viajante",
+  "deskAirlineChange": "A companhia aérea alterou meus voos",
+  "deskAssistance": "Assistência especial",
+  "deskUrgent": "Ajuda urgente no aeroporto",
+  "deskSubject": "Reserva {reference}",
+  "deskFee": "{name} cobra {amount} por isso, mais eventuais taxas da companhia aérea e diferença de tarifa.",
+  "callNumber": "Ligar para {number}",
+  "writeTo": "Enviar e-mail para {address}",
+  "deskContacted": "Contato aberto em {date}: {topic}"
 }

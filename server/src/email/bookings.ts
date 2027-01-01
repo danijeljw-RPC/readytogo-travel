@@ -1,6 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
 import { type CostItem, type Costs, costsOf } from "../booking/costs.ts";
+import { deskEmail, shownDesk } from "../booking/service-desk.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type KnownRefund, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type TicketNews, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
@@ -8,6 +9,7 @@ import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
 import { fromCents, toCents } from "../lib/money.ts";
+import type { Environment } from "../search/capabilities.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
 import { isForfeited, payoutOf } from "../rewards/payouts.ts";
@@ -31,10 +33,13 @@ export interface Booked {
   finalRefund?: Pick<CancellationRequest, "refundAmount" | "cancellationFee" | "currency"> | null;
   /** As the supplier last described it. */
   trip: Trip | null;
+  isNuitees?: boolean;
   /** The hotel has written to its guest. What it wrote is only shown after signing in. */
   hasArrivalNotes: boolean;
   /** Seats and bags that the airline has confirmed. */
   extras?: Omit<CostItem, "amount">[];
+  /** Nuitée's own desk, which changes flights. Missing where it is not there for a booking. */
+  desk?: { name: string; email: string; urgentPhone: string | null } | null;
   /** What the amount is made of. Only needed where it is listed. */
   costs?: Costs;
 }
@@ -58,6 +63,7 @@ const airlineNumbers = ({ t }: Words, { airlineReferences = [] }: Trip): Fact[] 
 const numberOf = (words: Words, trip: Trip): Fact[] => [...airlineNumbers(words, trip), ...ourNumber(words, trip)];
 const ourNumber = ({ t }: Words, { confirmation, hotelConfirmation }: Trip): Fact[] => (hotelConfirmation ? [{ label: t`Hotel confirmation number`, value: hotelConfirmation }]
   : confirmation ? [{ label: t`Booking reference`, value: confirmation }] : []);
+const deskFacts = ({ t }: Words, { desk }: Booked): Fact[] => (desk ? [{ label: t`Changes to your flights`, value: `${desk.name}, ${desk.email}` }, ...(desk.urgentPhone ? [{ label: t`Urgent help at the airport`, value: desk.urgentPhone }] : [])] : []);
 const arrivalLine = ({ t }: Words, { hasArrivalNotes }: Booked): string[] => (hasArrivalNotes ? [t`The hotel has sent arrival instructions. Sign in to read them.`] : []);
 const tripFacts = (words: Words, { hotel, flights, ...trip }: Trip): Fact[] => [
   ...numberOf(words, { ...trip, hotel, flights }),
@@ -110,7 +116,7 @@ export function bookingConfirmedEmail(to: string, booked: Booked, words = englis
     to, words, subject: t`Your booking is confirmed`,
     paragraphs: [choose(product, t`The hotel has confirmed your booking.`, t`The airline has confirmed your booking.`)],
     facts: [
-      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), ...costFacts(words, booked),
+      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), ...costFacts(words, booked), ...deskFacts(words, booked),
       ...(conditions ? [{ label: t`Conditions`, value: localDetail(words, conditions) }] : []),
     ],
     closing: [t`Check that these details are right.`, ...arrivalLine(words, booked), ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
@@ -363,7 +369,7 @@ export const accountClosedEmail = (to: string, { pointsLost }: AccountClosedPayl
 
 async function findBooked(db: Db, componentId: string): Promise<Booked | undefined> {
   const found = await db.one<Omit<Booked, "trip" | "costs"> & { metadata: string | null; checkoutId: string }>(
-    `select c.checkout_session_id as "checkoutId", c.product, r.product_detail as detail, r.minimum_total - v.discount as amount, v.transaction_currency as currency,
+    `select c.checkout_session_id as "checkoutId", c.product, starts_with(c.provider_binding, 'LiteAPI:') as "isNuitees", r.product_detail as detail, r.minimum_total - v.discount as amount, v.transaction_currency as currency,
             coalesce((select p.status from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
@@ -417,7 +423,7 @@ const isPayouts = (template: Template): template is PayoutTemplate => Object.has
 const usageEmails = { "esim-low-data-v1": esimLowDataEmail, "esim-ending-v1": esimEndingEmail } satisfies Record<UsageTemplate, unknown>;
 
 /** Customers are written to at the address they signed up with. `esimsUrl` is where the app lists their eSIMs. */
-export const customerMessageSender = (send: SendAnEmail, db: Db, esimsUrl: string): SendCustomerMessage => async (message) => {
+export const customerMessageSender = (send: SendAnEmail, db: Db, esimsUrl: string, selling?: { environment: Environment; now: () => Date }): SendCustomerMessage => async (message) => {
   const account = await db.one<{ email: string; isClosed: boolean }>(
     `select u.email, c.status = 'Closed' as "isClosed" from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
@@ -438,5 +444,7 @@ export const customerMessageSender = (send: SendAnEmail, db: Db, esimsUrl: strin
   }
   const booked = message.componentBookingId ? await findBooked(db, message.componentBookingId) : undefined;
   if (!booked) return { sent: false, retryable: false, errorCode: "booking_unavailable" };
-  return send(bookingEmail(account.email, template, message.payload, booked, words));
+  const flights = selling && booked.isNuitees && booked.trip?.flights.length ? booked.trip.flights : null;
+  const desk = flights && await shownDesk(db, selling!.environment);
+  return send(bookingEmail(account.email, template, message.payload, { ...booked, desk: desk ? { name: desk.name, email: deskEmail(desk, flights, selling!.now()), urgentPhone: desk.urgentPhone } : null }, words));
 };

@@ -8,6 +8,7 @@ import { parseBinding } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
+import { nextDeskCheck } from "./service-desk.ts";
 import { keepCancelIntent, keepFinalRefund, nextRefundCheck } from "./final-refunds.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
@@ -219,7 +220,9 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     // Travellers check in with the airline's own reference, which may follow a little later.
     const lacksReference = state.airlineReferences?.length === 0;
     if (trip.confirmation && !lacksReference) await releaseConfirmation(tx, componentId, now);
-    const usual = nextCheck(component, work.created_at, now) ?? nextRefundCheck(checkout, component, found, now);
+    const planned = nextCheck(component, work.created_at, now) ?? nextRefundCheck(checkout, component, found, now);
+    const afterContact = planned && await nextDeskCheck(tx, component, now);
+    const usual = afterContact && afterContact < planned ? afterContact : planned;
     // A bag may be confirmed after its flight.
     const waited = now.getTime() - work.created_at.getTime();
     const next = usual && isBooked(component.status) && (isWaitingForExtras(checkout, componentId) || (lacksReference && waited < day))

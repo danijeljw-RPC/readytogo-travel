@@ -847,5 +847,22 @@
   "refundUpTo": "Bạn có thể được hoàn tối đa {amount}. Hãng bay quyết định số tiền cuối cùng.",
   "cancelsEveryone": "Thao tác này hủy tất cả chuyến bay của {names}.",
   "airlineChangedFirst": "Hãng bay đã đổi chuyến của bạn nên bạn có thể được hoàn nhiều hơn. Hãy hỏi chúng tôi trước khi hủy.",
-  "serviceFeeMay": "Nuitée có thể thu thêm phí dịch vụ {amount}."
+  "serviceFeeMay": "Nuitée có thể thu thêm phí dịch vụ {amount}.",
+  "changeFlights": "Thay đổi chuyến bay",
+  "contact": "Liên hệ",
+  "hours": "Giờ làm việc",
+  "languages": "Ngôn ngữ",
+  "deskTopic": "Bạn cần gì?",
+  "deskDates": "Ngày hoặc chuyến bay khác",
+  "deskName": "Sửa tên",
+  "deskCabin": "Hạng ghế cao hơn",
+  "deskOneTraveller": "Hủy cho một hành khách",
+  "deskAirlineChange": "Hãng bay đã đổi chuyến của tôi",
+  "deskAssistance": "Hỗ trợ đặc biệt",
+  "deskUrgent": "Hỗ trợ khẩn cấp tại sân bay",
+  "deskSubject": "Đặt chỗ {reference}",
+  "deskFee": "{name} thu {amount} cho việc này, cộng phí của hãng bay và chênh lệch giá vé nếu có.",
+  "callNumber": "Gọi {number}",
+  "writeTo": "Gửi email đến {address}",
+  "deskContacted": "Đã mở liên hệ ngày {date}: {topic}"
 }

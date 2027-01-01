@@ -847,5 +847,22 @@
   "refundUpTo": "Sie erhalten höchstens {amount} zurück. Den endgültigen Betrag bestimmt die Fluggesellschaft.",
   "cancelsEveryone": "Damit werden alle Flüge für {names} storniert.",
   "airlineChangedFirst": "Die Fluggesellschaft hat Ihre Flüge geändert, daher steht Ihnen vielleicht mehr zu. Fragen Sie uns vor dem Stornieren.",
-  "serviceFeeMay": "Nuitée kann zusätzlich eine Servicegebühr von {amount} berechnen."
+  "serviceFeeMay": "Nuitée kann zusätzlich eine Servicegebühr von {amount} berechnen.",
+  "changeFlights": "Ihre Flüge ändern",
+  "contact": "Kontakt",
+  "hours": "Zeiten",
+  "languages": "Sprachen",
+  "deskTopic": "Was brauchen Sie?",
+  "deskDates": "Andere Daten oder Flüge",
+  "deskName": "Namen berichtigen",
+  "deskCabin": "Höhere Klasse",
+  "deskOneTraveller": "Für eine Person stornieren",
+  "deskAirlineChange": "Die Fluggesellschaft hat meine Flüge geändert",
+  "deskAssistance": "Besondere Unterstützung",
+  "deskUrgent": "Dringende Hilfe am Flughafen",
+  "deskSubject": "Buchung {reference}",
+  "deskFee": "{name} berechnet dafür {amount}, zuzüglich etwaiger Gebühren der Fluggesellschaft und Tarifdifferenz.",
+  "callNumber": "{number} anrufen",
+  "writeTo": "E-Mail an {address}",
+  "deskContacted": "Kontakt geöffnet am {date}: {topic}"
 }

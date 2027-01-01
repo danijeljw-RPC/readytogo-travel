@@ -847,5 +847,22 @@
   "refundUpTo": "قد تسترد ما يصل إلى {amount}. تحدد شركة الطيران المبلغ النهائي.",
   "cancelsEveryone": "سيؤدي هذا إلى إلغاء جميع رحلات {names}.",
   "airlineChangedFirst": "غيّرت شركة الطيران رحلاتك، لذا قد يحق لك مبلغ أكبر. اسألنا قبل الإلغاء.",
-  "serviceFeeMay": "قد تفرض Nuitée أيضًا رسوم خدمة قدرها {amount}."
+  "serviceFeeMay": "قد تفرض Nuitée أيضًا رسوم خدمة قدرها {amount}.",
+  "changeFlights": "تغيير رحلاتك",
+  "contact": "جهة الاتصال",
+  "hours": "ساعات العمل",
+  "languages": "اللغات",
+  "deskTopic": "ماذا تحتاج؟",
+  "deskDates": "تواريخ أو رحلات أخرى",
+  "deskName": "تصحيح اسم",
+  "deskCabin": "درجة أفضل",
+  "deskOneTraveller": "الإلغاء لمسافر واحد",
+  "deskAirlineChange": "غيّرت شركة الطيران رحلاتي",
+  "deskAssistance": "مساعدة خاصة",
+  "deskUrgent": "مساعدة عاجلة في المطار",
+  "deskSubject": "الحجز {reference}",
+  "deskFee": "تفرض {name} مبلغ {amount} مقابل ذلك، إضافةً إلى رسوم شركة الطيران وفرق السعر إن وجدا.",
+  "callNumber": "اتصل على {number}",
+  "writeTo": "راسل {address}",
+  "deskContacted": "فُتح التواصل في {date}: {topic}"
 }
