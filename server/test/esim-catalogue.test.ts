@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { accountIdOf, costsAt, pricesAt, publish, publishedAt, publishedIn, saveCosts, saveItems, versionsOf } from "../src/esim/catalogue.ts";
 import { families, type Item, itemChecksum, type Network, normalised, problemsOf } from "../src/esim/items.ts";
 import type { Db } from "../src/lib/db.ts";
+import { lockWaits } from "./database.ts";
 import { useDatabase } from "./harness.ts";
 
 const network = (change: Partial<Network> = {}): Network =>
@@ -164,6 +165,21 @@ describe("the eSIM catalogue", () => {
     const at = async (hours: number) => (await costsAt(database.db, [productId], after(hours))).map(({ currency, amount }) => [currency, amount]);
     expect(await Promise.all([0, 1, 2, 3, 4].map(at))).toEqual([[], [["USD", 1.23]], [["AUD", 1.9], ["USD", 1.23]], [["AUD", 1.9], ["USD", 1.234567]], [["AUD", 1.9], ["USD", 1.23]]]);
     expect(await count("product_versions")).toBe(1);
+  });
+
+  it("keeps a cost that changes back while another import has not ended", async () => {
+    const { productId } = await saveOne();
+    const save = (tx: Db, amount: number, hours: number) => saveCosts(tx, [{ productId, currency: "USD", amount }], { source: "SupplierApi", createdBy: null, at: after(hours) });
+    await database.db.transaction((tx) => save(tx, 1, 1));
+    let second: Promise<number> | undefined;
+    await database.db.transaction(async (tx) => {
+      await save(tx, 2, 2);
+      second = database.db.transaction((other) => save(other, 1, 3));
+      // Long enough for it to have read the older cost, if it does not wait.
+      for (let tries = 0; tries < 40 && (await lockWaits(tx)).length === 0; tries += 1) await new Promise((done) => setTimeout(done, 25));
+    });
+    expect(await second).toBe(1);
+    expect((await costsAt(database.db, [productId], after(3))).map(({ amount }) => amount)).toEqual([1]);
   });
 
   const addList = async (db: Db, rows: [productId: string, currency: string, amount: number][], startsAt: Date) => {
