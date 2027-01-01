@@ -86,6 +86,12 @@ class FakeApi {
   Map<String, Object?>? esimQuote;
   Map<String, Object?>? esimOrder;
 
+  /// What a trip's bookings say about its eSIMs, by the trip's ID.
+  final esimTripPlans = <String, Map<String, Object?>>{};
+
+  /// The trip that the order was made for.
+  String? esimOrderTrip;
+
   /// What the customer has for eSIMs: how many points, and the most that leave enough to charge.
   int esimBalance = 0;
 
@@ -157,6 +163,7 @@ class FakeApi {
     final total = (esimQuote?['total'] ?? 0) as num;
     switch (call) {
       case 'POST v1/esims/quotes':
+        esimOrderTrip = body['tripId'] as String?;
         var device = 0;
         final units = [
           for (final wish in (body['devices'] as List).cast<Map<String, dynamic>>())
@@ -190,6 +197,8 @@ class FakeApi {
         };
         esimQuote = {...esimQuote!, 'orderId': 'o1'};
         return (esimOrder!['points'] == (body['points'] ?? 0)) ? (201, esimOrder) : (409, {'code': 'order_already_placed'});
+      case 'GET v1/esims/orders':
+        return (200, {'orders': [if (esimOrder != null && asked.last.queryParameters['tripId'] == esimOrderTrip) esimOrder]});
       case 'GET v1/esims/orders/o1':
         return esimOrder == null ? (404, {'code': 'order_not_found'}) : (200, esimOrder);
       case 'POST v1/esims/orders/o1/payment':
@@ -531,6 +540,9 @@ class FakeApi {
         return refused(404, 'esims_off');
       case _ when call.contains(' v1/esims/quotes') || call.contains(' v1/esims/orders'):
         return _esimSale(call, body);
+      case _ when call.startsWith('GET v1/esims/trips/'):
+        final plan = esimTripPlans[call.split('/').last];
+        return plan == null ? refused(404, 'trip_not_found') : (200, plan);
       case 'GET v1/esims/places':
         final currency = asked.last.queryParameters['currency']!;
         final isSold = esimCurrencies.contains(currency);

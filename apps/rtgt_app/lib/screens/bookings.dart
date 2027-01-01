@@ -10,6 +10,7 @@ import '../hotel_view.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'trip_esims.dart';
 
 String stateText(Texts texts, BookingState state) => switch (state) {
       BookingState.booked => texts.statusBooked,
@@ -347,10 +348,12 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
 
   bool _isStanding({required bool isFlight}) => [widget.booking, ..._others].any((booking) => booking.isFlight == isFlight && booking.state.isStanding);
 
+  bool get _isOver => _trip?.end?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false;
+
   /// What to look for next: the other half of the trip, or another try at this one. Null when there is nothing left to book.
   ({bool isFlight})? get _nextSearch {
     final trip = _trip;
-    if (trip == null || trip.isArchived || (trip.end?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false)) return null;
+    if (trip == null || trip.isArchived || _isOver) return null;
     final Booking(:isFlight, :state) = widget.booking;
     final wanted = switch (state) { BookingState.booked => !isFlight, BookingState.failed => isFlight, _ => null };
     return wanted == null || _isStanding(isFlight: wanted) ? null : (isFlight: wanted);
@@ -463,6 +466,8 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
             label: next.isFlight ? texts.findFlight : texts.findStay, icon: next.isFlight ? Icons.flight : Icons.hotel_outlined,
             onPressed: () => context.go('/trips/${booking.tripId}/${next.isFlight ? 'flights' : 'stays'}${next.isFlight && (!booking.isFlight || _isStanding(isFlight: false)) ? '?$bothParameter' : ''}')),
         if (state == BookingState.unpaid) SunButton(label: texts.payNow, onPressed: _payNow, isBusy: isBusy),
+        if (state == BookingState.booked && context.session.esimsEnabled && _trip != null && !_trip!.isArchived && !_isOver)
+          OutlinedButton(onPressed: () => context.go(tripEsimsPath(booking.tripId)), child: Text(texts.findEsims)),
         OutlinedButton(onPressed: () => context.go('/help/new?booking=${booking.id}'), child: Text(texts.getHelp)),
         if (state == BookingState.booked)
           OutlinedButton(

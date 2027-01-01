@@ -20,6 +20,7 @@ import 'screens/hotel.dart';
 import 'screens/search.dart';
 import 'screens/sign_in.dart';
 import 'screens/travellers.dart';
+import 'screens/trip_esims.dart';
 import 'screens/trips.dart';
 import 'session.dart';
 import 'theme.dart';
@@ -141,7 +142,7 @@ GoRouter _createRouter(Session session, String? initialLocation) {
             for (final section in EsimSection.values) (section.address, (_) => EsimsPage(section)),
             ('/esims/country/:code', (state) => EsimCountryPage(state.pathParameters['code']!)), ('/esims/region/:key', (state) => EsimRegionPage(state.pathParameters['key']!)),
             ('/esims/plans/:id', (state) => EsimPlanPage(state.pathParameters['id']!)), ('/esims/quotes/:id', (state) => EsimCheckoutPage(state.pathParameters['id']!)),
-            ('/esims/orders/:id', (state) => EsimOrderPage(state.pathParameters['id']!)),
+            ('/trips/:id/esims', (state) => TripEsimsPage(state.pathParameters['id']!)), ('/esims/orders/:id', (state) => EsimOrderPage(state.pathParameters['id']!)),
           ])
             GoRoute(
               path: path,

@@ -5943,6 +5943,76 @@ void main() {
       expect(find.text('Points returned'), findsNothing);
     });
 
+    testWidgets('are planned from a booked trip, where everything can be changed and nothing is bought by itself', (tester) async {
+      final api = shop();
+      String day(int days) => '${inDays(days)}'.substring(0, 10);
+      Map<String, Object?> stop(String place, int from, int to, {bool isOptional = false}) => {'place': place, 'from': day(from), 'to': day(to), 'isOptional': isOptional};
+      api.trips.add({'id': 'trip-9', 'title': 'London', 'primaryDestination': null, 'startDate': day(10), 'endDate': day(20), 'status': 'Planning'});
+      api.esimTripPlans['trip-9'] = {
+        'tripId': 'trip-9', 'from': day(10), 'to': day(20), 'travellers': 2, 'stops': [stop('NO', 10, 10, isOptional: true), stop('GB', 11, 20)],
+        'unplaced': ['London Inn'],
+      };
+      await open(tester, api, at: '/trips/trip-9');
+      await press(tester, 'Find eSIMs');
+      expect(find.text('Add the country of London Inn'), findsOneWidget);
+      expect(find.textContaining('Norway'), findsOneWidget);
+      expect(find.textContaining('Optional stopover'), findsOneWidget);
+      expect(find.text('Already bought'), findsNothing);
+      // Nothing is looked for before the customer asks.
+      expect(api.esimSearches, isEmpty);
+      await search(tester);
+      expect(api.esimSearches, hasLength(2));
+      expect(api.esimSearches.first, {
+        'currency': 'AUD', 'from': day(10), 'to': day(20), 'hotspot': false, 'travellers': [{'count': 2}],
+        'stops': [{'place': 'NO', 'from': day(10), 'to': day(10)}, {'place': 'GB', 'from': day(11), 'to': day(20)}],
+      });
+      // The same without the stopover.
+      expect(api.esimSearches.last['stops'], [{'place': 'GB', 'from': day(11), 'to': day(20)}]);
+      // On a phone the form has folded away.
+      await tester.ensureVisible(find.byIcon(Icons.expand_more).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.expand_more).first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Remove Norway'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Remove Norway'));
+      await tester.pumpAndSettle();
+      await search(tester);
+      expect(api.esimSearches, hasLength(3));
+      expect(api.calls.where((call) => call.startsWith('POST') && !call.endsWith('search')), isEmpty);
+
+      await press(tester, 'Buy');
+      expect(api.sent['POST v1/esims/quotes']!['tripId'], 'trip-9');
+      await tick(tester, 'These devices can use eSIMs and are not locked to a provider');
+      await press(tester, 'Continue to payment');
+      api.orderBecomes('Paid');
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/trips/trip-9');
+      expect(find.text('France 5 GB'), findsOneWidget);
+      expect(find.textContaining('Paid'), findsOneWidget);
+      await press(tester, 'Find eSIMs');
+      expect(find.text('Already bought'), findsOneWidget);
+      await tester.tap(find.text('France 5 GB'));
+      await tester.pumpAndSettle();
+      expect(find.text('RTGE-7K2M-9QXA'), findsOneWidget);
+    });
+
+    testWidgets('of a trip are left out while the shop is closed, and when the trip is over or not theirs', (tester) async {
+      String day(int days) => '${inDays(days)}'.substring(0, 10);
+      final api = FakeApi(isSignedIn: true);
+      api.trips.add({'id': 'trip-9', 'title': 'London', 'primaryDestination': null, 'startDate': day(-20), 'endDate': day(-10), 'status': 'Planning'});
+      await open(tester, api, at: '/trips/trip-9');
+      expect(find.text('Find eSIMs'), findsNothing);
+      expect(api.calls.where((call) => call.contains('esims')), isEmpty);
+      api.esimsEnabled = true;
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/trips/trip-9');
+      expect(find.text('Find eSIMs'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/trips/trip-8/esims');
+      expect(find.byType(EsimPlanner), findsNothing);
+    });
+
     testWidgets('are listed once bought, each with how it stands', (tester) async {
       final api = shop();
       await open(tester, api, at: '/esims/mine');

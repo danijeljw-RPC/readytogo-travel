@@ -7183,7 +7183,7 @@
             }
           },
           "404": {
-            "description": "`checkout_not_found`, or `esims_off` while the shop is closed.",
+            "description": "`checkout_not_found`, `trip_not_found`, or `esims_off` while the shop is closed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7304,6 +7304,78 @@
         }
       }
     },
+    "/api/v1/esims/trips/{id}": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "What to look for when a customer wants eSIMs for one of their own trips, from what is booked for it. Nothing is saved or bought.",
+        "operationId": "GetEsimTripPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimTripPlan"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`trip_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/esims/orders": {
       "get": {
         "tags": [
@@ -7312,6 +7384,15 @@
         "summary": "The customer's own 50 newest orders.",
         "operationId": "ListEsimOrders",
         "parameters": [
+          {
+            "name": "tripId",
+            "in": "query",
+            "description": "Only those that were bought for this trip.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
           {
             "name": "Accept-Language",
             "in": "header",
@@ -7363,6 +7444,16 @@
           },
           "429": {
             "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The trip is not an ID.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13974,6 +14065,7 @@
           "createdAt",
           "expiresAt",
           "checkoutId",
+          "tripId",
           "orderId",
           "units"
         ],
@@ -13999,6 +14091,13 @@
             "description": "The prices stand until then."
           },
           "checkoutId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "tripId": {
             "type": [
               "null",
               "string"
@@ -14249,6 +14348,7 @@
           "points",
           "isPaymentProcessing",
           "checkoutId",
+          "tripId",
           "units"
         ],
         "type": "object",
@@ -14299,6 +14399,13 @@
             "description": "The customer has paid and their bank has not confirmed it yet. The order waits for that, also after `payUntil`."
           },
           "checkoutId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "tripId": {
             "type": [
               "null",
               "string"
@@ -14404,7 +14511,12 @@
           "checkoutId": {
             "type": "string",
             "format": "uuid",
-            "description": "The trip that it is for. It changes nothing about the order."
+            "description": "The booking that it is for. It changes nothing about the order."
+          },
+          "tripId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The customer's own trip that it is for. It changes nothing about the order."
           }
         },
         "additionalProperties": false
@@ -15053,6 +15165,93 @@
           },
           "key": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimTripStop": {
+        "required": [
+          "place",
+          "from",
+          "to",
+          "isOptional"
+        ],
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": "string",
+            "description": "The code of a country in `/esims/places`."
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "isOptional": {
+            "type": "boolean",
+            "description": "A stopover that the customer may do without."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimTripPlan": {
+        "required": [
+          "tripId",
+          "from",
+          "to",
+          "travellers",
+          "stops",
+          "unplaced"
+        ],
+        "type": "object",
+        "properties": {
+          "tripId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "travellers": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "How many people are on the trip's bookings. It is 1 without any."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimTripStop"
+            },
+            "description": "In the order of the trip, without the country that it starts from. A country that is visited twice is there twice."
+          },
+          "unplaced": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The names of booked hotels and airports whose country is not known, so that the customer can add it."
           }
         },
         "additionalProperties": false

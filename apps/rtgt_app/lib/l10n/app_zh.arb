@@ -599,5 +599,9 @@
   "errorTooManyLinks": "今天无法再为此 eSIM 发送链接。",
   "errorLinkNotSent": "无法发送链接。请重试。",
   "codeGoesTo": "我们将向 {email} 发送验证码。",
-  "showEsim": "查看我的 eSIM"
+  "showEsim": "查看我的 eSIM",
+  "findEsims": "查找 eSIM",
+  "esimsForTrip": "此行程的 eSIM",
+  "alreadyBought": "已购买",
+  "addCountryOf": "请添加 {name} 所在的国家或地区"
 }

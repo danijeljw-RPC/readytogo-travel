@@ -12,13 +12,17 @@ import '../widgets.dart';
 import 'bookings.dart';
 import 'esim_planner.dart';
 import 'esims.dart';
+import 'trip_esims.dart';
 
 /// Holds the prices of these plans, and opens the page that sells them.
 class BuyButton extends StatefulWidget {
-  const BuyButton(this.currency, this.wishes, {super.key});
+  const BuyButton(this.currency, this.wishes, {super.key, this.tripId});
 
   final String currency;
   final List<EsimWish> wishes;
+
+  /// The trip that they are for, if any.
+  final String? tripId;
 
   @override
   State<BuyButton> createState() => _BuyButtonState();
@@ -26,7 +30,7 @@ class BuyButton extends StatefulWidget {
 
 class _BuyButtonState extends State<BuyButton> with Sending {
   Future<void> _buy() => send(() async {
-        final quote = await context.session.api.quoteEsims(widget.currency, widget.wishes);
+        final quote = await context.session.api.quoteEsims(widget.currency, widget.wishes, tripId: widget.tripId);
         if (mounted) unawaited(context.push('/esims/quotes/${quote.id}'));
       });
 
@@ -453,11 +457,7 @@ class _OrderState extends State<_Order> with Sending {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(texts.esims, style: context.type.titleSmall), const SizedBox(height: 6),
               Heading(
-                switch (state) {
-                  EsimOrderState.unpaid => texts.statusUnpaid, EsimOrderState.processing => texts.paymentProcessing, EsimOrderState.paid => texts.orderPaid,
-                  EsimOrderState.cancelled => texts.statusCancelled, EsimOrderState.expired => texts.orderExpired,
-                },
-                style: context.isWide ? context.type.displaySmall : null),
+                orderStateText(texts, state), style: context.isWide ? context.type.displaySmall : null),
               ...switch (state) {
                 EsimOrderState.unpaid => [const SizedBox(height: 14), Text(texts.payBy(clockText(context, payUntil.toLocal())))],
                 EsimOrderState.processing => [

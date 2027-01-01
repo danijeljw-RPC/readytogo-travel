@@ -38,7 +38,7 @@ int? megabytesIn(String gigabytes) {
 
 /// What came of a search.
 class _Found {
-  const _Found(this.stops, this.all, this.without);
+  _Found(this.stops, this.all, this.without);
 
   /// What was asked for.
   final List<EsimStop> stops;
@@ -46,25 +46,31 @@ class _Found {
 
   /// The same without the stopovers that may be left out. Null when there are none.
   final EsimResults? without;
+
+  /// The same list each time, because the search form folds away when it gets another one.
+  late final asList = [this];
 }
 
 /// Finds plans for a trip to one or more countries.
 class EsimPlanner extends StatefulWidget {
-  const EsimPlanner(this.places, {super.key, this.isCruise = false});
+  const EsimPlanner(this.places, {super.key, this.isCruise = false, this.trip});
 
   final EsimPlaces places;
   final bool isCruise;
+
+  /// What to start with.
+  final EsimTripPlan? trip;
 
   @override
   State<EsimPlanner> createState() => _EsimPlannerState();
 }
 
 class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage {
-  var _stops = <EsimStop>[];
+  late var _stops = [for (final stop in widget.trip?.stops ?? const <EsimStop>[]) if (widget.places.country(stop.places.single) != null) stop];
   bool _hasDates = true;
-  DateTimeRange? _dates;
+  late DateTimeRange? _dates = widget.trip?.dates;
   final _days = TextEditingController(text: '7');
-  final _groups = [_Group()];
+  late final _groups = [_Group()..count = widget.trip?.travellers ?? 1];
   bool _hotspot = false;
   _Found? _found;
   List<EsimStop> _asked = const [];
@@ -171,7 +177,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
       Form(
         key: form,
         child: SearchPanel(
-          isBusy: isBusy, error: error, found: found == null ? null : [found], summary: _asked.map(_nameOf).join(', '),
+          isBusy: isBusy, error: error, found: found?.asList, summary: _asked.map(_nameOf).join(', '),
           children: [
             Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 8, children: [
               Expanded(
@@ -281,7 +287,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
                   widget.places, results, match, option, wanted: wanted,
                   action: isForSeveral
                       ? ChoiceButton(texts.chooseOption, isChosen: _chosen[match] == option, onPressed: () => setState(() => _chosen[match] = option))
-                      : BuyButton(widget.places.currency, [EsimWish.option(results, match.count, option)])))]),
+                      : BuyButton(widget.places.currency, [EsimWish.option(results, match.count, option)], tripId: widget.trip?.tripId)))]),
             if (!match.isComplete && match.options.isNotEmpty) Text(texts.moreCombinations, style: context.font(16, color: Brand.muted)),
           ]),
         ),
@@ -296,7 +302,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
                 child: Text(
                   '${texts.deviceCount(_chosen.keys.fold(0, (sum, match) => sum + match.count))} · ${moneyText(context, Money(widget.places.currency, _chosen.values.fold(0.0, (sum, option) => sum + option.total.amount)))}',
                   style: context.type.titleLarge)),
-              BuyButton(widget.places.currency, [for (final MapEntry(key: match, value: option) in _chosen.entries) EsimWish.option(results, match.count, option)]),
+              BuyButton(widget.places.currency, [for (final MapEntry(key: match, value: option) in _chosen.entries) EsimWish.option(results, match.count, option)], tripId: widget.trip?.tripId),
             ]),
           ),
         ),

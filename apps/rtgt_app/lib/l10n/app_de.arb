@@ -599,5 +599,9 @@
   "errorTooManyLinks": "Für diese eSIM können heute keine weiteren Links gesendet werden.",
   "errorLinkNotSent": "Der Link konnte nicht gesendet werden. Versuch es noch einmal.",
   "codeGoesTo": "Wir senden einen Code an {email}.",
-  "showEsim": "eSIM anzeigen"
+  "showEsim": "eSIM anzeigen",
+  "findEsims": "eSIMs finden",
+  "esimsForTrip": "eSIMs für diese Reise",
+  "alreadyBought": "Schon gekauft",
+  "addCountryOf": "Land hinzufügen für: {name}"
 }

@@ -1,0 +1,72 @@
+// Where a traveller is on which days, from what they booked. Dates are local ones, as on a ticket.
+
+/** An airport on the way. The first has no arrival, and the last no departure. Times as the airline writes them. */
+export interface Point { country: string | null; arrival: string | null; departure: string | null }
+export interface Stay { country: string; from: string; to: string }
+export interface Stop { place: string; from: string; to: string; /** A stopover that can go without. */ isOptional: boolean }
+
+const dateOf = (time: string): string => time.slice(0, 10);
+const later = (one: string, other: string): string => (one > other ? one : other);
+const nights = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+type Event = { kind: "leave" | "land" | "checkIn" | "checkOut"; country: string; date: string };
+
+/** Airports of one country that follow each other are one place. */
+const byCountry = (way: readonly Point[]): Point[] => way.reduce<Point[]>((points, point) => {
+  const last = points.at(-1);
+  if (last && last.country !== null && last.country === point.country) points[points.length - 1] = { ...last, departure: point.departure };
+  else points.push(point);
+  return points;
+}, []);
+
+/** Flights in the order in which they happen, which is not that of their dates across the date line, with the hotels between them. */
+function eventsOf(ways: readonly Point[][], stays: readonly Stay[]): Event[] {
+  const flights = ways.flatMap((way): Event[] => {
+    const [first, last] = [way[0]!, way.at(-1)!];
+    return [
+      ...(first.country ? [{ kind: "leave" as const, country: first.country, date: dateOf(first.departure!) }] : []),
+      ...(last.country ? [{ kind: "land" as const, country: last.country, date: dateOf(last.arrival!) }] : []),
+    ];
+  });
+  const hotels = stays.flatMap(({ country, from, to }) => {
+    const arrives = flights.findLastIndex(({ date }) => date <= from) + 0.5;
+    const leaves = flights.findIndex(({ date }) => date >= to);
+    return [
+      { kind: "checkIn" as const, country, date: from, place: arrives },
+      { kind: "checkOut" as const, country, date: to, place: Math.max(arrives, (leaves < 0 ? flights.length : leaves) - 0.5) },
+    ];
+  });
+  return [...flights.map((event, place) => ({ ...event, place })), ...hotels]
+    .sort((a, b) => a.place - b.place || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) || Number(a.kind === "checkIn") - Number(b.kind === "checkIn"));
+}
+
+/** The countries of a trip with their days, without the one that it starts from. Each visit is a stop of its own. */
+export function stopsOf(booked: readonly (readonly Point[])[], stays: readonly Stay[], tripEnd: string | null): Stop[] {
+  const ways = booked.filter((way) => way.length > 1).map(byCountry).filter((way) => way.length > 1).sort((a, b) => Date.parse(a[0]!.departure!) - Date.parse(b[0]!.departure!));
+  const visits: (Stop & { hasStay: boolean })[] = [];
+  let before: Event["kind"] | null = null;
+  for (const { kind, country, date } of eventsOf(ways, stays)) {
+    const isStay = kind === "checkIn" || kind === "checkOut";
+    const current = visits.at(-1);
+    if (current?.place === country) {
+      // They were away in between, and nobody knows for how long.
+      current.to = later(current.to, date);
+      current.hasStay ||= isStay;
+      if (kind === "leave" && !current.hasStay && nights(current.from, current.to) <= 1) current.isOptional = true;
+    } else {
+      // Without a flight between the two, the days until this one can be in either.
+      const since = current && before !== "leave" && (kind === "leave" || kind === "checkOut") ? current.to : date;
+      if (current && before !== "leave" && (kind === "leave" || kind === "checkIn")) current.to = later(current.to, date);
+      visits.push({ place: country, from: since, to: date, isOptional: false, hasStay: isStay });
+    }
+    before = kind;
+  }
+  const last = visits.at(-1);
+  if (last && before === "land" && tripEnd) last.to = later(last.to, tripEnd);
+
+  const home = ways[0]?.[0]!.country ?? null;
+  const transits = ways.flatMap((way) => way.slice(1, -1).flatMap(({ country, arrival, departure }): Stop[] =>
+    (country && !visits.some((visit) => visit.place === country && visit.from <= dateOf(departure!) && visit.to >= dateOf(arrival!))
+      ? [{ place: country, from: dateOf(arrival!), to: later(dateOf(arrival!), dateOf(departure!)), isOptional: true }] : [])));
+  return [...visits.map(({ hasStay: _, ...stop }) => stop), ...transits].filter(({ place }) => place !== home).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : 1));
+}

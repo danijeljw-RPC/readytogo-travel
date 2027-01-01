@@ -1192,5 +1192,16 @@
       }
     }
   },
-  "showEsim": "Show my eSIM"
+  "showEsim": "Show my eSIM",
+  "findEsims": "Find eSIMs",
+  "esimsForTrip": "eSIMs for this trip",
+  "alreadyBought": "Already bought",
+  "addCountryOf": "Add the country of {name}",
+  "@addCountryOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  }
 }

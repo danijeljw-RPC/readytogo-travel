@@ -13,6 +13,14 @@ export interface BookedStay { product: Product; supplier: string; reference: str
 export const stayOf = ({ product, providerBinding, providerBookingReference }: Component): BookedStay =>
   ({ product, supplier: parseBinding(providerBinding)?.provider ?? "", reference: providerBookingReference });
 
+/** The two letters of the country that a booked hotel is in. Null when nobody says. */
+export async function bookedCountry({ liteApi }: Suppliers, { product, supplier, reference }: BookedStay): Promise<string | null> {
+  if (!liteApi || !reference || product !== "Hotel" || supplier !== LITEAPI) return null;
+  const booking = at(await liteApi.getBooking(`bookings/${encodeURIComponent(reference)}`, "hotel retrieval", 10_000), "data");
+  const hotelId = text(booking, "hotel", "hotelId") ?? text(booking, "hotelId");
+  return text(booking, "hotel", "country") ?? (hotelId ? text(await fetchHotel(liteApi, hotelId, "en"), "country") : null);
+}
+
 /** What a guest needs to know about the hotel they booked. Null when there is no such booking. */
 export async function bookedHotel({ liteApi }: Suppliers, { product, supplier, reference }: BookedStay, words: Words): Promise<HotelContent | null> {
   if (!liteApi || !reference || product !== "Hotel" || supplier !== LITEAPI) return null;
