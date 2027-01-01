@@ -228,6 +228,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
             documentType: passenger.document.type, documentNumber: passenger.document.number,
             documentIssueCountry: passenger.document.issuingCountry, documentExpiry: passenger.document.expiresOn,
           } : {}),
+          ...(passenger.membership ? { loyaltyPrograms: [{ airlineCode: passenger.membership.code, programNumber: passenger.membership.number }] } : {}),
         })),
       }, operation), "data"), operation);
       const total = need(number(data, "price"), operation);

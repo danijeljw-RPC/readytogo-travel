@@ -786,5 +786,7 @@
   "fitsAllFlights": "适用于全部航班",
   "fitsSomeFlights": "仅适用于部分航班",
   "fitsNoFlight": "不适用于这些航班",
-  "fitUnknown": "适用性未知"
+  "fitUnknown": "适用性未知",
+  "goesToAirline": "将发送给航空公司",
+  "staysWithUs": "不会发送给航空公司"
 }

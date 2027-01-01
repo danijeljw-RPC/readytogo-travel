@@ -36,7 +36,8 @@ class Membership {
 
 typedef ChosenMembership = ({Programme programme, String number});
 /// Where points can be earned: on all flights, on some or on none, or unknown.
-typedef FittingProgramme = ({Programme programme, String fit});
+/// A number for one that is sent goes to the airline. Otherwise it stays with the booking.
+typedef FittingProgramme = ({Programme programme, String fit, bool isSent});
 typedef BookedMembership = ({String travellerId, Programme programme, String number, String outcome});
 
 extension MembershipsApi on Api {
@@ -54,7 +55,7 @@ extension MembershipsApi on Api {
   /// The airline programmes for the flights of a booking, the best first.
   Future<List<FittingProgramme>> fittingProgrammes(Booking booking) async => [
         for (final found in await get('v1/checkouts/${booking.id}/components/${booking.componentId}/programmes') as List)
-          (programme: Programme.fromJson((found as Json)['programme'] as Json), fit: found['fit'] as String),
+          (programme: Programme.fromJson((found as Json)['programme'] as Json), fit: found['fit'] as String, isSent: found['isSent'] as bool),
       ];
   Future<List<BookedMembership>> bookedMemberships(Booking booking) async => [
         for (final chosen in await get('v1/checkouts/${booking.id}/components/${booking.componentId}/memberships') as List)
@@ -191,15 +192,18 @@ class _MembershipDialogState extends State<_MembershipDialog> with Sending {
 
 /// Lets the customer choose a programme for everybody on one booking, or none.
 class MembershipChoices extends StatefulWidget {
-  const MembershipChoices({super.key, required this.booking, required this.travellers, required this.chosen, required this.decided, required this.isBusy, required this.onChanged});
+  const MembershipChoices({super.key, required this.booking, required this.travellers, required this.chosen, required this.sent, required this.decided, required this.isBusy, required this.onChanged});
 
   final Booking booking;
   final List<Traveller> travellers;
   final Map<String, ChosenMembership> chosen;
+  /// Those whose number goes to the airline.
+  final Set<String> sent;
+
   /// Those for whom the customer chose already, even if it was none.
   final Set<String> decided;
   final bool isBusy;
-  final void Function(String travellerId, ChosenMembership? chosen) onChanged;
+  final void Function(String travellerId, ChosenMembership? chosen, {required bool mayBeSent}) onChanged;
 
   @override
   State<MembershipChoices> createState() => _MembershipChoicesState();
@@ -232,12 +236,16 @@ class _MembershipChoicesState extends State<MembershipChoices> {
     // Suggests the only one that fits all flights. The customer sees it with its number, and can choose another or none.
     for (final traveller in widget.travellers) {
       final best = _of(traveller).where((membership) => _fitOf(membership.programme) == 'All').toList();
-      if (best.length == 1 && !widget.decided.contains(traveller.id)) widget.onChanged(traveller.id, (programme: best.single.programme, number: best.single.number));
+      if (best.length == 1 && !widget.decided.contains(traveller.id)) _change(traveller.id, (programme: best.single.programme, number: best.single.number));
     }
   }
 
+  FittingProgramme? _found(Programme programme) => _fitting.where((each) => programme.key != null && each.programme.key == programme.key).firstOrNull;
   /// Nobody has checked one that the customer entered by name.
-  String _fitOf(Programme programme) => _fitting.where((each) => programme.key != null && each.programme.key == programme.key).firstOrNull?.fit ?? 'Unknown';
+  String _fitOf(Programme programme) => _found(programme)?.fit ?? 'Unknown';
+
+  /// Together with what the customer is shown about it below.
+  void _change(String travellerId, ChosenMembership? chosen) => widget.onChanged(travellerId, chosen, mayBeSent: chosen != null && (_found(chosen.programme)?.isSent ?? false));
 
   Iterable<Membership> _of(Traveller traveller) =>
       (_saved ?? const []).where((membership) => membership.travellerId == traveller.id && membership.programme.kind == _kind && !membership.isRetired);
@@ -247,12 +255,12 @@ class _MembershipChoicesState extends State<MembershipChoices> {
     final suggested = option.startsWith(_suggested) ? _fitting.firstWhere((each) => '$_suggested${each.programme.key}' == option).programme : null;
     if (option != _other && suggested == null) {
       final saved = _of(traveller).where((membership) => membership.id == option).firstOrNull;
-      return widget.onChanged(traveller.id, saved == null ? null : (programme: saved.programme, number: saved.number));
+      return _change(traveller.id, saved == null ? null : (programme: saved.programme, number: saved.number));
     }
     final done = await showAbout<_Entered>(context, (_) => _MembershipDialog(api: context.session.api, traveller: traveller, kind: _kind, suggested: suggested));
     if (!mounted) return;
     setState(() { _tries++; _saved = done?.saved ?? _saved; });
-    if (done?.chosen case final chosen?) widget.onChanged(traveller.id, chosen);
+    if (done?.chosen case final chosen?) _change(traveller.id, chosen);
   }
 
   @override
@@ -274,7 +282,7 @@ class _MembershipChoicesState extends State<MembershipChoices> {
             final same = saved.where((membership) => chosen != null && membership.number == chosen.number && membership.programme.key == chosen.programme.key && membership.programme.name == chosen.programme.name).firstOrNull;
             final value = chosen == null ? _none : same?.id ?? _entered;
             final others = [
-              for (final (:programme, :fit) in _fitting)
+              for (final (:programme, :fit, isSent: _) in _fitting)
                 if (const {'All', 'Some'}.contains(fit) && saved.every((membership) => membership.programme.key != programme.key) && chosen?.programme.key != programme.key) programme,
             ];
             final field = ChoiceField<String>(
@@ -287,10 +295,13 @@ class _MembershipChoicesState extends State<MembershipChoices> {
               onChanged: (option) => unawaited(_choose(traveller, option)));
             return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
               field,
-              if (chosen != null && widget.booking.isFlight)
+              if (chosen != null && !widget.booking.isFlight) Text(texts.notSentToHotel, style: context.font(16, color: Brand.muted)),
+              if (chosen != null && widget.booking.isFlight) ...[
                 Text(switch (_fitOf(chosen.programme)) {
                   'All' => texts.fitsAllFlights, 'Some' => texts.fitsSomeFlights, 'None' => texts.fitsNoFlight, _ => texts.fitUnknown,
                 }, style: context.font(16, color: Brand.muted)),
+                Text(widget.sent.contains(traveller.id) ? texts.goesToAirline : texts.staysWithUs, style: context.font(16, color: Brand.muted)),
+              ],
             ]);
           }(),
       ]),

@@ -786,5 +786,7 @@
   "fitsAllFlights": "Für alle Flüge zulässig",
   "fitsSomeFlights": "Für einige Flüge zulässig",
   "fitsNoFlight": "Für diese Flüge nicht zulässig",
-  "fitUnknown": "Zulässigkeit nicht bekannt"
+  "fitUnknown": "Zulässigkeit nicht bekannt",
+  "goesToAirline": "Wird an die Fluggesellschaft gesendet",
+  "staysWithUs": "Wird nicht an die Fluggesellschaft gesendet"
 }

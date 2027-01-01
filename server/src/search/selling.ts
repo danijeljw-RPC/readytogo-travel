@@ -27,6 +27,7 @@ export const features = {
   HotelEsims: { name: "eSIMs from the supplier with hotels", providers: [LITEAPI], isBuilt: true },
   HotelRides: { name: "Uber vouchers with hotels", providers: [LITEAPI], isBuilt: true },
   FlightRequests: { name: "Assistance, meal and equipment requests on flights", providers: [LITEAPI], isBuilt: true },
+  LoyaltyNumbers: { name: "Loyalty numbers sent to airlines", providers: [LITEAPI], isBuilt: true },
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
   SeatMaps: { name: "Seats on flights", providers: [LITEAPI], isBuilt: true },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: true },

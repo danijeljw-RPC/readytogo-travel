@@ -3,10 +3,12 @@ import { type Checkout, type Component, currentRevision } from "../booking/check
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
-import type { FlownBy } from "../search/facts.ts";
-import { parseBinding } from "../search/offers.ts";
+import type { FlownBy, OfferFacts } from "../search/facts.ts";
+import { findOffer, type IssuedOffer, parseBinding } from "../search/offers.ts";
+import { hasFeature, sellingNow } from "../search/selling.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
+import type { Choice } from "./memberships.ts";
 import { findProgramme, folded, listProgrammes, type Programme } from "./programmes.ts";
 
 // Which programmes fit the flights of a booking. Only an airline's own programme and written rules count: what nobody has checked is unknown.
@@ -52,27 +54,49 @@ export function fitOf(programme: Programme, rules: readonly PartnerRule[], provi
   return found.includes(true) ? "Some" : found.includes(null) ? "Unknown" : "None";
 }
 
+type FlightFacts = Extract<OfferFacts, { product: "Flight" }>;
 /** The flights as they were when the supplier was last asked about the offer. */
-function flightsOf(checkout: Checkout, { offerId }: Component, provider: string): Flight[] {
-  const facts = currentRevision(checkout).components.find((component) => component.offerId === offerId)?.facts;
-  if (facts?.product !== "Flight") return [];
-  const flown = facts.passengers?.loyalty?.flights;
-  return facts.ways.flat().map(({ departure, marketingCarrier, operatingCarrier }, index) => ({
+function flightsOf({ ways, passengers }: FlightFacts, provider: string): Flight[] {
+  const flown = passengers?.loyalty?.flights;
+  return ways.flat().map(({ departure, marketingCarrier, operatingCarrier }, index) => ({
     // Without a word about who flies it, our own record repeats the airline that sells it.
     ...(flown?.[index] ?? { marketing: marketingCarrier, operating: provider === DUFFEL || operatingCarrier !== marketingCarrier ? operatingCarrier : null, bookingCode: null, fareFamily: null }),
     date: departure.slice(0, 10),
   }));
 }
-/** Every airline programme that can be chosen, with how it fits. The best come first. */
-export async function programmesFor(db: Db, checkout: Checkout, component: Component) {
-  const provider = parseBinding(component.providerBinding)?.provider ?? "";
-  const flights = component.product === "Flight" ? flightsOf(checkout, component, provider) : [];
-  if (flights.length === 0) return [];
-  const [programmes, rules] = await Promise.all([listProgrammes(db), db.query<PartnerRule>(`${selected} where marketing_carrier = any($1::text[])`, [flights.map(({ marketing }) => marketing)])]);
+type FitServices = Pick<Services, "db" | "suppliers">;
+interface Found { programme: Programme; fit: Fit; /** What the supplier calls it, when a number would go to the airline. */ code: string | null }
+/** Every airline programme that can be chosen, for flights from this supplier. */
+async function findFits({ db, suppliers }: FitServices, facts: FlightFacts, provider: string, market: string): Promise<Found[]> {
+  const flights = flightsOf(facts, provider);
+  const [programmes, rules, selling] = await Promise.all([
+    listProgrammes(db), db.query<PartnerRule>(`${selected} where marketing_carrier = any($1::text[])`, [flights.map(({ marketing }) => marketing)]), sellingNow(db, suppliers)]);
+  // Only where the supplier says that it passes numbers on with this very offer.
+  const isSending = facts.passengers?.loyalty?.isForwarded === true && hasFeature(selling, "LoyaltyNumbers", provider, market);
+  return programmes.filter(({ kind, retiredOn }) => kind === "Airline" && !retiredOn).map((programme) => {
+    const fit = fitOf(programme, rules, provider, flights);
+    const code = programme.supplierCodes.find((each) => each.provider === provider && each.product === "Flight")?.code ?? null;
+    return { programme, fit, code: isSending && fit !== "None" ? code : null };
+  });
+}
+/** For the customer, the best first. */
+export async function programmesFor(services: FitServices, checkout: Checkout, { offerId, providerBinding }: Component) {
+  const facts = currentRevision(checkout).components.find((component) => component.offerId === offerId)?.facts;
+  if (facts?.product !== "Flight") return [];
+  const offer = await findOffer(services.db, offerId);
   const order: Fit[] = ["All", "Some", "Unknown", "None"];
-  return programmes.filter(({ kind, retiredOn }) => kind === "Airline" && !retiredOn)
-    .map((programme) => ({ programme: { key: programme.key, kind: programme.kind, name: programme.name }, fit: fitOf(programme, rules, provider, flights) }))
-    .sort((a, b) => order.indexOf(a.fit) - order.indexOf(b.fit));
+  return (await findFits(services, facts, parseBinding(providerBinding)?.provider ?? "", offer?.pointOfSale ?? ""))
+    .map(({ programme: { key, kind, name }, fit, code }) => ({ programme: { key, kind, name }, fit, isSent: code !== null })).sort((a, b) => order.indexOf(a.fit) - order.indexOf(b.fit));
+}
+/** What goes to the supplier with a flight, by traveller. The rest is only kept by us. */
+export async function numbersToSend(services: FitServices, { facts, provider, pointOfSale }: IssuedOffer, choices: readonly Choice[]): Promise<Map<string, { code: string; number: string }>> {
+  const wanted = choices.filter(({ mayBeSent, programme }) => mayBeSent && programme.key !== null);
+  if (wanted.length === 0 || facts?.product !== "Flight") return new Map();
+  const fits = await findFits(services, facts, provider, pointOfSale);
+  return new Map(wanted.flatMap(({ travellerId, programme, number }) => {
+    const code = fits.find((each) => each.programme.key === programme.key)?.code;
+    return code ? [[travellerId, { code, number }]] : [];
+  }));
 }
 
 const day = z.iso.date();

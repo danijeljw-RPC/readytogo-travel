@@ -786,5 +786,7 @@
   "fitsAllFlights": "Hợp lệ cho mọi chuyến bay",
   "fitsSomeFlights": "Hợp lệ cho một số chuyến bay",
   "fitsNoFlight": "Không hợp lệ cho các chuyến bay này",
-  "fitUnknown": "Chưa rõ có hợp lệ hay không"
+  "fitUnknown": "Chưa rõ có hợp lệ hay không",
+  "goesToAirline": "Sẽ gửi cho hãng hàng không",
+  "staysWithUs": "Sẽ không gửi cho hãng hàng không"
 }

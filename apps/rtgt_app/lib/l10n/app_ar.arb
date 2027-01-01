@@ -786,5 +786,7 @@
   "fitsAllFlights": "مؤهل على جميع الرحلات",
   "fitsSomeFlights": "مؤهل على بعض الرحلات",
   "fitsNoFlight": "غير مؤهل على هذه الرحلات",
-  "fitUnknown": "الأهلية غير معروفة"
+  "fitUnknown": "الأهلية غير معروفة",
+  "goesToAirline": "سيُرسل إلى شركة الطيران",
+  "staysWithUs": "لن يُرسل إلى شركة الطيران"
 }

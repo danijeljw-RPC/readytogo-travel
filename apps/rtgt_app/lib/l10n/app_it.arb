@@ -786,5 +786,7 @@
   "fitsAllFlights": "Valido su tutti i voli",
   "fitsSomeFlights": "Valido su alcuni voli",
   "fitsNoFlight": "Non valido su questi voli",
-  "fitUnknown": "Validità non nota"
+  "fitUnknown": "Validità non nota",
+  "goesToAirline": "Sarà inviato alla compagnia aerea",
+  "staysWithUs": "Non sarà inviato alla compagnia aerea"
 }

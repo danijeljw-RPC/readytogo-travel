@@ -786,5 +786,7 @@
   "fitsAllFlights": "Elegível em todos os voos",
   "fitsSomeFlights": "Elegível em alguns voos",
   "fitsNoFlight": "Não elegível nestes voos",
-  "fitUnknown": "Elegibilidade desconhecida"
+  "fitUnknown": "Elegibilidade desconhecida",
+  "goesToAirline": "Será enviado à companhia aérea",
+  "staysWithUs": "Não será enviado à companhia aérea"
 }

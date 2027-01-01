@@ -1446,5 +1446,7 @@
   "fitsAllFlights": "Eligible on all flights",
   "fitsSomeFlights": "Eligible on some flights",
   "fitsNoFlight": "Not eligible on these flights",
-  "fitUnknown": "Eligibility not known"
+  "fitUnknown": "Eligibility not known",
+  "goesToAirline": "Will be sent to the airline",
+  "staysWithUs": "Will not be sent to the airline"
 }

@@ -27,6 +27,7 @@ import { completed, type Reply, released, resultOf, settled, type Stored, waitin
 import { allocateRooms } from "./rooms.ts";
 import { remarksOf, stayRequestsOf } from "./stay-requests.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
+import { numbersToSend } from "../loyalty/eligibility.ts";
 import { type Choice, keepChoices, readChoices } from "../loyalty/memberships.ts";
 import { keepBookOut } from "./hotel-events.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
@@ -340,8 +341,11 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
   };
   const open = async (voucherCode: string | null, redemption: Redemption | null = null): Promise<Reply> => {
     let prepared: Awaited<ReturnType<typeof preparePayment>>;
+    const fresh = choices.length > 0 ? await findOffer(db, component.offerId) : null;
+    const sent = fresh ? await numbersToSend(services, fresh, choices) : new Map<string, never>();
+    const withNumbers = { ...party, passengers: party.passengers.map((passenger) => ({ ...passenger, ...(sent.has(passenger.travellerId!) ? { membership: sent.get(passenger.travellerId!)! } : {}) })) };
     try {
-      prepared = await preparePayment(services, checkout.id, component, party, returnTo, paymentOperation(checkout.id, accepted.number, redemption?.id),
+      prepared = await preparePayment(services, checkout.id, component, withNumbers, returnTo, paymentOperation(checkout.id, accepted.number, redemption?.id),
         { voucherCode, total: accepted.total, addOns });
     } catch (error) {
       return refusedOffer(checkout, error);
@@ -369,7 +373,9 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
       if (redemption) await requireHeld(tx, redemption);
       await saveCheckout(tx, checkout);
       const { id: componentId } = checkout.components.find(({ offerId }) => offerId === component.offerId)!;
-      await keepChoices(tx, services.payments.dataKeys, now(), checkout, componentId, prebook!.createdAt.toISOString().slice(0, 10), choices, "SavedOnly");
+      await keepChoices(tx, services.payments.dataKeys, now(), checkout, componentId, prebook!.createdAt.toISOString().slice(0, 10), choices,
+        // Of a flight that an earlier attempt held, nobody knows with which numbers.
+        (travellerId) => (!sent.has(travellerId) ? "SavedOnly" : breakdown !== undefined ? "Submitted" : "Unknown"));
     });
     return completed(200, checkout, null, session);
   };
