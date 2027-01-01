@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { type Coupon, couponsFor } from "../coupons/coupons.ts";
 import { type AppEnv, type Ctx, pathId, readBody, requireUser, signedIn } from "../lib/api.ts";
+import { holdsForUnits } from "../esim/points.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { Problem } from "../lib/problem.ts";
 import { forfeit } from "../rewards/ledger.ts";
@@ -137,7 +138,7 @@ export const consumerRoutes = new Hono<AppEnv>()
       const { id, locale } = customer;
       // Thrown, so that nothing of the closing stays.
       if (!(await cancelForClosing(tx, now(), id))) throw new Problem(409, "payout_being_paid", "A payout is being paid");
-      if (await hasPointsHeld(tx, id)) throw new Problem(409, "points_in_use", "Points are held for a booking");
+      if (await hasPointsHeld(tx, id) || await holdsForUnits(tx, id)) throw new Problem(409, "points_in_use", "Points are held for a booking or an eSIM");
       const { isConfirmed, lost } = await forfeit(tx, now(), id, pointsLost, await pointsOnTheirWay(tx, id));
       if (!isConfirmed) {
         const pointsPerAud = await valueAt(tx, now());

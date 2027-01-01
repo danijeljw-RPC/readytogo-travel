@@ -519,5 +519,6 @@
   "errorPlanGone": "لم تعد هذه الباقة متاحة.",
   "errorTripTooLong": "اختر رحلة لا تزيد على {days} يومًا.",
   "coversAll": "تغطي الرحلة كلها",
-  "coversPart": "تغطي جزءًا من الرحلة"
+  "coversPart": "تغطي جزءًا من الرحلة",
+  "activityHeldEsim": "محجوزة لشريحة eSIM"
 }

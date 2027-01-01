@@ -8,10 +8,16 @@ const smallest: Record<string, number> = {
 };
 export const payableCurrencies = Object.keys(smallest);
 export const isPayable = (currency: string): boolean => Object.hasOwn(smallest, currency);
-/** We are paid out in AUD, so what a charge is worth there has to be enough too. */
-const smallestInAud = 0.5;
-/** Whether Stripe takes a charge this small. The amount is in our smallest unit of the currency. */
-export const isEnough = (currency: string, amountMinor: number, audRate: number): boolean => {
-  const amount = amountMinor / 10 ** digitsOf(currency);
-  return amount >= smallest[currency]! && amount * audRate >= smallestInAud;
-};
+
+/** A rate as PostgreSQL writes it, as an exact fraction. */
+export function fraction(rate: string): { top: bigint; bottom: bigint } {
+  const [whole = "", decimals = ""] = rate.split(".");
+  return { top: BigInt(whole + decimals), bottom: 10n ** BigInt(decimals.length) };
+}
+export const ceilDivide = (top: bigint, bottom: bigint): bigint => (top + bottom - 1n) / bottom;
+/** The smallest charge, in our smallest unit of the currency. We are paid out in AUD, so it has to be worth AUD 0.50 too. */
+export function smallestCharge(currency: string, audRate: string): number {
+  const { top, bottom } = fraction(audRate);
+  const scale = 10 ** digitsOf(currency);
+  return Math.max(Math.ceil(Math.round(smallest[currency]! * scale * 1000) / 1000), Number(ceilDivide(BigInt(scale) * bottom, 2n * top)));
+}

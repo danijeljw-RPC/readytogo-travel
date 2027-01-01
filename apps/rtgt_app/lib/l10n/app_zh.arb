@@ -519,5 +519,6 @@
   "errorPlanGone": "此套餐已下架。",
   "errorTripTooLong": "请选择不超过 {days} 天的行程。",
   "coversAll": "覆盖整个行程",
-  "coversPart": "覆盖部分行程"
+  "coversPart": "覆盖部分行程",
+  "activityHeldEsim": "为 eSIM 保留"
 }

@@ -7440,7 +7440,7 @@
             }
           },
           "409": {
-            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed` or `profile_required`. A new quote has what is for sale now.",
+            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed`, `order_already_placed` with another number of points, `profile_required`, or why the points cannot be used: `points_off`, `points_not_a_member`, `points_too_few`, `points_too_many`, `points_exceed_price` or `points_leave_too_little`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7520,6 +7520,177 @@
           },
           "409": {
             "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/quotes/{id}/points": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "What the customer's points can do for a quote.",
+        "operationId": "GetEsimQuotePoints",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "points",
+            "in": "query",
+            "description": "Also say what these many would do.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimPoints"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The number of points is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`quote_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/orders/{id}/cancellation": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Gives up an order that is not paid, and gives its points back.",
+        "operationId": "CancelEsimOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimOrder"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`order_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`order_not_cancellable` when it is paid or has ended, or `profile_required`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11148,7 +11319,8 @@
           "exactPoints",
           "isFromCancelledBooking",
           "createdAt",
-          "booking"
+          "booking",
+          "esim"
         ],
         "type": "object",
         "properties": {
@@ -11197,6 +11369,31 @@
                 "$ref": "#/components/schemas/PointsBooking"
               }
             ]
+          },
+          "esim": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "orderId",
+                  "name"
+                ],
+                "type": "object",
+                "properties": {
+                  "orderId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "The eSIM that the points were for."
           }
         },
         "additionalProperties": false
@@ -13359,6 +13556,8 @@
           "payUntil",
           "currency",
           "total",
+          "toPay",
+          "points",
           "checkoutId",
           "units"
         ],
@@ -13378,7 +13577,8 @@
               "Paid",
               "Cancelled",
               "Expired"
-            ]
+            ],
+            "description": "Paid at once when points pay for everything."
           },
           "createdAt": {
             "type": "string",
@@ -13394,6 +13594,15 @@
           },
           "total": {
             "type": "number"
+          },
+          "toPay": {
+            "type": "number",
+            "description": "The part that is paid with money."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many points pay for the rest."
           },
           "checkoutId": {
             "type": [
@@ -13528,6 +13737,123 @@
               true
             ],
             "description": "The customer confirms that the devices can use eSIMs and are not locked to a provider."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "default": 0,
+            "description": "How many points to use. They are held until the eSIMs are delivered, and given back if they are not."
+          },
+          "toPay": {
+            "type": "number",
+            "minimum": 0,
+            "description": "What is left to pay with money, as the customer saw it. Required with points."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPoints": {
+        "required": [
+          "currency",
+          "total",
+          "balance",
+          "pointsPerAud",
+          "reasonCode",
+          "smallest",
+          "largestWithPayment",
+          "all",
+          "choice"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole points that are available."
+          },
+          "pointsPerAud": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "As the quote fixed it."
+          },
+          "reasonCode": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why no points can be used: `points_off` or `points_not_a_member`."
+          },
+          "smallest": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "The fewest that can be used."
+          },
+          "largestWithPayment": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "The most that leave enough to charge. Between this and `all` nothing can be chosen."
+          },
+          "all": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64",
+            "description": "How many pay for everything, whether the customer has them or not."
+          },
+          "choice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "points",
+                  "reasonCode",
+                  "value",
+                  "toPay"
+                ],
+                "type": "object",
+                "properties": {
+                  "points": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
+                  "reasonCode": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "description": "Why these cannot be used: `points_too_few`, `points_too_many`, `points_exceed_price` or `points_leave_too_little`."
+                  },
+                  "value": {
+                    "type": "number",
+                    "description": "What they take off, rounded down."
+                  },
+                  "toPay": {
+                    "type": "number"
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "For the `points` that were asked about."
           }
         },
         "additionalProperties": false

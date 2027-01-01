@@ -519,5 +519,6 @@
   "errorPlanGone": "Gói này không còn nữa.",
   "errorTripTooLong": "Chọn chuyến đi tối đa {days} ngày.",
   "coversAll": "Phủ sóng cả chuyến đi",
-  "coversPart": "Phủ sóng một phần chuyến đi"
+  "coversPart": "Phủ sóng một phần chuyến đi",
+  "activityHeldEsim": "Đang giữ cho một eSIM"
 }

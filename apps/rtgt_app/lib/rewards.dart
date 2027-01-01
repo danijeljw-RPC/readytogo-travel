@@ -63,7 +63,8 @@ class PointsEntry {
         booking = switch (json['booking']) {
           {'checkoutId': final String id, 'title': final String title} => (id: id, title: title),
           _ => null,
-        };
+        },
+        esim = (json['esim'] as Json?)?['name'] as String?;
 
   final int id;
 
@@ -77,6 +78,9 @@ class PointsEntry {
   final bool isFromCancelledBooking;
   final DateTime at;
   final ({String id, String title})? booking;
+
+  /// The name of the eSIM that they were for.
+  final String? esim;
 }
 
 /// Some of the entries, newest first. The next page starts at [next], if there is one.

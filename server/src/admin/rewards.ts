@@ -784,7 +784,7 @@ ${hasJoined && !isClosed ? html`<h2>Adjust points</h2>
 ${formPanel(`${path}/adjust`, newForm(c, adjustment.start), adjustment.fields!(adjustment.start))}` : ""}
 <h2 id="entries">Entries</h2>
 ${shownEntries.length === 0 ? html`<p>No entries.</p>` : table(["No.", "Kind", "Available", "Pending", "Reserved", "Booking", "Details", "By", "Time"], shownEntries.map((entry) => [
-    String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), bookingLink(entry.componentId),
+    String(entry.number), entry.kind, signedText(entry.available), signedText(entry.pending), signedText(entry.reserved), entry.esimOrder ? `eSIM ${entry.esimOrder}` : bookingLink(entry.componentId),
     entry.reason ? written(entry.reason) : entry.percentage !== null && entry.counted !== null ? `${entry.percentage}% of ${aud(entry.counted)}`
       : entry.usedAud !== null ? `Points at checkout, ${aud(entry.usedAud)}` : none, entry.actor ? written(entry.actor) : none, time(entry.createdAt),
   ]))}

@@ -3,7 +3,7 @@ import { activeCustomer } from "../consumer/routes.ts";
 import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody } from "../lib/api.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
-import { findOrders, findQuote, makeQuote, orderBody, placeOrder, quoteBody, type Refusal } from "./orders.ts";
+import { cancelOrder, findOrders, findQuote, makeQuote, orderBody, placeOrder, pointsForQuote, quoteBody, type Refusal } from "./orders.ts";
 import { isPayable } from "./payable.ts";
 import { listGroups, listPlaces, placeName, placesForSale } from "./places.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
@@ -86,6 +86,13 @@ export const esimRoutes = new Hono<AppEnv>()
     if (!quote) throw new Problem(404, "quote_not_found", "Not Found");
     return c.json(quote);
   })
+  .get("/quotes/:id/points", async (c) => {
+    const points = c.req.query("points");
+    if (points !== undefined && !/^[1-9]\d{0,11}$/.test(points)) throw requestFailed(400);
+    const found = await pointsForQuote(c.get("services"), (await activeCustomer(c)).id, pathId(c, "id"), points === undefined ? null : Number(points));
+    if (!found) throw new Problem(404, "quote_not_found", "Not Found");
+    return c.json(found);
+  })
   .post("/orders", async (c) => {
     const { id: customerId } = await activeCustomer(c);
     const made = await placeOrder(c.get("services"), customerId, await readBody(c, orderBody), localeOf(c));
@@ -93,4 +100,11 @@ export const esimRoutes = new Hono<AppEnv>()
     return c.json(await oneOrder(c, customerId, made.id), made.isNew ? 201 : 200, { location: `/api/v1/esims/orders/${made.id}` });
   })
   .get("/orders", async (c) => c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c)) }))
-  .get("/orders/:id", async (c) => c.json(await oneOrder(c, (await activeCustomer(c)).id, pathId(c, "id"))));
+  .get("/orders/:id", async (c) => c.json(await oneOrder(c, (await activeCustomer(c)).id, pathId(c, "id"))))
+  .post("/orders/:id/cancellation", async (c) => {
+    const { id: customerId } = await activeCustomer(c);
+    const id = pathId(c, "id");
+    const problem = await cancelOrder(c.get("services"), customerId, id);
+    if (problem) throw refusal(problem);
+    return c.json(await oneOrder(c, customerId, id));
+  });

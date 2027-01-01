@@ -94,13 +94,15 @@ export interface StaffEntry {
   counted: number | null;
   /** What its points are worth by the price of the checkout, where the entry is about those. */
   usedAud: number | null;
+  /** The reference of the eSIM order that the points were for. */
+  esimOrder: string | null;
 }
 /** Awards from before it was kept were taken of all that was paid. */
 const countedSql = (award: string) => `case when ${award}.price is null and ${award}.outcome = 'Earned' then ${award}.paid else ${award}.counted end`;
 export const memberEntries = (db: Db, customerId: string, offset: number, limit: number): Promise<StaffEntry[]> => db.query<StaffEntry>(
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
-          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, case e.kind when 'Returned' then round(d.amount * e.available / d.points, 2) else d.amount end as "usedAud"
-     from rewards.entries e left join rewards.redemptions d on d.id = e.redemption_id left join auth."user" u on u.id = e.actor_subject
+          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, case e.kind when 'Returned' then round(coalesce(d.amount, n.points_aud) * e.available / coalesce(d.points, n.points), 2) else coalesce(d.amount, n.points_aud) end as "usedAud", o.reference as "esimOrder"
+     from rewards.entries e left join rewards.redemptions d on d.id = e.redemption_id left join esim.order_units n on n.id = e.esim_unit_id left join esim.orders o on o.id = n.order_id left join auth."user" u on u.id = e.actor_subject
      left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
 
