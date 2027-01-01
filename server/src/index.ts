@@ -66,6 +66,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),
+      liteApiSigningSecrets: [env.LITEAPI_WEBHOOK_SIGNING_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SIGNING_SECRET].filter((secret) => secret !== undefined),
       duffelSecret: env.DUFFEL_WEBHOOK_SECRET ?? null,
       stripeSecrets: [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),
       esimGoKeys: env.ESIM_GO_API_KEY ? [env.ESIM_GO_API_KEY] : [],

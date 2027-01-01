@@ -404,6 +404,31 @@ class Hotel {
   bool get isEmpty => [address, phone, email, checkInFrom, checkOutBy].every((part) => part == null) && overview.isEmpty && notes.isEmpty && facilities.isEmpty;
 }
 
+/// What a guest takes to the hotel.
+class Arrival {
+  Arrival.fromJson(Json json)
+      : number = json['confirmationNumber'] as String?, hasReceipt = json['hasReceipt'] as bool, notes = json['notes'] == null ? null : ArrivalNotes.fromJson(json['notes'] as Json);
+
+  /// The hotel's own number for the stay.
+  final String? number;
+  final ArrivalNotes? notes;
+  final bool hasReceipt;
+}
+
+/// What the hotel wrote to its guest. It may hold door codes, so it is only ever shown on the booking's own page.
+class ArrivalNotes {
+  ArrivalNotes.fromJson(Json json)
+      : instructions = Hotel._texts(json['instructions']), needsId = json['needsId'] as bool, contactFirst = json['contactFirst'] as bool,
+        tellArrivalTime = json['tellArrivalTime'] as bool, phones = Hotel._texts(json['phones']), email = json['email'] as String?;
+
+  final List<String> instructions;
+  final bool needsId;
+  final bool contactFirst;
+  final bool tellArrivalTime;
+  final List<String> phones;
+  final String? email;
+}
+
 class HotelRoom {
   HotelRoom.fromJson(Json json)
       : name = json['name'] as String, description = Hotel._texts(json['description']), photos = Hotel._texts(json['photos']), beds = Hotel._texts(json['beds']),
@@ -610,6 +635,10 @@ extension BookingApi on Api {
 
   String _part(Booking booking) => 'v1/checkouts/${booking.id}/components/${booking.componentId}';
   Future<Hotel> bookedHotel(Booking booking) async => Hotel.fromJson(await get('${_part(booking)}/hotel') as Json);
+  Future<Arrival> arrival(Booking booking) async => Arrival.fromJson(await get('${_part(booking)}/arrival') as Json);
+
+  /// Where the browser downloads the receipt from.
+  Uri receiptAddress(Booking booking) => base.resolve('/api/${_part(booking)}/receipt');
   Future<CancellationQuote> quoteCancellation(Booking booking) async =>
       CancellationQuote.fromJson(await get('${_part(booking)}/cancellation-quote') as Json);
   Future<Booking> cancelBooking(Booking booking, double? refund) async =>

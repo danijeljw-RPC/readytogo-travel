@@ -11,6 +11,7 @@ import { at, firstItem, instant, items, type Json, number, text } from "../suppl
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
+import { readHotelEvents } from "./hotel-events.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
   type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, foundNow, incomplete, logSupplierFailure, notBooked,
@@ -280,8 +281,11 @@ function mapHotel(data: Json): Execution {
   const day = (name: string) => /^\d{4}-\d\d-\d\d/.exec(text(data, name) ?? "")?.[0];
   const [checkIn, checkOut] = [day("checkin"), day("checkout")];
   const clientReference = text(data, "clientReference");
-  return { ...(clientReference === null ? {} : { clientReference }), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
-    product: "Hotel", status, customerConfirmation: text(data, "hotelConfirmationCode") ?? reference,
+  const confirmation = text(data, "hotelConfirmationCode");
+  return { ...(clientReference === null ? {} : { clientReference }), hotel: readHotelEvents(data), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
+    product: "Hotel", status, customerConfirmation: confirmation ?? reference,
+    // Nuitée asks the hotel for its number later, and may repeat its own until then.
+    hotelConfirmation: confirmation === reference ? null : confirmation,
     hotel: {
       propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
       room: names("roomType", "name").join(" + ") || "Room", inclusions: names("boardName"),

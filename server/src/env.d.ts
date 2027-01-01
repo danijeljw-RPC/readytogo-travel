@@ -5,6 +5,10 @@ interface Env {
   LITEAPI_WEBHOOK_SECRET?: string;
   /** Still accepted while the current one is being changed. */
   LITEAPI_WEBHOOK_PREVIOUS_SECRET?: string;
+  /** Once Nuitée signs its events. From then on, unsigned ones are refused. */
+  LITEAPI_WEBHOOK_SIGNING_SECRET?: string;
+  /** Still accepted while the current one is being changed. */
+  LITEAPI_WEBHOOK_PREVIOUS_SIGNING_SECRET?: string;
   DUFFEL_WEBHOOK_SECRET?: string;
   /** Without it, the eSIM catalogue cannot be read from eSIM Go. */
   ESIM_GO_API_KEY?: string;

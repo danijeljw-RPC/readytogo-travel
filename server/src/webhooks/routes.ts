@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
@@ -62,6 +62,12 @@ async function accept(c: Ctx, event: Omit<SupplierEvent, "correlationId">): Prom
   return c.body(null, 202);
 }
 
+/** Nuitée calls this an HMAC, but it is a plain hash of the body, the secret and the time. Repeats are stored once, so an old signature gains nothing. */
+const isSignedByLiteApi = (c: Ctx, body: Buffer, secrets: readonly string[]): boolean => {
+  const time = c.req.header("x-request-timestamp") ?? "";
+  return /^\d{1,12}$/.test(time) && secrets.some((secret) => secretsMatch(createHash("sha512").update(body).update(secret + time).digest("hex"), c.req.header("x-request-signature") ?? ""));
+};
+
 /** Duffel signs "timestamp.body". Its guide calls the result v1, but it sends v2. Repeats are stored once, so an old signature gains nothing. */
 function isSignedByDuffel(header: string, body: Buffer, secret: string): boolean {
   const parts = new Map(header.split(",").map((part) => part.trim().split("=", 2) as [string, string]));
@@ -73,12 +79,14 @@ export const webhookRoutes = new Hono<AppEnv>()
   .use(limited("WEBHOOK", clientAddress))
   .post("/liteapi/:environment", async (c) => {
     // More than one secret is accepted while it is being changed.
-    const { liteApiSecrets, isLive } = c.get("services").webhooks;
+    const { liteApiSecrets, liteApiSigningSecrets, isLive } = c.get("services").webhooks;
     if (liteApiSecrets.length === 0) throw problem(404, "route_not_found");
     checkHeaders(c);
     const supplied = c.req.header("authorization") ?? "";
     if (!liteApiSecrets.some((secret) => secretsMatch(secret, supplied))) throw unauthenticated();
     const body = await readRaw(c);
+    // Nuitée signs once its support has turned that on for this address.
+    if (liteApiSigningSecrets.length > 0 && !isSignedByLiteApi(c, body, liteApiSigningSecrets)) throw unauthenticated();
     const event = parseEvent(body, liteApiEvent);
     if (c.req.param("environment") !== (isLive ? "production" : "sandbox")) throw problem(400, "webhook_environment_mismatch");
     return accept(c, {

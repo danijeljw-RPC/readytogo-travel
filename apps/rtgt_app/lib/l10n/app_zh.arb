@@ -653,5 +653,11 @@
   "otherCharge": "其他费用",
   "paidAtProperty": "到店支付",
   "stayTotal": "住宿总价",
-  "remindDeadline": "在免费取消截止前一天发邮件提醒我"
+  "remindDeadline": "在免费取消截止前一天发邮件提醒我",
+  "yourArrival": "入住信息",
+  "hotelNumber": "酒店确认号",
+  "bringId": "请携带身份证件",
+  "contactHotelFirst": "请在到店前联系酒店",
+  "tellArrivalTime": "请告知酒店您的到达时间",
+  "receipt": "收据"
 }

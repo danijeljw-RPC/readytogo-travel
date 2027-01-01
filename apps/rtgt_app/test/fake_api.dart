@@ -457,6 +457,8 @@ class FakeApi {
   Map<String, Object?>? hotelPage;
   int _adults = 1;
   int _children = 0;
+  /// What the hotel has sent for the booked stay.
+  Map<String, Object?> arrival = {'confirmationNumber': null, 'notes': null, 'hasReceipt': false};
   static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
     String name = 'Harbour Hotel', int adults = 1, int roomCount = 1, int children = 0, List<Map<String, Object?>>? occupancies, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],
   }) => {
@@ -694,6 +696,8 @@ class FakeApi {
         if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
         if (bookings.last['status'] == 'ReadyForPayment') bookings.last.addAll({'status': 'PaymentPending', 'payments': [{'id': 'p1', 'status': 'ActionRequired'}]});
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
+      case ['GET v1', 'checkouts', _, 'components', _, 'arrival']:
+        return (200, arrival);
       case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:
         return hotel == null ? refused(404, 'hotel_details_not_found') : (200, hotel);
       case ['PUT v1', 'checkouts', _, 'components', _, 'cancellation-reminder']:

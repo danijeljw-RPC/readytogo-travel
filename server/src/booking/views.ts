@@ -5,6 +5,7 @@ import type { CancellationRequest } from "./cancellations.ts";
 import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
 import { listProblemCases } from "./cases.ts";
 import { refundResponse } from "./contracts.ts";
+import { stayRecords } from "./hotel-events.ts";
 import { loadCheckout, loadCheckouts } from "./store.ts";
 import { isUnfinished } from "./unfinished-cancellations.ts";
 
@@ -65,7 +66,7 @@ const cancellationsOf = async (db: Db, checkout: Checkout) => (await db.query<{ 
 export async function getBooking(db: Db, checkoutId: string) {
   const checkout = await loadCheckout(db, checkoutId);
   if (!checkout) return null;
-  const [versions, problemCases, requests] = await Promise.all([versionsOf(db, checkout), listProblemCases(db, { checkoutId }), cancellationsOf(db, checkout)]);
+  const [stays, versions, problemCases, requests] = await Promise.all([stayRecords(db, checkout.components.map(({ id }) => id)), versionsOf(db, checkout), listProblemCases(db, { checkoutId }), cancellationsOf(db, checkout)]);
   const revision = currentRevision(checkout);
   const travellers = new Map(checkout.travellers.map((traveller) => [traveller.travellerId, traveller]));
   return {
@@ -78,6 +79,8 @@ export async function getBooking(db: Db, checkoutId: string) {
       status: component.status, supplier: parseBinding(component.providerBinding)?.provider ?? "",
       supplierReference: component.providerBookingReference, failureCode: component.failureCode, lastCheckedAt: component.lastReconciledAt,
       refund: refundResponse(refundOf(checkout, component.id)),
+      /** Null for a flight. */
+      stay: stays.has(component.id) ? { hotelConfirmation: checkout.trips.find(({ componentId }) => componentId === component.id)?.latest?.hotelConfirmation ?? null, ...stays.get(component.id)! } : null,
       /** What the supplier has accepted and not finished. */
       cancellation: requests.find(({ id }) => id === component.id)?.request ?? null,
       changes: versions.filter((version) => version.component_booking_id === component.id).reverse()

@@ -52,7 +52,8 @@ const loadSql = `
       "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'refunds', ${rows("id componentBookingId amount fee currency isEstimate createdAt paidAmount paidBy paidAt",
       "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),
-    'trips', (select coalesce(json_agg(json_build_object('componentId', c.id, 'first', ${trip("")}, 'latest', ${trip("desc")})), '[]')
+    'trips', (select coalesce(json_agg(json_build_object('componentId', c.id, 'first', ${trip("")}, 'latest', ${trip("desc")},
+        'isMoved', exists (select 1 from booking.stay_moves m where m.component_booking_id = c.id and m.kind = 'BookOut'))), '[]')
       from booking.component_bookings c where c.checkout_session_id = s.id
         and exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id)),
     'redemption', (select json_build_object('used', d.points, 'value', d.amount, 'returned', case d.status when 'Returned' then d.points_back else 0 end,

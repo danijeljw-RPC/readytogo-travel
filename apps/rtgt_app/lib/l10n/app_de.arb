@@ -653,5 +653,11 @@
   "otherCharge": "Sonstige Gebühr",
   "paidAtProperty": "Vor Ort zu zahlen",
   "stayTotal": "Gesamtpreis des Aufenthalts",
-  "remindDeadline": "Einen Tag vor Ende der kostenlosen Stornierung per E-Mail erinnern"
+  "remindDeadline": "Einen Tag vor Ende der kostenlosen Stornierung per E-Mail erinnern",
+  "yourArrival": "Deine Anreise",
+  "hotelNumber": "Bestätigungsnummer des Hotels",
+  "bringId": "Bring einen Ausweis mit",
+  "contactHotelFirst": "Melde dich vor der Anreise beim Hotel",
+  "tellArrivalTime": "Teile dem Hotel deine Ankunftszeit mit",
+  "receipt": "Beleg"
 }

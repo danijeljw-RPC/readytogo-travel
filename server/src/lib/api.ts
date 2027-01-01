@@ -74,7 +74,7 @@ export interface Services {
   /** Tells the support mailbox what is new. Null until an email sender is connected. */
   sendAlert: SendStaffAlert | null;
   /** Without its secret, a supplier's webhook address does not exist. */
-  webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; duffelSecret: string | null; /** For eSIMs. */ stripeSecrets: readonly string[]; /** What eSIM Go signs with: our API keys there. */ esimGoKeys: readonly string[] };
+  webhooks: { isLive: boolean; liteApiSecrets: readonly string[]; /** Empty until Nuitée signs its events. */ liteApiSigningSecrets: readonly string[]; duffelSecret: string | null; /** For eSIMs. */ stripeSecrets: readonly string[]; /** What eSIM Go signs with: our API keys there. */ esimGoKeys: readonly string[] };
   /** Whether new customers can create an account here. */
   registrationOpen: boolean;
   /** Whether coupons can be issued and used. Bookings that already used one keep working without it. */

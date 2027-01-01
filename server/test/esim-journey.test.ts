@@ -35,7 +35,7 @@ describe("an eSIM from the supplier's list to the customer's phone", () => {
   let ann: string;
   const files = new MemoryFiles();
   const settings = (): Partial<Services> => ({
-    now: () => now, files, esims: supplier.settings, esimPayments: stripe.settings, webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [secret], esimGoKeys: [] },
+    now: () => now, files, esims: supplier.settings, esimPayments: stripe.settings, webhooks: { isLive: false, liteApiSecrets: [], liteApiSigningSecrets: [], duffelSecret: null, stripeSecrets: [secret], esimGoKeys: [] },
   });
   const services = (): Services => ({ ...testServices(database.db), ...settings() });
   const send = async (method: string, path: string, body?: unknown, status = 200) => {

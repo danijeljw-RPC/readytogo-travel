@@ -1,4 +1,5 @@
 import type { FileStore, Services } from "../lib/api.ts";
+import { forgetArrivalNotes } from "../booking/hotel-events.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { eraseRecipient, lockOwner } from "../rewards/payouts.ts";
@@ -64,6 +65,11 @@ const sweeps: Sweep[] = [
     candidates: `select id, component_booking_id as subject, completed_at as trigger_at from booking.webhook_inbox
                   where status = 'Completed' and completed_at is not null and raw_body <> ''`,
     act: (db, id) => db.run("update booking.webhook_inbox set raw_body = '' where id = $1 and raw_body <> ''", [id]),
+  },
+  {
+    recordClass: "ArrivalNotes", scope: "arrival-notes", failure: "delete_failed",
+    candidates: "select component_booking_id as id, component_booking_id as subject, stay_ends_on::timestamptz as trigger_at from booking.arrival_notes",
+    act: (db, id) => forgetArrivalNotes(db, id),
   },
   {
     recordClass: "NotificationRenderedContent", scope: "notification-rendered-content", failure: "redact_failed",

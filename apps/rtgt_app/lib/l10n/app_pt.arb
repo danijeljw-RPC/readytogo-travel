@@ -653,5 +653,11 @@
   "otherCharge": "Outra cobrança",
   "paidAtProperty": "Pago na hospedagem",
   "stayTotal": "Total da estadia",
-  "remindDeadline": "Avise-me por e-mail um dia antes do fim do cancelamento grátis"
+  "remindDeadline": "Avise-me por e-mail um dia antes do fim do cancelamento grátis",
+  "yourArrival": "Sua chegada",
+  "hotelNumber": "Número de confirmação do hotel",
+  "bringId": "Leve um documento de identidade",
+  "contactHotelFirst": "Fale com o hotel antes de ir",
+  "tellArrivalTime": "Informe ao hotel o horário da sua chegada",
+  "receipt": "Recibo"
 }

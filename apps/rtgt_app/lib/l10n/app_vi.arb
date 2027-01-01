@@ -653,5 +653,11 @@
   "otherCharge": "Phí khác",
   "paidAtProperty": "Trả tại nơi ở",
   "stayTotal": "Tổng chi phí lưu trú",
-  "remindDeadline": "Gửi email cho tôi một ngày trước khi hết hạn hủy miễn phí"
+  "remindDeadline": "Gửi email cho tôi một ngày trước khi hết hạn hủy miễn phí",
+  "yourArrival": "Khi bạn đến",
+  "hotelNumber": "Số xác nhận của khách sạn",
+  "bringId": "Mang theo giấy tờ tùy thân",
+  "contactHotelFirst": "Liên hệ khách sạn trước khi đến",
+  "tellArrivalTime": "Báo cho khách sạn giờ bạn đến",
+  "receipt": "Biên lai"
 }

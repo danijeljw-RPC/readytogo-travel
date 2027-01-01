@@ -23,6 +23,7 @@ import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
+import { keepBookOut } from "./hotel-events.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
@@ -533,6 +534,7 @@ async function bookComponents(services: BookingServices, checkout: Checkout): Pr
     await db.transaction(async (tx) => {
       await saveAndCheckSoon({ ...services, db: tx }, checkout, component, "Booking");
       if (fate) await releaseOrder(tx, payment.providerPaymentReference, fate !== "Unknown");
+      if (execution.hotel?.bookOut && component.providerBookingReference) await keepBookOut(tx, now(), checkout, component.id, component.providerBookingReference, execution.hotel.bookOut, execution.state);
     });
   }
   return settled(checkout, checkout.status === "BookingPending");

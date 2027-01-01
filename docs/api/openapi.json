@@ -3810,6 +3810,189 @@
         ]
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/arrival": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetArrival",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Arrival"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/receipt": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetReceipt",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "The receipt for a paid stay"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/cancellation-quote": {
       "get": {
         "tags": [
@@ -11524,7 +11707,8 @@
           "failureCode",
           "lastCheckedAt",
           "changes",
-          "refund"
+          "refund",
+          "stay"
         ],
         "type": "object",
         "properties": {
@@ -11576,6 +11760,17 @@
               },
               {
                 "$ref": "#/components/schemas/BookingRefund"
+              }
+            ]
+          },
+          "stay": {
+            "description": "What happened to a stay after it was booked. Null for a flight.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StaffStay"
               }
             ]
           }
@@ -16602,6 +16797,198 @@
             "description": "What the supplier says that it is worth, in its own currency."
           }
         }
+      },
+      "Arrival": {
+        "type": "object",
+        "required": [
+          "confirmationNumber",
+          "notes",
+          "hasReceipt"
+        ],
+        "properties": {
+          "confirmationNumber": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The hotel's own number for the stay. Null until the hotel gives one, and once the stay is cancelled."
+          },
+          "notes": {
+            "description": "What the hotel wrote to its guest. It may hold door codes, so keep it off notifications and logs. Null when it wrote nothing.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ArrivalNotes"
+              }
+            ]
+          },
+          "hasReceipt": {
+            "type": "boolean",
+            "description": "Whether a receipt for the payment can be downloaded."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ArrivalNotes": {
+        "type": "object",
+        "required": [
+          "instructions",
+          "needsId",
+          "contactFirst",
+          "tellArrivalTime",
+          "phones",
+          "email",
+          "changedAt"
+        ],
+        "properties": {
+          "instructions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paragraphs in the hotel's own words, as plain text."
+          },
+          "needsId": {
+            "type": "boolean",
+            "description": "The guest has to show identification."
+          },
+          "contactFirst": {
+            "type": "boolean",
+            "description": "The hotel asks the guest to get in touch before they come."
+          },
+          "tellArrivalTime": {
+            "type": "boolean",
+            "description": "The hotel asks when the guest will come."
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "changedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StaffStay": {
+        "type": "object",
+        "required": [
+          "hotelConfirmation",
+          "arrivalNotesAt",
+          "moves",
+          "refunded",
+          "currency",
+          "refundType",
+          "compensationReason"
+        ],
+        "properties": {
+          "hotelConfirmation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arrivalNotesAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "When the hotel last wrote to its guest. What it wrote is only shown to the customer."
+          },
+          "moves": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffStayMove"
+            }
+          },
+          "refunded": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "What the supplier says it gave back. A record alone."
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refundType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "compensationReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "StaffStayMove": {
+        "type": "object",
+        "required": [
+          "kind",
+          "fromReference",
+          "toReference",
+          "hotelName",
+          "distanceMetres",
+          "foundAt"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "BookOut",
+              "Replaced"
+            ],
+            "description": "Moved to another hotel while it was booked, or replaced with another booking later."
+          },
+          "fromReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "toReference": {
+            "type": "string"
+          },
+          "hotelName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "distanceMetres": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "foundAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
