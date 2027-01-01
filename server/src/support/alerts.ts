@@ -10,6 +10,8 @@ export interface StaffAlert {
   payouts: number;
   /** Open payouts that nobody has gone on with for days. */
   waitingPayouts: number;
+  /** Our balance at the eSIM supplier has become too low. */
+  isEsimBalanceLow: boolean;
 }
 export type SendStaffAlert = (alert: StaffAlert) => Promise<SendResult>;
 
@@ -47,12 +49,13 @@ export async function alertStaff({ db, now, sendAlert }: Pick<Services, "db" | "
          select p.id from rewards.payouts p where p.ended_at is null and p.alerted_at <= $2 and coalesce(p.reminded_at, p.alerted_at) <= $2
            and not exists (select 1 from rewards.payout_events e where e.payout_id = p.id and e.action <> 'RecipientViewed' and e.created_at > $2)
          for no key update skip locked))`, [at, new Date(at.getTime() - remindAfterMs)]);
-    if (tickets.length + cases.length + payouts + waitingPayouts === 0) return;
+    const isEsimBalanceLow = await tx.run("update esim.balance_alerts set alerted_at = $1 where alerted_at is null", [at]) > 0;
+    if (tickets.length + cases.length + payouts + waitingPayouts === 0 && !isEsimBalanceLow) return;
     const result = await inTime(sendAlert({
       requests: countOf(tickets.map(({ category }) => category)).map(([category, count]) => ({ category, isUrgent: isUrgent(category), count }))
         .sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent)),
       problems: countOf(cases.map(({ reason }) => reason)).map(([reason, count]) => ({ reason, count })),
-      payouts, waitingPayouts,
+      payouts, waitingPayouts, isEsimBalanceLow,
     }));
     // Undoes the marks, so the next run tries again. While the mail service is too slow to confirm, staff can get it every minute, which is better than never.
     if (!result.sent) throw new Error(`Staff alert not sent: ${result.errorCode}`);

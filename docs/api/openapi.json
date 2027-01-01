@@ -7440,7 +7440,7 @@
             }
           },
           "409": {
-            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed`, `order_already_placed` with another number of points, `profile_required`, or why the points cannot be used: `points_off`, `points_not_a_member`, `points_too_few`, `points_too_many`, `points_exceed_price` or `points_leave_too_little`.",
+            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed`, `order_already_placed` with another number of points, `profile_required`, `too_many_open_orders`, `supply_unavailable` while we cannot get eSIMs, or why the points cannot be used: `points_off`, `points_not_a_member`, `points_too_few`, `points_too_many`, `points_exceed_price` or `points_leave_too_little`.",
             "content": {
               "application/problem+json": {
                 "schema": {

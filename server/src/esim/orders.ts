@@ -12,6 +12,7 @@ import { lockMember } from "../rewards/members.ts";
 import { lockActive } from "../rewards/payouts.ts";
 import { audFor } from "../rewards/points.ts";
 import { valueAt } from "../rewards/settings.ts";
+import { concernsPlan, holdFunds, releaseFunds, reportShortage, type SupplyProblem, validateSupply } from "./funds.ts";
 import { isPayable, smallestCharge } from "./payable.ts";
 import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
 import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
@@ -19,12 +20,14 @@ import { offersAt } from "./shop.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
 
-type OrderServices = PointsServices;
+type OrderServices = PointsServices & Pick<Services, "esims">;
 /** How long a quote stands. A new price list does not change it meanwhile. */
 export const quoteLastsMs = 15 * 60_000;
 /** How long an order waits for its payment. */
 export const orderWaitsMs = 30 * 60_000;
 const mostUnits = 50;
+/** Each holds money at the supplier. */
+const mostWaiting = 5;
 
 const day = z.string().refine(isDate);
 export const quoteBody = z.strictObject({
@@ -162,8 +165,12 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
   if (!quote) return refused(404, "quote_not_found");
   const scale = 10 ** digitsOf(quote.currency);
   if (total !== quote.totalMinor / scale) return refused(409, "total_mismatch");
+  // Without what is refused anyway, so that the supplier is not asked for nothing.
+  const canBePlaced = quote.orderId === null && now() < quote.expiresAt;
+  const supply = canBePlaced ? await validateSupply(services, quoteId, "Order") : null;
   const at = now();
-  return db.transaction<Made>(async (tx) => {
+  let isShort = false;
+  const made = await db.transaction<Made>(async (tx) => {
     // The customer before the member, as everywhere. An account that is being closed orders nothing.
     if (!(await lockActive(tx, customerId))) return refused(409, "profile_required");
     if (points > 0) await lockMember(tx, customerId);
@@ -171,6 +178,10 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
       "select o.id, (select sum(points) from esim.order_units where order_id = o.id) as points from esim.orders o where o.quote_id = $1", [quoteId]);
     if (placed) return placed.points === points ? { ok: true, id: placed.id, isNew: false } : refused(409, "order_already_placed");
     if (at >= quote.expiresAt) return refused(409, "quote_expired");
+    if (!supply) return refused(409, "supply_unavailable");
+    if (!supply.ok) return supplyRefused(supply.problem);
+    const { waiting } = (await tx.one<{ waiting: number }>("select count(*) as waiting from esim.orders where customer_id = $1 and status = 'AwaitingPayment'", [customerId]))!;
+    if (waiting >= mostWaiting) return refused(409, "too_many_open_orders");
     const units = await tx.query<{ number: number; productId: string; versionId: number; amountMinor: number }>(
       `select number, product_id as "productId", version_id as "versionId", amount_minor as "amountMinor" from esim.quote_units where quote_id = $1 order by number`, [quoteId]);
     // The price stands until the quote ends. A plan that was withdrawn, stopped or changed meanwhile is not sold.
@@ -199,9 +210,20 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
          from jsonb_to_recordset($2::jsonb) as u (id uuid, number integer, money bigint, worth bigint, points bigint, cents bigint)`, [id, JSON.stringify(rows)]);
     await addEvent(tx, id, status, status === "Paid" ? "paid_with_points" : "placed", "customer", at);
     await holdForUnits(tx, customerId, rows.map((row) => ({ unitId: row.id, points: row.points })), at);
+    if (!(await holdFunds(tx, id, supply.validation))) throw new FundsShort();
     return { ok: true, id, isNew: true };
+  }).catch((error: unknown): Made => {
+    if (!(error instanceof FundsShort)) throw error;
+    isShort = true;
+    return supplyRefused("funds_short");
   });
+  if (isShort && supply?.ok) await reportShortage(services, supply.validation.accountId);
+  return made;
 }
+/** Takes back everything that was done for the order. */
+class FundsShort extends Error {}
+/** Customers do not hear why. */
+const supplyRefused = (problem: SupplyProblem): Refusal => refused(409, concernsPlan(problem) ? "plan_unavailable" : "supply_unavailable");
 
 /** Ends an order that still waits for its payment, and gives its points back. False when it does not wait any more. */
 async function endOrder({ db, now }: Pick<Services, "db" | "now">, orderId: string, customerId: string, status: "Cancelled" | "Expired", reason: EventReason, by: string): Promise<boolean> {
@@ -210,6 +232,7 @@ async function endOrder({ db, now }: Pick<Services, "db" | "now">, orderId: stri
     if (await tx.run("update esim.orders set status = $2 where id = $1 and status = 'AwaitingPayment'", [orderId, status]) === 0) return false;
     const at = now();
     await addEvent(tx, orderId, status, reason, by, at);
+    await releaseFunds(tx, orderId, at);
     await releaseUnits(tx, customerId, await tx.query(`select id as "unitId", points from esim.order_units where order_id = $1 order by number`, [orderId]), at);
     return true;
   });

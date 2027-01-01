@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { sweepRetention } from "../src/retention/sweep.ts";
+import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
 import { clearShop, country, data, sell } from "./esim-shop.ts";
 import { MemoryFiles } from "./files.ts";
 import { testClient, useDatabase } from "./harness.ts";
@@ -12,10 +13,13 @@ const later = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 describe("eSIM quotes and orders", () => {
   const database = useDatabase();
   let now = start;
+  let supplier = new FakeEsimGo();
   beforeEach(async () => {
     now = start;
     await database.db.run("truncate esim.orders, esim.quotes, booking.checkout_sessions, consumer.customers cascade");
     await clearShop(database.db);
+    supplier = new FakeEsimGo();
+    await trustSupplier(database.db, start);
     await database.db.run("truncate fx.rates");
     for (const subject of ["ann", "bo"]) {
       await database.db.run(
@@ -23,7 +27,7 @@ describe("eSIM quotes and orders", () => {
          values ($1, $2, 'Active', 'en-AU', 'AUD', $3, 'x', $3, $3)`, [randomUUID(), subject, start]);
     }
   });
-  const client = (subject: string | null = "ann", change: object = {}) => testClient(database.db, { now: () => now, ...change }).as(subject);
+  const client = (subject: string | null = "ann", change: object = {}) => testClient(database.db, { now: () => now, esims: supplier.settings, ...change }).as(subject);
   const rate = (currency: string, perEur: number) => database.db.run("insert into fx.rates (currency, per_eur, source, as_of, created_at) values ($1, $2, 'ECB', '2027-01-31', $3)", [currency, perEur, later(-60)]);
   type Sold = Awaited<ReturnType<typeof sell>>;
   const plan = ({ productId, versionId }: Sold, change: object = {}) => ({ planId: productId, versionId, ...change });
@@ -58,6 +62,7 @@ describe("eSIM quotes and orders", () => {
     // Afterwards it costs more and the rate is another.
     now = later(5);
     await database.db.run("insert into esim.wholesale_prices (product_id, currency, amount, source, created_by, observed_at) values ($1, 'EUR', 30, 'Staff', 'x', $2)", [sold.productId, now]);
+    supplier.prices[sold.sku] = 10;
     const placed = await order(made.body.id, 15);
     expect(placed.status).toBe(201);
     expect(await database.db.query("select number, cost, cost_currency, cost_converted, cost_as_of from esim.quote_units order by number")).toEqual([

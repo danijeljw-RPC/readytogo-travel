@@ -8,6 +8,8 @@ Supplies the eSIMs that we sell ourselves ([ADR-0018](../adr/accepted/ADR-0018-r
 - [`GET /catalogue`](https://docs.esim-go.com/api/v2_5/operations/catalogue/get/) lists what our organisation can order, in pages. The answer is a plain list that does not say how many pages there are, so we read until an empty one. eSIM Go asks its customers to keep the answer and not to ask often.
 - [`GET /catalogue/bundle/{name}`](https://docs.esim-go.com/api/v2_5/operations/cataloguebundlename/get/) gives one bundle. Names are case sensitive. Its networks are written inside the countries, and in the list next to them.
 - [Ten requests a second](https://docs.esim-go.com/guides/rate_limits/) are allowed from one address. We read one page at a time with a pause, and wait as long as `Retry-After` says.
+- [`POST /orders`](https://docs.esim-go.com/api/v2_5/operations/orders/post/) with the type `validate` says what an order would cost and buys nothing. With `transaction` it buys, which nothing here does yet.
+- [`GET /organisation`](https://docs.esim-go.com/api/v2_5/operations/organisation/get/) gives our balance with the test credit in it, as a whole number without saying its unit. Staff compare it with the portal first. The answer also has the key and our people in it, which are not kept.
 - The documentation names one address and no separate one for testing. An account can have test credit.
 
 ## What It Says And What It Does Not

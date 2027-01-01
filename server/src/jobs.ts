@@ -3,6 +3,7 @@ import { deliverCustomerMessages } from "./booking/customer-messages.ts";
 import { findLostOrders } from "./booking/lost-orders.ts";
 import { sweepCheckouts } from "./booking/sweep.ts";
 import { followUpCancellations } from "./booking/unfinished-cancellations.ts";
+import { readBalance } from "./esim/funds.ts";
 import { runImports } from "./esim/imports.ts";
 import { expireOrders } from "./esim/orders.ts";
 import type { Services } from "./lib/api.ts";
@@ -35,6 +36,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["staff alerts", alertStaff],
   ["eSIM imports", runImports],
   ["eSIM orders", expireOrders],
+  ["eSIM balance", (services) => readBalance(services)],
 ];
 
 export async function runJobs(services: JobServices): Promise<void> {

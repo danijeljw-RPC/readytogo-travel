@@ -38,7 +38,7 @@ const pauseMs = 250;
 const readAgainMs = hour;
 const atOnce = 100;
 /** A cost that moves further than this is more likely a mistake in its unit than a new price. */
-const strangeChange = 5;
+export const strangeChange = 5;
 
 export const accountOf = (db: Db, { account }: Pick<EsimSettings, "account">, now: Date): Promise<number> => accountIdOf(db, account, now);
 
