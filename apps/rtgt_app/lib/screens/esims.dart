@@ -127,9 +127,9 @@ class _Details extends StatelessWidget {
         color: Brand.skyPale,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 16, children: [
           FactGrid(minimumWidth: 220, [
-            Fact(texts.data, [planData(texts, context, plan)]),
+            Fact(texts.data, [planData(texts, context, plan.dataHere)]),
             if (isElsewhere)
-              Fact(texts.dataRoaming, [switch (plan.roamingData!.megabytes) { final amount? => megabytesText(context, amount), null => texts.unlimitedData }]),
+              Fact(texts.dataRoaming, [planData(texts, context, plan.roamingData)]),
             if (speed != null) Fact(texts.speed, [speed]),
             Fact(texts.validity, [planValidity(texts, plan)]), Fact(texts.start, [planStart(texts, plan)]),
             Fact(texts.hotspot, [switch (plan.hotspot) { true => texts.hotspotYes, false => texts.hotspotNo, null => texts.notConfirmed }]),
@@ -375,10 +375,12 @@ class _PlanListState extends State<_PlanList> with Sending {
       currency: widget.places.currency, place: widget.country?.code, region: widget.region?.key, isUnlimited: _isUnlimited, page: page);
 
   Future<(List<EsimPlan>, int)> _start() async {
-    _list++;
+    final list = ++_list;
     final found = await _load(1);
-    _more.clear();
-    _page = 1;
+    if (list == _list) {
+      _more.clear();
+      _page = 1;
+    }
     return found;
   }
 
@@ -465,7 +467,8 @@ class PlanFacts extends StatelessWidget {
     final texts = context.texts;
     final speed = planSpeed(texts, context, plan);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${planData(texts, context, plan)} · ${planValidity(texts, plan)}', style: context.type.titleMedium),
+      Text('${planData(texts, context, plan.dataHere)} · ${planValidity(texts, plan)}', style: context.type.titleMedium),
+      if (plan.dataElsewhere case final data?) Text('${texts.dataRoaming}: ${planData(texts, context, data)}'),
       if (speed != null) Text(speed), Text(planStart(texts, plan), style: context.font(16, color: Brand.muted)),
     ]);
   }

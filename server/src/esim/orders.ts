@@ -18,7 +18,7 @@ import { closePayment, type PaymentServices } from "./payments.ts";
 import { isPayable, smallestCharge } from "./payable.ts";
 import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
 import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
-import { offersAt } from "./shop.ts";
+import { offersAt, publishedAt } from "./shop.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
 
@@ -182,8 +182,8 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
     if (waiting >= mostWaiting) return refused(409, "too_many_open_orders");
     const units = await tx.query<{ number: number; productId: string; versionId: number; amountMinor: number }>(
       `select number, product_id as "productId", version_id as "versionId", amount_minor as "amountMinor" from esim.quote_units where quote_id = $1 order by number`, [quoteId]);
-    // The price stands until the quote ends. A plan that was withdrawn, stopped or changed meanwhile is not sold.
-    const versions = new Map((await offersAt(tx, at, quote.currency, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
+    // The price stands until the quote ends, even if a new price list has none. A plan that was withdrawn, stopped or changed meanwhile is not sold.
+    const versions = new Map((await publishedAt(tx, at, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
     if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
     if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
     let worth = 0;
@@ -248,11 +248,14 @@ export async function cancelOrder(services: PaymentServices, customerId: string,
   const { status } = (await find())!;
   return status === "Cancelled" ? null : refused(409, status === "AwaitingPayment" ? "payment_in_progress" : "order_not_cancellable");
 }
-/** Ends the orders that nobody paid for in time. */
-export async function expireOrders(services: PaymentServices): Promise<void> {
-  const late = await services.db.query<{ id: string; customerId: string }>(
-    `select id, customer_id as "customerId" from esim.orders where status = 'AwaitingPayment' and pay_until <= $1 order by pay_until limit 100`, [services.now()]);
+/** Ends the orders that nobody paid for in time. One that still waits for its bank goes to the back, so that it never keeps others from their turn. */
+export async function expireOrders(services: PaymentServices, atOnce = 100): Promise<void> {
+  const { db, now } = services;
+  const late = await db.query<{ id: string; customerId: string }>(
+    `select o.id, o.customer_id as "customerId" from esim.orders o left join esim.order_expiry_tries t on t.order_id = o.id
+      where o.status = 'AwaitingPayment' and o.pay_until <= $1 order by coalesce(t.tried_at, o.pay_until), o.id limit $2`, [now(), atOnce]);
   for (const { id, customerId } of late) {
+    await db.run("insert into esim.order_expiry_tries (order_id, tried_at) values ($1, $2) on conflict (order_id) do update set tried_at = excluded.tried_at", [id, now()]);
     await endOrder(services, id, customerId, "Expired", "not_paid_in_time", "system").catch((error: unknown) =>
       console.error(JSON.stringify({ message: "an eSIM order could not be ended", orderId: id, ...causeOf(error) })));
   }
