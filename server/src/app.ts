@@ -3,6 +3,7 @@ import { payPages } from "./booking/pay-pages.ts";
 import { checkoutRoutes, staffBookingRoutes } from "./booking/routes.ts";
 import { consumerRoutes } from "./consumer/routes.ts";
 import { staffEsimRoutes } from "./esim/routes.ts";
+import { esimPayPages } from "./esim/pay-pages.ts";
 import { esimRoutes } from "./esim/shop-routes.ts";
 import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
 import { uuidv7 } from "./lib/ids.ts";
@@ -77,6 +78,8 @@ export const createApp = (services: Services) => {
   api.route("/support", supportRoutes);
   api.route("/retention", retentionRoutes);
   app.route("/api/v1", api);
+  // Before the other, which takes any first word as its link.
+  app.route("/pay/esims", esimPayPages);
   app.route("/pay", payPages);
   return app;
 };

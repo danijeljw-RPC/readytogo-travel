@@ -1,9 +1,11 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { activeCustomer } from "../consumer/routes.ts";
 import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody } from "../lib/api.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { cancelOrder, findOrders, findQuote, makeQuote, orderBody, placeOrder, pointsForQuote, quoteBody, type Refusal } from "./orders.ts";
+import { startPayment } from "./payments.ts";
 import { isPayable } from "./payable.ts";
 import { listGroups, listPlaces, placeName, placesForSale } from "./places.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
@@ -20,6 +22,7 @@ const currencyIn = (c: Ctx): string => {
 };
 
 const titles = { 400: "Bad Request", 404: "Not Found", 409: "Conflict" } as const;
+const paymentBody = z.strictObject({ returnTo: z.string().min(1).max(50) });
 const refusal = ({ status, code }: Refusal) => new Problem(status, code, titles[status]);
 const localeOf = (c: Ctx) => wordsFor(c.req.raw.headers).locale;
 const oneOrder = async (c: Ctx, customerId: string, id: string) => {
@@ -101,6 +104,11 @@ export const esimRoutes = new Hono<AppEnv>()
   })
   .get("/orders", async (c) => c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c)) }))
   .get("/orders/:id", async (c) => c.json(await oneOrder(c, (await activeCustomer(c)).id, pathId(c, "id"))))
+  .post("/orders/:id/payment", async (c) => {
+    const started = await startPayment(c.get("services"), (await activeCustomer(c)).id, pathId(c, "id"), (await readBody(c, paymentBody)).returnTo);
+    if (!started.ok) throw refusal(started);
+    return c.json({ paymentUrl: started.paymentUrl, expiresAt: started.expiresAt });
+  })
   .post("/orders/:id/cancellation", async (c) => {
     const { id: customerId } = await activeCustomer(c);
     const id = pathId(c, "id");

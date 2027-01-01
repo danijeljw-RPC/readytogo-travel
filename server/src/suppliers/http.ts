@@ -44,6 +44,7 @@ export interface SupplierCall {
   url: string;
   method: "GET" | "POST" | "PUT";
   headers: Record<string, string>;
+  /** Sent as a form when it is one, and otherwise as JSON. */
   body?: unknown;
   timeoutMs: number;
   /** Turns an error reply into a failure kind and the supplier's own code and description. */
@@ -59,8 +60,8 @@ export async function callSupplier(fetcher: Fetcher, call: SupplierCall): Promis
   try {
     response = await fetcher(call.url, {
       method: call.method,
-      headers: { accept: "application/json", ...(call.body === undefined ? {} : { "content-type": "application/json" }), ...call.headers },
-      ...(call.body === undefined ? {} : { body: JSON.stringify(call.body) }),
+      headers: { accept: "application/json", ...(call.body === undefined ? {} : { "content-type": call.body instanceof URLSearchParams ? "application/x-www-form-urlencoded" : "application/json" }), ...call.headers },
+      ...(call.body === undefined ? {} : { body: call.body instanceof URLSearchParams ? call.body.toString() : JSON.stringify(call.body) }),
       // A redirect means our address is wrong. Following it could send the key elsewhere.
       redirect: "manual",
       signal: AbortSignal.timeout(call.timeoutMs),

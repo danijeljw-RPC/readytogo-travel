@@ -11,6 +11,7 @@ An eSIM order is a contract of its own between a customer and us, as [ADR-0018](
 | How each unit is paid for | `order_units` | never |
 | Every status that an order had, why and by whom | `order_events` | never |
 | What the supplier said about it | `validations` | never |
+| The money taken for it | `payments` | only its status, until it has succeeded or ended |
 | What it holds of our balance there | `fund_holds` | until the supplier is paid or the order is over |
 
 ## Quotes
@@ -43,6 +44,18 @@ Members can pay for a part, or for everything, with points from our own ledger. 
 - Holding locks the customer and then the member, as payouts and hotel bookings do, so the same points are never used twice.
 - With nothing left to pay, an order is `Paid` at once and Stripe is never asked. Its event says `paid_with_points`.
 - An order that the customer gives up is `Cancelled`. A job ends those that nobody paid for in time as `Expired`. Both give the points back in the same transaction.
+
+## Payment
+
+Money goes to our own Stripe account, and never touches Nuitée's. `server/src/esim/payments.ts` has the rules, `stripe.ts` the calls, and `pay-pages.ts` the page at `/pay/esims/{token}`, which every client opens as [ADR-0012](../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md) says. An eSIM has a payment of its own, also when a trip was paid for a minute ago.
+
+- `POST /esims/orders/{id}/payment` checks the supply again, makes one Stripe PaymentIntent for the amount that the order says, and gives the address of the page. Asking again gives the same page. Callers send no amount.
+- The payment's own ID is the idempotency key. Stripe repeats its own errors for a key, so after one of those the next try is a new payment. After no answer at all it is the same one.
+- A declined card leaves the payment open. While a bank takes longer it is `Processing`: nothing can be paid twice, and the order keeps its points and its place, also after its 30 minutes.
+- Coming back from Stripe proves nothing. The page asks our server, and the server asks Stripe. The ID, amount, currency, mode and our own reference in the PaymentIntent have to fit. Only then is the order `Paid`. Delivery starts from there, never from the page.
+- Before an order is cancelled or expires, its PaymentIntent is cancelled at Stripe. If the money came first, the order is `Paid` instead. If nobody can tell, the order waits.
+- PostgreSQL refuses a paid order without its money, an ended order that could still be paid, and a second payment.
+- Stripe counts HUF, IDR and COP with two decimals, where our prices have none. `stripeAmount` converts them.
 
 ## Supplier Cost and Balance
 

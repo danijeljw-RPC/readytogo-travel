@@ -11,6 +11,7 @@ import { mailbox } from "./accounts.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
+import { FakeStripe } from "./stripe-account.ts";
 import { emptyTables, givePoints, joinProgramme, setUpProgramme } from "./points-at-checkout.ts";
 
 const start = new Date("2027-02-01T00:00:00.000Z");
@@ -172,10 +173,10 @@ describe("our balance at eSIM Go", () => {
 
   it("is asked about again before the supplier is, and a new cost after the payment changes nothing for the customer", async () => {
     const { body: placed } = await order(await quote());
-    await database.db.transaction(async (tx) => {
-      await tx.run("update esim.orders set status = 'Paid' where id = $1", [placed.id]);
-      await tx.run("insert into esim.order_events (order_id, status, reason, created_by, created_at) values ($1, 'Paid', 'paid_with_points', 'x', $2)", [placed.id, now]);
-    });
+    const stripe = new FakeStripe();
+    const { body: { paymentUrl } } = await client("ann", { esimPayments: stripe.settings }).send("POST", `/esims/orders/${placed.id}/payment`, { returnTo: "app" });
+    stripe.pay();
+    await client("ann", { esimPayments: stripe.settings }).send("POST", `${new URL(paymentUrl).pathname}/complete`);
     const recheck = () => recheckSupply(services(), placed.id, "Procurement");
     const held = async () => (await fundsNow(database.db, account)).held;
     expect([await recheck(), supplier.asked.length]).toEqual([null, 2]);

@@ -48,18 +48,21 @@ const spoken = ({ t }: Words, total = "") => JSON.stringify({
   notLoaded: t`The payment form did not load. Check your connection or ad blocker, then reload this page.`,
 });
 
-const contentSecurityPolicy = [
-  "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'", "img-src 'self' data: https://*.stripe.com",
+const policyWith = (scripts: string, connects: string, frames = "") => [
+  "default-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'", `img-src 'self' data: https://*.stripe.com${frames}`,
   // The payment form styles itself inline; scripts are limited to ours, the form and its processor.
   "font-src 'self'", "style-src 'self' 'unsafe-inline'",
-  "script-src 'self' https://payment-wrapper.liteapi.travel https://js.stripe.com https://*.js.stripe.com",
-  "connect-src 'self' https://payment-wrapper.liteapi.travel https://api.stripe.com",
-  "frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com",
+  `script-src 'self'${scripts} https://js.stripe.com https://*.js.stripe.com`,
+  `connect-src 'self'${connects} https://api.stripe.com`,
+  `frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com${frames}`,
 ].join("; ");
+const supplierForm = { script: "pay.js", policy: policyWith(" https://payment-wrapper.liteapi.travel", " https://payment-wrapper.liteapi.travel") };
+/** Our own form, without the supplier's. Link is one of Stripe's ways to pay. */
+export const ownForm = { script: "esim-pay.js", policy: policyWith("", " https://*.link.com", " https://*.link.com") };
 
 const brand = html`<img src="/pay/assets/brand-mark.svg" alt="">Ready To Go Travel`;
 
-const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404 | 410 = 200) => {
+export const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404 | 410 | 503 = 200, { script, policy } = supplierForm) => {
   const home = c.get("services").payments.homeUrl;
   return c.html(html`<!DOCTYPE html>
 <html lang="${words.locale}" dir="${words.direction}">
@@ -74,7 +77,7 @@ const page = (c: Ctx, words: Words, title: string, main: Html, status: 200 | 404
 <body>
 <header>${home ? html`<a href="${home}">${brand}</a>` : html`<span>${brand}</span>`}</header>
 ${main}
-<script src="/pay/assets/pay.js"></script>
+<script src="/pay/assets/${script}"></script>
 </body>
 </html>`, status, {
   "referrer-policy": "no-referrer",
@@ -82,7 +85,7 @@ ${main}
   "x-frame-options": "DENY",
   "x-robots-tag": "noindex",
   "permissions-policy": 'payment=(self "https://js.stripe.com"), camera=(), microphone=(), geolocation=()',
-  "content-security-policy": contentSecurityPolicy,
+  "content-security-policy": policy,
   });
 };
 
