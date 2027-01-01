@@ -44,11 +44,11 @@ create table esim.place_changes (
 create index place_changes_key_idx on esim.place_changes (subject, key, id desc);
 create trigger reject_change before update or delete on esim.place_changes for each row execute function esim.reject_change();
 
--- Where the plans on sale work, in groups that share their coverage: thousands of plans share a few hundred. Data for home alone is no coverage for roaming.
+-- Where the plans on sale work, in groups that share their coverage: thousands of plans share a few hundred. Only data that is said to be for roaming is coverage for roaming.
 create function esim.reach_at(at timestamptz, in_currency char(3)) returns table (reach_id bigint, place_code varchar, plans bigint, amount_minor bigint) language sql stable as $$
   with offers as materialized (select * from esim.offers_at(at, in_currency)),
   plans as materialized (
-    select o.product_id, o.amount_minor, v.coverage_id, bool_or(a.used_in is distinct from 'Roaming') as at_home, bool_or(a.used_in is distinct from 'Standard') as is_roaming
+    select o.product_id, o.amount_minor, v.coverage_id, bool_or(a.used_in is distinct from 'Roaming') as at_home, bool_or(a.used_in is not distinct from 'Roaming') as is_roaming
       from offers o join esim.product_versions v on v.id = o.version_id join esim.version_allowances a on a.version_id = v.id and a.service = 'Data' and (a.is_unlimited or a.amount > 0) group by o.product_id, o.amount_minor, v.coverage_id),
   alike as materialized (select row_number() over () as id, coverage_id, at_home, is_roaming, count(*) as plans, min(amount_minor) as amount_minor from plans group by coverage_id, at_home, is_roaming)
   select distinct k.id, p.code, k.plans, k.amount_minor from alike k join esim.coverage_countries c on c.coverage_id = k.coverage_id and case c.kind when 'Base' then k.at_home else k.is_roaming end

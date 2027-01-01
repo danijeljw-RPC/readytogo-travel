@@ -66,6 +66,8 @@ describe("where eSIMs can be bought for", () => {
   it("counts roaming only with data for it, and keeps the lowest price", async () => {
     await sell(["AU"], { roaming: ["NZ"], allowances: [{ ...data, usedIn: "Standard" }] });
     expect((await seen()).countries.filter(({ isAvailable }) => isAvailable).map(({ code }) => code)).toEqual(["AU"]);
+    // Data that nobody has said the place of is for home.
+    await sell(["AU"], { roaming: ["TO"], allowances: [data] });
     await sell(["AU"], { roaming: ["NZ", "FJ"], prices: { AUD: 900 }, allowances: [{ ...data, usedIn: "Standard" }, { ...data, usedIn: "Roaming", amount: 100 }] });
     await sell(["FJ"], { allowances: [{ ...data, amount: 0 }] });
     await sell(["TO"], { allowances: [{ ...data, service: "Voice" }] });

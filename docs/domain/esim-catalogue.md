@@ -50,7 +50,7 @@ Exchange rates are in a schema of their own, `fx`, for everything that needs the
 
 The supplier's regions are only labels, so the geography that customers browse is ours: `places`, `place_codes` for codes that only a supplier has, `place_groups` for regions and collections, and `place_group_members`. Staff change them, and `place_changes` keeps each change with who made it.
 
-`esim.reach_at(moment, currency)` says where the plans on sale work. It reads coverage alone, never a region. A country for roaming counts only if the plan has data for roaming. `GET /api/v1/esims/places` gives countries and regions in the customer's language. A region lists all its countries, also those without a plan, and never says that one plan covers them all.
+`esim.reach_at(moment, currency)` says where the plans on sale work. It reads coverage alone, never a region. A country for roaming counts only if the supplier says that the plan has data for roaming. `GET /api/v1/esims/places` gives countries and regions in the customer's language. A region lists all its countries, also those without a plan, and never says that one plan covers them all.
 
 ## Importing
 
