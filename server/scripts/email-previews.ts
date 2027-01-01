@@ -8,7 +8,7 @@ import {
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import { languages } from "../src/lib/translations.ts";
 import { wordsIn } from "../src/lib/words.ts";
@@ -108,6 +108,7 @@ export const samples: Sample[] = [
     "Payout failed": payoutFailedEmail(to, payout),
     "Payout failed, account closed": payoutFailedEmail(to, payout, undefined, { isLost: true }),
   }),
+  ...group("Points", { "Terms changed": pointsTermsEmail(to) }),
   ...group("Staff", { "Two-step sign-in on": twoStepOnEmail(to), "Backup code used": backupCodeUsedEmail(to),
     "New for support": staffAlertEmail({
       requests: [{ category: "TravelWithin24Hours", isUrgent: true, count: 1 }, { category: "General", isUrgent: false, count: 2 }],

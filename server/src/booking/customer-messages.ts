@@ -3,6 +3,8 @@ import { withOffset } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { attemptSend, claimNext, type SendResult, settleMessage } from "../lib/queue.ts";
+import { acceptedTermsOf } from "../rewards/members.ts";
+import { currentTerms } from "../rewards/settings.ts";
 import { type AcceptedCancellation, isCustomersOwn, readCancellation, refundAcceptedAt } from "./cancellations.ts";
 import { openCase } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, hasPaid, lastPayment, refundOf } from "./checkout.ts";
@@ -14,7 +16,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | PayoutTemplate;
+  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -88,6 +90,14 @@ export const enqueueCancellationDeclined = (db: Db, now: Date, checkout: Checkou
 export const enqueueAccountClosed = (db: Db, now: Date, customerId: string, locale: string, pointsLost: number): Promise<number> =>
   enqueue(db, now, { customerId, template: "account-closed-v1", locale, timeZone: "Australia/Sydney", payload: (pointsLost > 0 ? { pointsLost } : {}) satisfies AccountClosedPayload });
 export interface AccountClosedPayload { pointsLost?: number }
+
+export const enqueueTermsChanged = (db: Db, now: Date, customerId: string, locale: string, version: number): Promise<number> => {
+  const timeZone = "Australia/Sydney";
+  return enqueue(db, now, {
+    customerId, occasion: `terms ${version}`, template: "points-terms-v1", locale, timeZone, payload: { version } satisfies TermsChanged, dueAt: notBefore("Informational", timeZone, now),
+  });
+};
+interface TermsChanged { version: number }
 
 /** Names the payout alone. What the email says is read when it is sent. */
 export const enqueuePayoutMessage = (db: Db, now: Date, customerId: string, locale: string, payoutId: string, template: PayoutTemplate): Promise<number> =>
@@ -189,7 +199,13 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
   "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "booking-pending-v1": unsettled,
 };
-async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload }: Item): Promise<boolean> {
+async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
+  if (template === "points-terms-v1") {
+    const { version } = JSON.parse(payload) as TermsChanged;
+    // Newer ones have an email of their own.
+    return (await currentTerms(db))?.version === version && ((await acceptedTermsOf(db, [customerId])).get(customerId) ?? version) < version
+      && await db.one("select 1 from consumer.customers where id = $1 and status = 'Active'", [customerId]) !== undefined;
+  }
   if (template === "payout-requested-v1") {
     return await db.one("select 1 from rewards.payouts where id = $1 and ended_at is null", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
   }

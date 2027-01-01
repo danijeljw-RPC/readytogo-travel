@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { tellOfTerms } from "../src/rewards/terms-news.ts";
 import { activityOf, addEntry, adjust, type Adjustment, balanceOf, type Entry, exposure, membersBehind } from "../src/rewards/ledger.ts";
 import {
   type Basis, bases, countedOf, type EarningChoices, earningSettingsAt, type EarningSettingsInput, listEarningSettings, proposed, publishEarningSettings,
@@ -711,6 +713,83 @@ describe("points programme members", () => {
   const balance = (customer: string) => balanceOf(database.db, customer);
   const none = { available: 0, pending: 0, reserved: 0 };
 
+  describe("new terms", () => {
+    const publish = (body: string) => publishTerms(services(), "staff-1", { body, reason: "Test" }, randomUUID());
+    const member = async () => {
+      const id = await addCustomer();
+      expect(await join(services(), id, 1)).toEqual({ ok: true });
+      return id;
+    };
+    const waiting = () => database.db.query<{ id: string; payload: string; dueAt: Date }>(
+      `select customer_id as id, payload_json as payload, not_before as "dueAt" from booking.notification_outbox where template = 'points-terms-v1' order by created_at, id`);
+    const deliver = async () => {
+      const sent: string[] = [];
+      await deliverCustomerMessages({ db: database.db, now: () => now, sendCustomerMessage: async ({ customerId, template }) => { sent.push(`${customerId} ${template}`); return { sent: true, reference: "m" }; } });
+      return sent;
+    };
+    beforeEach(() => database.db.run("truncate booking.notification_outbox cascade"));
+
+    it("are emailed once to each member who accepted others", async () => {
+      const [stays, left, closed, late] = [await member(), await member(), await member(), await addCustomer()];
+      await tellOfTerms(services());
+      expect(await waiting()).toEqual([]);
+      now = after(1000);
+      await leave(services(), left);
+      await database.db.run("update consumer.customers set status = 'Closed' where id = $1", [closed]);
+      await publish("Second");
+      await join(services(), late, 2);
+      await tellOfTerms(services({ rewardsEnabled: false }));
+      expect(await waiting()).toEqual([]);
+      for (const _ of [1, 2]) await tellOfTerms(services());
+      expect(await waiting()).toEqual([{ id: stays, payload: '{"version":2}', dueAt: now }]);
+      expect(await deliver()).toEqual([`${stays} points-terms-v1`]);
+      now = after(2000);
+      await publish("Third");
+      await tellOfTerms(services());
+      expect((await deliver()).sort()).toEqual([stays, late].map((id) => `${id} points-terms-v1`).sort());
+    });
+
+    it("are not emailed once newer ones are out, or the member accepted them or has left", async () => {
+      const [stays, left, accepts] = [await member(), await member(), await member()];
+      now = after(1000);
+      await publish("Second");
+      await tellOfTerms(services());
+      expect(await waiting()).toHaveLength(3);
+      now = after(2000);
+      for (const id of [left, accepts]) await leave(services(), id);
+      await join(services(), accepts, 2);
+      await publish("Third");
+      await tellOfTerms(services());
+      now = after(3000);
+      await leave(services(), accepts);
+      await join(services(), accepts, 3);
+      expect(await deliver()).toEqual([`${stays} points-terms-v1`]);
+      expect(await waiting()).toMatchObject([{ id: stays, payload: '{"version":3}' }]);
+    });
+
+    it("wait for the morning", async () => {
+      await member();
+      now = new Date("2027-01-10T13:00:00Z");
+      await publish("Second");
+      await tellOfTerms(services());
+      expect((await waiting())[0]!.dueAt).toEqual(new Date("2027-01-10T20:00:00Z"));
+    });
+
+    it("reach everybody when runs overlap and there are many", async () => {
+      await database.db.run(
+        `with made as (insert into consumer.customers (id, subject, status, preferred_locale, display_currency, adult_confirmed_at, adult_policy_version, created_at, updated_at)
+           select gen_random_uuid(), gen_random_uuid()::text, 'Active', 'en-AU', 'AUD', $1, 'x', $1, $1 from generate_series(1, 450) returning id),
+         members as (insert into rewards.members (customer_id, created_at) select id, $1 from made returning customer_id)
+         insert into rewards.membership_events (customer_id, action, terms_version, created_at) select customer_id, 'Joined', 1, $1 from members`, [start]);
+      now = after(1000);
+      await publish("Second");
+      await Promise.all([1, 2, 3].map(() => tellOfTerms(services())));
+      for (const _ of [1, 2, 3]) await tellOfTerms(services());
+      expect(new Set((await waiting()).map(({ id }) => id)).size).toBe(450);
+      expect(await waiting()).toHaveLength(450);
+    });
+  });
+
   describe("the ledger", () => {
     it("adds a customer's entries up, and nobody else's", async () => {
       const [customer, other] = [await addMember(), await addMember()];
@@ -1007,7 +1086,7 @@ describe("points programme members", () => {
     it("shows the programme to somebody who never joined", async () => {
       const { api } = await someone();
       expect((await api.send("GET", "/me/rewards")).body).toEqual({
-        isOpen: true, isMember: false, joinedAt: null, terms: { version: 1, body: "Terms" }, balance: none, pointsPerAud: 100, value: 0,
+        isOpen: true, isMember: false, joinedAt: null, terms: { version: 1, body: "Terms" }, acceptedTermsVersion: null, balance: none, pointsPerAud: 100, value: 0,
       });
       expect((await api.send("GET", "/me/rewards/activity")).body).toEqual({ items: [], next: null });
       await database.db.run("truncate rewards.point_values, rewards.terms cascade");
@@ -1028,6 +1107,30 @@ describe("points programme members", () => {
       expect((await api.send("GET", "/me/rewards/activity")).body.items).toHaveLength(2);
       now = after(5000);
       expect((await api.send("POST", "/me/rewards/membership", { termsVersion: 1 })).body).toMatchObject({ ...left, isMember: true, joinedAt: now.toISOString() });
+    });
+
+    it("says which terms a member accepted, on joining or with a payout since", async () => {
+      const { id, api } = await joined();
+      const seen = async () => { const { terms, acceptedTermsVersion } = (await api.send("GET", "/me/rewards")).body; return [terms.version, acceptedTermsVersion]; };
+      expect(await seen()).toEqual([1, 1]);
+      now = after(1000);
+      await publishTerms(services(), "staff-1", { body: "New terms", reason: "Test" }, randomUUID());
+      expect(await seen()).toEqual([2, 1]);
+      const payout = randomUUID();
+      await database.db.transaction(async (tx) => {
+        await addEntry(tx, { customerId: id, kind: "Available", available: 5000, dedupeKey: randomUUID(), createdAt: now });
+        await tx.run(
+          `insert into rewards.payouts (id, customer_id, request_key, status, channel, points, points_per_aud, fee, amount, terms_version, requested_at, masked_name, masked_account, recipient)
+           values ($1, $2, 'x', 'Requested', 'PayPal', 5000, 100, 0, 50, 2, $3, 'M', 'm', 'x')`, [payout, id, now]);
+        await addEntry(tx, { customerId: id, kind: "Reserved", available: -5000, reserved: 5000, payoutId: payout, dedupeKey: randomUUID(), createdAt: now });
+      });
+      expect(await seen()).toEqual([2, 2]);
+      now = after(2000);
+      await publishTerms(services(), "staff-1", { body: "Newest terms", reason: "Test" }, randomUUID());
+      for (const [method, body, expected] of [["DELETE", undefined, [3, null]], ["POST", { termsVersion: 3 }, [3, 3]]] as const) {
+        await api.send(method, "/me/rewards/membership", body);
+        expect(await seen()).toEqual(expected);
+      }
     });
 
     it("says why somebody cannot join", async () => {

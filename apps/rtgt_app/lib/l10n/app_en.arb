@@ -703,6 +703,14 @@
   "accountRevolut": "Revtag or mobile number",
   "recipientTag": "Tag",
   "reviewPayout": "Check your payout",
+  "acceptedTermsVersion": "You accepted version {number}",
+  "@acceptedTermsVersion": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "termsVersion": "Version {number}",
   "@termsVersion": {
     "placeholders": {

@@ -363,6 +363,7 @@
   "accountRevolut": "Revtag o número de móvil",
   "recipientTag": "Nombre de usuario",
   "reviewPayout": "Revisa la solicitud",
+  "acceptedTermsVersion": "Aceptaste la versión {number}",
   "termsVersion": "Versión {number}",
   "confirmPayout": "Confirmar solicitud",
   "cancelPayout": "Cancelar solicitud",

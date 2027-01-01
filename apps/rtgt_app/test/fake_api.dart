@@ -49,9 +49,9 @@ class FakeApi {
   Map<String, Object?> rewards = points();
   static Map<String, Object?> points({
     bool isMember = false, int available = 0, int pending = 0, int reserved = 0, num? value = 0, String? terms = 'Points are yours.\n\nThey have no cash value.', int version = 1,
-    bool? isOpen = true, String joinedAt = '2027-01-02T03:04:00Z',
+    bool? isOpen = true, String joinedAt = '2027-01-02T03:04:00Z', int? accepted,
   }) => {
-        'isOpen': ?isOpen, 'isMember': isMember, 'joinedAt': isMember ? joinedAt : null, 'terms': terms == null ? null : {'version': version, 'body': terms},
+        'acceptedTermsVersion': isMember ? accepted ?? version : null, 'isOpen': ?isOpen, 'isMember': isMember, 'joinedAt': isMember ? joinedAt : null, 'terms': terms == null ? null : {'version': version, 'body': terms},
         'balance': {'available': available, 'pending': pending, 'reserved': reserved}, 'pointsPerAud': value == null ? null : 100, 'value': value,
       };
 
@@ -384,10 +384,10 @@ class FakeApi {
         if (rewards['isMember'] == true) return (200, rewards);
         if (!isRunning) return refused(409, 'rewards_not_running');
         if ((rewards['terms'] as Map?)?['version'] != body['termsVersion']) return refused(409, 'rewards_terms_changed');
-        rewards = {...rewards, 'isMember': true, 'joinedAt': '2027-01-02T03:04:00Z'};
+        rewards = {...rewards, 'isMember': true, 'joinedAt': '2027-01-02T03:04:00Z', 'acceptedTermsVersion': body['termsVersion']};
         return (200, rewards);
       case 'DELETE v1/me/rewards/membership':
-        rewards = {...rewards, 'isMember': false, 'joinedAt': null};
+        rewards = {...rewards, 'isMember': false, 'joinedAt': null, 'acceptedTermsVersion': null};
         return (204, null);
       case 'GET v1/me/rewards/activity':
         final before = int.tryParse(asked.last.queryParameters['before'] ?? '');

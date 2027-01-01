@@ -363,6 +363,7 @@
   "accountRevolut": "Revtag hoặc số di động",
   "recipientTag": "Tên người dùng",
   "reviewPayout": "Kiểm tra yêu cầu",
+  "acceptedTermsVersion": "Bạn đã chấp nhận phiên bản {number}",
   "termsVersion": "Phiên bản {number}",
   "confirmPayout": "Xác nhận yêu cầu",
   "cancelPayout": "Hủy yêu cầu",
