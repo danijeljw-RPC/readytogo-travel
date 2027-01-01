@@ -2656,6 +2656,264 @@
         "description": "The hotel behind an offer from the hotel search, with every room it has for the same dates and people, at current prices. Each room's offers can be booked."
       }
     },
+    "/api/v1/search/experiences": {
+      "post": {
+        "tags": [
+          "SearchEndpoints"
+        ],
+        "operationId": "SearchExperiences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Tours and activities around a place"
+      }
+    },
+    "/api/v1/search/experiences/{id}": {
+      "get": {
+        "tags": [
+          "SearchEndpoints"
+        ],
+        "operationId": "GetExperience",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pointOfSale",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperiencePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "summary": "One tour or activity, and when it can be booked"
+      }
+    },
+    "/api/v1/search/experiences/{id}/times": {
+      "post": {
+        "tags": [
+          "SearchEndpoints"
+        ],
+        "operationId": "FindExperienceTimes",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceTimesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceTimesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Start times on one day, with the price for these people"
+      }
+    },
     "/api/v1/search/flights": {
       "post": {
         "tags": [
@@ -14720,6 +14978,7 @@
           "esimTopUpsEnabled",
           "hotelsEnabled",
           "flightsEnabled",
+          "experiencesEnabled",
           "flightDatesEnabled"
         ],
         "type": "object",
@@ -14772,6 +15031,10 @@
           "flightsEnabled": {
             "type": "boolean",
             "description": "Whether customers can search and book flights."
+          },
+          "experiencesEnabled": {
+            "type": "boolean",
+            "description": "Whether tours and activities can be looked at."
           },
           "flightDatesEnabled": {
             "type": "boolean",
@@ -23335,6 +23598,606 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/FlightDatePrice"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperiencePrice": {
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceDuration": {
+        "required": [
+          "min",
+          "max"
+        ],
+        "type": "object",
+        "properties": {
+          "min": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false,
+        "description": "In minutes, from the shortest to the longest."
+      },
+      "ExperienceCard": {
+        "required": [
+          "experienceId",
+          "title",
+          "summary",
+          "photoUrl",
+          "rating",
+          "ratingCount",
+          "duration",
+          "fromPrice"
+        ],
+        "type": "object",
+        "properties": {
+          "experienceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "photoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rating": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "Out of five. Null without ratings."
+          },
+          "ratingCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "duration": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExperienceDuration"
+              }
+            ],
+            "description": "Null when the supplier does not say."
+          },
+          "fromPrice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExperiencePrice"
+              }
+            ],
+            "description": "The lowest price of one ticket. What it costs is known once people and a day are chosen."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceSearchResponse": {
+        "required": [
+          "experiences"
+        ],
+        "type": "object",
+        "properties": {
+          "experiences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceCard"
+            },
+            "description": "In the supplier's order of popularity. At most 30."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceSearchRequest": {
+        "required": [
+          "destination",
+          "from",
+          "to",
+          "requestedCurrency",
+          "pointOfSale"
+        ],
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "requestedCurrency": {
+            "type": "string"
+          },
+          "pointOfSale": {
+            "type": "string"
+          },
+          "destinationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "From the search for destinations. Without one, the name is searched for."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceTicketCategory": {
+        "required": [
+          "category",
+          "name",
+          "minAge",
+          "maxAge",
+          "needsCompany"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Used when asking for times."
+          },
+          "name": {
+            "type": "string"
+          },
+          "minAge": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "maxAge": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "needsCompany": {
+            "type": "boolean",
+            "description": "Somebody has to come along who can come alone."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperiencePage": {
+        "required": [
+          "experienceId",
+          "title",
+          "photoUrl",
+          "rating",
+          "ratingCount",
+          "duration",
+          "fromPrice",
+          "description",
+          "photoUrls",
+          "highlights",
+          "included",
+          "excluded",
+          "itemsToBring",
+          "notAllowed",
+          "notSuitableFor",
+          "goodToKnow",
+          "meetingPoint",
+          "cancellation",
+          "minPeople",
+          "maxPeople",
+          "categories",
+          "dates"
+        ],
+        "type": "object",
+        "properties": {
+          "experienceId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "photoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rating": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "Out of five. Null without ratings."
+          },
+          "ratingCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "duration": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExperienceDuration"
+              }
+            ],
+            "description": "Null when the supplier does not say."
+          },
+          "fromPrice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExperiencePrice"
+              }
+            ],
+            "description": "The lowest price of one ticket. What it costs is known once people and a day are chosen."
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photoUrls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "included": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "excluded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "itemsToBring": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notAllowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notSuitableFor": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "goodToKnow": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "meetingPoint": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "cancellation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "In the supplier's words. Null when it says nothing, and then it cannot be booked."
+          },
+          "minPeople": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxPeople": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceTicketCategory"
+            }
+          },
+          "dates": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "When it can be booked."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceParticipants": {
+        "required": [
+          "category",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceTimesRequest": {
+        "required": [
+          "date",
+          "participants",
+          "requestedCurrency",
+          "pointOfSale"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceParticipants"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "requestedCurrency": {
+            "type": "string"
+          },
+          "pointOfSale": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceQuestion": {
+        "required": [
+          "questionId",
+          "scope",
+          "kind",
+          "label",
+          "isRequired",
+          "maxLength",
+          "choices"
+        ],
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "x-extensible-enum": [
+              "booking",
+              "participant"
+            ],
+            "description": "Asked once for the booking, or for each person."
+          },
+          "kind": {
+            "type": "string",
+            "x-extensible-enum": [
+              "text",
+              "date",
+              "select"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "isRequired": {
+            "type": "boolean"
+          },
+          "maxLength": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "choices": {
+            "type": "array",
+            "items": {
+              "required": [
+                "label",
+                "value"
+              ],
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceSlot": {
+        "required": [
+          "startsAt",
+          "startsAtZoned",
+          "isAvailable",
+          "price"
+        ],
+        "type": "object",
+        "properties": {
+          "startsAt": {
+            "type": "string",
+            "description": "On a clock there, such as 2027-02-11T09:30:00."
+          },
+          "startsAtZoned": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The same with the offset from UTC. Null when it is not certain which time zone that is."
+          },
+          "isAvailable": {
+            "type": "boolean"
+          },
+          "price": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExperiencePrice"
+              }
+            ],
+            "description": "For everybody together. Null when it is sold out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceOption": {
+        "required": [
+          "optionId",
+          "title",
+          "description",
+          "meetingPoint",
+          "duration",
+          "languages",
+          "questions",
+          "slots"
+        ],
+        "type": "object",
+        "properties": {
+          "optionId": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "meetingPoint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "duration": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "In minutes."
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceQuestion"
+            },
+            "description": "What the supplier wants to know before it books."
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceSlot"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceTimesResponse": {
+        "required": [
+          "experienceId",
+          "date",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "experienceId": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceOption"
             }
           }
         },

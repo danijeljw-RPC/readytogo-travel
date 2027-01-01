@@ -77,6 +77,7 @@ export const createApp = (services: Services) => {
       rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services), esimsEnabled: services.esimsEnabled,
       esimCruisesEnabled: services.esimsEnabled && services.esimCruisesEnabled, esimTopUpsEnabled: services.esimsEnabled && services.esimTopUpsEnabled,
       hotelsEnabled: canSearch(capabilities, environment, "AU", "HotelSearch"), flightsEnabled: canSearch(capabilities, environment, "AU", "FlightSearch"),
+      experiencesEnabled: canSearch(capabilities, environment, "AU", "ExperienceSearch"),
       flightDatesEnabled: canSearch(capabilities, environment, "AU", "FlightSearch") && hasFeature(selling, "FlexibleDates", LITEAPI, "AU"),
     });
   });

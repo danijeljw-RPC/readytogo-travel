@@ -18,6 +18,7 @@ export const markets = ["AU"] as const;
 export const features = {
   Hotels: { name: "Hotels", providers: [LITEAPI], isBuilt: true },
   Flights: { name: "Flights", providers: [LITEAPI, DUFFEL], isBuilt: true },
+  Experiences: { name: "Tours and activities", providers: [LITEAPI], isBuilt: true },
   HotelPayLater: { name: "Hotels, paid later by card", providers: [LITEAPI], isBuilt: false },
   FlightPayLater: { name: "Flights, paid later by card", providers: [LITEAPI], isBuilt: false },
   PrivateRates: { name: "Private rates for signed-in customers, and savings", providers: [LITEAPI], isBuilt: true },
@@ -43,6 +44,9 @@ export const isFeature = (value: string): value is Feature => Object.hasOwn(feat
 export const canBeSwitched = (feature: Feature, provider: string, environment: Environment): boolean =>
   features[feature].isBuilt && (features[feature].providers as readonly string[]).includes(provider) && (environment === "Sandbox" || takesPayment(provider));
 
+/** What staff switch on to sell a product at all. */
+export const soldAs = { Accommodation: "Hotels", Flight: "Flights", Experience: "Experiences" } as const satisfies Record<Capability["product"], Feature>;
+
 export interface Selling { environment: Environment; isStopped: boolean; capabilities: Capability[]; /** Written as "LiteAPI Airline QF". */ blocked: ReadonlySet<string>; /** Written as "LiteAPI AU Perks". */ on: ReadonlySet<string> }
 
 const newestSwitches = "select distinct on (environment, market, provider, feature) * from booking.supplier_switches order by environment, market, provider, feature, id desc";
@@ -58,7 +62,7 @@ export async function sellingNow(db: Db, { environment, capabilities }: Pick<Sup
   return {
     environment, isStopped: stoppedIn.size > 0, blocked: new Set(blocks.map(({ name }) => name)), on,
     capabilities: capabilities.map((capability) => {
-      const feature = capability.product === "Accommodation" ? "Hotels" : "Flights";
+      const feature = soldAs[capability.product];
       const enabled = capability.environment === environment && canBeSwitched(feature, capability.provider, environment) && on.has(`${capability.provider} ${capability.pointOfSale} ${feature}`)
         && !open?.[feature].length;
       return { ...capability, enabled, productionEnabled: enabled && environment === "Production" };

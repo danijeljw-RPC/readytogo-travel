@@ -398,6 +398,20 @@ From "Flexible-date price matrix". After a flight search, customers can see the 
 - **Cost.** A grid is up to 7 searches one way and 49 for a return. They are counted as that many on the "Commission" page. An answer is kept for 20 minutes, without anything about who asked.
 - **Ask Nuitée.** Whether a price is for all travellers together, as we show it. Whether the cabin filter applies to the grid. Whether each pair of days counts towards the limit on searches per booking.
 
+### Tours and activities (documentation read, and sandbox tried, on 2027-01-02)
+
+Nuitée calls them Experiences. `server/src/search/experiences.ts` finds them around a place, shows one with its days, and asks for the start times and prices of one day. They cannot be booked yet.
+
+- **Access.** Our sandbox account gets `403`, code `40301`: "Experiences API access is not enabled for this account". Nuitée has to enable it, for the sandbox and for live. So all of this comes from the documentation, and no real answer has been seen.
+- **Search.** 25 km around the destination, or by its name when nobody knows where it is. The 30 most popular.
+- **People.** By the ticket categories that Nuitée names. Too few, too many, or only people who may not come alone are refused before Nuitée is asked for times.
+- **Price.** That of the chosen time, for everybody together (`pricing.totals.net`). The price of an option is only that of its cheapest time, so it is not used.
+- **Questions.** Text, a date and a choice from a list can be asked. An option that needs another kind of answer, such as a place to be picked up, is left out.
+- **Times.** Nuitée gives the time on a clock there and no time zone. We work it out from the country. In a country with several, or for a tour through more than one, it stays unknown, and a time counts as passed only once it has passed in all of them.
+- **Cancellation.** In the supplier's words. One without any cannot be booked.
+- **Switch.** "Tours and activities" on the staff page "Suppliers" is off. Live it also needs the answer about access.
+- **Ask Nuitée.** In which form a date is answered. Whether a slot ever has a time zone. Whether prices always include all taxes and fees. Whether searches count towards a limit.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:
