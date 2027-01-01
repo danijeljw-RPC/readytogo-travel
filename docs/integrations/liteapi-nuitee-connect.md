@@ -49,6 +49,19 @@ Checked directly against the sandbox, not through the app. Every test voucher wa
 
 Not yet known: what reaches the card after a cancellation, how a partial refund is reported, and how vouchers behave on flights. Nuitee's [guide](https://docs.nuitee.com/docs/vouchers-api-guide) says that the discount is charged to the credit card on our own account. Another way to give a discount is in [Points At Checkout](points-at-checkout.md).
 
+### Repeated references and refunds (2027-01-01)
+
+Checked directly against the sandbox with a hotel paid by test card, booked, and cancelled in full.
+
+| Check | Result |
+| --- | --- |
+| Book again with the same `clientReference` and the same prebook | Refused (HTTP 400, code 4005, "duplicate booking attempt with existing client reference"). |
+| Book with the same `clientReference` and a new, paid prebook | Refused in the same way. That second card payment stays authorised and is not taken. |
+| The card payment before and after booking | `requires_capture`, then `succeeded`: Nuitee takes the money when it books. |
+| The card payment after a full refund | Still `succeeded`, with no refunded amount. Only the booking shows the refund (`paymentStatus` `refunded`, `amountRefunded`, `refundedAt`). |
+
+So a refund of a payment that has no booking cannot be seen by our system.
+
 Points to raise with Nuitee:
 
 - The sandbox accepted a flight booking with `TRANSACTION_ID` before the payment was made. Our API checks the payment first, but Nuitee should confirm that production rejects this.

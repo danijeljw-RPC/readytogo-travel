@@ -2,12 +2,13 @@ import { sweepUses } from "../coupons/apply.ts";
 import { settlePayments } from "./outcomes.ts";
 import { abandonPayment, completePayment } from "./service.ts";
 import type { BookingServices } from "./payment.ts";
-import { detailRetentionMs } from "./prebooks.ts";
+import { detailRetentionMs, latePaymentMs } from "./prebooks.ts";
 
 const minute = 60_000;
 /** Time for the customer's own browser to finish first. */
 const returnGraceMs = 3 * minute;
-const latePaymentMs = 15 * minute;
+/** How often an expired checkout is asked about. Its payment form may still be open in a browser. */
+const askLateMs = 15 * minute;
 
 /**
  * Finishes bookings for customers who paid but closed the page before returning, or whose booking was cut short.
@@ -32,7 +33,18 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
         order by p.last_checked_at nulls first, p.expires_at limit 50)
      returning checkout_id, payment_reference`,
     [new Date(now - returnGraceMs), new Date(now - latePaymentMs), new Date(now)]);
-  for (const { checkout_id: checkoutId, payment_reference: reference } of waiting) {
+  // Paid after the checkout expired. Apart from those above, so that many of these never hold them up.
+  const late = await db.query<{ checkout_id: string; payment_reference: string }>(
+    `update booking.supplier_prebooks set last_checked_at = $3 where id in (
+       select p.id from booking.supplier_prebooks p
+         join booking.checkout_sessions s on s.id = p.checkout_id
+         join booking.payment_attempts a on a.provider_payment_reference = p.payment_reference
+        where p.status = 'AwaitingPayment' and p.protected_details is not null and p.expires_at < $1 and (p.last_checked_at is null or p.last_checked_at <= $2)
+          and s.status = 'Expired' and a.status = 'ActionRequired' and a.is_collected
+        order by p.last_checked_at nulls first limit 50 for update of p skip locked)
+     returning checkout_id, payment_reference`,
+    [new Date(now - latePaymentMs), new Date(now - askLateMs), new Date(now)]);
+  for (const { checkout_id: checkoutId, payment_reference: reference } of [...waiting, ...late]) {
     try {
       await completePayment(services, checkoutId, reference, "recovery-sweep");
     } catch (error) {
@@ -41,9 +53,11 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
   }
   // The price is no longer held, so an unpaid booking stops waiting. Without its details nobody can tell any more whether it was paid, and staff get it.
   const overdue = await db.query<{ checkout_id: string; payment_reference: string }>(
-    `select p.checkout_id, p.payment_reference from booking.supplier_prebooks p join booking.checkout_sessions s on s.id = p.checkout_id
-      where p.status = 'AwaitingPayment' and p.expires_at < $1 and s.status = 'PaymentPending'
-      order by p.expires_at desc limit 50`, [new Date(now - latePaymentMs)]);
+    `update booking.supplier_prebooks set last_checked_at = $2 where id in (
+       select p.id from booking.supplier_prebooks p join booking.checkout_sessions s on s.id = p.checkout_id
+        where p.status = 'AwaitingPayment' and p.expires_at < $1 and s.status = 'PaymentPending'
+        order by p.expires_at desc limit 50)
+     returning checkout_id, payment_reference`, [new Date(now - latePaymentMs), new Date(now)]);
   for (const { checkout_id: checkoutId, payment_reference: reference } of overdue) {
     try {
       await abandonPayment(services, checkoutId, reference);

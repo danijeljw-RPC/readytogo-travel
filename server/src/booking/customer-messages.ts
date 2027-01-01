@@ -111,6 +111,13 @@ export async function enqueuePaymentChecked(db: Db, now: Date, checkout: Checkou
   if (isTold) await enqueue(db, now, { ...about(checkout, componentId), template: "payment-checked-v1", payload: { isTaken } satisfies CheckedPayment });
 }
 
+interface UnpaidBooking { isUnpaid: true }
+/** The payment was never made after all. Only for a customer who was told that the booking is pending, and apart from the email about a payment made later. */
+async function enqueueNotPaid(db: Db, now: Date, checkout: Checkout, componentId: string): Promise<void> {
+  const isTold = await db.one(`select 1 from ${table} where component_booking_id = $1 and template = 'booking-pending-v1' and status <> 'Pending'`, [componentId]);
+  if (isTold) await enqueue(db, now, { ...about(checkout, componentId), occasion: "not-paid", template: "booking-failed-v1", payload: { isUnpaid: true } satisfies UnpaidBooking });
+}
+
 /** When the trip begins: the first flight, or the morning of check-in. */
 export const startOf = (
   { flights, hotel }: { flights: readonly Pick<Trip["flights"][number], "scheduledDeparture">[]; hotel: Pick<NonNullable<Trip["hotel"]>, "checkIn"> | null }, timeZone: string,
@@ -148,6 +155,8 @@ export async function enqueueProgress(db: Db, checkout: Checkout, before: Readon
       await enqueue(db, now, {
         ...about(checkout, component.id), template: "booking-pending-v1", dueAt: new Date(now.getTime() + unsettledWaitMs),
       });
+    } else if (component.status === "PaymentPending" && (checkout.status === "Expired" || checkout.status === "Failed")) {
+      await enqueueNotPaid(db, now, checkout, component.id);
     }
   }
 }
@@ -183,6 +192,12 @@ const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload }: Item): Promise<boolean> {
   if (template === "payout-requested-v1") {
     return await db.one("select 1 from rewards.payouts where id = $1 and ended_at is null", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
+  }
+  if (template === "booking-failed-v1" && (JSON.parse(payload) as Partial<UnpaidBooking>).isUnpaid) {
+    // It may have been paid since. What became of it then has an email of its own.
+    return await db.one(
+      `select 1 from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id
+        where c.id = $1 and c.status = 'PaymentPending' and s.status in ('Expired', 'Failed')`, [componentId]) !== undefined;
   }
   const statuses = requiredStatus[template];
   if (!statuses) return true;

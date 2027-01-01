@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listProblemCases, type ProblemCase } from "../src/booking/cases.ts";
 import { checkBookings, resolveCase } from "../src/booking/checks.ts";
 import { openRecoveryCase } from "../src/booking/checkout.ts";
+import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { findLostOrders } from "../src/booking/lost-orders.ts";
 import { settleOutcome } from "../src/booking/outcomes.ts";
 import { findPrebookByBooking, readDetails } from "../src/booking/prebooks.ts";
@@ -625,6 +626,150 @@ describe("bookings that were not made", () => {
       await resolveCase(database.db, app.services.now(), (await open())[0]!.id, "staff-1", "Cancelled at the supplier");
       await checkBookings(app.services);
       expect((await open()).map(({ reason }) => reason)).toEqual(before);
+    });
+  });
+
+  describe("a payment that finishes late, or never", () => {
+    const emailsOf = async (checkout: JourneyCheckout) => (await database.db.query<{ template: string }>(
+      "select template from booking.notification_outbox where checkout_id = $1 order by created_at, id", [checkout.id])).map(({ template }) => template);
+    const notCompleted = { error: { code: 2014, description: "payment not completed" } };
+    const sweepFor = async (app: App, minutes: number, step = 1) => {
+      for (let minute = 0; minute < minutes; minute += step) {
+        app.advance(step);
+        await sweepCheckouts(app.services);
+      }
+    };
+    const taken = { status: "RequiresSupport", payments: [{ status: "RefundRequired" }], components: [{ status: "RefundRequired", refund: { amount: 734.81 } }] };
+
+    describe("authorised, while the supplier goes on saying that it is not completed,", () => {
+      const held = async () => {
+        const opening = await opened();
+        opening.app.supplier.reply(bookHotel, notCompleted, 400);
+        await sweepFor(opening.app, 40, 5);
+        expect(await opening.app.get(opening.checkout)).toMatchObject({ status: "PaymentPending", recoveryCaseCount: 0 });
+        await sweepFor(opening.app, 10, 5);
+        return opening;
+      };
+
+      it("goes to staff once its price is no longer held, and is not sent again", async () => {
+        const { app, checkout } = await held();
+        expect(await app.get(checkout)).toMatchObject({ status: "RequiresSupport", payments: [{ status: "OutcomeUnknown" }], components: [{ status: "RefundRequired", refund: { amount: null } }] });
+        expect(await casesOf(checkout)).toEqual([{ reason: "payment_outcome_unknown", open: true }]);
+        expect(await emailsOf(checkout)).toContain("booking-failed-v1");
+        const sent = app.supplier.count(bookHotel);
+        await sweepFor(app, 60, 5);
+        expect(app.supplier.count(bookHotel)).toBe(sent);
+      });
+
+      it.each([["succeeded", taken, "refund_required"], ["canceled", { status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", refund: null }] }, null]] as const)(
+        "is noticed when it is %s later", async (later, expected, open) => {
+          const { app, checkout } = await held();
+          app.supplier.paymentStatus = later;
+          await sweepFor(app, 20, 5);
+          expect(await app.get(checkout)).toMatchObject(expected);
+          expect((await casesOf(checkout)).filter((item) => item.open).map(({ reason }) => reason)).toEqual(open ? [open] : []);
+        });
+
+      it("is simply unpaid when it was cancelled by then", async () => {
+        const { app, checkout } = await opened();
+        app.supplier.reply(bookHotel, notCompleted, 400);
+        await sweepFor(app, 20, 5);
+        app.supplier.paymentStatus = "canceled";
+        await sweepFor(app, 40, 5);
+        expect(["Expired", "Failed"]).toContain((await app.get(checkout)).status);
+        expect(await casesOf(checkout)).toEqual([]);
+      });
+    });
+
+    describe("on a checkout that has expired", () => {
+      const intent = "GET /v1/payment_intents/pi_test1";
+      const expired = async () => {
+        const opening = await opened();
+        opening.app.supplier.paymentStatus = "requires_payment_method";
+        opening.app.advance(50);
+        await sweepCheckouts(opening.app.services);
+        expect((await opening.app.get(opening.checkout)).status).toBe("Expired");
+        return opening;
+      };
+
+      it.each([["booked when the supplier still makes it", null, { status: "Completed", components: [{ status: "Confirmed" }] }],
+        ["owed when the supplier does not", { error: { code: 2001, description: "prebook expired" } }, taken]] as const)("is noticed without the customer's page, and %s", async (_, refusal, expected) => {
+        const { app, checkout } = await expired();
+        app.supplier.paymentStatus = "succeeded";
+        if (refusal) app.supplier.reply(bookHotel, refusal, 400);
+        await sweepFor(app, 20, 5);
+        expect(await app.get(checkout)).toMatchObject(expected);
+        expect(app.supplier.count(bookHotel)).toBe(1);
+      });
+
+      it("is asked about every 15 minutes, once by jobs that run together, until its details are erased", async () => {
+        const { app, checkout } = await expired();
+        const asked = app.supplier.count(intent);
+        await sweepFor(app, 14);
+        expect(app.supplier.count(intent)).toBe(asked);
+        app.advance(2);
+        await Promise.all([1, 2, 3].map(() => sweepCheckouts(app.services)));
+        expect(app.supplier.count(intent)).toBe(asked + 1);
+        app.advance(25 * 60);
+        await sweepCheckouts(app.services);
+        const last = app.supplier.count(intent);
+        await sweepFor(app, 60, 20);
+        expect(app.supplier.count(intent)).toBe(last);
+        expect(await app.get(checkout)).toMatchObject({ status: "Expired", recoveryCaseCount: 0 });
+      });
+    });
+
+    describe("seen as authorised, then cancelled", () => {
+      /** Seen while the customer waits, and no jobs until this many minutes later. */
+      const seen = async (minutes: number) => {
+        const opening = await opened();
+        await opening.app.send("POST", `/checkouts/${opening.checkout.id}/recover`, {});
+        expect(await opening.app.get(opening.checkout)).toMatchObject({ status: "PaymentPending", payments: [{ status: "Authorised" }] });
+        opening.app.advance(minutes);
+        opening.app.supplier.paymentStatus = "canceled";
+        opening.app.supplier.reply(bookHotel, notCompleted, 400);
+        return opening;
+      };
+      const tell = (sent: string[]) => ({ now: () => new Date(), sendCustomerMessage: async ({ template }: { template: string }) => { sent.push(template); return { sent: true } as never; } });
+
+      it.each([true, false])("owes nothing certain after an outage of more than a day (details kept: %s)", async (isKept) => {
+        const { app, checkout } = await seen(26 * 60);
+        if (!isKept) await database.db.run("update booking.supplier_prebooks set protected_details = null");
+        await sweepFor(app, 2);
+        const found = await app.get(checkout);
+        expect(found).toMatchObject(isKept ? { status: "Failed", components: [{ refund: null }] } : { payments: [{ status: "OutcomeUnknown" }], components: [{ refund: { amount: null } }] });
+        expect((await casesOf(checkout)).map(({ reason }) => reason)).toEqual(isKept ? [] : ["payment_outcome_unknown"]);
+      });
+
+      it.each([true, false])("tells the customer that it was not made, when they were told that it is pending: %s", async (isTold) => {
+        const { app, checkout } = await seen(isTold ? 11 : 5);
+        const sent: string[] = [];
+        await deliverCustomerMessages({ ...tell(sent), db: database.db, now: app.services.now });
+        expect(sent).toEqual(isTold ? ["booking-pending-v1"] : []);
+        await sweepFor(app, 50, 5);
+        expect(await app.get(checkout)).toMatchObject({ components: [{ refund: null }] });
+        for (const _ of [1, 2]) await deliverCustomerMessages({ ...tell(sent), db: database.db, now: app.services.now });
+        expect(sent).toEqual(isTold ? ["booking-pending-v1", "booking-failed-v1"] : []);
+      });
+
+      it.each([["booked", null, ["booking-pending-v1"]], ["refused", { error: { code: 2001, description: "sold out" } }, ["booking-pending-v1", "booking-failed-v1"]]] as const)(
+        "is not told of an unpaid booking that was paid and %s before that could be sent", async (_, refusal, expected) => {
+          const { app, checkout } = await seen(11);
+          const sent: string[] = [];
+          const deliver = () => deliverCustomerMessages({ ...tell(sent), db: database.db, now: app.services.now });
+          await deliver();
+          app.supplier.paymentStatus = "requires_payment_method";
+          await sweepFor(app, 50, 5);
+          expect((await app.get(checkout)).status).toBe("Expired");
+          expect(await emailsOf(checkout)).toContain("booking-failed-v1");
+          app.supplier.paymentStatus = "succeeded";
+          if (refusal) app.supplier.reply(bookHotel, refusal, 400);
+          else app.supplier.reply(bookHotel, recording("hotel-booking"));
+          await sweepFor(app, 20, 5);
+          expect((await app.get(checkout)).status).toBe(refusal ? "RequiresSupport" : "Completed");
+          await deliver();
+          expect(sent.filter((template) => template !== "booking-confirmed-v1")).toEqual(expected);
+        });
     });
   });
 

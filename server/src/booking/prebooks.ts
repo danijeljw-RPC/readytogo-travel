@@ -34,6 +34,8 @@ export interface Prebook {
 }
 /** How long a customer has to pay once the price is held. */
 export const paymentWindowMs = 30 * 60_000;
+/** How long after that a payment may still come in before the checkout is given up. */
+export const latePaymentMs = 15 * 60_000;
 /** How long after its price was held a booking keeps its details, and may still be made. */
 export const detailRetentionMs = 24 * 60 * 60_000;
 export interface PrebookDetails { browserToken: string; paymentSecret: string | null; /** Null once it is sent. */ party: Party | null }

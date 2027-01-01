@@ -102,7 +102,7 @@ export function bookingPendingEmail(to: string, booked: Booked, words = english)
 export function bookingFailedEmail(to: string, booked: Booked, words = english): Email {
   const { t, money } = words;
   const { refundPaid } = booked;
-  const isOwed = booked.isCollected && booked.paymentStatus !== "Failed" && refundPaid !== 0;
+  const isOwed = booked.isCollected && !["Failed", "ActionRequired", "Processing"].includes(booked.paymentStatus) && refundPaid !== 0;
   const isUnknown = isOwed && booked.paymentStatus === "OutcomeUnknown";
   return {
     to, words, subject: t`Your booking was not made`,
