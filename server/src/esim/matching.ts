@@ -1,3 +1,4 @@
+import { chooseDays } from "./allowances.ts";
 import type { Activation, Item } from "./items.ts";
 
 // Finds the plans, alone or together, that work on every day of a trip, in every country of that day, with enough data. Only what is known counts:
@@ -160,44 +161,23 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
   /** Uses a plan whose data is not enough for all of its days where it covers the most. Each kind of data goes on when the other is over. */
   const useBest = (from: Use): Served => {
     const { base, roaming, plan } = from.candidate;
-    const all = Array.from({ length: from.end - from.firstDay }, (_, index) => from.firstDay + index).filter((day) => wanted[day]! & (base | roaming));
     work += from.end - from.firstDay;
-    const mostDays = plan.highSpeed?.per === "Plan" ? daysIn(plan.highSpeed.megabytes) : trip.days;
-    /** Each kind on the days that it covers the most, of those that are given. */
-    const usedOn = (days: number[]): Served => {
-      const [home, away] = ([[base, plan.dataAtHome], [roaming, plan.dataRoaming]] as const).map(([mask, amount]) =>
-        new Set(days.filter((day) => wanted[day]! & mask).sort((one, other) => bitsOf(wanted[other]! & mask) - bitsOf(wanted[one]! & mask) || one - other).slice(0, daysIn(amount))));
-      let use: Use = { ...from, isShort: true };
-      const left = wanted.slice();
-      for (const day of days) {
-        const [here, other] = [home!.has(day) ? wanted[day]! & base : 0n, away!.has(day) ? wanted[day]! & roaming : 0n];
-        const next = (here | other) === 0n ? null : useOn(use, day, here, other);
-        if (!next) continue;
-        if (use.daysUsed === 0) next.firstDay = day;
-        use = next;
-        left[day] = wanted[day]! & ~(here | other);
-      }
-      return { use, open: left };
-    };
-    if (all.length <= mostDays) return usedOn(all);
-    // With a limit on all days together, the day that adds the most goes first. Days with the same places are all alike.
-    const alike = Map.groupBy(all, (day) => wanted[day]! & (base | roaming));
-    const kinds = ([[base, plan.dataAtHome], [roaming, plan.dataRoaming]] as const).map(([mask, amount]) => ({ mask, most: daysIn(amount), taken: [] as number[], least: 0 }));
-    const gainOf = (mask: bigint) => kinds.reduce((sum, kind) => sum + Math.max(0, bitsOf(mask & kind.mask) - (kind.taken.length < kind.most ? 0 : kind.most === 0 ? Number.POSITIVE_INFINITY : kind.least)), 0);
-    const chosen: number[] = [];
-    while (chosen.length < mostDays) {
-      let best = { mask: 0n, gain: 0 };
-      for (const [mask, days] of alike) { const gain = days.length > 0 ? gainOf(mask) : 0; if (gain > best.gain) best = { mask, gain }; }
-      if (best.gain === 0) break;
-      chosen.push(alike.get(best.mask)!.shift()!);
-      for (const kind of kinds) {
-        const count = bitsOf(best.mask & kind.mask);
-        if (count === 0 || kind.most === 0) continue;
-        if (kind.taken.length < kind.most) kind.taken.push(count); else if (count > kind.least) kind.taken[kind.taken.indexOf(kind.least)] = count; else continue;
-        kind.least = Math.min(...kind.taken);
-      }
+    const alike = [...Map.groupBy(Array.from({ length: from.end - from.firstDay }, (_, index) => from.firstDay + index).filter((day) => wanted[day]! & (base | roaming)), (day) => wanted[day]! & (base | roaming))];
+    const chosen = chooseDays(alike.map(([mask, days]) => ({ days: days.length, home: bitsOf(mask & base), roaming: bitsOf(mask & roaming) })),
+      { home: daysIn(plan.dataAtHome), roaming: daysIn(plan.dataRoaming), together: plan.highSpeed?.per === "Plan" ? daysIn(plan.highSpeed.megabytes) : trip.days });
+    const daysOf = (kind: "home" | "roaming") => new Set(alike.flatMap(([, days], index) => days.slice(0, chosen[index]![kind])));
+    const [atHome, away] = [daysOf("home"), daysOf("roaming")];
+    let use: Use = { ...from, isShort: true };
+    const left = wanted.slice();
+    for (const day of [...new Set([...atHome, ...away])].sort((one, other) => one - other)) {
+      const [here, other] = [atHome.has(day) ? wanted[day]! & base : 0n, away.has(day) ? wanted[day]! & roaming : 0n];
+      const next = useOn(use, day, here, other);
+      if (!next) continue;
+      if (use.daysUsed === 0) next.firstDay = day;
+      use = next;
+      left[day] = wanted[day]! & ~(here | other);
     }
-    return usedOn(chosen.sort((one, other) => one - other));
+    return { use, open: left };
   };
   /** The ways to use a plan in a place on a day. With enough data there is one: for all that it can do from then on. */
   const waysToUse = (use: Use, open: bigint[], day: number, bit: bigint): (Served & { most: number })[] => {
@@ -224,10 +204,14 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     const key = `${plan.productId}:${firstDay}`;
     const known = fastFrom.get(key);
     if (known !== undefined) return known;
-    const days = wanted.slice(firstDay, end);
-    const amounts = [...(days.some((mask) => mask & base) ? [plan.dataAtHome] : []), ...(days.some((mask) => mask & roaming) ? [plan.dataRoaming] : [])];
-    const limit = plan.highSpeed === null ? null : plan.highSpeed.per === "Plan" ? plan.highSpeed.megabytes : plan.highSpeed.megabytes * days.filter((mask) => mask & (base | roaming)).length;
-    const fast = amounts.includes("Unlimited") ? limit : Math.min((amounts as number[]).reduce((sum, amount) => sum + amount, 0), limit ?? Number.POSITIVE_INFINITY);
+    const daysWith = (places: bigint) => wanted.slice(firstDay, end).filter((mask) => mask & places).length;
+    const [home, away, both] = [daysWith(base), daysWith(roaming), daysWith(base | roaming)];
+    const [atHome, abroad] = ([[home, plan.dataAtHome], [away, plan.dataRoaming]] as const).map(([days, amount]) => (days === 0 ? 0 : amount === "Unlimited" ? Number.POSITIVE_INFINITY : amount ?? 0)) as [number, number];
+    const daily = plan.highSpeed?.per === "24 hours" ? plan.highSpeed.megabytes : Number.POSITIVE_INFINITY;
+    // What one kind of data cannot give on a day, the other cannot give on another. Without a day there is nothing, however fast.
+    const on = (days: number) => (days === 0 ? 0 : days * daily);
+    const most = Math.min(atHome + abroad, atHome + on(away), abroad + on(home), on(both), plan.highSpeed?.per === "Plan" ? plan.highSpeed.megabytes : Number.POSITIVE_INFINITY);
+    const fast = most === Number.POSITIVE_INFINITY ? null : most;
     fastFrom.set(key, fast);
     return fast;
   };
