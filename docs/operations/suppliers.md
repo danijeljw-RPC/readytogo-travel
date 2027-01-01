@@ -82,6 +82,17 @@ The same page counts searches for each month. Nuitée's public price list allows
 
 Nuitée's own commission reports may cost a monthly fee. They are only asked for, once a day, after **Commission reports from the supplier** is switched on. Other addresses that Nuitée charges for, such as the price index, are refused by the server until somebody adds them to `server/src/suppliers/payment-policy.ts`.
 
+## Loyalty programmes
+
+**Suppliers**, then **Loyalty programmes**, lists what travellers can choose: airline, hotel, car rental, lounge, cruise and rail programmes.
+
+- **Key.** It identifies a programme for good. Its name, its other names and its airlines can change.
+- **Airlines.** The codes of the airlines whose own programme it is. They do not say where points can be earned.
+- **Supplier codes.** What Nuitée or Duffel calls the programme when a number is sent. Without one, nothing is sent to that supplier. Flying Blue has none yet, because two airlines share it.
+- **Retired.** Nobody can choose it any more. Travellers and bookings that have it keep its name. A programme cannot be deleted.
+
+The first list comes from general knowledge of January 2027 and should be checked once. Customers can enter a programme that is not listed by its name.
+
 ## The record
 
 Every change stays in `booking.supplier_switches` and `booking.supplier_blocks` with who made it, when and why. The newest line counts, and the database refuses changes to older ones. The page shows the last 50.

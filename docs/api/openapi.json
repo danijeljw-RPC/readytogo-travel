@@ -1639,6 +1639,101 @@
         ]
       }
     },
+    "/api/v1/loyalty-programmes": {
+      "get": {
+        "tags": [
+          "Loyalty"
+        ],
+        "operationId": "SearchLoyaltyProgrammes",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "description": "A name, another name or an airline code. Without one, everything is listed.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "Airline",
+                "Hotel",
+                "CarRental",
+                "Lounge",
+                "Cruise",
+                "Rail",
+                "Other"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to 50, the best matches first. Retired programmes are left out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LoyaltyProgramme"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/travellers": {
       "get": {
         "tags": [
@@ -20133,6 +20228,36 @@
               "string"
             ],
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "LoyaltyProgramme": {
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "The same for good, whatever the programme is called."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "Airline",
+              "Hotel",
+              "CarRental",
+              "Lounge",
+              "Cruise",
+              "Rail",
+              "Other"
+            ]
+          },
+          "name": {
+            "type": "string"
           }
         },
         "additionalProperties": false
