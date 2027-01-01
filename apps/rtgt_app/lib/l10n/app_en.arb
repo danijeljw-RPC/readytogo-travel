@@ -1498,5 +1498,20 @@
   "priorityBaggage": "Priority baggage",
   "chauffeur": "Chauffeur",
   "included": "Included",
-  "notOffered": "Not offered"
+  "notOffered": "Not offered",
+  "yourReferences": "Your references",
+  "airlineReference": "Airline reference",
+  "notGivenYet": "Not given yet",
+  "bookingReference": "Booking reference",
+  "ticketIssued": "Ticket issued",
+  "changedOn": "Flights changed on {date}",
+  "@changedOn": {"placeholders": {"date": {"type": "String"}}},
+  "before": "Before",
+  "now": "Now",
+  "noFlights": "No flight",
+  "emailItinerary": "Email my itinerary",
+  "itinerarySent": "Your itinerary is on its way to {email}",
+  "@itinerarySent": {"placeholders": {"email": {"type": "String"}}},
+  "stopsAt": "Lands on the way at {airports}",
+  "@stopsAt": {"placeholders": {"airports": {"type": "String"}}}
 }

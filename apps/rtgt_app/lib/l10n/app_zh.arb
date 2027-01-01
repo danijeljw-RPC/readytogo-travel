@@ -831,5 +831,17 @@
   "priorityBaggage": "行李优先",
   "chauffeur": "专车接送",
   "included": "包含",
-  "notOffered": "不提供"
+  "notOffered": "不提供",
+  "yourReferences": "您的编号",
+  "airlineReference": "航空公司订座编号",
+  "notGivenYet": "尚未提供",
+  "bookingReference": "预订编号",
+  "ticketIssued": "出票日期",
+  "changedOn": "航班于 {date} 更改",
+  "before": "更改前",
+  "now": "现在",
+  "noFlights": "无航班",
+  "emailItinerary": "将行程单发送到我的邮箱",
+  "itinerarySent": "您的行程单正在发送至 {email}",
+  "stopsAt": "途中经停 {airports}"
 }

@@ -523,7 +523,7 @@ class _FlightCard extends StatelessWidget {
           Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 40, children: [for (final leg in legs) Expanded(child: leg)])
         else
           Column(spacing: 18, children: legs),
-        if (offer.legs.any((flights) => flights.any((flight) => flight.operatedBy != null || flight.onboard != null))) _OnBoard(offer.legs),
+        if (offer.legs.any((flights) => flights.any((flight) => flight.operatedBy != null || flight.onboard != null || flight.stopsAt.isNotEmpty))) _OnBoard(offer.legs),
         const SizedBox(height: 14),
         Text(ownDirection(context, fare.name), style: context.font(17, weight: 650)),
         const SizedBox(height: 10),
@@ -658,7 +658,7 @@ class _OnBoardState extends State<_OnBoard> {
             padding: const EdgeInsets.only(top: 10),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(asWritten(context, '${flight.flight} · ${flight.origin} – ${flight.destination}'), style: context.font(17, weight: 650)),
-              if (flight.operatedBy == null && flight.onboard == null) Text(texts.notKnown, style: context.font(16, color: Brand.muted)) else FlightFacts(flight, isOpen: true),
+              if (flight.operatedBy == null && flight.onboard == null && flight.stopsAt.isEmpty) Text(texts.notKnown, style: context.font(16, color: Brand.muted)) else FlightFacts(flight, isOpen: true),
             ]),
           ),
     ]);
@@ -674,7 +674,6 @@ class _Leg extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final texts = context.texts;
     final (first, last) = (flights.first, flights.last);
     final small = context.font(16, color: Brand.muted);
     final length = FlightDetails.lengthOf(flights);
@@ -694,7 +693,7 @@ class _Leg extends StatelessWidget {
               Text(durationText(context, length), textAlign: TextAlign.center, style: small),
               const Row(spacing: 6, children: [line, RotatedBox(quarterTurns: 1, child: Icon(Icons.flight, size: 18, color: Brand.muted)), line]),
               Text([
-                if (flights.length == 1) texts.direct else texts.stops(flights.length - 1),
+                stopsText(context, flights),
                 if (flights.length > 1) flights.skip(1).map((flight) => flight.origin).join(', '),
               ].join(' · '), textAlign: TextAlign.center, style: small),
             ]),

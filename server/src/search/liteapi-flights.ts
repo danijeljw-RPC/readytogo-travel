@@ -211,6 +211,7 @@ export function liteApiSegment(segment: Json, zones: Map<string, string | null>)
     operatingCarrier: text(segment, "carrier", "operatingCode") ?? carrier,
     flightNumber: text(segment, "flight", "marketingNumber") ?? "", originName: text(segment, "originName"), destinationName: text(segment, "destinationName"),
     operatedBy: otherName(text(segment, "carrier", "operatingName"), text(segment, "carrier", "marketingName")), onboard: null,
+    stopsAt: items(segment, "stops").flatMap((stop) => text(stop, "airportCode") ?? []),
   };
 }
 

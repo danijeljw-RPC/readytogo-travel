@@ -1,3 +1,4 @@
+import type { AirlineReference } from "./tickets.ts";
 import type { Extra, OfferedExtras } from "./extras.ts";
 import type { FlightSegment } from "../search/flights.ts";
 import type { VerifiedFlight } from "../search/liteapi-flights.ts";
@@ -57,6 +58,10 @@ export interface RetrievedState {
   customerConfirmation: string | null;
   /** The hotel's own number, once it has given one. Never for flights, and missing in versions kept before it was read apart. */
   hotelConfirmation?: string | null;
+  /** Each airline's own. Missing when the supplier never gives them, and empty while it has none yet. */
+  airlineReferences?: AirlineReference[];
+  /** When the ticket was issued, as the supplier says. */
+  ticketedAt?: string | null;
   hotel: {
     propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string; /** Names. Null when the supplier does not say, and missing in versions kept before they were read. */ perks?: string[] | null;
   } | null;

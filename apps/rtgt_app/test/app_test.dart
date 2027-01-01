@@ -3623,6 +3623,33 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('shows the airlines\' references and what they changed, and emails the itinerary', (tester) async {
+      Map<String, Object?> hop(String leaves, String lands) => {'flight': 'JQ613', 'origin': 'SYD', 'destination': 'AVV', 'departure': '$leaves:00+11:00', 'arrival': '$lands:00+11:00'};
+      final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect(find.text('Not given yet'), findsOneWidget);
+      api.flightTicket = {
+        'bookingReference': 'TESTREF', 'ticketedAt': '2026-12-28T09:30:00.000Z',
+        'airlineReferences': [
+          {'airline': 'JQ', 'reference': 'AB12CD', 'flights': ['JQ613']}, {'airline': 'SQ', 'reference': 'ZZ99YY', 'flights': <String>[]},
+        ],
+        'changes': [
+          {'observedAt': '2027-01-02T00:00:00.000Z', 'before': [hop('2027-02-11T21:45', '2027-02-11T23:15')], 'after': [hop('2027-02-12T07:00', '2027-02-12T08:30')]},
+          {'observedAt': '2027-01-01T00:00:00.000Z', 'before': [hop('2027-02-11T21:40', '2027-02-11T23:10')], 'after': <Object>[]},
+        ],
+      };
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      final shown = [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].nonNulls.toList();
+      for (final text in ['Airline reference · JQ613', 'AB12CD', 'Airline reference · SQ', 'ZZ99YY', 'TESTREF', 'Ticket issued', 'No flight']) { expect(shown, contains(text)); }
+      expect(shown.where((text) => text.startsWith('Flights changed on')), hasLength(2));
+      expect(shown.where((text) => text.contains('21:45 – 23:15')), hasLength(1));
+      expect(shown.where((text) => text.contains('07:00 – 08:30')), hasLength(1));
+      await press(tester, 'Email my itinerary');
+      expect(api.asked.last.path, endsWith('/ticket/email'));
+      expect(find.textContaining('Your itinerary is on its way to'), findsOneWidget);
+    });
+
     testWidgets('compares the fares of one flight and takes the chosen one', (tester) async {
       Map<String, Object?> other(String id, String name, num price, List<String?> cabins, {bool isRefundable = false, int? left, Map<String, String> perks = const {}}) => {
             'offerId': id, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'}, 'expiresAt': '2027-01-09T00:00:00Z', 'fare': {...FakeApi.fare(isRefundable: isRefundable), 'name': name},

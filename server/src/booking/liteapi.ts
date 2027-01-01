@@ -17,6 +17,7 @@ import type { RetrievedStatus } from "./checkout.ts";
 import { readHotelEvents } from "./hotel-events.ts";
 import { liteApiAttached, liteApiBooked, liteApiLater, liteApiOffered, liteApiSale } from "./liteapi-extras.ts";
 import { bookedAddOns, isAddOnRefusal, pricedAddOns, readPackages, toRequest } from "./liteapi-addons.ts";
+import { airlineReferencesOf } from "./tickets.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
   type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, type HeldService, type Hold, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
@@ -65,6 +66,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
+      airlineReferences: airlineReferencesOf(booking), ticketedAt: instant(booking, "ticketData", "ticketedAt")?.toISOString() ?? null,
     }) };
   };
 

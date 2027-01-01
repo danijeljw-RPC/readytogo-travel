@@ -831,5 +831,17 @@
   "priorityBaggage": "Bevorzugtes Gepäck",
   "chauffeur": "Chauffeurservice",
   "included": "Inbegriffen",
-  "notOffered": "Nicht verfügbar"
+  "notOffered": "Nicht verfügbar",
+  "yourReferences": "Ihre Buchungscodes",
+  "airlineReference": "Buchungscode der Fluggesellschaft",
+  "notGivenYet": "Noch nicht vorhanden",
+  "bookingReference": "Buchungsnummer",
+  "ticketIssued": "Ticket ausgestellt",
+  "changedOn": "Flüge geändert am {date}",
+  "before": "Vorher",
+  "now": "Jetzt",
+  "noFlights": "Kein Flug",
+  "emailItinerary": "Reiseplan per E-Mail senden",
+  "itinerarySent": "Ihr Reiseplan ist unterwegs an {email}",
+  "stopsAt": "Zwischenlandung in {airports}"
 }

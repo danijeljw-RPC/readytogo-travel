@@ -137,7 +137,7 @@ class Segment {
       : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
         departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
         leavesAt = DateTime.parse(json['departure'] as String), landsAt = DateTime.parse(json['arrival'] as String),
-        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?, operatedBy = json['operatedBy'] as String?, cabin = json['cabin'] as String?,
+        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?, operatedBy = json['operatedBy'] as String?, cabin = json['cabin'] as String?, stopsAt = (json['stopsAt'] as List? ?? const []).cast<String>(),
         onboard = json['onboard'] == null ? null : Onboard.fromJson(json['onboard'] as Json);
 
   /// The clock at the airport, whatever the device's own time zone.
@@ -163,6 +163,9 @@ class Segment {
 
   /// The flights of one fare can have different ones.
   final String? cabin;
+
+  /// Airports where it lands on the way, under the same flight number.
+  final List<String> stopsAt;
 
   Duration get length => landsAt.difference(leavesAt);
 }
@@ -501,6 +504,35 @@ class Hotel {
   bool get isEmpty => [address, phone, email, checkInFrom, checkOutBy].every((part) => part == null) && overview.isEmpty && notes.isEmpty && facilities.isEmpty;
 }
 
+typedef AirlineReference = ({String airline, String reference, List<String> flights});
+typedef FlightChange = ({DateTime seen, List<Segment> before, List<Segment> after});
+
+/// What a traveller takes to the airport. With a surname a reference opens the booking, so it is only ever shown on the booking's own page.
+class Ticket {
+  Ticket.fromJson(Json json)
+      : reference = json['bookingReference'] as String?, issued = _moment(json['ticketedAt']),
+        airlines = [
+          for (final each in (json['airlineReferences'] as List).cast<Json>())
+            (airline: each['airline'] as String, reference: each['reference'] as String, flights: (each['flights'] as List).cast<String>()),
+        ],
+        changes = [
+          for (final each in (json['changes'] as List).cast<Json>()) (seen: _moment(each['observedAt'])!, before: _flights(each['before']), after: _flights(each['after'])),
+        ];
+
+  static List<Segment> _flights(Object? flights) =>
+      [for (final flight in (flights! as List).cast<Json>()) Segment.fromJson({...flight, 'marketingCarrier': '', 'flightNumber': flight['flight']})];
+
+  /// Ours. Airlines do not know it.
+  final String? reference;
+
+  /// Null when nobody says, which does not mean that there is no ticket.
+  final DateTime? issued;
+  final List<AirlineReference> airlines;
+
+  /// The latest first, each with only the flights that are not as they were.
+  final List<FlightChange> changes;
+}
+
 /// What a guest takes to the hotel.
 class Arrival {
   Arrival.fromJson(Json json)
@@ -732,6 +764,8 @@ extension BookingApi on Api {
 
   String _part(Booking booking) => 'v1/checkouts/${booking.id}/components/${booking.componentId}';
   Future<Hotel> bookedHotel(Booking booking) async => Hotel.fromJson(await get('${_part(booking)}/hotel') as Json);
+  Future<Ticket> ticket(Booking booking) async => Ticket.fromJson(await get('${_part(booking)}/ticket') as Json);
+  Future<void> emailItinerary(Booking booking) => postOnce('${_part(booking)}/ticket/email');
   Future<Arrival> arrival(Booking booking) async => Arrival.fromJson(await get('${_part(booking)}/arrival') as Json);
 
   /// Where the browser downloads the receipt from.

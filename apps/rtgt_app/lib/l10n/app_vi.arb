@@ -831,5 +831,17 @@
   "priorityBaggage": "Hành lý ưu tiên",
   "chauffeur": "Xe đưa đón riêng",
   "included": "Đã bao gồm",
-  "notOffered": "Không có"
+  "notOffered": "Không có",
+  "yourReferences": "Mã của bạn",
+  "airlineReference": "Mã đặt chỗ của hãng bay",
+  "notGivenYet": "Chưa có",
+  "bookingReference": "Mã đặt chỗ",
+  "ticketIssued": "Ngày xuất vé",
+  "changedOn": "Chuyến bay thay đổi ngày {date}",
+  "before": "Trước",
+  "now": "Hiện tại",
+  "noFlights": "Không có chuyến bay",
+  "emailItinerary": "Gửi lịch trình qua email",
+  "itinerarySent": "Lịch trình đang được gửi đến {email}",
+  "stopsAt": "Dừng trên đường tại {airports}"
 }

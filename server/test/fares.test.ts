@@ -64,6 +64,11 @@ describe("fares for the same flights", () => {
     sells(fare("Lite", 500, { cabins: [undefined, undefined], left: undefined as never }));
     expect(await found()).toMatchObject([{ otherFares: [], segments: [{ cabin: null }, { cabin: null }] }]);
   });
+  it("count every stop, also those under one flight number", async () => {
+    sells(fare("Lite", 500));
+    app.supplier.reply(search, { data: [{ journeys: [{ segments: [segments[0], { ...segments[1], stopCount: 1, stops: [{ airportCode: "DRW", airportName: "Darwin" }, {}] }], cheapestOffer: fare("Lite", 500) }] }] });
+    expect(await found()).toMatchObject([{ stops: 2, segments: [{ stopsAt: [] }, { stopsAt: ["DRW"] }] }]);
+  });
   it("do not bring up flights without a fare in that cabin", async () => {
     sells(fare("Mixed", 400, { cabins: ["Economy", "Business"] }), fare("Business", 2000, { cabins: business }));
     expect(await found()).toEqual([]);

@@ -831,5 +831,17 @@
   "priorityBaggage": "Bagagem prioritária",
   "chauffeur": "Carro com motorista",
   "included": "Incluído",
-  "notOffered": "Não oferecido"
+  "notOffered": "Não oferecido",
+  "yourReferences": "Seus códigos",
+  "airlineReference": "Código da companhia aérea",
+  "notGivenYet": "Ainda não informado",
+  "bookingReference": "Código da reserva",
+  "ticketIssued": "Bilhete emitido",
+  "changedOn": "Voos alterados em {date}",
+  "before": "Antes",
+  "now": "Agora",
+  "noFlights": "Nenhum voo",
+  "emailItinerary": "Enviar meu itinerário por e-mail",
+  "itinerarySent": "Seu itinerário está a caminho de {email}",
+  "stopsAt": "Faz escala em {airports}"
 }

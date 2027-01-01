@@ -17,6 +17,7 @@ import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./sta
 import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightRequest } from "./flight-requests.ts";
 import { chooseLater, laterExtrasBody, offeredLater } from "./later-extras.ts";
 import { paymentBody } from "./party.ts";
+import { emailItinerary, ticketOf } from "./tickets.ts";
 import * as service from "./service.ts";
 import { programmesFor } from "../loyalty/eligibility.ts";
 import { choicesOf } from "../loyalty/memberships.ts";
@@ -26,6 +27,7 @@ import { findBookings, getBooking, getHistory } from "./views.ts";
 
 const titles: Record<string, string> = {
   checkout_not_found: "Checkout not found",
+  itinerary_not_available: "Itinerary not available",
   coupon_not_found: "Coupon not found",
   booking_capability_unavailable: "Booking capability unavailable",
   price_acceptance_required: "Price acceptance required",
@@ -143,6 +145,16 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/:checkoutId/components/:componentId/arrival", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     return c.json(await arrivalOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/ticket", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await ticketOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .post("/:checkoutId/components/:componentId/ticket/email", async (c) => {
+    idempotencyKey(c);
+    const { checkout, component } = await ownedComponent(c);
+    if (!await emailItinerary(c.get("services"), checkout, component)) throw problem(c, failure(409, "itinerary_not_available"));
+    return c.body(null, 204);
   })
   .get("/:checkoutId/components/:componentId/add-ons", async (c) => {
     const { checkout, component } = await ownedComponent(c);

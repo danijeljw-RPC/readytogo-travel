@@ -67,7 +67,7 @@ const rulesShown = (facts: OfferFacts | null | undefined) => {
 /** A flight as separate details. Null for hotels, and for flights booked before those were kept. */
 const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null : {
   carrierName: facts.carrier, carrierCode: facts.ways[0]![0]!.marketingCarrier, fare: fareOf(facts.terms),
-  ways: facts.ways.map((way) => way.map((segment) => ({ ...segment, originName: segment.originName ?? null, destinationName: segment.destinationName ?? null, operatedBy: segment.operatedBy ?? null, onboard: segment.onboard ?? null, cabin: segment.cabin ?? null }))),
+  ways: facts.ways.map((way) => way.map((segment) => ({ ...segment, originName: segment.originName ?? null, destinationName: segment.destinationName ?? null, operatedBy: segment.operatedBy ?? null, onboard: segment.onboard ?? null, cabin: segment.cabin ?? null, stopsAt: segment.stopsAt ?? [] }))),
 };
 
 /** The hotel, or the airline and route, as the booking stands now. */

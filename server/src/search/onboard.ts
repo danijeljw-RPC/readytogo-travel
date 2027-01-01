@@ -72,7 +72,8 @@ export function withOnboard(ways: readonly (readonly FlightSegment[])[], before:
     const isOtherOperator = same && segment.operatingCarrier !== same.operatingCarrier && segment.operatingCarrier !== segment.marketingCarrier;
     // The cabin was paid for, so another time does not change it. Another flight may.
     const cabin = segment.cabin ?? known.find((other) => (["origin", "destination", "marketingCarrier", "flightNumber"] as const).every((name) => other[name] === segment[name]))?.cabin ?? null;
-    return same && !isOtherOperator ? { ...segment, cabin, operatedBy: segment.operatedBy ?? same.operatedBy ?? null, onboard: segment.onboard ?? same.onboard ?? null } : { ...segment, cabin };
+    const stopsAt = segment.stopsAt ?? same?.stopsAt ?? [];
+    return same && !isOtherOperator ? { ...segment, cabin, stopsAt, operatedBy: segment.operatedBy ?? same.operatedBy ?? null, onboard: segment.onboard ?? same.onboard ?? null } : { ...segment, cabin, stopsAt };
   }));
 }
 

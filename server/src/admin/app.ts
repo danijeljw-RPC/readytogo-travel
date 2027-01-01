@@ -310,6 +310,10 @@ const stayFacts = (stay: StaffComponent["stay"]): [string, Html | string][] => {
   ];
 };
 
+const ticketFacts = (ticket: { airlineReferences: { airline: string; reference: string }[]; ticketedAt: string | null } | null): [string, string | Html][] => (ticket ? [
+  ["Airline references", ticket.airlineReferences.length === 0 ? "None yet" : ticket.airlineReferences.map(({ airline, reference }) => `${airline} ${reference}`).join(", ")],
+  ["Ticket issued", ticket.ticketedAt ? time(ticket.ticketedAt) : "Not known"],
+] : []);
 const flightsTable = (flights: readonly FlightSegment[]) => html`<h3>Flights</h3>${table(["Flight", "Route", "Leaves", "Cabin", "Operated by", "Planned aircraft", "On board"], flights.map((flight) => [
   `${flight.marketingCarrier}${flight.flightNumber}`, `${flight.origin} – ${flight.destination}`, flight.departure.slice(0, 16).replace("T", " "), flight.cabin ? words(flight.cabin) : none, flight.operatedBy ?? none, flight.onboard?.aircraft ?? none,
   flight.onboard ? describeOnboard(flight.onboard) : "Not known"]))}`;
@@ -332,7 +336,7 @@ ${booking.components.map((component, index) => html`<section class="panel">
 <p>${component.detail}</p>
 ${facts([
     ["Supplier", component.supplier], ["Supplier reference", supplierReference(component)],
-    ["Booking ID", code(component.componentBookingId)], ...stayFacts(component.stay), ...pointsFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
+    ["Booking ID", code(component.componentBookingId)], ...ticketFacts(component.ticket), ...stayFacts(component.stay), ...pointsFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),

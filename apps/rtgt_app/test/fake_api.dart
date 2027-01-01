@@ -527,6 +527,7 @@ class FakeApi {
   Map<String, Object?> stayRequests = {'canAsk': false, 'roomCount': 1, 'requests': <Object>[]};
   static Map<String, Object?> stayRequest(String id, String kind, {int room = 1, String? time, String? note, String status = 'Requested', Object? charge, bool canWithdraw = false}) =>
       {'id': id, 'roomNumber': room, 'kind': kind, 'arrivalTime': time, 'note': note, 'status': status, 'charge': charge, 'canWithdraw': canWithdraw, 'createdAt': '2027-01-01T00:00:00.000Z'};
+  Map<String, Object?> flightTicket = {'bookingReference': null, 'airlineReferences': <Object>[], 'ticketedAt': null, 'changes': <Object>[]};
   Map<String, Object?> arrival = {'confirmationNumber': null, 'notes': null, 'hasReceipt': false};
   static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
     String name = 'Harbour Hotel', int adults = 1, int roomCount = 1, int children = 0, List<Map<String, Object?>>? occupancies, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],
@@ -869,6 +870,10 @@ class FakeApi {
       case ['DELETE v1', 'checkouts', _, 'components', _, 'requests', final id]:
         (stayRequests['requests']! as List).removeWhere((request) => (request as Map)['id'] == id);
         return (200, stayRequests);
+      case ['GET v1', 'checkouts', _, 'components', _, 'ticket']:
+        return (200, flightTicket);
+      case ['POST v1', 'checkouts', _, 'components', _, 'ticket', 'email']:
+        return (204, null);
       case ['GET v1', 'checkouts', _, 'components', _, 'arrival']:
         return (200, arrival);
       case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:

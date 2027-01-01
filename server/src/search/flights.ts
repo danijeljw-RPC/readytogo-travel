@@ -25,6 +25,8 @@ export interface FlightSegment {
   onboard?: Onboard | null;
   /** Each flight has its own. Null when the supplier does not say. */
   cabin?: CabinClass | null;
+  /** Airports where it lands on the way, under the same flight number. */
+  stopsAt?: string[];
 }
 
 export interface FlightOffer {
@@ -111,7 +113,7 @@ export function issueFlight(search: FlightSearch, context: SearchContext, found:
   return {
     offer: {
       offerId, marketingCarrier, cabinClass: search.cabinClass,
-      stops: segments.length - found.ways.length,
+      stops: segments.length - found.ways.length + segments.reduce((sum, { stopsAt = [] }) => sum + stopsAt.length, 0),
       segments, segmentsPerLeg: found.ways.map((way) => way.length), price: found.price, expiresAt, requiresRevalidation: true,
       carrierName: found.carrierName, fare: found.fare, perks: found.perks ?? [], seatsLeft: found.seatsLeft ?? null, otherFares: [],
     },

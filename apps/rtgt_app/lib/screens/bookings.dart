@@ -16,6 +16,7 @@ import '../flight_requests.dart';
 import '../later_extras.dart';
 import '../stay_requests.dart';
 import '../theme.dart';
+import '../ticket_view.dart';
 import '../widgets.dart';
 import 'trip_esims.dart';
 
@@ -542,6 +543,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       if (!booking.isFlight && booking.extras.isNotEmpty && const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state))
         BoughtAddOnsView(booking, key: const ValueKey('add-ons')),
       if (!booking.isFlight && const {BookingState.booked, BookingState.confirming}.contains(state)) StayRequestsView(booking, key: const ValueKey('requests')),
+      if (booking.isFlight && const {BookingState.booked, BookingState.cancelling}.contains(state)) TicketView(booking, key: const ValueKey('ticket')),
       if (booking.isFlight && state == BookingState.booked) LaterExtrasView(booking, key: const ValueKey('extras')),
       if (booking.isFlight && state == BookingState.booked) FlightRequestsView(booking, key: const ValueKey('requests')),
       if (const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state)) BookedMembershipsView(booking, key: const ValueKey('memberships')),

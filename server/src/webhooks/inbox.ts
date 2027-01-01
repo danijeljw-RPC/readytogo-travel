@@ -11,7 +11,7 @@ import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { claimNext, retryAt } from "../lib/queue.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
-import type { Json } from "../suppliers/json.ts";
+import { type Json, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 
 // Suppliers may send an event twice, late or out of order. Each is stored before it is answered,
@@ -56,7 +56,7 @@ const bookingEvents: Record<Provider, ReadonlySet<string>> = {
     "booking.cancel_error", "booking.rebook.rfn", "booking.rebook.nrfn", "booking.amendment", "booking.amendment.relocation", "booking.refund",
     "booking.compensation", "flight.attachServices", "flight.book.created", "flight.book.pending.confirmation", "flight.book.confirmed",
     "flight.book.cancelled", "flight.book.failed", "flight.book.expired",
-    "flight.book.services_sold", "flight.book.services_failed",
+    "flight.book.schedule_changed", "flight.book.provider_notification", "flight.book.compensation", "flight.book.services_sold", "flight.book.services_failed",
   ]),
   [DUFFEL]: new Set([
     "order.created", "order.updated", "order.airline_initiated_change_detected", "air.order.changed", "order_cancellation.created",
@@ -141,7 +141,7 @@ async function process(db: Db, now: Date, item: Item, replacement: Replacement |
     [references, item.provider, replaced?.componentId ?? null]);
   if (component) {
     if (replaced && !isFollowed) await report("WebhookCorrelation", "replaced_booking_not_followed", component.id);
-    const question = isFollowed ? null : questionIn(item.event_name, component);
+    const question = isFollowed ? null : questionIn(item, component);
     if (question) await askStaff(db, now, component.id, question);
     await enqueueCheck(db, component, "Webhook", item.correlation_id, now);
     await finish("Completed", null, component.id);
@@ -154,11 +154,20 @@ async function process(db: Db, now: Date, item: Item, replacement: Replacement |
 }
 
 /** What staff have to look into, as the booking itself need not say it later. */
-const questionIn = (eventName: string, { status, isCancelling }: { status: ComponentStatus; isCancelling: boolean }): Parameters<typeof askStaff>[3] | null => {
+const questionIn = ({ event_name: eventName, raw_body: body }: Item, { status, isCancelling }: { status: ComponentStatus; isCancelling: boolean }): Parameters<typeof askStaff>[3] | null => {
   if (eventName === "booking.amendment.relocation") return "hotel_relocation_reported";
   if (eventName.startsWith("booking.rebook.")) return "hotel_rebooking_reported";
   if (eventName === "booking.compensation") return "hotel_compensation_reported";
+  if (eventName === "flight.book.compensation") return "flight_compensation_reported";
+  // Nuitée says here only that it happened. The booking may look the same.
+  if (eventName === "flight.book.provider_notification" && isBooked(status) && !isCancelling && noticeIn(body) === "flight_cancellation") return "flight_cancellation_reported";
   return eventName === "booking.refund" && isBooked(status) && !isCancelling ? "supplier_refund_reported" : null;
+};
+
+/** What kind of notice of an airline Nuitée passes on. The body was readable before. */
+const noticeIn = (body: string): string | null => {
+  const { response } = JSON.parse(body) as { response: string };
+  return text(JSON.parse(response) as Json, "providerNotification", "notificationType");
 };
 
 /** Every matching text anywhere in the value, in its order. */
