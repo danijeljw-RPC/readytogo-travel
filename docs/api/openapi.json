@@ -5419,6 +5419,262 @@
         "summary": "What a guest takes to the hotel"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/stay-change": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetStayChange",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayChange"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Other dates or guests for a booked stay"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/stay-change/rooms": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "FindRoomsForStayChange",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "checkIn",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "checkOut",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "adults",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "rooms",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "childAges",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Ages with commas between them, such as 4,9."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayChangeRooms"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Other dates or guests for a booked stay"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/names": {
       "get": {
         "tags": [
@@ -13375,6 +13631,14 @@
             "items": {
               "$ref": "#/components/schemas/CheckoutTravellerAssignmentRequest"
             }
+          },
+          "replacesComponentId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid",
+            "description": "The booked stay that this one should take the place of. It stays booked until the customer cancels it."
           }
         },
         "additionalProperties": false
@@ -22749,6 +23013,118 @@
             "items": {
               "$ref": "#/components/schemas/GuestNameChange"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "LinkedStay": {
+        "type": "object",
+        "required": [
+          "checkoutId",
+          "isBooked"
+        ],
+        "properties": {
+          "checkoutId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isBooked": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StayChange": {
+        "type": "object",
+        "required": [
+          "canChange",
+          "replacedBy",
+          "replaces"
+        ],
+        "properties": {
+          "canChange": {
+            "type": "boolean"
+          },
+          "replacedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LinkedStay"
+              }
+            ],
+            "description": "The stay that the customer booked to take the place of this one."
+          },
+          "replaces": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LinkedStay"
+              }
+            ],
+            "description": "The stay that this one should take the place of. While it is booked, the customer has both."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookedStayNow": {
+        "type": "object",
+        "required": [
+          "checkIn",
+          "checkOut",
+          "total",
+          "currency",
+          "cancellation"
+        ],
+        "properties": {
+          "checkIn": {
+            "type": "string",
+            "format": "date"
+          },
+          "checkOut": {
+            "type": "string",
+            "format": "date"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "cancellation": {
+            "$ref": "#/components/schemas/CancellationQuoteResponse"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StayChangeRooms": {
+        "type": "object",
+        "required": [
+          "now",
+          "offers",
+          "occupancies"
+        ],
+        "properties": {
+          "now": {
+            "$ref": "#/components/schemas/BookedStayNow"
+          },
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HotelOfferHttpResponse"
+            },
+            "description": "Cheapest first."
+          },
+          "occupancies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomOccupancy"
+            },
+            "description": "Who each room was priced for, in order."
           }
         },
         "additionalProperties": false

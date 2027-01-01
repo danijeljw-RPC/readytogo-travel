@@ -302,7 +302,7 @@ typedef Guest = ({String name, int? room, bool isLead});
 
 /// What the customer picked from the results, and who it was priced for.
 class Choice {
-  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false, this.rooms = const []});
+  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false, this.rooms = const [], this.replaces});
 
   final String offerId;
   final bool isFlight;
@@ -320,6 +320,9 @@ class Choice {
 
   /// Who each room of a stay was priced for. Empty for a flight.
   final List<RoomFor> rooms;
+
+  /// The booked stay that this one should take the place of.
+  final String? replaces;
 
   int get people => adults + children + infants;
 }
@@ -747,8 +750,8 @@ extension BookingApi on Api {
   Future<List<Booking>> bookings(String tripId) => _list('v1/checkouts?tripId=$tripId', Booking.fromJson);
   Future<Booking> booking(String id) async => Booking.fromJson(await get('v1/checkouts/$id') as Json);
 
-  Future<Booking> startBooking(String tripId, String offerId, Iterable<Json> travellers) async => Booking.fromJson(await postOnce('v1/checkouts', {
-        'tripId': tripId, 'offerIds': [offerId], 'travellerAssignments': [...travellers],
+  Future<Booking> startBooking(String tripId, String offerId, Iterable<Json> travellers, {String? replaces}) async => Booking.fromJson(await postOnce('v1/checkouts', {
+        'tripId': tripId, 'offerIds': [offerId], 'travellerAssignments': [...travellers], 'replacesComponentId': ?replaces,
       }) as Json);
 
   Future<List<Coupon>> coupons() => _list('v1/me/coupons', Coupon.fromJson);

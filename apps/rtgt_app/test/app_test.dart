@@ -3623,6 +3623,65 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('books other dates at the same hotel, and keeps the stay until it is cancelled', (tester) async {
+      final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect(find.text('Change dates or guests'), findsNothing);
+      api.stayChange['canChange'] = true;
+      api.changeRooms = {
+        'now': {
+          'checkIn': '2027-02-11', 'checkOut': '2027-02-13', 'total': 450.5, 'currency': 'AUD',
+          'cancellation': {'canCancel': true, 'isEstimate': false, 'refundAmount': 400.5, 'cancellationFee': 50, 'currency': 'AUD', 'reasonCode': null, 'pointsReturned': 0},
+        },
+        'offers': [FakeApi.stay(id: 'same'), FakeApi.stay(id: 'less', price: 400), FakeApi.stay(id: 'more', price: 500.75)], 'occupancies': [{'adults': 1, 'childAges': <int>[]}],
+      };
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      await press(tester, 'Change dates or guests');
+      await press(tester, 'Search');
+      expect(api.asked.where((uri) => uri.path.endsWith('/stay-change/rooms')), isEmpty);
+      await tester.tap(find.text('Choose dates').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      final boxes = find.descendant(of: find.byType(DateRangePickerDialog), matching: find.byType(TextField));
+      final from = DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 20));
+      String written(DateTime date) => DateFormat.yMd('en_AU').format(date);
+      await tester.enterText(boxes.first, written(from));
+      await tester.enterText(boxes.last, written(from.add(const Duration(days: 3))));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Search');
+      final asked = api.asked.lastWhere((uri) => uri.path.endsWith('/stay-change/rooms')).queryParameters;
+      expect([asked['checkIn'], asked['adults'], asked['rooms'], asked['childAges']], [DateFormat('yyyy-MM-dd').format(from), '1', '1', '']);
+      for (final text in ['Booked now', 'You would get AUD 400.50 back.', 'You pay for the new stay now. This one stays booked until you cancel it.', 'Same price as now', 'AUD 50.50 less than now', 'AUD 50.25 more than now']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      expect(api.sent['POST v1/checkouts'], {
+        'tripId': 'a', 'offerIds': ['more'], 'travellerAssignments': [{'travellerId': 't1', 'roomNumber': 1, 'isLead': true}], 'replacesComponentId': 'c1'});
+    });
+
+    testWidgets('says when two stays are booked, and leads from one to the other', (tester) async {
+      final api = signedIn()..bookings.clear()..bookings.addAll([FakeApi.booking(status: 'Completed'), {...FakeApi.booking(status: 'Completed'), 'id': 'b2'}]);
+      api.stayChange = {'canChange': false, 'replacedBy': {'checkoutId': 'b2', 'isBooked': true}, 'replaces': null};
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect(find.text('Both stays are booked. Cancel the one you no longer need.'), findsOneWidget);
+      api.stayChange = {'canChange': true, 'replacedBy': null, 'replaces': {'checkoutId': 'b1', 'isBooked': true}};
+      await press(tester, 'Show the new stay');
+      expect(find.text('Show the earlier stay'), findsOneWidget);
+      expect(find.text('Change dates or guests'), findsOneWidget);
+      // Once the earlier one is cancelled there is nothing left to say.
+      api.stayChange = {'canChange': false, 'replacedBy': null, 'replaces': {'checkoutId': 'b1', 'isBooked': false}};
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b2', size: phone);
+      expect(find.textContaining('Both stays'), findsNothing);
+      expect(find.text('Show the earlier stay'), findsNothing);
+    });
+
     testWidgets('corrects the names that the hotel has, each by itself', (tester) async {
       final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed'));
       await open(tester, api, at: '/bookings/b1', size: phone);

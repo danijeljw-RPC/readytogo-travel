@@ -35,6 +35,7 @@ import { hasAirlineChange } from "./tickets.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
+import { keepReplacement, whyNot } from "./stay-changes.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { sellingNow } from "../search/selling.ts";
 import { type CancellationQuote, type CancelOutcome, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
@@ -131,6 +132,12 @@ function checkCreateRequest({ tripId, offerIds, travellerAssignments }: CreateRe
     ? "invalid_checkout_travellers" : null;
 }
 
+async function whyNotReplaced(services: BookingServices, customerId: string, componentId: string) {
+  const [checkout] = await loadCheckouts(services.db, "join booking.component_bookings c on c.checkout_session_id = s.id where c.id = $1 and s.customer_id = $2", [componentId, customerId]);
+  const component = checkout?.components.find(({ id }) => id === componentId);
+  return checkout && component ? whyNot(services, checkout, component) : "stay_change_not_possible" as const;
+}
+
 export async function create(services: BookingServices, subject: string, request: CreateRequest, key: string): Promise<CheckoutResult> {
   const invalid = checkCreateRequest(request);
   if (invalid) return failure(400, invalid);
@@ -145,6 +152,10 @@ export async function create(services: BookingServices, subject: string, request
   }, async () => {
     const resolved = await resolveCheckoutOffer(services, offerId);
     if (!resolved.ok) return completed(resolved.status, null, resolved.code);
+    if (request.replacesComponentId) {
+      const refused = resolved.offer.product === "Hotel" ? await whyNotReplaced(services, customerId, request.replacesComponentId) : "stay_change_not_possible";
+      if (refused) return completed(409, null, refused);
+    }
     const going = request.travellerAssignments.map(({ travellerId, ageAtTravel, roomNumber, isLead }) => {
       const traveller = travellers.find((item) => item.travellerId === travellerId)!;
       return {
@@ -171,7 +182,10 @@ export async function create(services: BookingServices, subject: string, request
     if (!created.ok) return completed(400, null, created.code);
     const code = repriceCheckout(created.checkout, [verified.offer], services.now());
     if (code) return completed(400, null, code);
-    await saveCheckout(services.db, created.checkout);
+    await services.db.transaction(async (tx) => {
+      await saveCheckout(tx, created.checkout);
+      if (request.replacesComponentId) await keepReplacement(tx, services.now(), created.checkout.id, request.replacesComponentId);
+    });
     return completed(201, created.checkout);
   });
   const replayed = result.isReplay && result.status === 201;

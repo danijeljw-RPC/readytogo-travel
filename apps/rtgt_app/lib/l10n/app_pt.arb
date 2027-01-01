@@ -870,5 +870,15 @@
   "nameSent": "Sendo repassado ao hotel",
   "errorNameInvalid": "Digite o nome com letras, como no passaporte.",
   "errorNameUnchanged": "A reserva já tem este nome.",
-  "errorNameNotChangeable": "Este nome não pode mais ser alterado aqui."
+  "errorNameNotChangeable": "Este nome não pode mais ser alterado aqui.",
+  "changeStay": "Alterar datas ou hóspedes",
+  "bookedNow": "Reserva atual",
+  "keepsStay": "Você paga a nova estadia agora. Esta continua reservada até você cancelá-la.",
+  "samePrice": "Mesmo preço de agora",
+  "dearerBy": "{amount} a mais que agora",
+  "cheaperBy": "{amount} a menos que agora",
+  "bothStaysBooked": "As duas estadias estão reservadas. Cancele a que não precisa mais.",
+  "newStay": "Ver a nova estadia",
+  "earlierStay": "Ver a estadia anterior",
+  "errorStayChange": "Esta estadia não pode ser alterada aqui agora."
 }

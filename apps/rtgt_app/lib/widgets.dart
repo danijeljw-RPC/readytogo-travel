@@ -123,6 +123,7 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'flight_services_changing' || 'payment_already_started' => texts.errorExtrasChanging,
       'flight_services_with_discount' || 'add_ons_with_discount' || 'coupon_with_add_ons' || 'points_with_add_ons' => texts.errorExtrasDiscount,
       'flight_request_repeated' || 'stay_request_repeated' => texts.errorRequestRepeated,
+      'stay_change_not_possible' || 'stay_change_in_progress' || 'stay_already_changed' => texts.errorStayChange,
       'guest_name_invalid' => texts.errorNameInvalid,
       'guest_name_unchanged' => texts.errorNameUnchanged,
       'guest_name_not_changeable' => texts.errorNameNotChangeable,

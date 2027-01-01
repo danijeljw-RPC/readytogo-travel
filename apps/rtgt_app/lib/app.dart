@@ -23,6 +23,7 @@ import 'screens/travellers.dart';
 import 'screens/trip_esims.dart';
 import 'screens/trips.dart';
 import 'session.dart';
+import 'stay_change.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -172,6 +173,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
             pageBuilder: (_, state) => NoTransitionPage(
                 key: state.pageKey, child: PageBody(_OpenedWith<Choice>(state.extra, builder: (choice) => choice == null
                     ? TripPage(id: state.pathParameters['id']!) : CheckoutPage(tripId: state.pathParameters['id']!, choice: choice))))),
+          GoRoute(path: '/bookings/:id/change', redirect: (_, state) => session.hotelsEnabled ? null : '/bookings/${state.pathParameters['id']}', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(key: _addressOf(state), StayChangePage(state.pathParameters['id']!)))),
           GoRoute(path: '/bookings/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), BookingPage(id: state.pathParameters['id']!)))),
           GoRoute(path: '/help/new', pageBuilder: (_, state) => NoTransitionPage(

@@ -870,5 +870,15 @@
   "nameSent": "正在转告酒店",
   "errorNameInvalid": "请按护照填写姓名，只用字母或文字。",
   "errorNameUnchanged": "预订上已经是这个姓名。",
-  "errorNameNotChangeable": "此处已无法更改该姓名。"
+  "errorNameNotChangeable": "此处已无法更改该姓名。",
+  "changeStay": "更改日期或入住人",
+  "bookedNow": "当前预订",
+  "keepsStay": "您现在支付新住宿的费用。在您取消之前，当前预订仍然有效。",
+  "samePrice": "与当前价格相同",
+  "dearerBy": "比当前贵 {amount}",
+  "cheaperBy": "比当前便宜 {amount}",
+  "bothStaysBooked": "两个住宿均已预订。请取消不再需要的那个。",
+  "newStay": "查看新住宿",
+  "earlierStay": "查看之前的住宿",
+  "errorStayChange": "目前无法在此更改该住宿。"
 }

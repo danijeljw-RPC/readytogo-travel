@@ -18,6 +18,14 @@ export const createBody = z.strictObject({
   travellerAssignments: z.array(z.strictObject({
     travellerId: z.guid().toLowerCase(), ageAtTravel: z.int().nullish(), offerId: z.string().nullish(), roomNumber: z.int().nullish(), isLead: z.boolean().nullish(),
   })),
+  /** The booked stay that this one should take the place of. */
+  replacesComponentId: z.guid().toLowerCase().nullish(),
+});
+const whole = z.string().regex(/^\d{1,2}$/).transform(Number);
+/** In an address, because it only asks. Ages are written as "4,9". */
+export const stayChangeQuery = z.strictObject({
+  checkIn: z.iso.date(), checkOut: z.iso.date(), adults: whole, rooms: whole,
+  childAges: z.string().regex(/^(\d{1,2}(,\d{1,2})*)?$/).default("").transform((ages) => (ages ? ages.split(",").map(Number) : [])),
 });
 export type CreateRequest = z.output<typeof createBody>;
 export const acceptanceBody = z.strictObject({

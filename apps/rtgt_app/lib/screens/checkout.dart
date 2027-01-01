@@ -229,7 +229,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
       final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, [
         for (final id in _going.keys)
           {'travellerId': id, if (_rooms[id] case final room?) ...{'roomNumber': room, 'isLead': _leadOf(room)?.id == id}},
-      ]);
+      ], replaces: widget.choice.replaces);
       if (!mounted) return;
       setState(() {
         _booking = booking;
