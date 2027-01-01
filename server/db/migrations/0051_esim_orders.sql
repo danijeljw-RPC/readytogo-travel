@@ -97,24 +97,30 @@ end;
 $$;
 create trigger guard_order before update or delete on esim.orders for each row execute function esim.guard_order();
 
--- Looked at when a transaction commits: a quote adds up, and an order pays for exactly the units of its own customer's quote.
+-- Looked at when a transaction commits, for a unit that is added later too: a quote adds up, and an order pays for exactly the units of its own customer's quote.
+-- The argument names the column with the quote or order.
 create function esim.quote_agrees() returns trigger language plpgsql as $$
 begin
-  if exists (select 1 from esim.quotes q where q.id = new.id and q.total_minor is distinct from (select sum(u.amount_minor) from esim.quote_units u where u.quote_id = q.id)) then
+  if exists (select 1 from esim.quotes q where q.id = (to_jsonb(new) ->> tg_argv[0])::uuid and q.total_minor is distinct from (select sum(u.amount_minor) from esim.quote_units u where u.quote_id = q.id)) then
     raise exception 'a quote does not add up';
   end if;
   return null;
 end;
 $$;
-create constraint trigger quote_agrees after insert on esim.quotes deferrable initially deferred for each row execute function esim.quote_agrees();
+create constraint trigger quote_agrees after insert on esim.quotes deferrable initially deferred for each row execute function esim.quote_agrees('id');
+create constraint trigger quote_agrees after insert on esim.quote_units deferrable initially deferred for each row execute function esim.quote_agrees('quote_id');
 create function esim.order_agrees() returns trigger language plpgsql as $$
+declare
+  ordered esim.orders;
 begin
-  if not exists (select 1 from esim.orders o join esim.quotes q on q.id = o.quote_id and q.customer_id = o.customer_id and o.created_at < q.expires_at where o.id = new.id)
-    or exists (select 1 from (select * from esim.quote_units where quote_id = new.quote_id) q full join (select * from esim.order_units where order_id = new.id) u using (number)
+  select o.* into ordered from esim.orders o where o.id = (to_jsonb(new) ->> tg_argv[0])::uuid;
+  if not exists (select 1 from esim.quotes q where q.id = ordered.quote_id and q.customer_id = ordered.customer_id and ordered.created_at < q.expires_at)
+    or exists (select 1 from (select * from esim.quote_units where quote_id = ordered.quote_id) q full join (select * from esim.order_units where order_id = ordered.id) u using (number)
                 where q.amount_minor is distinct from u.money_minor + u.points_minor) then
     raise exception 'an order does not agree with its quote';
   end if;
   return null;
 end;
 $$;
-create constraint trigger order_agrees after insert on esim.orders deferrable initially deferred for each row execute function esim.order_agrees();
+create constraint trigger order_agrees after insert on esim.orders deferrable initially deferred for each row execute function esim.order_agrees('id');
+create constraint trigger order_agrees after insert on esim.order_units deferrable initially deferred for each row execute function esim.order_agrees('order_id');

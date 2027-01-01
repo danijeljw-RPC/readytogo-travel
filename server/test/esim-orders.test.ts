@@ -189,9 +189,12 @@ describe("eSIM quotes and orders", () => {
     for (const units of ["(gen_random_uuid(), $1, 1, 500, 0, 0)", "(gen_random_uuid(), $1, 1, 500, 0, 0), (gen_random_uuid(), $1, 2, 400, 0, 0)", "(gen_random_uuid(), $1, 1, 500, 0, 0), (gen_random_uuid(), $1, 2, 400, 100, 0)"]) await expect(add(units)).rejects.toThrow();
     // Before the order too, a quote keeps all its units.
     await wrong("delete from esim.quote_units where number = 1");
+    await wrong("insert into esim.quote_units select (jsonb_populate_record(u, '{\"number\": 3}')).* from esim.quote_units u where number = 1");
     await order(made.body.id, 10);
     await wrong("update esim.quotes set total_minor = 1");
     await wrong("update esim.quote_units set amount_minor = 1");
+    const copy = (table: string, number: number) => `insert into esim.${table} select (jsonb_populate_record(u, jsonb_build_object('number', ${number}${table === "order_units" ? ", 'id', gen_random_uuid()" : ""}))).* from esim.${table} u where number = 1`;
+    for (const table of ["quote_units", "order_units"]) await wrong(copy(table, 3));
     await wrong("update esim.orders set pay_until = pay_until + interval '1 day'");
     for (const table of ["orders", "order_units", "quotes", "quote_units"]) await wrong(`delete from esim.${table}`);
     await wrong("update esim.order_units set money_minor = 1");
