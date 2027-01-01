@@ -697,5 +697,7 @@
   "exitRow": "Uscita di emergenza",
   "extraLegroom": "Più spazio per le gambe",
   "standardSeat": "Posto standard",
-  "free": "Gratis"
+  "free": "Gratis",
+  "includedBags": "Bagaglio incluso",
+  "mostBags": "Fino a {count} per viaggiatore"
 }

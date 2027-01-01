@@ -697,5 +697,7 @@
   "exitRow": "Hàng thoát hiểm",
   "extraLegroom": "Thêm chỗ để chân",
   "standardSeat": "Chỗ tiêu chuẩn",
-  "free": "Miễn phí"
+  "free": "Miễn phí",
+  "includedBags": "Hành lý đã bao gồm",
+  "mostBags": "Tối đa {count} cho mỗi hành khách"
 }

@@ -1349,5 +1349,14 @@
   "exitRow": "Exit row",
   "extraLegroom": "Extra legroom",
   "standardSeat": "Standard seat",
-  "free": "Free"
+  "free": "Free",
+  "includedBags": "Included baggage",
+  "mostBags": "Up to {count} for each traveller",
+  "@mostBags": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
 }

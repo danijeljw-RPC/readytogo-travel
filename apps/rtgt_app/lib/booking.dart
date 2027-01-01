@@ -145,6 +145,7 @@ class Segment {
 enum BagKind { checked, cabin, personal, other }
 
 class Bag {
+  const Bag(this.kind, this.pieces, this.weight);
   Bag.fromJson(Json json) : kind = BagKind.values.byName(json['kind'] as String), pieces = json['pieces'] as int, weight = _number(json['weightKg']);
 
   final BagKind kind;

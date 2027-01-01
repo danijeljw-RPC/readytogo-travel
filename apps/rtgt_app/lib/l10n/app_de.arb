@@ -697,5 +697,7 @@
   "exitRow": "Notausgang",
   "extraLegroom": "Mehr Beinfreiheit",
   "standardSeat": "Standardsitz",
-  "free": "Kostenlos"
+  "free": "Kostenlos",
+  "includedBags": "Inklusivgepäck",
+  "mostBags": "Bis zu {count} pro Reisenden"
 }

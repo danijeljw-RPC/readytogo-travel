@@ -3010,6 +3010,11 @@ void main() {
       expect(opened, isEmpty);
       expect(find.text('Extra bags'), findsOneWidget);
       expect(find.text('SYD – HBA'), findsOneWidget);
+      // What the fare has already is apart from what costs more.
+      expect(find.text('Included baggage'), findsOneWidget);
+      expect(find.text('1 checked bag'), findsOneWidget);
+      expect(find.text('1 checked bag (23 kg) · Up to 2 for each traveller'), findsNWidgets(2));
+      expect(find.text('1 checked bag (23 kg)'), findsOneWidget);
       // Only what can be bought has a price. The airline's own code for the rest says nothing.
       expect(find.text('Meals'), findsOneWidget);
       expect(find.text('Other services'), findsOneWidget);
