@@ -164,6 +164,23 @@ class ChoiceField<T extends Object> extends StatelessWidget {
       );
 }
 
+/// A tick box drawn like the other fields of a form.
+class TickField extends StatelessWidget {
+  const TickField({super.key, required this.label, required this.value, required this.onChanged});
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) => CheckboxListTile(
+        value: value, onChanged: (next) => onChanged(next ?? false), title: Text(label, style: context.font(17, weight: 800)),
+        controlAffinity: ListTileControlAffinity.leading, activeColor: Brand.blue, tileColor: Brand.white, hoverColor: Brand.skyLight,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 4), horizontalTitleGap: 4, minTileHeight: 50,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: Brand.border),
+      );
+}
+
 /// A small number with a button on each side.
 class CountField extends StatelessWidget {
   const CountField({super.key, required this.label, required this.value, required this.onChanged, this.least = 0, required this.most});
