@@ -11914,6 +11914,7 @@
           "hotspot",
           "technologies",
           "places",
+          "roamingPlaces",
           "placeCount"
         ],
         "type": "object",
@@ -12034,6 +12035,13 @@
               "type": "string"
             },
             "description": "Places of the trip, or of those asked about, where it works."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "placeCount": {
             "type": "integer",
@@ -12200,6 +12208,7 @@
           "hotspot",
           "technologies",
           "places",
+          "roamingPlaces",
           "placeCount",
           "countries"
         ],
@@ -12324,6 +12333,13 @@
               "type": "string"
             },
             "description": "Places of the trip, or of those asked about, where it works."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "placeCount": {
             "type": "integer",

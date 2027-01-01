@@ -47,11 +47,12 @@ const isUsable = (amount: Amount): boolean => amount === "Unlimited" || (amount 
 export function planOut(row: PlanRow, currency: string) {
   const plan = planFrom(row);
   const [atHome, away] = [isUsable(plan.dataAtHome), isUsable(plan.dataRoaming)];
+  const places = [...new Set([...(atHome ? row.base : []), ...(away ? row.roaming : [])])].sort();
   return {
     id: row.productId, versionId: row.versionId, name: row.name, family: row.family, amount: row.amountMinor! / 10 ** digitsOf(currency), validityDays: row.validityDays, activation: row.activation,
     data: amountOut(plan.dataAtHome), roamingData: amountOut(plan.dataRoaming), highSpeed: plan.highSpeed, throttleKbps: row.throttleKbps, hotspot: row.hotspot, technologies: row.technologies,
     // Of the places asked about, and of everywhere.
-    places: [...new Set([...(atHome ? row.base : []), ...(away ? row.roaming : [])])].sort(), placeCount: atHome && away ? row.placeCount : atHome ? row.baseCount : away ? row.roamingCount : 0,
+    places, roamingPlaces: places.filter((place) => !atHome || !row.base.includes(place)), placeCount: atHome && away ? row.placeCount : atHome ? row.baseCount : away ? row.roamingCount : 0,
   };
 }
 

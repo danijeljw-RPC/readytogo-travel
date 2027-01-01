@@ -5671,6 +5671,19 @@ void main() {
       expect(find.text('2 devices · 1.5 GB'), findsOneWidget);
     });
 
+    testWidgets('say how much data there is where the customer goes', (tester) async {
+      Map<String, Object?> plan(String name, List<String> places, List<String> roaming) =>
+          {...FakeApi.esimPlan(id: name, name: name, megabytes: null, places: places), 'roamingData': {'megabytes': 500, 'isUnlimited': false}, 'roamingPlaces': roaming};
+      await open(tester, shop()..esimPlans = [plan('Roams there', ['FR'], ['FR']), plan('Home there', ['FR'], []), plan('Both', ['FR', 'IT'], ['IT'])], at: '/esims/country/FR');
+      List<String> shown(String name) => [
+            for (final text in tester.widgetList<Text>(find.descendant(of: find.ancestor(of: find.text(name), matching: find.byType(Panel)).first, matching: find.byType(Text)))) text.data ?? '',
+          ];
+      expect(shown('Roams there'), contains('500 MB · 30 days'));
+      expect(shown('Home there'), contains('Unlimited data · 30 days'));
+      expect(shown('Both'), containsAllInOrder(['Unlimited data · 30 days', 'Data while roaming: 500 MB']));
+      expect([for (final name in ['Roams there', 'Home there']) ...shown(name)].where((text) => text.contains('roaming')), isEmpty);
+    });
+
     testWidgets('keep the form open while it is changed after a search', (tester) async {
       await open(tester, shop(), at: '/esims');
       await suggest(tester, place, 'fra', 'France');
