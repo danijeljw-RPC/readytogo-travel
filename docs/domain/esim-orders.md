@@ -123,6 +123,14 @@ Points that the money earns are given for each delivered eSIM: see [Points From 
 
 **Reminders** are off until the customer asks for them, for each eSIM: when a fifth of the data is left, and a day before the plan ends. Plans of less than four days say so when a quarter of their time is left. Each is emailed once. One that is refunded, or over, or no longer wanted is not written about. Times are in UTC, because nobody knows where the traveller is.
 
+**Top-ups** put one more plan on an eSIM that the buyer has (`top-ups.ts`).
+
+1. `GET /esims/mine/{id}/top-ups` lists the plans on sale for its countries that eSIM Go says would go on it. It is asked about each one, twelve at the most. Only eSIMs from the account that we buy from can be topped up.
+2. The customer gets a quote with `topUpOf`, and orders and pays for it like for any other eSIM, with the same rules for points. Nothing is ever charged by itself. Whether the plan still fits is asked again for the quote, for the order, and right before it is bought. If it no longer does after it was paid for, nothing is bought, and money and points go back.
+3. It is ordered for that ICCID with `allowReassign: false`, since eSIM Go would otherwise give out a new eSIM. It is `Delivered` once eSIM Go shows the plan on the eSIM, and not before. Until then we only look, and after half an hour staff do.
+
+Each plan on an eSIM keeps its own use, by eSIM Go's reference for it. `topUps` shows them at the eSIM, which goes on as `Active` or `Installed` while one of them is left. Reminders count for all of them, and none is sent while another plan waits its turn.
+
 **What installs it** is only given by `POST /esims/mine/{id}/installation`, never with an order or a list, and with `no-store`. It has the code for a QR, the two parts to type, and the direct addresses for iPhones and Android phones in the form that eSIM Go documents.
 
 **Another traveller.** The buyer can send one eSIM to one email address (`claims.ts`).

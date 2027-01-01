@@ -50,7 +50,7 @@ async function show(c: Ctx) {
     case "ended": return message(c, words, t`This payment has expired`, t`Nothing was charged. Go back to the app to order again.`, 410, back);
     case "open":
   }
-  const [order] = await findOrders(services.db, payment.customerId, payment.locale, payment.orderId);
+  const [order] = await findOrders(services.db, payment.customerId, payment.locale, { id: payment.orderId });
   const { currency, total, toPay, units } = order!;
   const amount = words.money(currency, toPay);
   const part = (label: string, value: string) => html`<div class="part"><span>${label}</span><bdi>${value}</bdi></div>`;

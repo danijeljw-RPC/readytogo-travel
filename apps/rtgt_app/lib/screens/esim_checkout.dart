@@ -12,11 +12,12 @@ import '../widgets.dart';
 import 'bookings.dart';
 import 'esim_planner.dart';
 import 'esims.dart';
+import 'my_esims.dart' show topUpsPath;
 import 'trip_esims.dart';
 
 /// Holds the prices of these plans, and opens the page that sells them.
 class BuyButton extends StatefulWidget {
-  const BuyButton(this.currency, this.wishes, {super.key, this.tripId});
+  const BuyButton(this.currency, this.wishes, {super.key, this.tripId, this.topUpOf});
 
   final String currency;
   final List<EsimWish> wishes;
@@ -24,13 +25,16 @@ class BuyButton extends StatefulWidget {
   /// The trip that they are for, if any.
   final String? tripId;
 
+  /// The eSIM that gets the plan, if it is for one that the customer has.
+  final String? topUpOf;
+
   @override
   State<BuyButton> createState() => _BuyButtonState();
 }
 
 class _BuyButtonState extends State<BuyButton> with Sending {
   Future<void> _buy() => send(() async {
-        final quote = await context.session.api.quoteEsims(widget.currency, widget.wishes, tripId: widget.tripId);
+        final quote = await context.session.api.quoteEsims(widget.currency, widget.wishes, tripId: widget.tripId, topUpOf: widget.topUpOf);
         if (mounted) unawaited(context.push('/esims/quotes/${quote.id}'));
       });
 
@@ -91,7 +95,7 @@ class _Checkout extends StatefulWidget {
 }
 
 class _CheckoutState extends State<_Checkout> with Sending {
-  bool _areReady = false;
+  late bool _areReady = widget.quote.topUpOf != null;
 
   /// Nothing can be bought from this quote any more.
   bool _isOver = false;
@@ -146,12 +150,13 @@ class _CheckoutState extends State<_Checkout> with Sending {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final EsimQuote(:units, :total, :expiresAt) = widget.quote;
+    final EsimQuote(:units, :total, :expiresAt, :topUpOf) = widget.quote;
+    final plans = topUpOf == null ? EsimSection.plan.address : topUpsPath(topUpOf);
     final chosen = _chosen;
     final usable = _usable;
     final toPay = chosen?.toPay ?? total;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      BackLink(texts.back, () => context.canPop() ? context.pop() : context.go(EsimSection.plan.address)), const SizedBox(height: 12),
+      BackLink(texts.back, () => context.canPop() ? context.pop() : context.go(plans)), const SizedBox(height: 12),
       Heading(texts.reviewBooking, style: context.isWide ? context.type.displaySmall : null), const SizedBox(height: 20),
       ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
@@ -187,10 +192,10 @@ class _CheckoutState extends State<_Checkout> with Sending {
             ]),
           ),
           const SizedBox(height: 12),
-          TickRow(label: texts.devicesReady, value: _areReady, onChanged: (value) { if (!isBusy) setState(() => _areReady = value); }),
+          if (topUpOf == null) TickRow(label: texts.devicesReady, value: _areReady, onChanged: (value) { if (!isBusy) setState(() => _areReady = value); }),
           const SizedBox(height: 16), ErrorNote(error),
           if (_isOver)
-            SunButton(label: texts.choosePlansAgain, onPressed: () => context.go(EsimSection.plan.address))
+            SunButton(label: texts.choosePlansAgain, onPressed: () => context.go(plans))
           else
             SunButton(label: toPay.amount == 0 ? texts.placeOrder : texts.continueToPayment, onPressed: _areReady ? _buy : null, isBusy: isBusy),
         ]),
@@ -445,7 +450,7 @@ class _OrderState extends State<_Order> with Sending {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final EsimOrder(:state, :reference, :payUntil, :total, :toPay, :points, :units) = widget.order;
+    final EsimOrder(:state, :reference, :payUntil, :total, :toPay, :points, :units, :topUpOf) = widget.order;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.esims, () => context.go(EsimSection.plan.address)), const SizedBox(height: 12),
       Panel(
@@ -482,7 +487,7 @@ class _OrderState extends State<_Order> with Sending {
       ),
       const SizedBox(height: 24), ErrorNote(error),
       Wrap(spacing: 12, runSpacing: 12, children: [
-        if (state == EsimOrderState.paid) SunButton(label: texts.myEsims, onPressed: () => context.go(myEsimsPath)),
+        if (state == EsimOrderState.paid) SunButton(label: texts.myEsims, onPressed: () => context.go([myEsimsPath, ?topUpOf].join('/'))),
         if (state == EsimOrderState.unpaid) SunButton(label: texts.payNow, onPressed: _pay, isBusy: isBusy),
         OutlinedButton(onPressed: () => context.go('/help/new'), child: Text(texts.getHelp)),
         if (state == EsimOrderState.unpaid)

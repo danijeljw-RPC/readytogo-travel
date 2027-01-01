@@ -6073,6 +6073,39 @@ void main() {
       expect(find.text('Email reminders'), findsNothing);
     });
 
+    testWidgets('are topped up, as an order of its own', (tester) async {
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1', state: 'Active')}..esimPlans = [FakeApi.esimPlan(amount: 12)];
+      await open(tester, api, at: '/esims/mine/u1');
+      expect(find.text('Top-ups'), findsNothing);
+      await press(tester, 'Top up');
+      expect(find.text('AUD 12.00'), findsOneWidget);
+      api.esimRefusals['POST v1/esims/quotes'] = (409, 'top_up_incompatible');
+      await press(tester, 'Buy');
+      expect(find.textContaining("can't be added to this eSIM"), findsOneWidget);
+      expect(api.calls, isNot(contains('POST v1/esims/orders')));
+      await press(tester, 'Buy');
+      expect(api.sent['POST v1/esims/quotes'], containsPair('topUpOf', 'u1'));
+      // The phone has the eSIM already.
+      expect(find.byType(CheckboxListTile), findsNothing);
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/esims/orders'], isNot(contains('devicesAreReady')));
+      api.orderBecomes('Paid');
+      await comeBack(tester);
+      api.myEsims['u1']!['topUps'] = [{...FakeApi.myEsim('u2', state: 'Preparing')}];
+      await press(tester, 'My eSIMs');
+      expect(find.text('Top-ups'), findsOneWidget);
+      expect(find.text('Getting ready'), findsOneWidget);
+      api.esimNews = {'u1': {'topUps': [{...FakeApi.myEsim('u2')}]}};
+      await comeBack(tester);
+      expect(find.text('Added'), findsOneWidget);
+      // Nothing is sold while the shop is closed, and what there is stays.
+      await tester.pumpWidget(const SizedBox());
+      api.esimsEnabled = false;
+      await open(tester, api, at: '/esims/mine/u1');
+      expect(find.text('Added'), findsOneWidget);
+      expect(find.text('Top up'), findsNothing);
+    });
+
     testWidgets('are installed on this phone, by scanning or by hand, and stay on the page without a connection', (tester) async {
       final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
       for (final (platform, link) in [(TargetPlatform.android, 'androidUrl'), (TargetPlatform.iOS, 'appleUrl'), (TargetPlatform.macOS, null)]) {

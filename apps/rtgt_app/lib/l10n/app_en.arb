@@ -1220,5 +1220,11 @@
   "planEnds": "Ends",
   "emailReminders": "Email reminders",
   "remindLowData": "When data is running low",
-  "remindEnding": "Before the plan ends"
+  "remindEnding": "Before the plan ends",
+  "topUp": "Top up",
+  "topUps": "Top-ups",
+  "topUpAdded": "Added",
+  "noTopUps": "There are no plans for this eSIM right now.",
+  "errorTopUpUnfit": "This plan can't be added to this eSIM. Choose another one.",
+  "errorNoTopUp": "This eSIM can't be topped up any more."
 }

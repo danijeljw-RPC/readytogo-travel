@@ -610,5 +610,11 @@
   "planEnds": "Kết thúc",
   "emailReminders": "Nhắc nhở qua email",
   "remindLowData": "Khi sắp hết dữ liệu",
-  "remindEnding": "Trước khi gói hết hạn"
+  "remindEnding": "Trước khi gói hết hạn",
+  "topUp": "Nạp thêm",
+  "topUps": "Các gói nạp thêm",
+  "topUpAdded": "Đã thêm",
+  "noTopUps": "Hiện không có gói nào cho eSIM này.",
+  "errorTopUpUnfit": "Không thể thêm gói này vào eSIM này. Hãy chọn gói khác.",
+  "errorNoTopUp": "eSIM này không thể nạp thêm được nữa."
 }

@@ -152,13 +152,30 @@ describe("the eSIM Go client", () => {
     expect(await profile.api.profile("894123456789123456")).toEqual({ status: "Installed", firstInstalledAt: new Date(1723541877280) });
     expect(profile.calls[0]![0]).toBe("https://api.esim-go.com/v2.5/esims/894123456789123456");
     expect(await client(200, { iccid: "1", profileStatus: "Released" }).api.profile("1")).toEqual({ status: "Released", firstInstalledAt: null });
-    const assignment = { id: "215009266", callTypeGroup: "data", initialQuantity: 1000000000, remainingQuantity: 750000000, assignmentDateTime: "2024-12-11T10:47:00.34523Z", bundleState: "active", unlimited: false };
-    const plan = client(200, { assignments: [{ ...assignment, startTime: "2024-12-12T10:00:00Z", endTime: "2024-12-19T10:00:00Z" }, { ...assignment, bundleState: "expired" }] });
-    expect(await plan.api.planOn("1", "esim_1GB_7D_GB_V2")).toEqual({ assignment: "215009266",
-      state: "active", initialBytes: 1000000000, remainingBytes: 750000000, isUnlimited: false, startsAt: new Date("2024-12-12T10:00:00Z"), endsAt: new Date("2024-12-19T10:00:00Z"),
-    });
-    expect(plan.calls[0]![0]).toBe("https://api.esim-go.com/v2.5/esims/1/bundles/esim_1GB_7D_GB_V2");
-    expect(await client(200, { assignments: [] }).api.planOn("1", "x")).toBeNull();
+    const assignment = {
+      id: "215009266", callTypeGroup: "data", initialQuantity: 1000000000, remainingQuantity: 750000000, assignmentDateTime: "2024-12-11T10:47:00.34523Z",
+      assignmentReference: "3a6e2e40-c674-45e9-b289-b35027bf72a9-0", bundleState: "active", unlimited: false,
+    };
+    const plans = client(200, { bundles: [
+      { name: "esim_1GB_7D_GB_V2", assignments: [{ ...assignment, startTime: "2024-12-12T10:00:00Z", endTime: "2024-12-19T10:00:00Z" }] },
+      { name: "esim_2GB_7D_GB_V2", assignments: [{ ...assignment, assignmentReference: undefined, assignmentDateTime: "2024-12-10T10:47:00Z", bundleState: "expired" }] },
+    ] });
+    expect(await plans.api.plansOn("1")).toMatchObject([{ sku: "esim_2GB_7D_GB_V2", assignment: "215009266", state: "expired", startsAt: null }, {
+      sku: "esim_1GB_7D_GB_V2", assignment: "3a6e2e40-c674-45e9-b289-b35027bf72a9-0", state: "active", initialBytes: 1000000000, remainingBytes: 750000000, isUnlimited: false,
+      startsAt: new Date("2024-12-12T10:00:00Z"), endsAt: new Date("2024-12-19T10:00:00Z"),
+    }]);
+    expect(plans.calls[0]![0]).toBe("https://api.esim-go.com/v2.5/esims/1/bundles?includeUsed=true&limit=200");
+    expect(await client(200, { bundles: [] }).api.plansOn("1")).toEqual([]);
+  });
+
+  it("asks whether a bundle fits an eSIM, and puts it on that one only", async () => {
+    const check = client(200, { compatible: false });
+    expect(await check.api.isCompatible("894", "esim_1GB_7D_GB_V2")).toBe(false);
+    expect(check.calls[0]![0]).toBe("https://api.esim-go.com/v2.5/esims/894/compatible/esim_1GB_7D_GB_V2");
+    expect(await client(200, { message: "?" }).api.isCompatible("894", "x")).toBeNull();
+    const order = client(200, { orderReference: "r", order: [{ item: "x", quantity: 1, iccids: ["894"] }] });
+    expect((await order.api.buy("x", "894")).lines).toEqual([{ sku: "x", quantity: 1, esims: [{ iccid: "894", matchingId: null, smdpAddress: null }] }]);
+    expect(JSON.parse(String(order.calls[0]![1]!.body))).toEqual({ type: "transaction", assign: true, order: [{ type: "bundle", item: "x", quantity: 1, iccids: ["894"], allowReassign: false }] });
   });
   it.each([[400, "Rejected"], [401, "Unauthorised"], [403, "Unauthorised"], [404, "NotFound"], [429, "Unavailable"], [500, "Unavailable"], [503, "Unavailable"]])("knows what %i means", async (status, kind) => {
     const failure = await client(status, { message: "x" }, { "retry-after": "7" }).api.catalogue(1).catch((error: unknown) => error);

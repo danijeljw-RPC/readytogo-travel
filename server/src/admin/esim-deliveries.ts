@@ -26,12 +26,13 @@ const messages: Record<string, string> = {
 const notices: Record<string, Notice> = { saved: ["Saved."] };
 const causes: Record<string, string> = { NotDelivered: "Not delivered", Staff: "Staff", AtStripe: "Sent in Stripe", Dispute: "Dispute lost" };
 
-interface Row { id: string; reference: string; number: number; status: string; reason: string | null; sku: string; supplierReference: string | null; attemptStatus: string | null; iccidEnd: string | null; createdAt: Date; endedAt: Date | null; nextAt: Date | null }
+interface Row { id: string; reference: string; number: number; status: string; reason: string | null; sku: string; supplierReference: string | null; attemptStatus: string | null; iccidEnd: string | null; topUpOf: string | null; createdAt: Date; endedAt: Date | null; nextAt: Date | null }
 const rowSql = `
-  select f.id, o.reference, u.number, f.status, f.reason, p.sku, s.reference as "supplierReference", s.status as "attemptStatus", right(d.iccid, 4) as "iccidEnd", f.created_at as "createdAt", f.ended_at as "endedAt", f.next_attempt_at as "nextAt"
+  select f.id, o.reference, u.number, f.status, f.reason, p.sku, s.reference as "supplierReference", s.status as "attemptStatus", right(coalesce(d.iccid, e.iccid), 4) as "iccidEnd", a.top_up_of as "topUpOf", f.created_at as "createdAt", f.ended_at as "endedAt", f.next_attempt_at as "nextAt"
     from esim.fulfilments f join esim.orders o on o.id = f.order_id join esim.order_units u on u.id = f.id
     join esim.quote_units q on q.quote_id = o.quote_id and q.number = u.number join esim.products p on p.id = q.product_id
-    left join esim.supplier_orders s on s.unit_id = f.id and s.status in ('Started', 'Unclear', 'Ordered') left join esim.delivered_esims d on d.unit_id = f.id`;
+    left join esim.supplier_orders s on s.unit_id = f.id and s.status in ('Started', 'Unclear', 'Ordered') left join esim.delivered_esims d on d.unit_id = f.id
+    join esim.quotes a on a.id = o.quote_id left join esim.delivered_esims e on e.unit_id = a.top_up_of`;
 const state = ({ status, reason }: Row) => html`${pill(words(status), status === "Delivered" ? "good" : ["Held", "Failed"].includes(status) ? "bad" : "plain")}${reason ? html` ${words(reason)}` : ""}`;
 
 async function list(c: Ctx) {
@@ -145,6 +146,7 @@ async function show(c: Ctx, id: string, problem?: string, status: 200 | 400 | 40
 <h1>eSIM ${row.number} of <a href="/staff/esims/orders?order=${row.reference}">${row.reference}</a></h1>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
 ${table(["Delivery", "SKU", "ICCID ends in", "Paid", "Next try"], [[state(row), html`<code>${row.sku}</code>`, row.iccidEnd ?? none, time(row.createdAt), row.nextAt ? time(row.nextAt) : none]])}
+${row.topUpOf ? html`<p>Top-up for <a href="${area}/${row.topUpOf}">this eSIM</a>.</p>` : ""}
 <h2>Orders at eSIM Go</h2>
 ${attempts.length === 0 ? empty("None.") : table(["Asked", "Order", "Reference", "Cost"], attempts.map((one) => [time(one.startedAt), html`${words(one.status)}${one.failure ? html` (${words(one.failure)})` : ""}`, one.reference ? html`<code>${one.reference}</code>` : none,
     one.cost === null ? none : html`<span class="nowrap">${one.currency} ${one.cost.toFixed(digitsOf(one.currency!))}</span>`]))}

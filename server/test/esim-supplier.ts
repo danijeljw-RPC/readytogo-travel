@@ -26,8 +26,27 @@ export class FakeEsimGo implements EsimGoClient {
   isListDown = false;
   isHidden = false;
   isOn = true;
-  add(sku: string, at = this.now()): SupplierOrder {
+  /** Plans that eSIM Go would not put on an eSIM, and what it says when it cannot tell. */
+  incompatible = new Set<string>();
+  isCompatibilityDown = false;
+  checked: string[] = [];
+  async isCompatible(iccid: string, sku: string) {
+    this.checked.push(`${iccid} ${sku}`);
+    if (this.isCompatibilityDown) throw new SupplierError("eSIM Go", "top-up check", "Unavailable", 503);
+    return !this.incompatible.has(sku);
+  }
+  /** What was put on eSIMs later, by ICCID. */
+  added: Record<string, PlanState[]> = {};
+  /** A top-up is ordered, but does not show on its eSIM. */
+  isTopUpHidden = false;
+  add(sku: string, at = this.now(), onto?: string): SupplierOrder {
     const number = this.made.length + 1;
+    if (onto) {
+      const order = { reference: `go-${number}`, createdAt: at, currency: this.organisationNow.currency, total: this.prices[sku] ?? 0.001, lines: [{ sku, quantity: 1, esims: [{ iccid: onto, matchingId: null, smdpAddress: null }] }] };
+      this.made.push(order);
+      (this.added[onto] ??= []).push({ sku, assignment: `go-${number}-0`, assignedAt: at, state: "queued", initialBytes: null, remainingBytes: null, isUnlimited: null, startsAt: null, endsAt: null });
+      return order;
+    }
     const order = {
       reference: `go-${number}`, createdAt: at, currency: this.organisationNow.currency, total: this.prices[sku] ?? 0.001,
       lines: [{ sku, quantity: 1, esims: [{ iccid: `89000000000000${String(number).padStart(5, "0")}`, matchingId: `MATCH-${number}`, smdpAddress: "smdp.example.com" }] }],
@@ -35,12 +54,12 @@ export class FakeEsimGo implements EsimGoClient {
     this.made.push(order);
     return order;
   }
-  async buy(sku: string) {
+  async buy(sku: string, iccid?: string) {
     const what = this.next.shift();
     await this.during();
     if (what === "refused" || what === "unauthorised") throw new SupplierError("eSIM Go", "order", what === "refused" ? "Rejected" : "Unauthorised", what === "refused" ? 400 : 403);
     if (what === "lost_before") throw new SupplierError("eSIM Go", "order", "Unavailable", null);
-    const order = this.add(sku);
+    const order = this.add(sku, this.now(), iccid);
     if (what === "lost_after") throw new SupplierError("eSIM Go", "order", "Unavailable", 503);
     return what === "slow" ? { ...order, lines: order.lines.map((line) => ({ ...line, esims: [] })) } : order;
   }
@@ -65,7 +84,13 @@ export class FakeEsimGo implements EsimGoClient {
     if (this.isStateDown) throw new SupplierError("eSIM Go", "eSIM check", "Unavailable", 503);
     return this.profiles[iccid] ?? { status: "Released", firstInstalledAt: null };
   }
-  async planOn(iccid: string) { return { assignment: `a-${iccid}`, state: "queued", initialBytes: null, remainingBytes: null, isUnlimited: null, startsAt: null, endsAt: null, ...this.plans[iccid] }; }
+  async plansOn(iccid: string): Promise<PlanState[]> {
+    const first = this.made.find(({ lines }) => lines[0]!.esims[0]?.iccid === iccid)!;
+    return [
+      { sku: first.lines[0]!.sku!, assignment: `a-${iccid}`, assignedAt: first.createdAt, state: "queued", initialBytes: null, remainingBytes: null, isUnlimited: null, startsAt: null, endsAt: null, ...this.plans[iccid] },
+      ...(this.isTopUpHidden ? [] : this.added[iccid] ?? []),
+    ];
+  }
   async catalogue() { return []; }
   async bundle() { return {}; }
   get settings(): EsimSettings { return { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: this, readEveryHours: 0, isBuyingOn: this.isOn }; }

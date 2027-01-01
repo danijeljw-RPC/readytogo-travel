@@ -10,12 +10,16 @@ import '../esims.dart';
 import '../rewards.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'esim_checkout.dart';
 import 'esims.dart';
 import 'sign_in.dart';
 import 'trips.dart';
 
 /// Where a link to somebody else's eSIM leads. What opens it comes after #.
 const claimPath = '/esims/claim';
+
+/// Where more data is bought for an eSIM.
+String topUpsPath(String id) => '$myEsimsPath/$id/top-ups';
 
 /// Every eSIM that the customer has paid for.
 class MyEsimsPage extends StatelessWidget {
@@ -67,9 +71,10 @@ String _deviceAndDates(BuildContext context, EsimUnit unit) =>
     [context.texts.deviceNumber(unit.device), if (unit.from != null) ownDirection(context, tripDates(context, unit.from, unit.to))].join(' · ');
 
 class _StateTag extends StatelessWidget {
-  const _StateTag(this.standing);
+  const _StateTag(this.standing, {this.isTopUp = false});
 
   final EsimStanding standing;
+  final bool isTopUp;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +83,8 @@ class _StateTag extends StatelessWidget {
       EsimState.preparing => Tag.caution(texts.esimPreparing, icon: Icons.hourglass_empty),
       EsimState.failed => Tag.caution(texts.esimNotDelivered, icon: Icons.error_outline),
       EsimState.refunded => Tag.caution(texts.esimRefunded, icon: Icons.undo),
+      // The next plan starts by itself.
+      EsimState.ready when isTopUp => Tag.good(texts.topUpAdded, icon: Icons.check),
       EsimState.ready => Tag.good(texts.esimReady, icon: Icons.download),
       EsimState.installed => Tag.good(texts.esimInstalled, icon: Icons.check),
       EsimState.active => Tag.good(texts.esimActive, icon: Icons.signal_cellular_alt),
@@ -155,12 +162,31 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final MyEsim(:unit, :standing, :claim, :orderId, :orderReference, :alerts) = _esim;
+    final MyEsim(:unit, :standing, :claim, :orderId, :orderReference, :alerts, :topUps) = _esim;
     final installation = _installation;
     final isLive = const {EsimState.ready, EsimState.installed, EsimState.active}.contains(standing.state);
+    final canTopUp = context.session.esimsEnabled && (isLive || const {EsimState.used, EsimState.expired}.contains(standing.state));
+    final hasLimit = [(unit: unit, standing: standing), ...topUps].any((one) => !hasNoLimit(one.unit.plan, one.standing));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
       BackLink(texts.myEsims, () => context.go(myEsimsPath)),
       _About(unit.plan, standing, details: _deviceAndDates(context, unit)),
+      if (topUps.isNotEmpty)
+        Panel(
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
+              Heading(texts.topUps, style: context.type.titleLarge),
+              for (final (:unit, :standing) in topUps)
+                Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+                  _StateTag(standing, isTopUp: true),
+                  Text(asWritten(context, unit.plan.name), style: context.type.titleMedium),
+                  PlanFacts(unit.plan),
+                  if (standing.usage != null) _UsageFacts(unit.plan, standing),
+                ]),
+            ]),
+          ),
+        ),
+      if (canTopUp) OutlinedButton(onPressed: () => context.push(topUpsPath(_esim.id)), child: Text(texts.topUp)),
       if (error != null) ErrorNote(error),
       if (isLive)
         Panel(
@@ -168,7 +194,7 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
             width: double.infinity,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Heading(texts.emailReminders, style: context.type.titleLarge),
-              if (!hasNoLimit(unit.plan, standing)) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
+              if (hasLimit) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
               TickRow(label: texts.remindEnding, value: alerts.ending, onChanged: (isOn) => _remind((lowData: alerts.lowData, ending: isOn))),
             ]),
           ),
@@ -202,6 +228,43 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
         if (context.session.esimsEnabled) OutlinedButton(onPressed: () => context.go('/esims/orders/$orderId'), child: Text(texts.viewOrder)),
         OutlinedButton(onPressed: () => context.go('/help/new'), child: Text(texts.getHelp)),
       ]),
+    ]);
+  }
+}
+
+/// The plans that the supplier would put on an eSIM. Each is an order of its own, and is paid like any other.
+class TopUpsPage extends StatelessWidget {
+  const TopUpsPage(this.id, {super.key});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final session = context.session;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
+      BackLink(texts.back, () => context.canPop() ? context.pop() : context.go('$myEsimsPath/$id')),
+      Heading(texts.topUp, style: context.isWide ? context.type.displaySmall : null),
+      Loaded(
+        load: () async => session.api.esimTopUps(id, (await EsimApi.places(session)).currency),
+        builder: (context, plans, _) => plans.isEmpty
+            ? EmptyScene(scene: 'empty', message: texts.noTopUps)
+            : Column(spacing: 12, children: [
+                for (final plan in plans)
+                  Panel(
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
+                        Heading(asWritten(context, plan.name), style: context.type.titleLarge),
+                        PlanFacts(plan),
+                        Text(texts.worksIn(plan.placeCount), style: context.font(16, weight: 650)),
+                        if (PlanTags.hasAny(plan)) PlanTags(plan),
+                        Text(moneyText(context, plan.price), style: context.type.headlineSmall),
+                        MergeSemantics(child: Semantics(label: plan.name, child: BuyButton(plan.price.currency, [EsimWish.topUp(plan)], topUpOf: id))),
+                      ]),
+                    ),
+                  ),
+              ])),
     ]);
   }
 }

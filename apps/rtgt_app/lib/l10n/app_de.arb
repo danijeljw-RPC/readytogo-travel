@@ -610,5 +610,11 @@
   "planEnds": "Endet",
   "emailReminders": "Erinnerungen per E-Mail",
   "remindLowData": "Wenn die Daten knapp werden",
-  "remindEnding": "Bevor der Tarif endet"
+  "remindEnding": "Bevor der Tarif endet",
+  "topUp": "Aufladen",
+  "topUps": "Aufladungen",
+  "topUpAdded": "Hinzugefügt",
+  "noTopUps": "Für diese eSIM gibt es gerade keine Tarife.",
+  "errorTopUpUnfit": "Dieser Tarif passt nicht auf diese eSIM. Wähle einen anderen.",
+  "errorNoTopUp": "Diese eSIM kann nicht mehr aufgeladen werden."
 }

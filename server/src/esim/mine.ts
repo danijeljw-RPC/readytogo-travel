@@ -7,27 +7,38 @@ import { Problem } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { type ClaimRefusal, claimsOf, confirmClaim, openClaim, refundedSql, revokeClaim, sendClaim, sendClaimCode, showToOwner, showToRecipient } from "./claims.ts";
 import { findOrders } from "./orders.ts";
-import { readState, stateOf, statesOf, usageOf, wasInstalled } from "./states.ts";
+import { currencyIn } from "./shop-routes.ts";
+import { readState, stateOf, statesOf, usageOf, stateWith, wasInstalled } from "./states.ts";
+import { topUpsFor } from "./top-ups.ts";
 import { alertsOf, setAlerts } from "./usage.ts";
 
 // The eSIMs that a customer has bought, and the one that somebody was sent a link to. They go on while the shop is closed.
 
 type Order = Awaited<ReturnType<typeof findOrders>>[number];
 async function withStates({ db, now, payments: { dataKeys } }: Pick<Services, "db" | "now" | "payments">, orders: Order[]) {
-  const all = orders.filter(({ status }) => status === "Paid").flatMap(({ id, reference, createdAt, units }) => units.map((unit) => ({ order: { id, reference, createdAt }, unit })));
+  const all = orders.filter(({ status }) => status === "Paid").flatMap(({ id, reference, createdAt, topUpOf, units }) => units.map((unit) => ({ order: { id, reference, createdAt }, topUpOf, unit })));
   const ids = all.map(({ unit }) => unit.id);
   const states = await statesOf(db, ids);
   const claims = await claimsOf(db, dataKeys, ids);
   const alerts = await alertsOf(db, ids);
   const refunded = new Set((await db.query<{ id: string }>(`select u.id from esim.order_units u where u.id = any($1::uuid[]) and ${refundedSql}`, [ids])).map(({ id }) => id));
-  return all.map(({ order, unit }) => {
+  const standing = all.map(({ order, unit, topUpOf }) => {
     const row = states.get(unit.id);
-    return { order, unit, state: stateOf(unit.delivery ?? "Preparing", refunded.has(unit.id), row, now()), isInstalled: wasInstalled(row), checkedAt: row?.readAt ?? null, usage: usageOf(row), alerts: alerts.get(unit.id)!, claim: claims.get(unit.id) ?? null };
+    return { order, unit, topUpOf, row, state: stateOf(unit.delivery ?? "Preparing", refunded.has(unit.id), row, now()), usage: usageOf(row) };
+  });
+  // A top-up is no eSIM of its own. It shows at the one that it was bought for, oldest first.
+  return standing.filter(({ topUpOf }) => topUpOf === null).map(({ order, unit, row, state, usage }) => {
+    const topUps = standing.filter(({ topUpOf }) => topUpOf === unit.id).reverse().map((one) => ({ order: one.order, unit: one.unit, state: one.state, usage: one.usage }));
+    return {
+      order, unit, state: stateWith(state, topUps.map((one) => one.state)), isInstalled: wasInstalled(row), checkedAt: row?.readAt ?? null, usage, topUps,
+      alerts: alerts.get(unit.id)!, claim: claims.get(unit.id) ?? null,
+    };
   });
 }
 async function findOne(services: Pick<Services, "db" | "now" | "payments">, customerId: string, unitId: string, locale: string) {
-  const found = await services.db.one<{ orderId: string }>(`select order_id as "orderId" from esim.order_units where id = $1`, [unitId]);
-  const mine = found ? await withStates(services, await findOrders(services.db, customerId, locale, found.orderId)) : [];
+  const { db } = services;
+  const found = await db.one<{ orderId: string }>(`select order_id as "orderId" from esim.order_units where id = $1`, [unitId]);
+  const mine = found ? await withStates(services, [...await findOrders(db, customerId, locale, { topUpOf: unitId }), ...await findOrders(db, customerId, locale, { id: found.orderId })]) : [];
   return mine.find(({ unit }) => unit.id === unitId);
 }
 const buyerOf = async (db: Db, unitId: string) =>
@@ -70,6 +81,13 @@ export const myEsimRoutes = new Hono<AppEnv>()
     await readState(c.get("services"), id);
     return c.json(await view(c, customerId, id));
   })
+  .get("/mine/:id/top-ups", async (c) => {
+    const services = c.get("services");
+    if (!services.esimsEnabled) throw new Problem(404, "esims_off", "eSIMs are not available");
+    const found = await topUpsFor(services, (await activeCustomer(c)).id, pathId(c, "id"), currencyIn(c), localeOf(c));
+    if (!found.ok) throw new Problem(found.status, found.code, titles[found.status]);
+    return c.json({ currency: found.currency, plans: found.plans });
+  })
   .put("/mine/:id/alerts", async (c) => {
     const { id: customerId } = await activeCustomer(c);
     const id = pathId(c, "id");
@@ -111,8 +129,10 @@ export const myEsimRoutes = new Hono<AppEnv>()
     const services = c.get("services");
     const body = await readBody(c, keyBody);
     const { unitId, installation } = accepted(await showToRecipient(services, body.token, body.key));
-    const { unit, state, isInstalled, checkedAt, usage } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
+    const { unit, state, isInstalled, checkedAt, usage, topUps } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
     // What it cost, who bought it and what else they bought is nobody else's business.
     const { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
-    return c.json({ plan: { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt, usage, installation });
+    return c.json({ plan: { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt,
+      // Of the plan that the eSIM uses now.
+      usage: topUps.find((one) => one.state === "Active")?.usage ?? usage, installation });
   });

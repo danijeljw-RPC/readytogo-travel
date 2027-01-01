@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0062. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0063. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -53,6 +53,8 @@ A paid eSIM is ordered within a minute. **eSIMs → Deliveries** lists them by o
 | Esim order unclear | We asked eSIM Go for an eSIM, got no answer, and cannot tell which order is ours, or see none after two hours. Look in the portal for an order of this SKU at that time. If there is one that belongs to no other eSIM, choose **It was ordered** and type its reference. If there is none, choose **It was never ordered, order it again**. That buys one, so be sure. |
 | Esim details missing | It is ordered and paid for, but after half an hour it still cannot be installed. Ask eSIM Go, then choose **Go on**. It is not ordered again. |
 | Esim given twice | eSIM Go gave us an eSIM that another customer has. Ask eSIM Go. |
+| Esim topped up elsewhere | eSIM Go put a top-up on another eSIM than the customer's. Ask eSIM Go to take it back, then withdraw or order it again. |
+| Top up incompatible | The eSIM could no longer take the plan when it was to be ordered. Nothing was bought, and the customer gets everything back. |
 | Esim payment reversed | The customer's money was sent back or is disputed. **Go on** delivers it all the same. **Do not deliver it** gives back whatever has not gone back yet. |
 
 What installs an eSIM is encrypted, and is not shown to staff. **Installation** on the page of an eSIM lists when it was shown, sent to a traveller or taken back. If a customer sent it to the wrong person, and that person has seen how to install it, nobody else can be sent it: ask eSIM Go whether it was installed, and give the money back if it was. Whoever has it can take the eSIM, so never ask eSIM Go to send it by email.

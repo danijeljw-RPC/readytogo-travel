@@ -57,7 +57,7 @@ describe("the use of eSIMs", () => {
     const { iccid, sku: name } = await boughtAs(unit);
     return JSON.stringify({
       iccid, alertType: "Utilisation",
-      bundle: { id: "1", name, initialQuantity: 5e9, remainingQuantity: left, startTime: start.toISOString(), endTime: new Date(start.getTime() + 240 * hour).toISOString(), reference: "r-0", unlimited: false, ...bundle }, ...rest,
+      bundle: { id: "1", name, initialQuantity: 5e9, remainingQuantity: left, startTime: start.toISOString(), endTime: new Date(start.getTime() + 240 * hour).toISOString(), reference: `a-${iccid}`, unlimited: false, ...bundle }, ...rest,
     });
   };
   const post = (body: string, { id = randomUUID() as string, signature = createHmac("sha256", key).update(body).digest("base64"), change = {} } = {}) =>
@@ -84,7 +84,7 @@ describe("the use of eSIMs", () => {
     const ends = new Date(start.getTime() + 240 * hour).toISOString();
     expect(after).toMatchObject({ state: "Active", isInstalled: true, checkedAt: at, usage: { totalMegabytes: 5000, leftMegabytes: 2500, isUnlimited: false, startsAt: start.toISOString(), endsAt: ends } });
     // What unlimited means is part of the plan. A number here would look like a limit.
-    await report(other, 0, { unlimited: true, startTime: null, endTime: null });
+    await report(other, 2e9, { unlimited: true, startTime: null, endTime: null });
     const unlimited = (await list()).find(({ unit: { id } }) => id === other);
     expect(unlimited).toMatchObject({ state: "Active", usage: { totalMegabytes: null, leftMegabytes: null, isUnlimited: true, startsAt: null, endsAt: null } });
     // An old answer does not keep a plan going that is over.
@@ -114,7 +114,7 @@ describe("the use of eSIMs", () => {
     expect(await left()).toEqual(seen);
     // What is asked for can be older than what was just told.
     const { iccid } = await boughtAs(unit);
-    supplier.plans[iccid] = { assignment: "1", state: "active", initialBytes: 5e9, remainingBytes: 2e9 };
+    supplier.plans[iccid] = { state: "active", initialBytes: 5e9, remainingBytes: 2e9 };
     expect((await as("ann").send("GET", `/esims/mine/${unit}`)).body.usage.leftMegabytes).toBe(1000);
     await report(unit, 0);
     expect((await list())[0]).toMatchObject({ state: "Used", usage: { leftMegabytes: 0 } });

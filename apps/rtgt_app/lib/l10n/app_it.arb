@@ -610,5 +610,11 @@
   "planEnds": "Scade",
   "emailReminders": "Promemoria via email",
   "remindLowData": "Quando i dati stanno per finire",
-  "remindEnding": "Prima che il piano scada"
+  "remindEnding": "Prima che il piano scada",
+  "topUp": "Ricarica",
+  "topUps": "Ricariche",
+  "topUpAdded": "Aggiunta",
+  "noTopUps": "Al momento non ci sono piani per questa eSIM.",
+  "errorTopUpUnfit": "Questo piano non si può aggiungere a questa eSIM. Scegline un altro.",
+  "errorNoTopUp": "Questa eSIM non si può più ricaricare."
 }
