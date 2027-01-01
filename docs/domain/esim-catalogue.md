@@ -10,7 +10,7 @@ The schema `esim` in PostgreSQL holds the eSIMs that we can sell. Nothing in it 
 | What the supplier says about it | `product_versions` with `version_allowances`, `version_translations` and the coverage | the supplier's description differs from last time |
 | Where it works | `coverages`, `coverage_countries`, `coverage_networks` | shared by all versions that cover exactly the same |
 | Which version counts | `publications` | staff publish or withdraw a product |
-| What it costs us | `wholesale_prices` | the supplier's price differs from last time |
+| What it costs us | `wholesale_prices` | each time the supplier's price is saved, also when it is the same |
 | What we charge | `price_lists`, `price_list_items`, `price_list_activations` | staff publish a price list |
 
 ## Rules

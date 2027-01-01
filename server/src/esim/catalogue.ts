@@ -134,16 +134,11 @@ export const publishedIn = (db: Db, at: Date, code: string, kind: "Base" | null 
     where v.coverage_id in (select coverage_id from esim.coverage_countries where code = $2 and ($3::text is null or kind = $3)) order by n.product_id`, [at, code, kind]);
 
 export interface Cost { productId: string; currency: string; /** To six decimals. */ amount: number }
-/** Saves what products cost us now, in the caller's transaction. A cost that is as it was last time is not saved again. Returns how many changed. */
-export async function saveCosts(tx: Db, costs: Cost[], { source, createdBy, at }: Origin): Promise<number> {
-  // Locked before the last costs are read, in a statement of its own, so that this sees what another import has just saved.
-  await tx.query("select id from esim.products where id = any($1::uuid[]) order by sku, id for no key update", [costs.map(({ productId }) => productId)]);
-  return tx.run(
-    `insert into esim.wholesale_prices (product_id, currency, amount, source, created_by, observed_at)
-     select g.product_id, g.currency, g.amount, $4, $5, $6 from unnest($1::uuid[], $2::text[], $3::numeric[]) as g (product_id, currency, amount)
-      where g.amount is distinct from (select w.amount from esim.wholesale_prices w where w.product_id = g.product_id and w.currency = g.currency order by w.observed_at desc, w.id desc limit 1)`,
-    [costs.map(({ productId }) => productId), costs.map(({ currency }) => currency), costs.map(({ amount }) => amount), source, createdBy, at]);
-}
+/** Saves what products cost us now, also when that is as it was: one that is left out would be missing if an earlier one arrives after it. */
+export const saveCosts = (tx: Db, costs: Cost[], { source, createdBy, at }: Origin): Promise<number> => tx.run(
+  `insert into esim.wholesale_prices (product_id, currency, amount, source, created_by, observed_at)
+   select product_id, currency, amount, $4, $5, $6 from unnest($1::uuid[], $2::text[], $3::numeric[]) as given (product_id, currency, amount)`,
+  [costs.map(({ productId }) => productId), costs.map(({ currency }) => currency), costs.map(({ amount }) => amount), source, createdBy, at]);
 /** What these products cost us at a moment, in each currency that the supplier has given. For staff only. */
 export const costsAt = (db: Db, productIds: string[], at: Date): Promise<(Cost & { id: number; observedAt: Date })[]> => db.query(
   `select distinct on (product_id, currency) id, product_id as "productId", currency, amount, observed_at as "observedAt"

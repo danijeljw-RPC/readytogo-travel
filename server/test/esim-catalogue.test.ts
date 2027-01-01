@@ -161,7 +161,7 @@ describe("the eSIM catalogue", () => {
   it("keeps what a product cost, apart from its versions", async () => {
     const { productId } = await saveOne();
     const cost = (amount: number, currency: string, hours: number) => saveCosts(database.db, [{ productId, currency, amount }], { source: "SupplierApi", createdBy: null, at: after(hours) });
-    expect([await cost(1.23, "USD", 1), await cost(1.23, "USD", 2), await cost(1.9, "AUD", 2), await cost(1.234567, "USD", 3), await cost(1.23, "USD", 4)]).toEqual([1, 0, 1, 1, 1]);
+    expect([await cost(1.23, "USD", 1), await cost(1.23, "USD", 2), await cost(1.9, "AUD", 2), await cost(1.234567, "USD", 3), await cost(1.23, "USD", 4)]).toEqual([1, 1, 1, 1, 1]);
     const at = async (hours: number) => (await costsAt(database.db, [productId], after(hours))).map(({ currency, amount }) => [currency, amount]);
     expect(await Promise.all([0, 1, 2, 3, 4].map(at))).toEqual([[], [["USD", 1.23]], [["AUD", 1.9], ["USD", 1.23]], [["AUD", 1.9], ["USD", 1.234567]], [["AUD", 1.9], ["USD", 1.23]]]);
     expect(await count("product_versions")).toBe(1);
@@ -180,6 +180,14 @@ describe("the eSIM catalogue", () => {
     });
     expect(await second).toBe(1);
     expect((await costsAt(database.db, [productId], after(3))).map(({ amount }) => amount)).toEqual([1]);
+  });
+
+  it("keeps costs that arrive in another order than they were seen", async () => {
+    const { productId } = await saveOne();
+    const save = (amount: number, hours: number) => saveCosts(database.db, [{ productId, currency: "USD", amount }], { source: "SupplierApi", createdBy: null, at: after(hours) });
+    for (const [amount, hours] of [[1, 0], [2, 4], [2, 2], [1, 6], [3, 5]] as const) await save(amount, hours);
+    const at = async (hours: number) => (await costsAt(database.db, [productId], after(hours))).map(({ amount }) => amount);
+    expect(await Promise.all([0, 1, 2, 3, 4, 5, 6].map(at))).toEqual([[1], [1], [2], [2], [2], [3], [1]]);
   });
 
   const addList = async (db: Db, rows: [productId: string, currency: string, amount: number][], startsAt: Date) => {
