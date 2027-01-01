@@ -12,6 +12,7 @@ import { expireOrders } from "./esim/orders.ts";
 import { processPaymentEvents, readPaymentEvents } from "./esim/payment-events.ts";
 import { forgetClaims } from "./esim/claims.ts";
 import { sendRefunds } from "./esim/refunds.ts";
+import { sendUsageAlerts } from "./esim/usage.ts";
 import { findUnknownOrders } from "./esim/unknown-orders.ts";
 import type { Services } from "./lib/api.ts";
 import { checkAwards } from "./rewards/check.ts";
@@ -38,6 +39,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["points checked", checkAwards],
   ["payout codes", forgetCodes],
   ["points terms", tellOfTerms],
+  ["eSIM reminders", sendUsageAlerts],
   ["customer messages", deliverCustomerMessages],
   ["support messages", deliverSupportMessages],
   ["staff alerts", alertStaff],

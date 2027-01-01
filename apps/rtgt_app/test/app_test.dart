@@ -6039,6 +6039,40 @@ void main() {
       expect(api.calls.last, 'GET v1/esims/orders/o1');
     });
 
+    testWidgets('show what is left and when it ends, and send reminders only when asked', (tester) async {
+      Map<String, Object?> usage({num? total = 5000, num? left = 900.7, bool? isUnlimited = false, String? end = '2027-02-12T04:30:00Z'}) =>
+          {'totalMegabytes': total, 'leftMegabytes': left, 'isUnlimited': isUnlimited, 'startsAt': null, 'endsAt': end};
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1', state: 'Active')};
+      Future<void> look() async {
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: '/esims/mine/u1');
+      }
+
+      bool isOn(String label) => tester.widget<CheckboxListTile>(find.widgetWithText(CheckboxListTile, label)).value!;
+      await look();
+      expect(find.text('Not known yet'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect([isOn('When data is running low'), isOn('Before the plan ends')], [false, false]);
+      api.myEsims['u1']!['usage'] = usage();
+      await look();
+      expect(find.text('900 MB of 5 GB'), findsOneWidget);
+      expect(find.text('Ends'), findsOneWidget);
+      await tick(tester, 'When data is running low');
+      expect(api.sent['PUT v1/esims/mine/u1/alerts'], {'lowData': true, 'ending': false});
+      expect([isOn('When data is running low'), isOn('Before the plan ends')], [true, false]);
+      // Without a limit there is nothing to run low.
+      api.myEsims['u1']!['usage'] = usage(total: null, left: null, isUnlimited: true, end: null);
+      await look();
+      expect(find.text('Unlimited data'), findsOneWidget);
+      expect(find.text('When data is running low'), findsNothing);
+      await tick(tester, 'Before the plan ends');
+      expect(api.sent['PUT v1/esims/mine/u1/alerts'], {'lowData': true, 'ending': true});
+      api.myEsims['u1']!.addAll({'state': 'Used', 'usage': usage(left: 0)});
+      await look();
+      expect(find.text('0 MB of 5 GB'), findsOneWidget);
+      expect(find.text('Email reminders'), findsNothing);
+    });
+
     testWidgets('are installed on this phone, by scanning or by hand, and stay on the page without a connection', (tester) async {
       final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
       for (final (platform, link) in [(TargetPlatform.android, 'androidUrl'), (TargetPlatform.iOS, 'appleUrl'), (TargetPlatform.macOS, null)]) {

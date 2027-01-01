@@ -4,8 +4,9 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { isSignedByStripe, keepEvent } from "../esim/payment-events.ts";
 import { readEvent } from "../esim/stripe.ts";
+import { isSignedByEsimGo, keepReport } from "../esim/usage.ts";
 import { type AppEnv, clientAddress, type Ctx, limited } from "../lib/api.ts";
-import { secretsMatch } from "../lib/ids.ts";
+import { isUuid, secretsMatch } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import type { Json } from "../suppliers/json.ts";
@@ -107,5 +108,16 @@ export const webhookRoutes = new Hono<AppEnv>()
     const event = readEvent(parseEvent(body, stripeEvent) as Json);
     if (event.isLive !== stripe.isLive) throw problem(400, "webhook_environment_mismatch");
     await keepEvent(db, now(), event, "Webhook");
+    return c.body(null, 200);
+  })
+  .post("/esim-go", async (c) => {
+    const { db, now, webhooks: { esimGoKeys } } = c.get("services");
+    if (esimGoKeys.length === 0) throw problem(404, "route_not_found");
+    checkHeaders(c);
+    const body = await readRaw(c);
+    if (!isSignedByEsimGo(c.req.header("x-signature-sha256") ?? "", body, esimGoKeys)) throw unauthenticated();
+    const id = c.req.header("x-webhook-id") ?? "";
+    if (!isUuid(id)) throw problem(400, "webhook_envelope_invalid");
+    await keepReport(db, now(), id, parseEvent(body, z.looseObject({})) as Json);
     return c.body(null, 200);
   });

@@ -1,6 +1,7 @@
 import { words as plain } from "../admin/layout.ts";
 import type { PayoutReview, SendPayoutCode } from "../rewards/payouts.ts";
 import type { ClaimMessage, SendEsimClaim } from "../esim/claims.ts";
+import type { UsageNews } from "../esim/usage-news.ts";
 import type { SendStaffAlert, StaffAlert } from "../support/alerts.ts";
 import { english, type Words, wordsIn } from "../lib/words.ts";
 import type { SendSupportMessage, SupportMessage, SupportTemplate } from "../support/notifications.ts";
@@ -129,6 +130,23 @@ export const esimClaimEmail = (to: string, message: ClaimMessage, words = englis
 } : {
   to, subject: t`Your code for your eSIM`, paragraphs: [t`Enter this code to see how to install your eSIM.`], code: message.code,
   closing: [t`It works for ${codeMinutes} minutes. If you did not ask for it, ignore this email.`],
+}));
+/** Keeps a number next to its unit when the text around them runs from right to left. */
+const together = ({ direction }: Words, text: string): string => (direction === "rtl" ? `\u2068${text}\u2069` : text);
+const dataText = (words: Words, bytes: number): string => together(words, bytes >= 1e9 ? `${Math.floor(bytes / 1e8) / 10} GB` : `${Math.floor(bytes / 1e6)} MB`);
+/** Times are in UTC: nobody knows where the traveller is now. */
+const usageFacts = (words: Words, { plan, remainingBytes, initialBytes, isUnlimited, endsAt }: UsageNews): Fact[] => [
+  { label: words.t`Plan`, value: plan },
+  ...(remainingBytes !== null && isUnlimited !== true ? [{ label: words.t`Data left`, value: initialBytes === null ? dataText(words, remainingBytes) : words.t`${dataText(words, remainingBytes)} of ${dataText(words, initialBytes)}` }] : []),
+  ...(endsAt ? [{ label: words.t`Ends`, value: together(words, `${words.dateTime(endsAt.toISOString())} UTC`) }] : []),
+];
+const usageClosing = (t: Words["t"]) => [t`You asked us for this reminder. You can switch it off on the page of your eSIM.`];
+export const esimLowDataEmail = (to: string, news: UsageNews, url: string, words = english): Email => write(words, (t) => ({
+  to, subject: news.remainingBytes === 0 ? t`Your eSIM has no data left` : t`Your eSIM is running low on data`, paragraphs: [], facts: usageFacts(words, news),
+  button: { label: t`Open your eSIM`, url }, closing: usageClosing(t),
+}));
+export const esimEndingEmail = (to: string, news: UsageNews, url: string, words = english): Email => write(words, (t) => ({
+  to, subject: t`Your eSIM plan ends soon`, paragraphs: [], facts: usageFacts(words, news), button: { label: t`Open your eSIM`, url }, closing: usageClosing(t),
 }));
 export const esimClaimSender = (send: SendAnEmail): SendEsimClaim => (to, message, locale) => send(esimClaimEmail(to, message, wordsIn(locale)));
 export const payoutCodeSender = (send: SendAnEmail): SendPayoutCode => (to, code, review, locale) => send(payoutCodeEmail(to, code, review, wordsIn(locale)));

@@ -72,7 +72,7 @@ describe("a cancellation the supplier has not finished", () => {
     const jobs = async (minutes = minute) => {
       app.advance(minutes);
       await runJobs({
-        ...testServices(database.db), ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db),
+        ...testServices(database.db), ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db, "https://app.example.test/esims/mine"),
         sendAlert: async (alert) => { alerts.push(alert); return { sent: true, reference: "m" }; },
       });
     };

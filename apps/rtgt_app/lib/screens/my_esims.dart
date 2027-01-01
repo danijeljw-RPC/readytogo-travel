@@ -128,6 +128,11 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
         if (mounted) setState(() => _installation = installation);
       });
 
+  Future<void> _remind(EsimAlerts alerts) => send(() async {
+        final esim = await context.session.api.setEsimAlerts(_esim.id, alerts);
+        if (mounted) setState(() => _esim = esim);
+      });
+
   Future<void> _send() async {
     final sent = await showAbout<MyEsim>(context, (context) => _SendDialog(_esim));
     if (sent != null && mounted) setState(() => _esim = sent);
@@ -150,12 +155,24 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final MyEsim(:unit, :standing, :claim, :orderId, :orderReference) = _esim;
+    final MyEsim(:unit, :standing, :claim, :orderId, :orderReference, :alerts) = _esim;
     final installation = _installation;
+    final isLive = const {EsimState.ready, EsimState.installed, EsimState.active}.contains(standing.state);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
       BackLink(texts.myEsims, () => context.go(myEsimsPath)),
       _About(unit.plan, standing, details: _deviceAndDates(context, unit)),
       if (error != null) ErrorNote(error),
+      if (isLive)
+        Panel(
+          child: SizedBox(
+            width: double.infinity,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Heading(texts.emailReminders, style: context.type.titleLarge),
+              if (!hasNoLimit(unit.plan, standing)) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
+              TickRow(label: texts.remindEnding, value: alerts.ending, onChanged: (isOn) => _remind((lowData: alerts.lowData, ending: isOn))),
+            ]),
+          ),
+        ),
       if (standing.canInstall)
         installation == null
             ? SunButton(label: texts.howToInstall, onPressed: _show, isBusy: isBusy)
@@ -178,7 +195,7 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
             ]),
           ),
         ),
-      if (standing.state case EsimState.ready || EsimState.installed || EsimState.active) const _Connecting(),
+      if (isLive) const _Connecting(),
       Fact(texts.orderNumber, [asWritten(context, orderReference)]),
       Wrap(spacing: 12, runSpacing: 12, children: [
         // Orders are part of the shop.
@@ -265,12 +282,49 @@ class _About extends StatelessWidget {
           Heading(asWritten(context, plan.name), style: context.isWide ? context.type.displaySmall : null),
           PlanFacts(plan),
           if (details case final details?) Text(details),
+          if (standing.usage != null || const {EsimState.installed, EsimState.active}.contains(standing.state)) _UsageFacts(plan, standing),
           if (checkedAt != null)
             Text(
               context.texts.esimChecked(ownDirection(context, '${dateText(context, checkedAt)}, ${clockText(context, checkedAt)}')), style: context.font(16, color: Brand.muted)),
         ]),
       ),
     );
+  }
+}
+
+/// Whether the plan has no limit, as the supplier says now or as it was sold.
+bool hasNoLimit(EsimPlan plan, EsimStanding standing) => standing.usage?.isUnlimited ?? (plan.data ?? plan.roamingData)?.isUnlimited ?? false;
+
+/// What is left of it, and until when.
+class _UsageFacts extends StatelessWidget {
+  const _UsageFacts(this.plan, this.standing);
+
+  final EsimPlan plan;
+  final EsimStanding standing;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final (usage, end) = (standing.usage, standing.usage?.end?.toLocal());
+    final left = switch ((usage?.left, usage?.total)) {
+      _ when hasNoLimit(plan, standing) => texts.unlimitedData,
+      (final left?, final total?) => texts.dataLeftOf(megabytesText(context, left), megabytesText(context, total)),
+      (final left?, null) => megabytesText(context, left),
+      _ => texts.notKnownYet,
+    };
+    final share = usage?.left != null && (usage?.total ?? 0) > 0 ? usage!.left! / usage.total! : null;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
+      Wrap(spacing: 32, runSpacing: 10, children: [
+        Fact(texts.dataLeft, [left]),
+        if (end != null) Fact(texts.planEnds, ['${dateText(context, end)}, ${clockText(context, end)}']),
+      ]),
+      // The words above say the same.
+      if (share != null)
+        ExcludeSemantics(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: LinearProgressIndicator(value: share.clamp(0, 1), minHeight: 10, borderRadius: BorderRadius.circular(5), backgroundColor: Brand.white, color: share <= .2 ? Brand.error : Brand.blue))),
+    ]);
   }
 }
 

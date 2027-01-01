@@ -65,7 +65,7 @@ export class FakeEsimGo implements EsimGoClient {
     if (this.isStateDown) throw new SupplierError("eSIM Go", "eSIM check", "Unavailable", 503);
     return this.profiles[iccid] ?? { status: "Released", firstInstalledAt: null };
   }
-  async planOn(iccid: string) { return { state: "queued", initialBytes: null, remainingBytes: null, isUnlimited: null, startsAt: null, endsAt: null, ...this.plans[iccid] }; }
+  async planOn(iccid: string) { return { assignment: `a-${iccid}`, state: "queued", initialBytes: null, remainingBytes: null, isUnlimited: null, startsAt: null, endsAt: null, ...this.plans[iccid] }; }
   async catalogue() { return []; }
   async bundle() { return {}; }
   get settings(): EsimSettings { return { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: this, readEveryHours: 0, isBuyingOn: this.isOn }; }

@@ -603,5 +603,12 @@
   "findEsims": "البحث عن شرائح eSIM",
   "esimsForTrip": "شرائح eSIM لهذه الرحلة",
   "alreadyBought": "تم شراؤها بالفعل",
-  "addCountryOf": "أضف بلد {name}"
+  "addCountryOf": "أضف بلد {name}",
+  "dataLeft": "البيانات المتبقية",
+  "dataLeftOf": "{left} من {total}",
+  "notKnownYet": "غير معروف بعد",
+  "planEnds": "تنتهي",
+  "emailReminders": "تذكيرات البريد الإلكتروني",
+  "remindLowData": "عندما توشك البيانات على النفاد",
+  "remindEnding": "قبل انتهاء الباقة"
 }

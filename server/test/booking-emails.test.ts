@@ -42,7 +42,7 @@ describe("emails about a booking", () => {
     const deliver = () => {
       // Each save moves on by at least a millisecond, which this clock does not do by itself.
       app.advance(1 / 60);
-      return deliverCustomerMessages({ ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+      return deliverCustomerMessages({ ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db, "https://app.example.test/esims/mine") });
     };
     const path = `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation`;
     return {
@@ -629,7 +629,7 @@ describe("emails about a booking", () => {
     const mail = mailbox();
     for (const _ of [1, 2]) {
       expect((await me.send("POST", "/me/close")).status).toBe(204);
-      await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+      await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db, "https://app.example.test/esims/mine") });
     }
     expect(mail.emails).toMatchObject([{ to: "leaver@b.co", subject: "Your account is closed" }]);
     expect(renderText(mail.emails[0]!)).not.toContain("Points");
@@ -645,7 +645,7 @@ describe("emails about a booking", () => {
       await addEntry(database.db, { customerId: id, kind: "Available", available: 1807, dedupeKey: id, createdAt: at });
       expect((await me.send("POST", "/me/close", { pointsLost: 1807 })).status).toBe(204);
       const mail = mailbox();
-      await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+      await deliverCustomerMessages({ db: database.db, now: () => new Date(Date.now() + 1000), sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db, "https://app.example.test/esims/mine") });
       expect(mail.emails).toHaveLength(1);
       expect(renderText(mail.emails[0]!)).toMatch(line);
     }

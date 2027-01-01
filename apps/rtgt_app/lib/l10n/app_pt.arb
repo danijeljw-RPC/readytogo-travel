@@ -603,5 +603,12 @@
   "findEsims": "Encontrar eSIMs",
   "esimsForTrip": "eSIMs para esta viagem",
   "alreadyBought": "Já comprados",
-  "addCountryOf": "Adicione o país de {name}"
+  "addCountryOf": "Adicione o país de {name}",
+  "dataLeft": "Dados restantes",
+  "dataLeftOf": "{left} de {total}",
+  "notKnownYet": "Ainda não se sabe",
+  "planEnds": "Termina",
+  "emailReminders": "Lembretes por e-mail",
+  "remindLowData": "Quando os dados estiverem acabando",
+  "remindEnding": "Antes de o plano terminar"
 }

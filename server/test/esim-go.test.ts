@@ -154,7 +154,7 @@ describe("the eSIM Go client", () => {
     expect(await client(200, { iccid: "1", profileStatus: "Released" }).api.profile("1")).toEqual({ status: "Released", firstInstalledAt: null });
     const assignment = { id: "215009266", callTypeGroup: "data", initialQuantity: 1000000000, remainingQuantity: 750000000, assignmentDateTime: "2024-12-11T10:47:00.34523Z", bundleState: "active", unlimited: false };
     const plan = client(200, { assignments: [{ ...assignment, startTime: "2024-12-12T10:00:00Z", endTime: "2024-12-19T10:00:00Z" }, { ...assignment, bundleState: "expired" }] });
-    expect(await plan.api.planOn("1", "esim_1GB_7D_GB_V2")).toEqual({
+    expect(await plan.api.planOn("1", "esim_1GB_7D_GB_V2")).toEqual({ assignment: "215009266",
       state: "active", initialBytes: 1000000000, remainingBytes: 750000000, isUnlimited: false, startsAt: new Date("2024-12-12T10:00:00Z"), endsAt: new Date("2024-12-19T10:00:00Z"),
     });
     expect(plan.calls[0]![0]).toBe("https://api.esim-go.com/v2.5/esims/1/bundles/esim_1GB_7D_GB_V2");

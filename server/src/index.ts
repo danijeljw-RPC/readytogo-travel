@@ -38,7 +38,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN, sellsDuffel: env.SELL_DUFFEL_FLIGHTS === "true" }, airports),
     payments: { baseUrl: env.API_ORIGIN, dataKeys, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` }, homeUrl: `${env.APP_ORIGIN}/trips` },
     support: { linkKeys: dataKeys, send: supportSender(sendEmail, env.API_ORIGIN) },
-    sendCustomerMessage: customerMessageSender(sendEmail, db),
+    sendCustomerMessage: customerMessageSender(sendEmail, db, `${env.APP_ORIGIN}/esims/mine`),
     sendPayoutCode: payoutCodeSender(sendEmail),
     sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
     registrationOpen: false,
@@ -66,6 +66,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),
       duffelSecret: env.DUFFEL_WEBHOOK_SECRET ?? null,
       stripeSecrets: [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),
+      esimGoKeys: env.ESIM_GO_API_KEY ? [env.ESIM_GO_API_KEY] : [],
     },
   };
 };

@@ -3,6 +3,7 @@ import { withOffset } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { attemptSend, claimNext, type SendResult, settleMessage } from "../lib/queue.ts";
+import { isUsageNews, type UsageTemplate, usageKinds } from "../esim/usage-news.ts";
 import { acceptedTermsOf } from "../rewards/members.ts";
 import { currentTerms } from "../rewards/settings.ts";
 import { type AcceptedCancellation, isCustomersOwn, readCancellation, refundAcceptedAt } from "./cancellations.ts";
@@ -16,7 +17,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate;
+  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -103,6 +104,11 @@ interface TermsChanged { version: number }
 export const enqueuePayoutMessage = (db: Db, now: Date, customerId: string, locale: string, payoutId: string, template: PayoutTemplate): Promise<number> =>
   enqueue(db, now, { customerId, occasion: payoutId, template, locale, timeZone: "Australia/Sydney", payload: { payoutId } satisfies PayoutPayload });
 export interface PayoutPayload { payoutId: string }
+
+export const enqueueUsageNews = (db: Db, now: Date, customerId: string, locale: string, unitId: string, template: UsageTemplate): Promise<number> =>
+  enqueue(db, now, { customerId, occasion: unitId, template, locale, timeZone: "Australia/Sydney", payload: { unitId } satisfies UsagePayload });
+export interface UsagePayload { unitId: string }
+export const isUsage = (template: Template): template is UsageTemplate => Object.hasOwn(usageKinds, template);
 
 export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, componentId: string): Promise<number> => {
   const { paidAmount: amount, currency } = refundOf(checkout, componentId)!;
@@ -206,6 +212,7 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
     return (await currentTerms(db))?.version === version && ((await acceptedTermsOf(db, [customerId])).get(customerId) ?? version) < version
       && await db.one("select 1 from consumer.customers where id = $1 and status = 'Active'", [customerId]) !== undefined;
   }
+  if (isUsage(template)) return isUsageNews(db, now, (JSON.parse(payload) as UsagePayload).unitId, template);
   if (template === "payout-paid-v1") {
     return await db.one("select 1 from rewards.payouts where id = $1 and status = 'Paid'", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
   }

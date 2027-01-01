@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0061. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0062. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -22,7 +22,8 @@ Check the prices again after eSIM Go changes the account or its currency. An imp
 
 The event types are `payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`.
 
-5. Set `ESIM_BUYING_ENABLED` to `true` in `server/wrangler.jsonc`. From then on, every paid eSIM is ordered from eSIM Go and taken from our balance, also with the key of a test account. Nobody else may order with this account, in the portal or from another deployment: after a lost answer, an order that somebody else made for the same product would be taken for ours.
+5. In eSIM Go's portal, under **Account Settings → API Details**, set the **Callback URL** to `https://API_HOST/api/v1/webhooks/esim-go` and the **Callback Version** to V3. Version 2 is not signed, so it is refused. Without it, customers still see what is left when they open an eSIM, but reminders only follow such a look.
+6. Set `ESIM_BUYING_ENABLED` to `true` in `server/wrangler.jsonc`. From then on, every paid eSIM is ordered from eSIM Go and taken from our balance, also with the key of a test account. Nobody else may order with this account, in the portal or from another deployment: after a lost answer, an order that somebody else made for the same product would be taken for ours.
 
 To change the signing secret, set the current one as `STRIPE_WEBHOOK_PREVIOUS_SECRET`, roll the secret in Stripe with a delay, and set the new one as `STRIPE_WEBHOOK_SECRET`. Delete the previous one once the delay is over.
 

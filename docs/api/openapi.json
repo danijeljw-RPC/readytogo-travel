@@ -7988,6 +7988,79 @@
         }
       }
     },
+    "/api/v1/webhooks/esim-go": {
+      "post": {
+        "tags": [
+          "WebhookEndpoints"
+        ],
+        "operationId": "ReceiveEsimGoWebhook",
+        "responses": {
+          "200": {
+            "description": "Kept, or not about the use of an eSIM"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/esims/mine": {
       "get": {
         "tags": [
@@ -8080,6 +8153,105 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MyEsim"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esim_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/mine/{id}/alerts": {
+      "put": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Chooses which emails to get about an eSIM. None are sent without this.",
+        "operationId": "SetEsimAlerts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EsimAlerts"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyEsim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -14754,6 +14926,8 @@
           "state",
           "isInstalled",
           "checkedAt",
+          "usage",
+          "alerts",
           "claim"
         ],
         "type": "object",
@@ -14812,6 +14986,20 @@
             ],
             "format": "date-time",
             "description": "When the supplier last said how it stands."
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimUsage"
+              }
+            ],
+            "description": "What was used. Null when the supplier has said nothing of it."
+          },
+          "alerts": {
+            "$ref": "#/components/schemas/EsimAlerts"
           },
           "claim": {
             "oneOf": [
@@ -15025,6 +15213,7 @@
           "state",
           "isInstalled",
           "checkedAt",
+          "usage",
           "installation"
         ],
         "type": "object",
@@ -15061,6 +15250,17 @@
             ],
             "format": "date-time",
             "description": "When the supplier last said how it stands."
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimUsage"
+              }
+            ],
+            "description": "What was used. Null when the supplier has said nothing of it."
           },
           "installation": {
             "$ref": "#/components/schemas/EsimInstallation"
@@ -15252,6 +15452,71 @@
               "type": "string"
             },
             "description": "The names of booked hotels and airports whose country is not known, so that the customer can add it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimUsage": {
+        "required": [
+          "totalMegabytes",
+          "leftMegabytes",
+          "isUnlimited",
+          "startsAt",
+          "endsAt"
+        ],
+        "type": "object",
+        "properties": {
+          "totalMegabytes": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "Of a million bytes each."
+          },
+          "leftMegabytes": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "As the supplier last said, at `checkedAt`. Null when nobody knows, and when the data is unlimited."
+          },
+          "isUnlimited": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "startsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "endsAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimAlerts": {
+        "required": [
+          "lowData",
+          "ending"
+        ],
+        "type": "object",
+        "properties": {
+          "lowData": {
+            "type": "boolean",
+            "description": "An email once when a fifth of the data is left."
+          },
+          "ending": {
+            "type": "boolean",
+            "description": "An email once a day before the plan ends, or later for short plans."
           }
         },
         "additionalProperties": false

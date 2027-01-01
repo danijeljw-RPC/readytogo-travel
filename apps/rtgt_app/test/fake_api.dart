@@ -110,7 +110,7 @@ class FakeApi {
   bool esimCodeSent = false;
   static const esimLink = 'token-of-the-link', _esimKey = 'key-of-the-hour';
   static Map<String, dynamic> myEsim(String id, {int device = 1, String state = 'Ready', bool? isInstalled, Map<String, dynamic>? claim}) => {
-        'order': {'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'createdAt': '2027-01-02T03:04:00Z'}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': null, 'claim': claim,
+        'order': {'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'createdAt': '2027-01-02T03:04:00Z'}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': null, 'usage': null, 'alerts': {'lowData': false, 'ending': false}, 'claim': claim,
         'unit': {
           for (final MapEntry(:key, :value) in esimPlan().entries) if (key != 'id' && key != 'placeCount') key: value,
           'id': id, 'planId': 'p1', 'device': device, 'number': device, 'places': const <String>[], 'from': null, 'to': null, 'delivery': 'Ready', 'refund': null,
@@ -137,7 +137,7 @@ class FakeApi {
         case 'POST v1/esims/claims/installation' when body['key'] == _esimKey:
           final {'unit': Map<String, dynamic> unit, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt} = myEsims.values.first;
           const shown = ['name', 'family', 'places', 'from', 'to', 'validityDays', 'activation', 'data', 'roamingData', 'highSpeed', 'throttleKbps', 'hotspot', 'technologies'];
-          return (200, {'plan': {for (final key in shown) key: unit[key]}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt, 'installation': esimInstallation});
+          return (200, {'plan': {for (final key in shown) key: unit[key]}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt, 'usage': myEsims.values.first['usage'], 'installation': esimInstallation});
       }
       return (400, {'code': 'code_expired'});
     }
@@ -152,6 +152,8 @@ class FakeApi {
         esim['claim'] = {'email': body['email'], 'sentAt': '2027-01-02T03:04:00Z', 'expiresAt': DateTime.now().add(const Duration(days: 30)).toUtc().toIso8601String(), 'isOpened': false};
       case ('DELETE', 'claim'):
         esim['claim'] = null;
+      case ('PUT', 'alerts'):
+        esim['alerts'] = {...body};
       default:
         esim.addAll(esimNews[id] ?? const {});
     }

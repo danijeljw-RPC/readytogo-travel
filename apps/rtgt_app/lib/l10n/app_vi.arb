@@ -603,5 +603,12 @@
   "findEsims": "Tìm eSIM",
   "esimsForTrip": "eSIM cho chuyến đi này",
   "alreadyBought": "Đã mua",
-  "addCountryOf": "Thêm quốc gia của {name}"
+  "addCountryOf": "Thêm quốc gia của {name}",
+  "dataLeft": "Dữ liệu còn lại",
+  "dataLeftOf": "{left} trên {total}",
+  "notKnownYet": "Chưa rõ",
+  "planEnds": "Kết thúc",
+  "emailReminders": "Nhắc nhở qua email",
+  "remindLowData": "Khi sắp hết dữ liệu",
+  "remindEnding": "Trước khi gói hết hạn"
 }

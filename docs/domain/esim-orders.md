@@ -114,6 +114,15 @@ Points that the money earns are given for each delivered eSIM: see [Points From 
 
 `isInstalled` is null when nobody knows. An eSIM that was installed once counts as installed, also after it was deleted from the phone, because it may not install again.
 
+**What is left** comes from the same answer, and from the reports that eSIM Go sends by itself when 1, 50, 80 and 100 percent of the data is used (`POST /webhooks/esim-go`, `usage.ts`).
+
+- A report counts once, by its `X-Webhook-Id`. Neither that number nor a time is signed, so an older report could come again. Data is only ever used up, so one that says more is left than we know changes nothing.
+- Each answer is shown with its time. `usage` is null when eSIM Go has said nothing of it, which the app calls not known yet.
+- Without a limit there is no number. The app shows the plan's own terms for its speed.
+- A plan whose end has passed is `Expired`, whatever was last said.
+
+**Reminders** are off until the customer asks for them, for each eSIM: when a fifth of the data is left, and a day before the plan ends. Plans of less than four days say so when a quarter of their time is left. Each is emailed once. One that is refunded, or over, or no longer wanted is not written about. Times are in UTC, because nobody knows where the traveller is.
+
 **What installs it** is only given by `POST /esims/mine/{id}/installation`, never with an order or a list, and with `no-store`. It has the code for a QR, the two parts to type, and the direct addresses for iPhones and Android phones in the form that eSIM Go documents.
 
 **Another traveller.** The buyer can send one eSIM to one email address (`claims.ts`).
