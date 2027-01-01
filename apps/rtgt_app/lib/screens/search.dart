@@ -40,7 +40,7 @@ DateTimeRange? _datesOf(Trip trip) {
   return (today, today.add(const Duration(days: 330)));
 }
 
-/// The search form, with what went wrong below it. On a narrow window it folds into one line while it searches and once it finds something.
+/// The search form, with what went wrong below it. On a narrow window it folds into one line once it is sent, whatever it finds.
 /// A tap opens or closes it.
 class _SearchPanel extends StatefulWidget {
   const _SearchPanel({required this.isBusy, required this.error, required this.found, required this.summary, required this.children});
@@ -72,8 +72,8 @@ class _SearchPanelState extends State<_SearchPanel> {
     }
     final hasStarted = widget.isBusy && !old.isBusy;
     if (!hasStarted && identical(widget.found, old.found)) return;
-    _isOpen = !hasStarted && (widget.found?.isEmpty ?? true);
-    if (!_isOpen) _show(() => context, ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+    _isOpen = false;
+    _show(() => context, ScrollPositionAlignmentPolicy.keepVisibleAtStart);
   }
 
   /// The search button is at the bottom of the form, so what comes of it would otherwise start out of sight on a phone.
@@ -87,7 +87,7 @@ class _SearchPanelState extends State<_SearchPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final canFold = !context.isWide && (widget.isBusy || (widget.found?.isNotEmpty ?? false));
+    final canFold = !context.isWide && (widget.isBusy || widget.found != null);
     final panel = Panel(
       color: Brand.skyPale, padding: EdgeInsets.zero,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

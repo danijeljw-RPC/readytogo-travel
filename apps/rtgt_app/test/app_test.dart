@@ -674,15 +674,24 @@ void main() {
       tester.view.physicalSize = phone;
       await tester.pumpAndSettle();
 
-      // Nothing found leaves the form open to change.
+      // It folds as well when nothing is found, so that the answer is in sight, without anything to sort or filter.
       await tester.ensureVisible(summary);
       await tester.pumpAndSettle();
       await tester.tap(summary);
       await tester.pumpAndSettle();
       api.flights = [];
       await press(tester, 'Search');
-      expect(find.text('Nothing found for those details'), findsOneWidget);
+      final nothing = tester.getRect(find.text('Nothing found for those details'));
+      expect(nothing.top, greaterThanOrEqualTo(0));
+      expect(nothing.bottom, lessThanOrEqualTo(phone.height));
+      for (final label in ['Cabin', 'Sort by', 'Departure time', 'Direct flights only', 'Checked bag included only', 'Refundable only']) {
+        expect(find.text(label), findsNothing, reason: label);
+      }
+      // A tap opens it again, to change the details.
+      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.pumpAndSettle();
       expect(find.text('Cabin'), findsOneWidget);
+      expect(find.text('Sydney (SYD)'), findsOneWidget);
     });
 
     testWidgets('folds the search on phones as soon as it starts, with the spinner in sight', (tester) async {
@@ -757,7 +766,8 @@ void main() {
     });
 
     testWidgets('folds a stay search into one line on phones', (tester) async {
-      await open(tester, signedIn(), at: '/trips/a/stays');
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays');
       double bottom(int index) => tester.getBottomLeft(find.byType(CountField).at(index)).dy;
       expect(bottom(0), bottom(1));
       expect(bottom(2), greaterThan(bottom(1)));
@@ -779,6 +789,15 @@ void main() {
       await tester.pumpAndSettle();
       await press(tester, 'Search');
       expect(find.textContaining(RegExp(r'^Hobart · .* · 1 adult, 2 children, 2 rooms$')), findsOneWidget);
+      api.stays = [];
+      await tester.tap(find.byIcon(Icons.expand_more));
+      await tester.pumpAndSettle();
+      await press(tester, 'Search');
+      final nothing = tester.getRect(find.text('Nothing found for those details'));
+      expect(nothing.top, greaterThanOrEqualTo(0));
+      expect(nothing.bottom, lessThanOrEqualTo(phone.height));
+      expect(find.text('Rooms'), findsNothing);
+      expect(find.text('Free cancellation only'), findsNothing);
     });
 
     testWidgets('stacks the flight filters without gaps on a phone, each still tall enough to tap', (tester) async {
