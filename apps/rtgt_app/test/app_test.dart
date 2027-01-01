@@ -28,6 +28,7 @@ import 'package:rtgt_app/rewards.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/help.dart';
+import 'package:rtgt_app/screens/payout.dart';
 import 'package:rtgt_app/screens/register.dart';
 import 'package:rtgt_app/screens/rewards.dart';
 import 'package:rtgt_app/screens/search.dart';
@@ -265,6 +266,16 @@ void main() {
     await type(tester, {'Code from your authenticator app': FakeApi.code});
     await press(tester, 'Turn on');
     expect(find.text('On'), findsOneWidget);
+  });
+
+  testWidgets('lines up the buttons on the account page', (tester) async {
+    await open(tester, FakeApi(isSignedIn: true), at: '/account', size: const Size(1280, 2000));
+    final signOut = tester.getRect(find.widgetWithText(OutlinedButton, 'Sign out'));
+    expect(signOut.right, moreOrLessEquals(tester.getRect(find.byType(SunButton).last).right));
+    final save = tester.getRect(find.widgetWithText(SunButton, 'Save'));
+    final mobile = tester.getRect(field('Mobile number'));
+    expect(save.left, moreOrLessEquals(mobile.left));
+    expect(save.top, greaterThan(mobile.bottom));
   });
 
   testWidgets('saves contact details, and clears them', (tester) async {
@@ -3990,6 +4001,47 @@ void main() {
         expect(find.text('RTGT travel points'), findsOneWidget, reason: reason);
         expect(find.text(ask), isOffered ? findsOneWidget : findsNothing, reason: reason);
       }
+    });
+
+    testWidgets('are offered on the account page too, beside the way to the points', (tester) async {
+      for (final (reason, api, isOffered) in [
+        ('a member', withPayouts(), true),
+        ('left with points', withPayouts(rewards: FakeApi.points(available: 9000, value: 90)), true),
+        ('never joined', withPayouts(rewards: FakeApi.points()), false),
+        ('no channel', withPayouts()..channels = [], false),
+        ('switched off', withPayouts()..payoutsEnabled = false, false),
+        ('one under way', withPayouts(payouts: [FakeApi.payout()]), false),
+        ('one has ended', withPayouts(payouts: [FakeApi.payout(status: 'Paid')]), true),
+        ('cannot be read', withPayouts()..refusals[list] = (500, {'code': 'request_failed'}), false),
+      ]) {
+        await show(tester, api, at: '/account');
+        expect(find.text('Points'), findsOneWidget, reason: reason);
+        expect(find.text(ask), isOffered ? findsOneWidget : findsNothing, reason: reason);
+        expect(find.text('Something went wrong. Try again.'), findsNothing, reason: reason);
+      }
+      await show(tester, withPayouts(), at: '/account');
+      await press(tester, ask);
+      expect(find.byType(PayoutPage), findsOneWidget);
+      await show(tester, withPayouts(), at: '/account');
+      await tester.ensureVisible(find.text('Points'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Points'));
+      await tester.pumpAndSettle();
+      expect(find.text('RTGT travel points'), findsOneWidget);
+    });
+
+    testWidgets('have a button of their own for screen readers on the account page', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await show(tester, withPayouts(), at: '/account');
+      final points = tester.getSemantics(find.text('12,000 points'));
+      final payout = tester.getSemantics(find.text(ask));
+      expect(points.label, allOf(contains('Points'), contains('12,000 points'), isNot(contains(ask))));
+      for (final node in [points, payout]) {
+        expect(node.getSemanticsData().flagsCollection.isButton, isTrue, reason: node.label);
+        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue, reason: node.label);
+      }
+      expect(payout.label, ask);
+      semantics.dispose();
     });
 
     testWidgets('are listed with the one under way first, also when they are off or the customer has left', (tester) async {

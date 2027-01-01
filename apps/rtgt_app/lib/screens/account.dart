@@ -57,8 +57,8 @@ class _AccountPageState extends State<AccountPage> with Sending {
       Panel(
         child: SizedBox(
           width: double.infinity,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(texts.email, style: context.type.titleSmall), Text(session.email), const SizedBox(height: 16),
+          child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(texts.email, style: context.type.titleSmall), Text(session.email)]),
             OutlinedButton(onPressed: isBusy ? null : _signOut, child: Text(texts.signOut)),
           ]),
         ),
@@ -159,23 +159,25 @@ class _ContactPanelState extends State<_ContactPanel> with Sending {
         ]),
         FieldRow([
           LabelledField(label: texts.phoneCountryCode, controller: _dialCode, keyboard: TextInputType.phone, maxLength: 5),
-          LabelledField(label: texts.phoneNumber, controller: _phone, keyboard: TextInputType.phone, maxLength: 20),
-        ]),
-        if (error != null) ErrorNote(error),
-        Wrap(spacing: 12, runSpacing: 12, children: [
-          SunButton(
-            label: texts.save, isBusy: isBusy,
-            onPressed: () => _save(Contact.typed(givenName: _given.text, familyName: _family.text, dialCode: _dialCode.text, phone: _phone.text))),
-          if (!context.session.contact.isEmpty)
-            OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : () => _save(const Contact()), child: Text(texts.clear)),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
+            LabelledField(label: texts.phoneNumber, controller: _phone, keyboard: TextInputType.phone, maxLength: 20),
+            if (error != null) ErrorNote(error),
+            Wrap(spacing: 12, runSpacing: 12, children: [
+              SunButton(
+                label: texts.save, isBusy: isBusy,
+                onPressed: () => _save(Contact.typed(givenName: _given.text, familyName: _family.text, dialCode: _dialCode.text, phone: _phone.text))),
+              if (!context.session.contact.isEmpty)
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: isBusy ? null : () => _save(const Contact()), child: Text(texts.clear)),
+            ]),
+          ]),
         ]),
       ]),
     );
   }
 }
 
-/// The points somebody has, and a way to join while there is one.
+/// The points somebody has, and a way to join or to be paid out while there is one.
 class _PointsPanel extends StatefulWidget {
   const _PointsPanel();
 
@@ -186,6 +188,7 @@ class _PointsPanel extends StatefulWidget {
 class _PointsPanelState extends State<_PointsPanel> {
   bool _isAsked = false;
   Rewards? _rewards;
+  bool _canAskForPayout = false;
 
   @override
   void didChangeDependencies() {
@@ -197,8 +200,13 @@ class _PointsPanelState extends State<_PointsPanel> {
   /// The way to the points stays when this fails, and their own page says what went wrong.
   Future<void> _find() async {
     try {
-      final found = await context.session.api.rewards();
-      if (mounted) setState(() => _rewards = found);
+      final api = context.session.api;
+      final found = await api.rewards();
+      if (!mounted) return;
+      setState(() => _rewards = found);
+      if (!found.showsBalance) return;
+      final payouts = await api.payouts();
+      if (mounted) setState(() => _canAskForPayout = payouts.open == null && payouts.channels.isNotEmpty);
     } on ApiFailure {
       return;
     }
@@ -222,11 +230,15 @@ class _PointsPanelState extends State<_PointsPanel> {
               if (rewards.worth case final worth?) Text(moneyText(context, worth)),
             ],
           ]),
-          if (canJoin) SunButton(label: texts.joinPoints, onPressed: open),
+          if (canJoin || _canAskForPayout)
+            Wrap(spacing: 12, runSpacing: 12, children: [
+              if (_canAskForPayout) SunButton(label: texts.getPaidOut, onPressed: () => context.go('/rewards/payout')),
+              if (canJoin) SunButton(label: texts.joinPoints, onPressed: open),
+            ]),
         ]),
       ),
     );
-    return Padding(padding: const EdgeInsets.only(top: 16), child: canJoin ? panel : MergeSemantics(child: Semantics(button: true, child: panel)));
+    return Padding(padding: const EdgeInsets.only(top: 16), child: canJoin ? panel : Semantics(container: true, button: true, child: panel));
   }
 }
 
