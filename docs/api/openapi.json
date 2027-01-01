@@ -7896,6 +7896,659 @@
           }
         }
       }
+    },
+    "/api/v1/esims/mine": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Lists the eSIMs that the customer has paid for, newest first.",
+        "operationId": "ListMyEsims",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyEsimsResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/mine/{id}": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Shows one eSIM, and asks the supplier how it stands.",
+        "operationId": "GetMyEsim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyEsim"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esim_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/mine/{id}/installation": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Shows what installs an eSIM. Never store or log the answer.",
+        "operationId": "ShowEsimInstallation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimInstallation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esim_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`esim_not_ready`, `esim_refunded`, or `profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/mine/{id}/claim": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Emails a link for one eSIM to another traveller. A link from before stops working.",
+        "operationId": "SendEsimClaim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendEsimClaimRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyEsim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esim_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`esim_not_ready`, `esim_refunded`, `esim_installed`, `esim_opened` when somebody else has seen how to install it, or `profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_claims`, or too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`claim_not_sent`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Takes the link back.",
+        "operationId": "RevokeEsimClaim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyEsim"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esim_not_found`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/claims/open": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Says where the code for a link goes.",
+        "operationId": "OpenEsimClaim",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EsimClaimRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedEsimClaim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`claim_invalid` when the link has expired, was taken back or never existed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/claims/code": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Emails a code to the traveller that the link was sent to.",
+        "operationId": "SendEsimClaimCode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EsimClaimRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Sent."
+          },
+          "400": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`claim_invalid` when the link has expired, was taken back or never existed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`too_many_codes`, or too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`code_not_sent`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/claims/confirmation": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Turns the code into a key that works for an hour.",
+        "operationId": "ConfirmEsimClaim",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EsimClaimCodeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimClaimKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`code_wrong`, `code_expired`, or the request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`claim_invalid` when the link has expired, was taken back or never existed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/claims/installation": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Shows the eSIM and what installs it. Never store or log the answer.",
+        "operationId": "ShowClaimedEsim",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EsimClaimInstallationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimedEsim"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`code_expired` when the key has, or the request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`claim_invalid` when the link has expired, was taken back or never existed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13951,6 +14604,450 @@
           "isComplete": {
             "type": "boolean",
             "description": "False while some of the money is on its way."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimClaim": {
+        "required": [
+          "email",
+          "sentAt",
+          "expiresAt",
+          "isOpened"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "isOpened": {
+            "type": "boolean",
+            "description": "Whether the traveller has seen how to install it. Nobody else can be sent it then."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MyEsim": {
+        "required": [
+          "order",
+          "unit",
+          "state",
+          "isInstalled",
+          "checkedAt",
+          "claim"
+        ],
+        "type": "object",
+        "properties": {
+          "order": {
+            "required": [
+              "id",
+              "reference",
+              "createdAt"
+            ],
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": false
+          },
+          "unit": {
+            "$ref": "#/components/schemas/EsimOrderUnit"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "Preparing",
+              "Failed",
+              "Refunded",
+              "Ready",
+              "Installed",
+              "Active",
+              "Used",
+              "Expired",
+              "Unusable"
+            ],
+            "description": "`Ready` until the supplier says that it is installed or in use. `Used` has no data left. `Unusable` was taken out of use by the supplier."
+          },
+          "isInstalled": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether it was ever installed. Null when nobody knows. One that was installed cannot be installed again."
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "When the supplier last said how it stands."
+          },
+          "claim": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimClaim"
+              }
+            ],
+            "description": "The traveller that it was sent to."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MyEsimsResponse": {
+        "required": [
+          "esims"
+        ],
+        "type": "object",
+        "properties": {
+          "esims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyEsim"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimInstallation": {
+        "required": [
+          "iccid",
+          "smdpAddress",
+          "activationCode",
+          "qr",
+          "appleUrl",
+          "androidUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "iccid": {
+            "type": "string",
+            "description": "The number of the eSIM, which support may ask for."
+          },
+          "smdpAddress": {
+            "type": "string"
+          },
+          "activationCode": {
+            "type": "string"
+          },
+          "qr": {
+            "type": "string",
+            "description": "What a QR code for it holds."
+          },
+          "appleUrl": {
+            "type": "string",
+            "description": "Installs it on an iPhone with iOS 17.4 or later."
+          },
+          "androidUrl": {
+            "type": "string",
+            "description": "Installs it on Android phones that know this address."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimTravellerPlan": {
+        "required": [
+          "name",
+          "family",
+          "places",
+          "from",
+          "to",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "validityDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Null when the supplier does not say.",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClaimedEsim": {
+        "required": [
+          "plan",
+          "state",
+          "isInstalled",
+          "checkedAt",
+          "installation"
+        ],
+        "type": "object",
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/EsimTravellerPlan"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "Preparing",
+              "Failed",
+              "Refunded",
+              "Ready",
+              "Installed",
+              "Active",
+              "Used",
+              "Expired",
+              "Unusable"
+            ],
+            "description": "`Ready` until the supplier says that it is installed or in use. `Used` has no data left. `Unusable` was taken out of use by the supplier."
+          },
+          "isInstalled": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether it was ever installed. Null when nobody knows. One that was installed cannot be installed again."
+          },
+          "checkedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "When the supplier last said how it stands."
+          },
+          "installation": {
+            "$ref": "#/components/schemas/EsimInstallation"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpenedEsimClaim": {
+        "required": [
+          "email",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Where the code goes, with most of it hidden."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimClaimKey": {
+        "required": [
+          "key",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Shows the eSIM for an hour."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendEsimClaimRequest": {
+        "required": [
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimClaimRequest": {
+        "required": [
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "What the link has after #."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimClaimCodeRequest": {
+        "required": [
+          "token",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{8}$"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimClaimInstallationRequest": {
+        "required": [
+          "token",
+          "key"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
           }
         },
         "additionalProperties": false

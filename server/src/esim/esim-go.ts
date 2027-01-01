@@ -25,6 +25,11 @@ export interface SupplierOrder {
   lines: { sku: string | null; quantity: number | null; esims: InstallDetails[] }[];
 }
 
+/** How an eSIM stands. */
+export interface ProfileState { status: string | null; firstInstalledAt: Date | null }
+/** How a bundle on an eSIM stands. */
+export interface PlanState { state: string | null; initialBytes: number | null; remainingBytes: number | null; isUnlimited: boolean | null; startsAt: Date | null; endsAt: Date | null }
+
 export interface EsimGoClient {
   /** The answer also holds the key, our address and our people, which go no further than this. */
   organisation(): Promise<Organisation>;
@@ -36,6 +41,9 @@ export interface EsimGoClient {
   /** Every order that was made between these times. Null when the answer is no list, or too long. */
   orders(from: Date, to: Date): Promise<SupplierOrder[] | null>;
   installDetails(reference: string): Promise<InstallDetails[]>;
+  profile(iccid: string): Promise<ProfileState>;
+  /** The newest of this bundle on an eSIM. Null when it is not there. */
+  planOn(iccid: string, sku: string): Promise<PlanState | null>;
   /** Null when the answer is no list. */
   catalogue(page: number): Promise<Json[] | null>;
   bundle(sku: string): Promise<Json>;
@@ -92,6 +100,18 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
     async installDetails(reference) {
       const body = await call("install details", `/esims/assignments?${new URLSearchParams({ reference })}`);
       return (Array.isArray(body) ? body : [body]).map(readDetails);
+    },
+    async profile(iccid) {
+      const body = await call("eSIM check", `/esims/${encodeURIComponent(iccid)}`, undefined, waitsMs);
+      const installed = number(body, "firstInstalledDateTime");
+      return { status: text(body, "profileStatus"), firstInstalledAt: installed ? new Date(installed) : null };
+    },
+    async planOn(iccid, sku) {
+      const [found] = items(await call("plan check", `/esims/${encodeURIComponent(iccid)}/bundles/${encodeURIComponent(sku)}`, undefined, waitsMs), "assignments");
+      return found === undefined ? null : {
+        state: text(found, "bundleState"), initialBytes: number(found, "initialQuantity"), remainingBytes: number(found, "remainingQuantity"), isUnlimited: flag(found, "unlimited"),
+        startsAt: instant(found, "startTime"), endsAt: instant(found, "endTime"),
+      };
     },
     async catalogue(page) {
       const body = await call("catalogue", `/catalogue?page=${page}&perPage=${perPage}&orderBy=name&direction=asc`);

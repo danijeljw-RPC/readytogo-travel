@@ -135,6 +135,7 @@ async function show(c: Ctx, id: string, problem?: string, status: 200 | 400 | 40
     `select status, reference, currency, cost, failure, started_at as "startedAt" from esim.supplier_orders where unit_id = $1 order by id`, [id]);
   const actions = await db.query<{ action: string; reference: string | null; reason: string; by: string; createdAt: Date }>(
     `select action, reference, reason, created_by as by, created_at as "createdAt" from esim.fulfilment_actions where unit_id = $1 order by created_at, id`, [id]);
+  const events = await db.query<{ type: string; actor: string; createdAt: Date }>(`select type, actor, created_at as "createdAt" from esim.unit_events where unit_id = $1 order by created_at desc, id desc limit ${shown}`, [id]);
   const isUnclear = row.attemptStatus === "Started" || row.attemptStatus === "Unclear";
   const choices: [string, string][] = row.status === "Held"
     ? [...(isUnclear ? [["Link", "It was ordered"], ["NotOrdered", "It was never ordered, order it again"]] as [string, string][] : [["Retry", "Go on"]] as [string, string][]), ...(isUnclear ? [] : [row.attemptStatus ? ["Withdraw", "Do not deliver it, although it was bought"] : ["GiveUp", "Do not deliver it"]] as [string, string][])]
@@ -152,7 +153,8 @@ ${choices.length > 0 && canPublishEsims(c) ? html`<h2>Decide</h2><form method="p
 ${isUnclear ? html`<label for="reference">eSIM Go order reference</label><input id="reference" name="reference" maxlength="200" autocomplete="off">` : ""}
 <label for="reason">Reason</label><input id="reason" name="reason" maxlength="500" required><button type="submit">Save</button></form>` : ""}
 ${await moneyBack(c, (await findUnit(db, id))!, canPublishEsims(c))}
-${actions.length === 0 ? "" : html`<h2>Decisions</h2>${table(["Decision", "Reason", "When", "Who"], actions.map((one) => [html`${words(one.action)}${one.reference ? html` <code>${one.reference}</code>` : ""}`, one.reason, time(one.createdAt), one.by]))}`}`, status);
+${actions.length === 0 ? "" : html`<h2>Decisions</h2>${table(["Decision", "Reason", "When", "Who"], actions.map((one) => [html`${words(one.action)}${one.reference ? html` <code>${one.reference}</code>` : ""}`, one.reason, time(one.createdAt), one.by]))}`}
+${events.length === 0 ? "" : html`<h2>Installation</h2>${table(["What", "By", "When"], events.map((one) => [words(one.type), words(one.actor), time(one.createdAt)]))}`}`, status);
 }
 
 async function save(c: Ctx, id: string) {

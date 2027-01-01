@@ -5,7 +5,7 @@ import { answerPublicAuth, authenticateBearer, authenticateCookie, createAuth, c
 import { createCustomerApp } from "./customer-app.ts";
 import { recordBounces } from "./email/bounces.ts";
 import { customerMessageSender } from "./email/bookings.ts";
-import { alertSender, payoutCodeSender, supportSender } from "./email/messages.ts";
+import { alertSender, esimClaimSender, payoutCodeSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
 import { readRates } from "./fx/rates.ts";
 import { createStripe } from "./esim/stripe.ts";
@@ -59,6 +59,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
       stripe: createStripe((url, init) => fetch(url, init), { secretKey: env.STRIPE_SECRET_KEY, publishableKey: env.STRIPE_PUBLISHABLE_KEY, mode: "test" }),
       returnTargets: { app: `${env.APP_ORIGIN}/esims/orders/{orderId}` },
     },
+    esimClaims: { claimUrl: `${env.APP_ORIGIN}/esims/claim`, send: esimClaimSender(sendEmail) },
     fx: { fetch: env.EXCHANGE_RATES_ENABLED === "true" ? (url, init) => fetch(url, init) : null },
     webhooks: {
       isLive: false,

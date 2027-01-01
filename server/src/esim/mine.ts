@@ -1,0 +1,107 @@
+import { Hono } from "hono";
+import { z } from "zod";
+import { activeCustomer } from "../consumer/routes.ts";
+import { type AppEnv, type Ctx, pathId, readBody, type Services } from "../lib/api.ts";
+import type { Db } from "../lib/db.ts";
+import { Problem } from "../lib/problem.ts";
+import { wordsFor } from "../lib/words.ts";
+import { type ClaimRefusal, claimsOf, confirmClaim, openClaim, refundedSql, revokeClaim, sendClaim, sendClaimCode, showToOwner, showToRecipient } from "./claims.ts";
+import { findOrders } from "./orders.ts";
+import { readState, stateOf, statesOf, wasInstalled } from "./states.ts";
+
+// The eSIMs that a customer has bought, and the one that somebody was sent a link to. They go on while the shop is closed.
+
+type Order = Awaited<ReturnType<typeof findOrders>>[number];
+async function withStates({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">, orders: Order[]) {
+  const all = orders.filter(({ status }) => status === "Paid").flatMap(({ id, reference, createdAt, units }) => units.map((unit) => ({ order: { id, reference, createdAt }, unit })));
+  const ids = all.map(({ unit }) => unit.id);
+  const states = await statesOf(db, ids);
+  const claims = await claimsOf(db, dataKeys, ids);
+  const refunded = new Set((await db.query<{ id: string }>(`select u.id from esim.order_units u where u.id = any($1::uuid[]) and ${refundedSql}`, [ids])).map(({ id }) => id));
+  return all.map(({ order, unit }) => {
+    const row = states.get(unit.id);
+    return { order, unit, state: stateOf(unit.delivery ?? "Preparing", refunded.has(unit.id), row), isInstalled: wasInstalled(row), checkedAt: row?.readAt ?? null, claim: claims.get(unit.id) ?? null };
+  });
+}
+async function findOne(services: Pick<Services, "db" | "payments">, customerId: string, unitId: string, locale: string) {
+  const found = await services.db.one<{ orderId: string }>(`select order_id as "orderId" from esim.order_units where id = $1`, [unitId]);
+  const mine = found ? await withStates(services, await findOrders(services.db, customerId, locale, found.orderId)) : [];
+  return mine.find(({ unit }) => unit.id === unitId);
+}
+const buyerOf = async (db: Db, unitId: string) =>
+  (await db.one<{ customerId: string }>(`select o.customer_id as "customerId" from esim.orders o join esim.order_units u on u.order_id = o.id where u.id = $1`, [unitId]))!.customerId;
+
+const statuses: Record<ClaimRefusal, 400 | 404 | 409 | 429 | 503> = {
+  esim_not_found: 404, claim_invalid: 404, esim_not_ready: 409, esim_refunded: 409, esim_installed: 409, esim_opened: 409, code_wrong: 400, code_expired: 400,
+  too_many_claims: 429, too_many_codes: 429, claim_not_sent: 503, code_not_sent: 503,
+};
+const titles = { 400: "Bad Request", 404: "Not Found", 409: "Conflict", 429: "Too Many Requests", 503: "Service Unavailable" } as const;
+const accepted = <T extends { ok: true }>(result: T | { ok: false; code: ClaimRefusal }): T => {
+  if (!result.ok) throw new Problem(statuses[result.code], result.code, titles[statuses[result.code]]);
+  return result;
+};
+const localeOf = (c: Ctx) => wordsFor(c.req.raw.headers).locale;
+const view = async (c: Ctx, customerId: string, id: string) => {
+  const esim = await findOne(c.get("services"), customerId, id, localeOf(c));
+  if (!esim) throw new Problem(404, "esim_not_found", "Not Found");
+  return esim;
+};
+
+const claimBody = z.strictObject({ email: z.email().max(254) });
+const token = z.string().regex(/^[\w-]{43}$/);
+const tokenBody = z.strictObject({ token });
+const codeBody = z.strictObject({ token, code: z.string().trim().regex(/^\d{8}$/) });
+const keyBody = z.strictObject({ token, key: token });
+
+export const myEsimRoutes = new Hono<AppEnv>()
+  .use("/mine/*", async (c, next) => { await next(); c.header("cache-control", "no-store"); })
+  .use("/claims/*", async (c, next) => { await next(); c.header("cache-control", "no-store"); })
+  .get("/mine", async (c) => {
+    const services = c.get("services");
+    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c))) });
+  })
+  .get("/mine/:id", async (c) => {
+    const { id: customerId } = await activeCustomer(c);
+    const id = pathId(c, "id");
+    await view(c, customerId, id);
+    await readState(c.get("services"), id);
+    return c.json(await view(c, customerId, id));
+  })
+  // No GET, so that no browser, proxy or preview asks for it by itself.
+  .post("/mine/:id/installation", async (c) => c.json(accepted(await showToOwner(c.get("services"), (await activeCustomer(c)).id, pathId(c, "id"))).installation))
+  .post("/mine/:id/claim", async (c) => {
+    const { id: customerId } = await activeCustomer(c);
+    const id = pathId(c, "id");
+    const { email } = await readBody(c, claimBody);
+    const { unit } = await view(c, customerId, id);
+    accepted(await sendClaim(c.get("services"), customerId, id, email, unit.name, localeOf(c)));
+    return c.json(await view(c, customerId, id));
+  })
+  .delete("/mine/:id/claim", async (c) => {
+    const { id: customerId } = await activeCustomer(c);
+    const id = pathId(c, "id");
+    accepted(await revokeClaim(c.get("services"), customerId, id));
+    return c.json(await view(c, customerId, id));
+  })
+  .post("/claims/open", async (c) => {
+    const { email, expiresAt } = accepted(await openClaim(c.get("services"), (await readBody(c, tokenBody)).token));
+    return c.json({ email, expiresAt });
+  })
+  .post("/claims/code", async (c) => {
+    accepted(await sendClaimCode(c.get("services"), (await readBody(c, tokenBody)).token));
+    return c.body(null, 204);
+  })
+  .post("/claims/confirmation", async (c) => {
+    const body = await readBody(c, codeBody);
+    const { key, expiresAt } = accepted(await confirmClaim(c.get("services"), body.token, body.code));
+    return c.json({ key, expiresAt });
+  })
+  .post("/claims/installation", async (c) => {
+    const services = c.get("services");
+    const body = await readBody(c, keyBody);
+    const { unitId, installation } = accepted(await showToRecipient(services, body.token, body.key));
+    const { unit, state, isInstalled, checkedAt } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
+    // What it cost, who bought it and what else they bought is nobody else's business.
+    const { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
+    return c.json({ plan: { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt, installation });
+  });

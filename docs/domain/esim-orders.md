@@ -84,6 +84,32 @@ Customers see `delivery` at each unit: `Preparing`, `Ready` or `Failed`. Install
 
 Points that the money earns are given for each delivered eSIM: see [Points From eSIMs](../operations/points.md#points-from-esims).
 
+## My eSIMs
+
+`GET /esims/mine` lists what a customer has paid for, one entry for each eSIM. `server/src/esim/mine.ts` has the routes. They go on while the shop is closed.
+
+**How one stands.** eSIM Go asks not to be polled, so it is asked when somebody opens an eSIM, once a minute at most (`states.ts`). The list only shows what is known. Without an answer, the last one stays, with its time.
+
+| State | Means |
+| --- | --- |
+| `Preparing`, `Failed`, `Refunded` | Not delivered yet, never will be, or everything that was paid went back |
+| `Ready` | Delivered. Nothing says that it is installed or in use |
+| `Installed`, `Active` | On a phone, and then connected |
+| `Used`, `Expired` | No data left, or its time is over |
+| `Unusable` | Taken out of use by eSIM Go |
+
+`isInstalled` is null when nobody knows. An eSIM that was installed once counts as installed, also after it was deleted from the phone, because it may not install again.
+
+**What installs it** is only given by `POST /esims/mine/{id}/installation`, never with an order or a list, and with `no-store`. It has the code for a QR, the two parts to type, and the direct addresses for iPhones and Android phones in the form that eSIM Go documents.
+
+**Another traveller.** The buyer can send one eSIM to one email address (`claims.ts`).
+
+1. The traveller gets a link for 30 days. What opens it is after `#`, which browsers send to no server. We keep only its hash.
+2. Opening it sends a code to the same address. So a link that was passed on opens nothing.
+3. The right code shows that one eSIM for an hour: no price, no buyer, no other eSIM. A new code opens it again.
+
+A new link ends the one before, and the buyer can take it back. Once the traveller has seen how to install the eSIM, it can be sent again to them only. One that was installed or refunded cannot be sent at all. Support can look at the eSIM's page, which lists what happened and never shows an address or a code. Addresses are encrypted, and deleted 90 days after the link ends.
+
 ## Money Back
 
 `server/src/esim/refunds.ts` gives back what was paid for one eSIM. Nothing that was ordered, priced or paid is changed: each refund is a row in `esim.refunds`, with a reason and who asked.
