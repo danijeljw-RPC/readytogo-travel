@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0054. They add two schemas. 0052 also adds a column and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0055. They add two schemas. 0052 also adds a column and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -19,7 +19,27 @@ Check the prices again after eSIM Go changes the account or its currency. An imp
 2. Set when to be told of a low balance, and decide whether test credit counts. It should only count on a test account.
 3. Set the secrets `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` from our own Stripe account. Choose which ways to pay are shown in Stripe's dashboard.
 
-**Stop buying** on the same page ends all new orders at once, for example when something is wrong at eSIM Go. Orders that are already paid wait.
+4. In Stripe's dashboard, add a webhook endpoint for `https://API_HOST/api/v1/webhooks/stripe-esims`, for events of your own account, with exactly the event types below. Set its signing secret as `STRIPE_WEBHOOK_SECRET`. A test endpoint and a live one have a secret each, and belong to separate deployments.
+
+`payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`.
+
+To change the signing secret, set the current one as `STRIPE_WEBHOOK_PREVIOUS_SECRET`, roll the secret in Stripe with a delay, and set the new one as `STRIPE_WEBHOOK_SECRET`. Delete the previous one once the delay is over.
+
+**Stop buying** on the **Balance** page ends all new orders at once, for example when something is wrong at eSIM Go. Orders that are already paid wait.
+
+## Payments
+
+**eSIMs → Payments** lists what customers paid, by order number. Refunds and disputes are dealt with in Stripe's dashboard, and show up here and as a problem for staff.
+
+| Problem | What to do |
+| --- | --- |
+| Esim payment not checked | Stripe did not answer for about two hours. Choose **Check** at the payment. |
+| Esim payment does not fit | Another amount, currency or payment than the order asked for. Compare it with Stripe. Nothing is delivered for it. |
+| Esim payment refunded at stripe | Somebody sent money back in Stripe's dashboard. Make sure that the customer does not get the eSIM as well. |
+| Esim payment refund failed | A refund came back. Arrange another way with the customer. |
+| Esim payment disputed | Answer in Stripe's dashboard before its deadline. |
+
+If events did not arrive for some time, nothing has to be done: our server reads Stripe's list every five minutes, from where it stopped. **Read Stripe's events again** goes back further, up to 29 days.
 
 ## Importing
 

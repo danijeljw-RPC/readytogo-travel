@@ -10,7 +10,7 @@ The initial selected direction uses LiteAPI's officially supported hosted JavaSc
 
 [ADR-0012](../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md) places the SDK on a dedicated payment page that every client opens: a full-page redirect on web, an in-app browser tab on mobile. The page and its origin are therefore in PCI script-security scope. The Flutter app is not.
 
-eSIMs are sold by us, so their payment page (`/pay/esims/`) loads Stripe's own script and form from Stripe, with a policy that allows no other scripts. Card details go from the browser to Stripe. The server keeps the PaymentIntent's ID, its state, amount and currency. Its client secret is read from Stripe each time the page opens, and is neither stored nor logged.
+eSIMs are sold by us, so their payment page (`/pay/esims/`) loads Stripe's own script and form from Stripe, with a policy that allows no other scripts. Card details go from the browser to Stripe. The server keeps the PaymentIntent's ID, its state, amount and currency. Its client secret is read from Stripe each time the page opens, and is neither stored nor logged. Of Stripe's events only the IDs are kept.
 
 ## Prohibited Storage
 

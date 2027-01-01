@@ -57,7 +57,7 @@ done
     } > "$secrets"
   fi
   # Added after the first run too, once there is a key.
-  for name in ESIM_GO_API_KEY STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY; do
+  for name in ESIM_GO_API_KEY STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY STRIPE_WEBHOOK_SECRET; do
     value=$(sed -n "s/^$name=//p" deploy/local/.env 2> /dev/null | tail -1) || true
     if [ -n "$value" ] && ! grep -q "^$name=" "$secrets"; then echo "$name=$value" >> "$secrets"; fi
   done

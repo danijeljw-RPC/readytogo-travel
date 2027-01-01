@@ -12,6 +12,8 @@ An eSIM order is a contract of its own between a customer and us, as [ADR-0018](
 | Every status that an order had, why and by whom | `order_events` | never |
 | What the supplier said about it | `validations` | never |
 | The money taken for it | `payments` | only its status, until it has succeeded or ended |
+| That Stripe told us something | `payment_events` | its progress; deleted after 90 days |
+| What is still to be delivered | `fulfilments` | its progress |
 | What it holds of our balance there | `fund_holds` | until the supplier is paid or the order is over |
 
 ## Quotes
@@ -56,6 +58,14 @@ Money goes to our own Stripe account, and never touches Nuitée's. `server/src/e
 - Before an order is cancelled or expires, its PaymentIntent is cancelled at Stripe. If the money came first, the order is `Paid` instead. If nobody can tell, the order waits.
 - PostgreSQL refuses a paid order without its money, an ended order that could still be paid, and a second payment.
 - Stripe counts HUF, IDR and COP with two decimals, where our prices have none. `stripeAmount` converts them.
+
+### What Stripe tells us
+
+Stripe sends events to `/api/v1/webhooks/stripe-esims`. `server/src/esim/payment-events.ts` checks the signature over the exact bytes, the time and the mode, saves the event's ID, and only then answers. Nothing else of an event is kept, because it can hold who paid and how.
+
+Each minute a job goes through the events. An event is only a reason to ask Stripe how the payment stands, so repeated, late and reordered events do no harm. Every five minutes another job reads Stripe's own list, for events that never arrived. Staff are told of refunds, disputes and answers that do not fit an order.
+
+When an order becomes `Paid`, by money or by points, PostgreSQL puts each of its eSIMs into `fulfilments` in the same transaction. A unit can be there only once.
 
 ## Supplier Cost and Balance
 
