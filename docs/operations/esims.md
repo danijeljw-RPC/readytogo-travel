@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0048. They only add two schemas, and change tables in them that are still empty.
+1. Run migrations 0043 to 0049. They only add two schemas, and change tables in them that are still empty.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -93,6 +93,20 @@ Under **eSIMs**, choose **Prices**, then a draft. Looking needs any of the eSIM 
 - A product without a price in a currency cannot be bought in it. No price is worked out from another currency.
 
 Other programs can read the prices with `GET /api/v1/staff/esims/prices`, for now or for any moment with `at`, and the lists with `GET /api/v1/staff/esims/price-lists`.
+
+### Changing Prices
+
+Open a price list and **Copy** it to a draft, whole or in one currency. In a draft, editors set the price of one SKU, change many in percent, or take prices out. For more, download it as CSV, change the file and upload it as selling prices. Every change is kept with who made it. A draft that was published can only be copied.
+
+To change AUD alone: copy the current list for `AUD`, change it, then publish it with **Replace some currencies or regions** and `AUD`.
+
+## Products
+
+**Products** finds eSIMs by SKU, country, region, family, what is missing and what is left after expenses, and shows cost, price and proposed price in one currency. A product's page has all its currencies, drafts, earlier prices, costs and publications. A publisher can publish its newest version or withdraw it there.
+
+## Stopping Sales
+
+When something is wrong, a publisher chooses **Stop all sales** under **Products**, or **Stop sales** on one product. It counts at once and needs a reason. Nothing else changes: products stay published, prices stay, and eSIMs that were sold keep working with their own version and price. Going on again needs a reason too. A product that was stopped by itself stays stopped when all sales go on.
 
 ## Suggesting Prices
 

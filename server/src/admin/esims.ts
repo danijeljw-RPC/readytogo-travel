@@ -4,7 +4,7 @@ import { type Version, versionsOf } from "../esim/catalogue.ts";
 import {
   accountOf, approveImport, checkPrices, discardImport, findImport, findRow, type Import, type ImportRow, type ImportStatus, lastPriceCheck, listImports, missingFrom, mostBytes, previewKey, type PriceCheck, rowGroups, rowsOf, startImport, startUpload,
 } from "../esim/imports.ts";
-import { families, type Family, type Item } from "../esim/items.ts";
+import { families, type Family } from "../esim/items.ts";
 import { formats, kinds, templates, type UploadFormat, type UploadKind } from "../esim/uploads.ts";
 import { type AppEnv, type Ctx, pathId, readFile, signedIn } from "../lib/api.ts";
 import { csv } from "../lib/csv.ts";
@@ -12,7 +12,7 @@ import { time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
-import { amounts, cost, minor } from "./esim-layout.ts";
+import { amounts, cost, describeItem, download, minor } from "./esim-layout.ts";
 import { readForm, textField } from "./forms.ts";
 import { canEditEsims, canPublishEsims, code, empty, facts, type Html, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 import { none, numberIn, pageLinks, pageSize } from "./rewards.ts";
@@ -59,7 +59,7 @@ async function showImports(c: Ctx, problem?: string, status: 200 | 400 | 409 = 2
   const imports = await listImports(db, (shown - 1) * pageSize, pageSize + 1);
   const saved = noticeIn(c, notices);
   const canEdit = canEditEsims(c) && esims.client !== null;
-  return page(c, "eSIM imports", html`<div class="title"><h1>eSIM imports</h1><div class="actions"><a class="button" href="${area}/prices">Prices</a>${canEditEsims(c) ? html`<a class="button" href="${area}/upload">Upload a file</a>` : ""}</div></div>
+  return page(c, "eSIM imports", html`<div class="title"><h1>eSIM imports</h1><div class="actions"><a class="button" href="${area}/products">Products</a><a class="button" href="${area}/prices">Prices</a>${canEditEsims(c) ? html`<a class="button" href="${area}/upload">Upload a file</a>` : ""}</div></div>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
 ${esims.client ? "" : notice([messages.not_connected!, true])}
 ${canEdit && check?.unit ? html`<div class="actions"><form method="post" action="${area}/imports"><button class="primary" type="submit">Read the catalogue</button></form></div>
@@ -133,9 +133,6 @@ async function uploadFromForm(c: Ctx) {
   return typeof started === "string" ? showUpload(c, started) : c.redirect(`${area}/imports/${started.id}`, 303);
 }
 
-const download = (name: string, text: string) => new Response(text, {
-  headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}.csv"`, "cache-control": "no-store", "x-content-type-options": "nosniff" },
-});
 function downloadTemplate(c: Ctx) {
   const kind = c.req.param("kind") as UploadKind;
   if (!kinds.includes(kind)) throw requestFailed(404);
@@ -194,24 +191,6 @@ ${counts[group] === 0 ? empty("No products here.") : isRowGroup(group)
     : table(["SKU", "Name"], missing.slice((shown - 1) * pageSize, shown * pageSize).map(({ sku, name }) => [code(sku), name]))}
 ${pageLinks((number) => `${path}?show=${group}&page=${number}`, shown, counts[group] > shown * pageSize)}`, status);
 }
-
-const yesNo = (value: boolean | null) => (value === null ? "Not known" : value ? "Yes" : "No");
-const known = (value: string | number | null) => (value === null ? "Not known" : String(value));
-const many = (values: string[] | null) => (values === null ? "Not known" : values.join(", ") || "None");
-/** An item in words, one line for each thing that can differ. */
-const describeItem = (item: Item): [name: string, value: string][] => [
-  ["Name", item.name], ["Description", known(item.description)], ["Groups", many(item.groups)], ["Family", known(item.family)], ["Tier", known(item.tier)], ["Profile", known(item.profile)], ["Days", known(item.validityDays)],
-  ["Activation", item.activation ? words(item.activation) : "Not known"],
-  ["Allowances", many(item.allowances.map(({ service, usedIn, amount, isUnlimited }) =>
-    `${service}: ${isUnlimited ? "unlimited" : amount === null ? "not known" : `${amount}${service === "Data" ? " MB" : service === "Voice" ? " minutes" : ""}`}${usedIn ? ` (${usedIn.toLowerCase()})` : ""}`))],
-  ["High speed", item.highSpeed ? `${item.highSpeed.megabytes} MB per ${item.highSpeed.per.toLowerCase()}` : "Not known"], ["Speed after that", item.throttleKbps === null ? "Not known" : `${item.throttleKbps} kbps`],
-  ["Hotspot", yesNo(item.hotspot)], ["Technologies", many(item.technologies)],
-  ["Countries", many(item.countries.filter(({ kind }) => kind === "Base").map(({ name, code: iso }) => `${name} (${iso})`))],
-  ["Roaming", item.hasRoaming ? many(item.countries.filter(({ kind }) => kind === "Roaming").map(({ name, code: iso }) => `${name} (${iso})`)) : "Not known"],
-  ["Networks", many(item.countries.flatMap(({ code: iso, networks }) => (networks ?? [{ name: "not known", tadig: null, mccMnc: [], technologies: null, certainty: "Confirmed" }]).map(({ name, tadig, mccMnc, technologies, certainty }) =>
-    `${iso}: ${[name, tadig, ...mccMnc, ...technologies ?? []].filter(Boolean).join(" ")}${certainty === "Possible" ? " (possible)" : ""}`)))],
-  ["Languages", many(item.translations.map(({ locale }) => locale))],
-];
 
 async function showRow(c: Ctx) {
   const { db } = c.get("services");

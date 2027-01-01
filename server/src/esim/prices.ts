@@ -104,6 +104,8 @@ export async function publishPrices({ db, now }: PriceServices, subject: string,
     if (earlier) return earlier;
     // Imports hold this lock while they change products, regions and costs. Without it, the list could differ from what is compared here.
     await tx.query("select 1 from esim.supplier_accounts order by id for share");
+    // The draft cannot be changed between the comparison and the end.
+    if ("draftId" in proposal) await tx.one("select 1 from esim.price_drafts where id = $1 for share", [proposal.draftId]);
     if (!await exists(tx, proposal)) return "prices_not_found";
     const clock = await clockOf(tx, now());
     if (startsAt && startsAt <= clock) return "start_passed";

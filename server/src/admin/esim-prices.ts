@@ -8,6 +8,7 @@ import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { comesTwice, sydneyTime, time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { requestFailed } from "../lib/problem.ts";
+import { copyForm } from "./esim-drafts.ts";
 import { cost, minor, percent } from "./esim-layout.ts";
 import { readForm, requestIdFor } from "./forms.ts";
 import { canPublishEsims, code, empty, facts, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
@@ -41,7 +42,7 @@ async function showPrices(c: Ctx, problem?: string, status: 200 | 409 = 200) {
   const scheduled = newest.find(({ isCancelled, startsAt }) => !isCancelled && startsAt > at);
   const saved = noticeIn(c, notices);
   return page(c, "eSIM prices", html`<p><a href="/staff/esims">eSIM imports</a></p>
-<div class="title"><h1>eSIM prices</h1><div class="actions"><a class="button" href="/staff/esims/margins">Margins</a><a class="button" href="/staff/esims/pricing">Rules and rates</a></div></div>
+<div class="title"><h1>eSIM prices</h1><div class="actions"><a class="button" href="/staff/esims/products">Products</a><a class="button" href="/staff/esims/margins">Margins</a><a class="button" href="/staff/esims/pricing">Rules and rates</a></div></div>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
 ${scheduled && canPublishEsims(c) ? html`<form class="panel" method="post" action="${area}/scheduled/${scheduled.id}/cancel"><h2>Scheduled for ${time(scheduled.startsAt)}</h2>
 <label for="cancel-reason">Reason</label><input id="cancel-reason" name="reason" maxlength="500" autocomplete="off" required><button type="submit">Cancel</button></form>` : ""}
@@ -52,7 +53,7 @@ ${periods.length === 0 ? empty("No prices are published.") : table(["List", "Sta
 ${pageLinks((lists) => address({ lists }), shown.lists, periods.length > pageSize)}
 <h2>Drafts</h2>
 ${drafts.length === 0 ? empty("No drafts.") : table(["Draft", "Prices", "Currencies", "Created"], drafts.slice(0, pageSize).map((draft) => [
-    html`<a href="${area}/preview?draft=${draft.id}">${draft.name}</a>`, String(draft.prices), draft.currencies.join(", ") || none, `${time(draft.createdAt)} (${draft.createdBy})`]))}
+    html`<a href="${area}/drafts/${draft.id}">${draft.name}</a>`, String(draft.prices), draft.currencies.join(", ") || none, `${time(draft.createdAt)} (${draft.createdBy})`]))}
 ${pageLinks((drafts) => address({ drafts }), shown.drafts, drafts.length > pageSize)}`, status);
 }
 
@@ -67,6 +68,7 @@ async function showList(c: Ctx) {
   const isCurrent = await priceListAt(db, now()) === id;
   return page(c, `Price list ${id}`, html`<p><a href="${area}">eSIM prices</a></p>
 <div class="title"><h1>Price list ${id}</h1>${isCurrent ? pill("Current", "good") : html`<a class="button" href="${area}/preview?list=${id}">Use this list again</a>`}</div>
+${copyForm(c, { list: id })}
 <form class="lookup" method="get" action="${area}/lists/${id}"><label for="currency">Currency</label><div><input id="currency" name="currency" value="${currency ?? ""}" maxlength="3" autocomplete="off"><button type="submit">Show</button></div></form>
 ${rows.length === 0 ? empty("No prices here.") : table(["SKU", "Price"], rows.slice(0, pageSize).map((row) => [code(row.sku), minor(row.currency, row.amountMinor)]))}
 ${pageLinks((next) => `${area}/lists/${id}?${new URLSearchParams({ ...(currency ? { currency } : {}), page: String(next) })}`, shown, rows.length > pageSize)}`);
