@@ -108,6 +108,8 @@ To change AUD alone: copy the current list for `AUD`, change it, then publish it
 
 **Regions** has what customers browse by: regions, collections such as Bali and Singapore, and the countries in them. Editors change names in each language, other names that people type, the order, the picture and the countries, and hide a region or add a collection. A country can be in any number of them. A region in which nothing can be bought is hidden by itself.
 
+Pictures come from a list that ships with the app, so staff choose one and cannot add their own. **See all pictures** on a country's or region's page shows them. New ones are made in [`apps/rtgt_artwork/`](../../apps/rtgt_artwork/README.md), and older apps show a plain flag or globe until they are updated.
+
 Look at **Unknown supplier codes** after each import. A supplier can have codes of its own, for example for Northern Cyprus. Until an editor says which country such a code is, nobody can find a plan by it. It is never taken for a neighbouring country.
 
 `ESIMS_ENABLED` in `server/wrangler.jsonc` decides whether customers see any of this.

@@ -5,6 +5,8 @@ import 'package:flutter/services.dart' show rootBundle;
 const _files = {
   'Soaring Symbols': 'assets/airlines/LICENSE.txt',
   'Airline logos': 'assets/airlines/DISCLAIMER.txt',
+  'Country flags': 'packages/rtgt_artwork/assets/FLAGS_LICENSE.txt',
+  'Maps of regions': 'packages/rtgt_artwork/assets/MAPS_LICENSE.txt',
   'Gabarito': 'assets/fonts/gabarito/OFL.txt',
   'Baloo Bhaijaan 2': 'assets/fonts/baloo/OFL.txt',
   'Material Icons': 'assets/fonts/flutter/MaterialIcons_LICENSE.txt',

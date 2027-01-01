@@ -26,6 +26,7 @@ To use the customer app on your computer, run `deploy/local/start.sh`.
 
 - [`server/`](server/) — the API, payment page, staff site, background jobs and database migrations.
 - [`apps/rtgt_app/`](apps/rtgt_app/) — the customer app in Flutter (web first, iOS and Android later), and the Worker that serves it ([ADR-0011](docs/adr/accepted/ADR-0011-flutter-customer-client-and-blazor-admin.md)).
+- [`apps/rtgt_artwork/`](apps/rtgt_artwork/README.md) — the flags, maps and pictures of places that the apps ship.
 - [`wwwroot/`](wwwroot/) — the static `readytogo.travel` website, served by a Cloudflare Worker. The corporate site, `readytogotravel.co`, is in [its own repository](https://github.com/danijeljw-RPC/readytogotravel-co) ([ADR-0015](docs/adr/accepted/ADR-0015-corporate-site-repository.md)).
 - [`design/`](design/) — shared drawings, icons and colours.
 - [`deploy/local/`](deploy/local/) — settings, the script that runs everything on your computer, and the script that tests a booking journey.

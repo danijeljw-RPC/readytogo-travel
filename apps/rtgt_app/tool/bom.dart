@@ -77,6 +77,12 @@ void main(List<String> arguments) {
         },
       ],
     },
+    for (final MapEntry(key: name, value: source) in ((jsonDecode(File('../rtgt_artwork/manifest.json').readAsStringSync()) as Json)['sources'] as Json).entries.where((source) => source.key != 'own'))
+      {
+        'type': 'data', 'bom-ref': 'artwork-$name', 'name': name, 'version': source['version'], 'description': 'Flags and maps, in apps/rtgt_artwork',
+        'licenses': source['licence'] == 'MIT' ? spdx('MIT') : [{'license': {'name': source['licence']}}], 'copyright': source['attribution'],
+        'externalReferences': [{'type': 'website', 'url': source['url']}],
+      },
     for (final (name, licence, copyright, address) in [
       ('Gabarito', 'OFL-1.1', 'Copyright 2023 The Gabarito Project Authors', 'https://github.com/naipefoundry/gabarito'),
       ('Baloo Bhaijaan 2', 'OFL-1.1', 'Copyright 2019 The Baloo 2 Project Authors', 'https://github.com/EkType/Baloo2'),

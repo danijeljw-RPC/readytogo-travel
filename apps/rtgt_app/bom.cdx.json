@@ -1387,6 +1387,48 @@
     },
     {
       "type": "data",
+      "bom-ref": "artwork-country-flag-icons",
+      "name": "country-flag-icons",
+      "version": "1.6.22",
+      "description": "Flags and maps, in apps/rtgt_artwork",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "copyright": "Copyright (c) 2020 @catamphetamine",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://gitlab.com/catamphetamine/country-flag-icons"
+        }
+      ]
+    },
+    {
+      "type": "data",
+      "bom-ref": "artwork-natural-earth",
+      "name": "natural-earth",
+      "version": "2.0.2",
+      "description": "Flags and maps, in apps/rtgt_artwork",
+      "licenses": [
+        {
+          "license": {
+            "name": "Public domain"
+          }
+        }
+      ],
+      "copyright": "Made with Natural Earth",
+      "externalReferences": [
+        {
+          "type": "website",
+          "url": "https://www.naturalearthdata.com"
+        }
+      ]
+    },
+    {
+      "type": "data",
       "bom-ref": "font-gabarito",
       "name": "Gabarito",
       "description": "Font",

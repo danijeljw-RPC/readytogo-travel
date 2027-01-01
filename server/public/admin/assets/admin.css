@@ -26,6 +26,8 @@ button.primary { background: var(--sun); }
 button.primary:hover { background: var(--sun-shade); }
 
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 2rem; padding: .9rem max(1.25rem, calc((100% - 74rem) / 2)); border-bottom: var(--line) solid var(--outline); }
+.artwork { display: block; width: 6rem; height: 4.5rem; margin-bottom: .5rem; object-fit: contain; }
+.artworks { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1.5rem 1rem; padding: 0; list-style: none; }
 .wordmark { display: inline-flex; align-items: center; gap: .75rem; color: var(--ink); font-size: 1.2rem; font-weight: var(--weight-display); line-height: 1.1; text-decoration: none; }
 .wordmark img { width: 2.75rem; height: 2.75rem; padding: .35rem; border: 2px solid var(--outline); border-radius: var(--radius-s); background: var(--blue-deep); }
 .wordmark small { display: block; color: var(--muted); font-size: .9rem; font-weight: var(--weight-strong); }

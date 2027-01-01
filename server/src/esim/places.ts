@@ -1,3 +1,4 @@
+import { artwork } from "./artwork.ts";
 import { locales } from "../consumer/rules.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
@@ -21,7 +22,6 @@ export const placeName = (code: string, names: Names, locale: string): string =>
   names[locale] ?? (/^[A-Z]{2}$/.test(code) ? displayOf(locale, shortNamed.has(code) ? "short" : "long").of(code) : undefined) ?? names[english] ?? code;
 
 export const placeCodePattern = /^[A-Z0-9-]{2,10}$/;
-export const assetKeyPattern = /^[a-z0-9]+([.-][a-z0-9]+)*$/;
 export const groupKeyPattern = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const groupKinds = ["Region", "Collection"] as const;
 export type GroupKind = (typeof groupKinds)[number];
@@ -68,7 +68,7 @@ const isText = (text: string, most: number) => text.trim() === text && text.leng
 const problemIn = ({ names, aliases, assetKey }: Pick<Place, "names" | "aliases" | "assetKey">): string | null => {
   if (Object.entries(names).some(([locale, name]) => !locales.some(({ code }) => code === locale) || !isText(name, 100))) return "name_invalid";
   if (aliases.length > 100 || aliases.some((alias) => !isText(alias, 100))) return "aliases_invalid";
-  return assetKey.length <= 100 && assetKeyPattern.test(assetKey) ? null : "asset_invalid";
+  return Object.hasOwn(artwork, assetKey) ? null : "asset_invalid";
 };
 
 /** Also adds one. `seen` is the last change that the person knew of. */

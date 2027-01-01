@@ -1,0 +1,27 @@
+name: rtgt_artwork
+description: The flags, maps and pictures that the Ready To Go Travel apps ship, by the keys that the API names them with.
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_svg: ^2.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/FLAGS_LICENSE.txt
+    - assets/MAPS_LICENSE.txt
+    - assets/collection/
+    - assets/cruise/
+    - assets/fallback/
+    - assets/flag/
+    - assets/region/

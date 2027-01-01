@@ -127,6 +127,12 @@ jobs:
         run: flutter analyze
       - name: Test
         run: flutter test
+      - name: Test the pictures
+        working-directory: apps/rtgt_artwork
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
       - name: Build the web app
         run: frk build web --prod --no-bump
       - name: Check the Worker
