@@ -20,7 +20,7 @@ const pricesArea = "/staff/esims/prices";
 const area = `${pricesArea}/drafts`;
 const messages: Record<string, string> = {
   currency_invalid: "Enter a currency code, such as AUD.", family_invalid: "Choose a family.", amount_invalid: "Enter a price with the decimals of its currency, or a change in percent such as 5 or -10.", sku_required: "Enter the SKU that the price is for.",
-  change_required: "Enter either a price or a change in percent.", draft_used: "A price list was made from this draft. Copy it to change it.", nothing_changed: "No price matches, or none would change.",
+  change_required: "Enter either a price or a change in percent.", sku_ambiguous: "The draft has prices of more than one supplier account with this SKU.", draft_used: "A price list was made from this draft. Copy it to change it.", nothing_changed: "No price matches, or none would change.",
 };
 
 /** Used wherever there is something to copy. */
@@ -58,7 +58,7 @@ async function showDraft(c: Ctx, problem?: string, typed: Edit = noEdit) {
 ${problem ? notice([messages[problem] ?? words(problem), true]) : changed > 0 ? notice([`${changed} ${changed === 1 ? "price" : "prices"} changed.`]) : ""}
 <section class="panel">${facts([["Created", `${time(draft.createdAt)} (${draft.createdBy})`], ["Published", draft.isUsed ? "Yes" : "No"]])}</section>
 ${copyForm(c, { draft: draft.id })}
-${canEditEsims(c) && !draft.isUsed ? html`<form class="panel" method="post" action="${path}"><h2>Change prices</h2>
+${canEditEsims(c) && !draft.isUsed ? html`<form class="panel" method="post" action="${path}"><input type="hidden" name="form" value="${uuidv7(c.get("services").now())}"><h2>Change prices</h2>
 <label for="currency">Currency</label><input id="currency" name="currency" value="${typed.currency || currency || ""}" maxlength="3" autocomplete="off" required>
 <label for="sku">SKU</label><input id="sku" name="sku" value="${typed.sku}" maxlength="200" autocomplete="off" spellcheck="false">
 <label for="family">Family</label><select id="family" name="family"><option value="">All</option>${families.map((family) => html`<option${family === typed.family ? html` selected` : ""}>${family}</option>`)}</select>
@@ -72,7 +72,8 @@ ${changes.length === 0 ? "" : html`<h2>Last changes</h2>${table(["SKU", "Before"
 }
 async function editFromForm(c: Ctx) {
   const id = pathId(c, "id");
-  const form = await readForm(c, [...editFields, "remove"] as const);
+  const form = await readForm(c, [...editFields, "remove", "form"] as const);
+  if (!isUuid(form.form)) throw requestFailed(400);
   const currency = form.currency.toUpperCase();
   if (!isCurrency(currency)) return showDraft(c, "currency_invalid", form);
   if (form.family && !families.includes(form.family as Family)) return showDraft(c, "family_invalid", form);
@@ -80,7 +81,8 @@ async function editFromForm(c: Ctx) {
   if (!isRemoval && (form.price === "") === (form.percent === "")) return showDraft(c, "change_required", form);
   const percent = /^[+-]?\d{1,4}(\.\d{1,2})?$/.test(form.percent) ? Number(form.percent) : Number.NaN;
   const edit = isRemoval ? { set: null } : form.price !== "" ? { set: exactUnits(form.price, digitsOf(currency)) ?? Number.NaN } : { percent };
-  const done = await editDraft(c.get("services"), signedIn(c).subject, id, { currency, family: (form.family || null) as Family | null, sku: form.sku || null }, edit);
+  const { subject } = signedIn(c);
+  const done = await editDraft(c.get("services"), subject, id, requestIdFor(form.form, subject, { ...form, id }), { currency, family: (form.family || null) as Family | null, sku: form.sku || null }, edit);
   if (done === "prices_not_found") throw requestFailed(404);
   if (typeof done === "string" || done === 0) return showDraft(c, done || "nothing_changed", form);
   return c.redirect(`${area}/${id}?currency=${currency}&changed=${done}`, 303);

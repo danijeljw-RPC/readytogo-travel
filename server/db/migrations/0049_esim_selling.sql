@@ -6,6 +6,8 @@ alter table esim.price_drafts
 create table esim.price_draft_changes (
   id bigint generated always as identity primary key,
   draft_id uuid not null references esim.price_drafts (id) on delete restrict,
+  -- The form that made it, so that sending it again changes nothing more.
+  request_id uuid not null,
   product_id uuid not null references esim.products (id) on delete restrict,
   currency char(3) not null references fx.currencies (code),
   before_minor bigint,
@@ -14,6 +16,7 @@ create table esim.price_draft_changes (
   created_at timestamptz not null,
   constraint price_draft_changes_differ_check check (before_minor is distinct from after_minor)
 );
+create index price_draft_changes_request_idx on esim.price_draft_changes (request_id);
 create index price_draft_changes_draft_idx on esim.price_draft_changes (draft_id, id desc);
 
 create table esim.sales_stops (

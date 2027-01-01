@@ -44,6 +44,7 @@ describe("the staff's eSIM shop", () => {
     };
   };
   const later = () => { now = new Date(now.getTime() + 7_200_000); };
+  const edit = (draft: string, form: Record<string, string>) => site(editor!).post(draft, { form: crypto.randomUUID(), ...form });
   const hidden = (html: string, action: string) => Object.fromEntries([...html.slice(html.indexOf(`action="${action}"`)).split("</form>")[0]!.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"/g)].map(([, name, value]) => [name!, value!]));
   const pull = async () => {
     const { location } = await site(editor!).post(`${imports}/imports`);
@@ -81,13 +82,13 @@ describe("the staff's eSIM shop", () => {
     const copied = await site(editor!).post(`${prices}/drafts`, { ...hidden((await site(editor!).get(list)).html, `${prices}/drafts`), currency: "aud" });
     const draft = copied.location!;
     expect((await site(editor!).get(draft)).html).toMatch(/Copy of List \d+, AUD[\s\S]*au_1[\s\S]*AUD 4\.80/);
-    expect(await site(editor!).post(draft, { currency: "aud", sku: "au_1", price: "4.95" })).toMatchObject({ status: 303, location: `${draft}?currency=AUD&changed=1` });
+    expect(await edit(draft, { currency: "aud", sku: "au_1", price: "4.95" })).toMatchObject({ status: 303, location: `${draft}?currency=AUD&changed=1` });
     expect((await site(editor!).get(draft)).html).toMatch(/Last changes[\s\S]*AUD 4\.80[\s\S]*AUD 4\.95[\s\S]*staff-esim-editor/);
     expect((await site(viewer!).get(`${products}/${productId}`)).html).toMatch(/AUD[\s\S]*USD 2\.00[\s\S]*AUD 4\.80[\s\S]*Copy of List[\s\S]*AUD 4\.95/);
     const preview = /href="([^"]*preview\?draft=[^"]*)"/.exec((await site(editor!).get(draft)).html)![1]!;
     expect((await publish(`${preview}&mode=Scope&currencies=AUD`)).status).toBe(303);
     expect([await priceOf("au_1"), await priceOf("fr_1")]).toEqual([{ AUD: 495, JPY: 384 }, { AUD: 720, JPY: 576 }]);
-    expect(await site(editor!).post(draft, { currency: "aud", sku: "au_1", price: "1.00" })).toMatchObject({ status: 400, html: expect.stringContaining("Copy it to change it") });
+    expect(await edit(draft, { currency: "aud", sku: "au_1", price: "1.00" })).toMatchObject({ status: 400, html: expect.stringContaining("Copy it to change it") });
     // The supplier changes the product and its cost in the meantime.
     stock[0] = bundle("au_1", "AU", "Oceania", 2.1, { duration: 30 });
     await pull();
@@ -112,15 +113,15 @@ describe("the staff's eSIM shop", () => {
   it("change many prices of a draft at once, and give them as a file that can be sent back", async () => {
     await open();
     const draft = (await suggest("AUD")).replace("preview?draft=", "drafts/");
-    expect((await site(editor!).post(draft, { currency: "AUD", percent: "-10" })).location).toContain("changed=3");
+    expect((await edit(draft, { currency: "AUD", percent: "-10" })).location).toContain("changed=3");
     const file = (await site(viewer!).get(`${draft}/prices.csv`)).html;
     expect(file).toBe("sku,currency,amount\r\nau_1,AUD,4.32\r\nfr_1,AUD,6.48\r\njp_1,AUD,8.64\r\n");
-    expect((await site(editor!).post(draft, { currency: "AUD", sku: "fr_1", remove: "yes" })).status).toBe(303);
-    expect((await site(editor!).post(draft, { currency: "JPY", sku: "fr_1", price: "500" })).status).toBe(303);
+    expect((await edit(draft, { currency: "AUD", sku: "fr_1", remove: "yes" })).status).toBe(303);
+    expect((await edit(draft, { currency: "JPY", sku: "fr_1", price: "500" })).status).toBe(303);
     expect((await site(viewer!).get(`${draft}/prices.csv`)).html).toBe("sku,currency,amount\r\nau_1,AUD,4.32\r\nfr_1,JPY,500\r\njp_1,AUD,8.64\r\n");
     for (const [form, text] of [[{ currency: "AUD" }, "either a price"], [{ currency: "AUD", price: "1", percent: "1", sku: "au_1" }, "either a price"], [{ currency: "AUD", price: "1" }, "Enter the SKU"], [{ currency: "JPY", price: "1.5", sku: "au_1" }, "decimals of its currency"],
       [{ currency: "AUD", percent: "-100" }, "decimals of its currency"], [{ currency: "XXQ", percent: "1" }, "currency code"], [{ currency: "AUD", sku: "zz", price: "1" }, "No price matches"], [{ currency: "AUD", family: "x", percent: "1" }, "Choose a family"]] as const) {
-      expect(await site(editor!).post(draft, form), JSON.stringify(form)).toMatchObject({ status: 400, html: expect.stringContaining(text) });
+      expect(await edit(draft, form), JSON.stringify(form)).toMatchObject({ status: 400, html: expect.stringContaining(text) });
     }
     const body = new FormData();
     body.append("file", new File([file], "back.csv")); body.append("kind", "Retail");
@@ -129,11 +130,34 @@ describe("the staff's eSIM shop", () => {
     expect((await site(viewer!).get(sent.headers.get("location")!)).html).toMatch(/New \(3\)[\s\S]*Held back \(0\)/);
   });
 
+  it("change a draft once for each form, however often it is sent", async () => {
+    await open();
+    const draft = (await suggest("AUD")).replace("preview?draft=", "drafts/");
+    const form = { ...hidden((await site(editor!).get(draft)).html, draft), currency: "AUD", percent: "10" };
+    for (const { location } of await Promise.all([1, 2].map(() => site(editor!).post(draft, form)))) expect(location).toContain("changed=3");
+    expect((await site(editor!).post(draft, form)).location).toContain("changed=3");
+    expect((await site(viewer!).get(`${draft}/prices.csv`)).html).toContain("au_1,AUD,5.28");
+    await site(editor!).post(draft, { ...form, ...hidden((await site(editor!).get(draft)).html, draft) });
+    expect((await site(viewer!).get(`${draft}/prices.csv`)).html).toContain("au_1,AUD,5.81");
+  });
+
+  it("change the product of the account that the draft is for", async () => {
+    await open();
+    const draft = (await suggest("AUD")).replace("preview?draft=", "drafts/");
+    await database.db.run("insert into esim.supplier_accounts (issuer, account, environment, created_at) values ('eSIM Go', 'main', 'Production', $1)", [now]);
+    await database.db.run("insert into esim.products (id, account_id, sku, created_at) select gen_random_uuid(), (select max(id) from esim.supplier_accounts), 'au_1', $1", [now]);
+    const change = async (sku: string) => site(editor!).post(draft, { ...hidden((await site(editor!).get(draft)).html, draft), currency: "AUD", sku, price: "9" });
+    expect((await change("au_1")).location).toContain("changed=1");
+    expect((await site(viewer!).get(`${draft}/prices.csv`)).html.match(/au_1/g)).toHaveLength(1);
+    await database.db.run("insert into esim.price_draft_items (draft_id, product_id, currency, amount_minor) select $1, id, 'JPY', 1 from esim.products where sku = 'au_1' and account_id = (select max(id) from esim.supplier_accounts)", [draft.split("/").at(-1)]);
+    expect(await change("au_1")).toMatchObject({ status: 400, html: expect.stringContaining("more than one supplier account") });
+  });
+
   it("do not publish a draft that changed after it was compared", async () => {
     await open();
     const path = await suggest("AUD");
     const form = hidden((await site(publisher!).get(path)).html, `${prices}/publish`);
-    await editDraft(services, "x", path.split("=")[1]!, { currency: "AUD", family: null, sku: "au_1" }, { set: 1 });
+    await editDraft(services, "x", path.split("=")[1]!, crypto.randomUUID(), { currency: "AUD", family: null, sku: "au_1" }, { set: 1 });
     expect(await site(publisher!).post(`${prices}/publish`, { ...form, start: "now", startsAt: "", reason: "x" })).toMatchObject({ status: 409 });
     expect(await priceOf("au_1")).toEqual({});
   });
