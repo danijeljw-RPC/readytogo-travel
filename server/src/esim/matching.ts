@@ -1,3 +1,4 @@
+import { chooseDays } from "./allowances.ts";
 import type { Activation, Item } from "./items.ts";
 
 // Finds the plans, alone or together, that work on every day of a trip, in every country of that day, with enough data. Only what is known counts:
@@ -155,6 +156,29 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     }
     return { use, open: left };
   };
+  /** How many equal daily shares of the need fit. */
+  const daysIn = (amount: Amount): number => (typeof need.data !== "number" || typeof amount !== "number" ? trip.days : Math.floor((amount * trip.days) / need.data));
+  /** Uses a plan whose data is not enough for all of its days where it covers the most. Each kind of data goes on when the other is over. */
+  const useBest = (from: Use): Served => {
+    const { base, roaming, plan } = from.candidate;
+    work += from.end - from.firstDay;
+    const alike = [...Map.groupBy(Array.from({ length: from.end - from.firstDay }, (_, index) => from.firstDay + index).filter((day) => wanted[day]! & (base | roaming)), (day) => wanted[day]! & (base | roaming))];
+    const chosen = chooseDays(alike.map(([mask, days]) => ({ days: days.length, home: bitsOf(mask & base), roaming: bitsOf(mask & roaming) })),
+      { home: daysIn(plan.dataAtHome), roaming: daysIn(plan.dataRoaming), together: plan.highSpeed?.per === "Plan" ? daysIn(plan.highSpeed.megabytes) : trip.days });
+    const daysOf = (kind: "home" | "roaming") => new Set(alike.flatMap(([, days], index) => days.slice(0, chosen[index]![kind])));
+    const [atHome, away] = [daysOf("home"), daysOf("roaming")];
+    let use: Use = { ...from, isShort: true };
+    const left = wanted.slice();
+    for (const day of [...new Set([...atHome, ...away])].sort((one, other) => one - other)) {
+      const [here, other] = [atHome.has(day) ? wanted[day]! & base : 0n, away.has(day) ? wanted[day]! & roaming : 0n];
+      const next = useOn(use, day, here, other);
+      if (!next) continue;
+      if (use.daysUsed === 0) next.firstDay = day;
+      use = next;
+      left[day] = wanted[day]! & ~(here | other);
+    }
+    return { use, open: left };
+  };
   /** The ways to use a plan in a place on a day. With enough data there is one: for all that it can do from then on. */
   const waysToUse = (use: Use, open: bigint[], day: number, bit: bigint): (Served & { most: number })[] => {
     const { base, roaming } = use.candidate;
@@ -174,11 +198,22 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
   };
   const firstOpen = (open: bigint[]): number => open.findIndex((mask) => mask !== 0n);
   const installationsOf = (uses: Use[]): number => new Set(uses.map(({ candidate }, index) => candidate.installKey ?? `#${index}`)).size;
-  const fastOf = ({ candidate: { plan }, ...used }: Use): number | null => {
-    const amounts = [...(used.daysAtHome > 0 ? [plan.dataAtHome] : []), ...(used.daysRoaming > 0 ? [plan.dataRoaming] : [])];
-    const limit = plan.highSpeed === null ? null : plan.highSpeed.per === "Plan" ? plan.highSpeed.megabytes : plan.highSpeed.megabytes * used.daysUsed;
-    if (amounts.includes("Unlimited")) return limit;
-    return Math.min((amounts as number[]).reduce((sum, amount) => sum + amount, 0), limit ?? Number.POSITIVE_INFINITY);
+  const fastFrom = new Map<string, number | null>();
+  /** What a plan brings to the trip while it lasts, also in places that another plan was taken for first. */
+  const fastOf = ({ candidate: { plan, base, roaming }, firstDay, end }: Use): number | null => {
+    const key = `${plan.productId}:${firstDay}`;
+    const known = fastFrom.get(key);
+    if (known !== undefined) return known;
+    const daysWith = (places: bigint) => wanted.slice(firstDay, end).filter((mask) => mask & places).length;
+    const [home, away, both] = [daysWith(base), daysWith(roaming), daysWith(base | roaming)];
+    const [atHome, abroad] = ([[home, plan.dataAtHome], [away, plan.dataRoaming]] as const).map(([days, amount]) => (days === 0 ? 0 : amount === "Unlimited" ? Number.POSITIVE_INFINITY : amount ?? 0)) as [number, number];
+    const daily = plan.highSpeed?.per === "24 hours" ? plan.highSpeed.megabytes : Number.POSITIVE_INFINITY;
+    // What one kind of data cannot give on a day, the other cannot give on another. Without a day there is nothing, however fast.
+    const on = (days: number) => (days === 0 ? 0 : days * daily);
+    const most = Math.min(atHome + abroad, atHome + on(away), abroad + on(home), on(both), plan.highSpeed?.per === "Plan" ? plan.highSpeed.megabytes : Number.POSITIVE_INFINITY);
+    const fast = most === Number.POSITIVE_INFINITY ? null : most;
+    fastFrom.set(key, fast);
+    return fast;
   };
   const fastIn = (uses: Use[]): number | null => {
     const fast = uses.map(fastOf);
@@ -199,7 +234,9 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
   const found = new Map<string, Option>();
   const keep = (uses: Use[], open: bigint[]) => {
     const key = uses.map(({ candidate }) => candidate.plan.productId).sort().join(" ");
-    if (!found.has(key)) found.set(key, optionFrom(uses, open));
+    const [before, option] = [found.get(key), optionFrom(uses, open)];
+    // The same plans can be worth more when they start on other days.
+    if (!before || (option.fastMegabytes ?? -1) > (before.fastMegabytes ?? -1)) found.set(key, option);
   };
   let isComplete = true;
   const start = firstOpen(wanted);
@@ -286,7 +323,8 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
         for (const { use, most } of starts) {
           // With enough data it brings all of that, so the first is the best.
           if (best && best.use.units >= most) break;
-          const served = useFrom(use, wanted, use.firstDay);
+          const all = useFrom(use, wanted, use.firstDay);
+          const served = all.use.isShort ? useBest(use) : all;
           if (!best || served.use.units > best.use.units) best = served;
         }
         return best && best.use.units > 0 ? [best] : [];
