@@ -17,7 +17,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
+  | "booking-change-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -158,6 +158,13 @@ export async function scheduleReminder(db: Db, now: Date, checkout: Checkout, co
   if (!isMoved && dueAt > now) await enqueue(db, now, { ...about(checkout, componentId), template: "booking-reminder-v1", dueAt });
 }
 
+/** `checkIn` is the day of arrival that the deadline belongs to. */
+export interface Deadline { until: string; checkIn: string }
+export const enqueueDeadlineReminder = (db: Db, now: Date, checkout: Checkout, componentId: string, payload: Deadline, dueAt: Date): Promise<number> =>
+  enqueue(db, now, { ...about(checkout, componentId), template: "cancellation-deadline-v1", payload, dueAt: notBefore("Informational", checkout.notificationTimeZoneId, dueAt) });
+export const cancelDeadlineReminder = (db: Db, componentId: string): Promise<number> =>
+  db.run(`delete from ${table} where component_booking_id = $1 and template = 'cancellation-deadline-v1' and status = 'Pending'`, [componentId]);
+
 /** Called with every save of a checkout: tells the customer how a booking they paid for, or confirmed, has moved on. */
 export async function enqueueProgress(db: Db, checkout: Checkout, before: ReadonlyMap<string, ComponentStatus>): Promise<void> {
   const now = new Date(checkout.updatedAt);
@@ -203,7 +210,7 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
-  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "booking-pending-v1": unsettled,
+  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
   if (template === "points-terms-v1") {
@@ -241,6 +248,11 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
     const trip = await latestTrip(db, componentId!);
     const start = trip && startOf(trip, timeZone);
     return start !== null && start > now;
+  }
+  if (template === "cancellation-deadline-v1") {
+    const { until, checkIn } = JSON.parse(payload) as Deadline;
+    // A cancellation under way needs no reminder, and a stay that was moved has another deadline.
+    return Date.parse(until) > now.getTime() && !(await readCancellation(db, componentId!))?.acceptedAt && ((await latestTrip(db, componentId!))?.hotel?.checkIn ?? checkIn) === checkIn;
   }
   return template !== "booking-pending-v1" || ["Authorised", "Captured", "OutcomeUnknown"].includes(found.payment ?? "");
 }

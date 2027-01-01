@@ -476,7 +476,7 @@ class FakeApi {
     asked.add(request.url);
     language = request.headers['accept-language'];
     final key = request.headers['idempotency-key'];
-    if (request.method != 'GET' && call.contains('v1/checkouts') && key == null) throw StateError('No key: $call');
+    if (request.method != 'GET' && call.contains('v1/checkouts') && !call.endsWith('/cancellation-reminder') && key == null) throw StateError('No key: $call');
     if (key != null) keys.add((call, key));
     await waits[call]?.future;
     final upload = RegExp(r'^POST v1/support/tickets/h1/messages/(\w+)/attachments$').firstMatch(call);
@@ -696,6 +696,10 @@ class FakeApi {
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
       case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:
         return hotel == null ? refused(404, 'hotel_details_not_found') : (200, hotel);
+      case ['PUT v1', 'checkouts', _, 'components', _, 'cancellation-reminder']:
+        final part = (bookings.last['components']! as List).first as Map;
+        part['deadline'] = {...part['deadline'] as Map, 'isOn': body['isOn']};
+        return (200, bookings.last);
       case ['GET v1', 'checkouts', _, 'components', _, 'cancellation-quote']:
         return (200, quote);
       case ['POST v1', 'checkouts', _, 'components', _, 'cancellation']:

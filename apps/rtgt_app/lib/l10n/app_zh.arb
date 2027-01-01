@@ -641,5 +641,12 @@
   "errorDocumentExpired": "有旅行证件在最后一段航班前到期。",
   "errorNationality": "此票价不适用于您填写的所有国籍。请选择其他航班。",
   "passportNumber": "护照号码",
-  "identityCardNumber": "身份证号码"
+  "identityCardNumber": "身份证号码",
+  "cancellationCosts": "取消最多收取 {amount}",
+  "cancellationAfter": "{time} 后取消最多收取 {amount}",
+  "depositAtProperty": "到店押金：{amount}",
+  "otherCharge": "其他费用",
+  "paidAtProperty": "到店支付",
+  "stayTotal": "住宿总价",
+  "remindDeadline": "在免费取消截止前一天发邮件提醒我"
 }

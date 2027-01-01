@@ -71,6 +71,19 @@ Every chosen flight is checked with `/flights/verify` twice: when the checkout s
 
 In the sandbox, 8 of 10 checked offers gave the same price as the search, and a new end time about 15 minutes away. For four of them the conditions, times and taxes were compared too, and were the same. Two gave HTTP 502 with code 52023, "the provider returned an error for this offer". An unknown offer gives HTTP 404 with code 42004. The answer also says whether the airline needs a travel document: `unknown` for the Jetstar fares seen, `optional` from New York to London. The sandbox often lists flights of other days first, and these are left out.
 
+### What a hotel's price comes with (2027-01-02)
+
+Read in the sandbox from 477 offers in five cities and eight final price checks (`rates/prebook`). Nothing was booked or paid.
+
+- **Charges.** `taxesAndFees` is listed for each room and has to be added up over the rooms. `included: false` is collected by the hotel. We list each charge by name, and the sum is added to the price in a search but not to what is charged. An offer with a hotel charge in another currency is not sold. A charge whose name says "deposit" is shown by itself and is part of no total. None was seen in this field: deposits were only written in the remarks.
+- **Penalties.** `cancelPolicyInfos` is listed for each room, with an amount that applies from that moment. In some offers of several rooms the amounts look like a penalty for the whole offer that is repeated with each room. The documentation does not say which it is, so we show the sum as the most that a cancellation can cost ("up to"). What a customer really gets back is asked for when they cancel. Amounts of nothing only mean that it is still free.
+- **Free cancellation** is shown only for `RFN` in all rooms, with a readable time that has not passed. Times are in GMT and shown on the hotel's own clock, or as UTC when the position of the hotel is not known.
+- **Final price check.** Conditions, charges and penalties were the same as in the search, except for a cent in one penalty. We round penalties up to a whole unit, so a cent does not ask the customer to accept again. Any other change does.
+- **House rules** (`remarks`), such as the lowest age at check-in, deposits and accommodation taxes, were empty in every search and came only with the final price check. The payment page and the booking show them as the hotel wrote them. They do not ask for a new acceptance, because the customer sees them before paying.
+- **Not supplied in any reply seen**: nationality or residency rules, accessibility of a room, or a payment schedule other than "now".
+
+Questions for Nuitée: is a penalty in an offer of several rooms for the room or for the offer, and can a deposit appear in `taxesAndFees`?
+
 ### Seats and bags while a flight is held (documentation read on 2027-01-02)
 
 `POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).

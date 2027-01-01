@@ -641,5 +641,12 @@
   "errorDocumentExpired": "تنتهي صلاحية إحدى وثائق السفر قبل آخر رحلة.",
   "errorNationality": "لا يُباع هذا السعر لكل الجنسيات التي أدخلتها. اختر رحلة أخرى.",
   "passportNumber": "رقم جواز السفر",
-  "identityCardNumber": "رقم بطاقة الهوية"
+  "identityCardNumber": "رقم بطاقة الهوية",
+  "cancellationCosts": "يكلف الإلغاء ما يصل إلى {amount}",
+  "cancellationAfter": "يكلف الإلغاء بعد {time} ما يصل إلى {amount}",
+  "depositAtProperty": "تأمين في مكان الإقامة: {amount}",
+  "otherCharge": "رسوم أخرى",
+  "paidAtProperty": "يُدفع في مكان الإقامة",
+  "stayTotal": "إجمالي الإقامة",
+  "remindDeadline": "أرسلوا إليّ بريدًا إلكترونيًا قبل يوم من انتهاء الإلغاء المجاني"
 }

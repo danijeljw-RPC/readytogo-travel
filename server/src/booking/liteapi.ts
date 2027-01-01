@@ -111,7 +111,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
 
     verify: (offer) => verifyLiteApiFlight(client, airports, offer),
 
-    async hold(offer, party, voucherCode) {
+    async hold(offer, party, voucherCode, now) {
       if (offer.product === "Hotel") {
         const operation = "hotel prebook";
         const reply = await client.postBooking("rates/prebook",
@@ -125,13 +125,13 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const data = need(at(reply, "data"), operation);
         const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
         const currency = text(data, "currency") ?? offer.currency;
-        const { refundable, freeUntil, board, payAtProperty, stated } = readRates(rates, currency);
         const total = need(number(data, "price"), operation);
+        const read = readRates(rates, currency, total, now);
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-          paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, stated),
+          paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, read.stated),
           charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
-          terms: hotelTerms(rates.length > 0 && refundable, freeUntil, offer.timeZone ?? null, board, payAtProperty, currency),
+          terms: hotelTerms(read, offer.timeZone ?? null, currency), stay: read.stay,
         };
       }
       const operation = flightPrebook;

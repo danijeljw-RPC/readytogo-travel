@@ -1265,5 +1265,36 @@
   "errorDocumentExpired": "A travel document expires before the last flight.",
   "errorNationality": "This fare is not sold to every nationality you entered. Choose another flight.",
   "passportNumber": "Passport number",
-  "identityCardNumber": "Identity card number"
+  "identityCardNumber": "Identity card number",
+  "cancellationCosts": "Cancelling costs up to {amount}",
+  "@cancellationCosts": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "cancellationAfter": "Cancelling after {time} costs up to {amount}",
+  "@cancellationAfter": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "depositAtProperty": "Deposit at the property: {amount}",
+  "@depositAtProperty": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "otherCharge": "Other charge",
+  "paidAtProperty": "Paid at the property",
+  "stayTotal": "Total for the stay",
+  "remindDeadline": "Email me a day before free cancellation ends"
 }

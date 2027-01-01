@@ -6,7 +6,8 @@ import { Problem } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { Checkout, Component } from "./checkout.ts";
-import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, returnBody, toResponse, worded } from "./contracts.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, reminderBody, returnBody, toResponse, worded } from "./contracts.ts";
+import { setDeadlineReminder } from "./deadline-reminders.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
@@ -112,6 +113,13 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const [key, body] = [idempotencyKey(c), await readBody(c, cancellationBody)];
     const { checkout, component } = await ownedComponent(c);
     return respond(c, await service.cancel(c.get("services"), checkout, component, body.acceptedRefundAmount ?? null, key));
+  })
+  .put("/:checkoutId/components/:componentId/cancellation-reminder", async (c) => {
+    const { isOn } = await readBody(c, reminderBody);
+    const { checkout, component } = await ownedComponent(c);
+    const { db, now } = c.get("services");
+    if (!await setDeadlineReminder(db, now(), checkout, component, isOn)) throw problem(c, failure(409, "reminder_not_possible"));
+    return c.json(worded(toResponse(checkout), c.req.raw.headers));
   });
 
 export const staffBookingRoutes = new Hono<AppEnv>()

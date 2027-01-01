@@ -93,6 +93,8 @@ export interface Component {
   currentVersionNumber: number;
   lastReconciledAt: string | null;
   nextDepartureAt: string | null;
+  /** The customer wants an email before the free cancellation ends. */
+  remindsOfDeadline: boolean;
 }
 export interface Payment {
   id: string;
@@ -225,7 +227,7 @@ export function createCheckout(
       components: revision.components.map((component) => ({
         id: uuidv7(now), product: component.product, offerId: component.offerId, providerBinding: component.providerBinding,
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
-        currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
+        currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null, remindsOfDeadline: false,
       })),
       payments: [], recoveryCases: [], refunds: [], trips: [], redemption: null, cancellations: [],
     },

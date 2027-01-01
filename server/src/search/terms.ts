@@ -8,14 +8,28 @@ const deadline = (moment: Date, timeZone: string | null): string => {
   return local ? `${formatDateTime(local)} local time at the hotel` : `${formatDateTime(moment.toISOString())} UTC`;
 };
 
-export function hotelTerms(
-  refundable: boolean, freeUntil: Date | null, timeZone: string | null, board: string, payAtProperty: number, currency: string,
-): string {
-  const cancellation = !refundable ? "Non-refundable."
-    : freeUntil ? `Free cancellation until ${deadline(freeUntil, timeZone)}.`
-    : "Refundable under the property's cancellation policy.";
-  const atProperty = payAtProperty > 0 ? ` ${currency} ${formatMoney(payAtProperty)} is payable at the property.` : "";
-  return `${board}. ${cancellation}${atProperty}`;
+/** What cancelling costs from a moment on, at the most. */
+export interface CancellationStep { from: Date; amount: number }
+export interface HotelConditions {
+  refundable: boolean;
+  /** Null when it is not free any more, or when the supplier does not say clearly. */
+  freeUntil: Date | null;
+  steps: CancellationStep[];
+  board: string;
+  payAtProperty: number;
+  deposit: number;
+}
+
+export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty, deposit }: HotelConditions, timeZone: string | null, currency: string): string {
+  const money = (amount: number) => `${currency} ${formatMoney(amount)}`;
+  return [
+    `${board}.`,
+    ...(freeUntil ? [`Free cancellation until ${deadline(freeUntil, timeZone)}.`] : []),
+    ...steps.map(({ from, amount }) => `Cancelling after ${deadline(from, timeZone)} costs up to ${money(amount)}.`),
+    ...(freeUntil || steps.length > 0 ? [] : [refundable ? "Refundable under the property's cancellation policy." : "Non-refundable."]),
+    ...(payAtProperty > 0 ? [`${money(payAtProperty)} is payable at the property.`] : []),
+    ...(deposit > 0 ? [`A deposit of ${money(deposit)} is payable at the property.`] : []),
+  ].join(" ");
 }
 
 const bagKinds = ["checked", "cabin", "personal", "other"] as const;

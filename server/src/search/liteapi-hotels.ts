@@ -3,16 +3,19 @@ import { formatDate, localTime, wholeSecond } from "../lib/dates.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { at, flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
+import type { Charge, StayDetails } from "./facts.ts";
 import type { SearchContext } from "./flights.ts";
+import { paragraphs } from "./hotel-content.ts";
 import { type IssuedOffer, limitDetail, newOfferId } from "./offers.ts";
 import { occupanciesOf } from "./occupancy.ts";
 import { findDestinations } from "./places.ts";
 import { breakdownOf, type OfferPrice, type StatedCharges, supplierPrice } from "./price.ts";
 import type { HotelSearch } from "./requests.ts";
-import { hotelTerms } from "./terms.ts";
+import { type CancellationStep, hotelTerms } from "./terms.ts";
 
 const maximumHotels = 30;
 const maximumOfferLifeSeconds = 30 * 60;
+const mostNotes = 40;
 
 export interface HotelOffer {
   offerId: string;
@@ -34,6 +37,10 @@ export interface HotelOffer {
   freeCancellationUntilLocal: string | null;
   /** The part of the total the property collects on arrival, not charged at checkout. */
   payAtProperty: number;
+  /** From when cancelling costs how much at the most. Empty when it always costs everything, or the supplier does not say clearly. */
+  cancellationSteps: { from: string; fromLocal: string | null; amount: number }[];
+  /** What the property collects, one by one. A deposit is no part of any total. */
+  propertyCharges: { name: string | null; amount: number; isDeposit: boolean }[];
 }
 export interface IssuedHotel { offer: HotelOffer; issued: IssuedOffer }
 
@@ -71,6 +78,9 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
   });
 }
 
+/** Some hotels leave a comma at the end of a room's name. */
+const roomNameOf = (rate: Json): string | null => text(rate, "name")?.replace(/[\s,;]+$/, "") || null;
+
 /**
  * The names of charges that are not taxes, from the supplier's examples and its list of categories. A name that says neither, or
  * nothing, is a tax, and so are the fees of cities and tourism boards, and a name that speaks of taxes too.
@@ -89,25 +99,86 @@ function listedCharges(rates: readonly Json[], currency: string): StatedCharges 
   return { taxes: sum(false), fees: sum(true) };
 }
 
-/** What a set of room rates costs and promises. Shared with the final price check. */
-export function readRates(rates: readonly Json[], currency: string) {
+const isDeposit = (charge: Json): boolean => /\bdeposit\b/i.test(text(charge, "description") ?? "");
+const isOnArrival = (charge: Json): boolean => flag(charge, "included") === false;
+
+/** Charges of the same name once, with what they come to for all rooms. */
+function sumsOf(charges: readonly Json[]): Charge[] {
+  const cents = new Map<string, number>();
+  for (const charge of charges) {
+    const name = paragraphs(text(charge, "description")).join(" ").slice(0, 200);
+    cents.set(name, (cents.get(name) ?? 0) + toCents(number(charge, "amount") ?? 0));
+  }
+  return [...cents].filter(([, sum]) => sum > 0).map(([name, sum]) => ({ name: name || null, amount: fromCents(sum) }));
+}
+
+/** Who and what each room is for, and everything that the hotel says about its price. */
+function stayDetails(rates: readonly Json[], currency: string): Omit<StayDetails, "freeUntil"> {
   const charges = rates.flatMap((rate) => items(rate, "retailRate", "taxesAndFees"));
-  const cents = (included: boolean) => charges
-    .filter((charge) => (flag(charge, "included") !== false) === included)
-    .reduce<number>((sum, charge) => sum + toCents(number(charge, "amount") ?? 0), 0);
-  const refundable = rates.every((rate) => text(rate, "cancellationPolicies", "refundableTag") === "RFN");
-  const deadlines = refundable
-    ? rates.flatMap((rate) => items(rate, "cancellationPolicies", "cancelPolicyInfos").flatMap((policy) => instant(policy, "cancelTime") ?? []))
-    : [];
+  const written = rates.flatMap((rate) => [text(rate, "remarks"), ...items(rate, "cancellationPolicies", "hotelRemarks").map((remark) => (typeof remark === "string" ? remark : null))]);
+  return {
+    rooms: rates.map((rate) => ({
+      name: roomNameOf(rate) ?? "Room", board: text(rate, "boardName") ?? "Room only", adults: number(rate, "adultCount") ?? 0,
+      childAges: items(rate, "childrenAges").flatMap((age) => (typeof age === "number" ? age : [])),
+    })),
+    currency,
+    included: sumsOf(charges.filter((charge) => !isOnArrival(charge) && text(charge, "currency") === currency)),
+    atProperty: sumsOf(charges.filter((charge) => isOnArrival(charge) && !isDeposit(charge))), deposits: sumsOf(charges.filter((charge) => isOnArrival(charge) && isDeposit(charge))),
+    notes: [...new Set(written.flatMap(paragraphs))].filter((line) => /[\p{L}\d]/u.test(line)).slice(0, mostNotes).map((line) => line.slice(0, 1000)),
+  };
+}
+
+/** From when cancelling one room costs something, and how much if that is readable. Null when it cannot be told from when. Amounts of nothing are only placeholders. */
+function penaltiesOf(rate: Json, currency: string): { from: Date; amount: number | null }[] | null {
+  const penalties: { from: Date; amount: number | null }[] = [];
+  for (const policy of items(rate, "cancellationPolicies", "cancelPolicyInfos")) {
+    const amount = number(policy, "amount");
+    if (amount === 0) continue;
+    const from = instant(policy, "cancelTime");
+    if (!from) return null;
+    penalties.push({ from, amount: amount !== null && amount > 0 && text(policy, "currency") === currency && (text(policy, "type") ?? "amount") === "amount" ? amount : null });
+  }
+  return penalties.length > 0 ? penalties.sort((a, b) => Number(a.from) - Number(b.from)) : null;
+}
+
+/**
+ * When cancelling all rooms together starts to cost something, and what it costs from when. Suppliers list some penalties for the whole offer with each of
+ * its rooms, so the sum is the most that it can be. It is rounded up, because the final price check may differ from the search by a cent.
+ */
+function penaltiesFor(rates: readonly Json[], currency: string, charged: number): { from: Date | null; steps: CancellationStep[] } {
+  const rooms = rates.flatMap((rate) => { const penalties = penaltiesOf(rate, currency); return penalties ? [penalties] : []; });
+  if (rooms.length === 0 || rooms.length < rates.length) return { from: null, steps: [] };
+  const moments = [...new Set(rooms.flat().map(({ from }) => Number(from)))].sort((a, b) => a - b);
+  const from = new Date(moments[0]!);
+  if (rooms.flat().some(({ amount }) => amount === null)) return { from, steps: [] };
+  const steps = moments.map((moment) => {
+    const cents = rooms.reduce((sum, room) => sum + toCents(room.findLast((penalty) => Number(penalty.from) <= moment)?.amount ?? 0), 0);
+    return { from: new Date(moment), amount: Math.min(fromCents(Math.ceil(cents / 100) * 100), charged) };
+  });
+  return { from, steps: steps.filter(({ amount }, index) => amount !== steps[index - 1]?.amount) };
+}
+
+/** What a set of room rates costs and promises. Shared with the final price check. */
+export function readRates(rates: readonly Json[], currency: string, charged: number, now: Date) {
+  const charges = rates.flatMap((rate) => items(rate, "retailRate", "taxesAndFees"));
+  const cents = (chosen: (charge: Json) => boolean) => charges.filter(chosen).reduce<number>((sum, charge) => sum + toCents(number(charge, "amount") ?? 0), 0);
+  const isRefundable = rates.length > 0 && rates.every((rate) => text(rate, "cancellationPolicies", "refundableTag") === "RFN");
+  const { from, steps } = penaltiesFor(rates, currency, charged);
+  const isOver = from !== null && from <= now;
+  const freeUntil = isRefundable && !isOver ? from : null;
+  // Once everything is lost, or while a rate that is called non-refundable has no penalty yet, there is nothing to promise.
+  const isLost = (steps.findLast(({ from }) => from <= now)?.amount ?? 0) >= charged || (!isRefundable && !isOver);
   return {
     /** Charges collected on arrival in another currency cannot be added to the total. */
-    mixedCurrency: charges.some((charge) => flag(charge, "included") === false && text(charge, "currency") !== currency),
-    includedCents: cents(true),
+    mixedCurrency: charges.some((charge) => isOnArrival(charge) && text(charge, "currency") !== currency),
+    includedCents: cents((charge) => !isOnArrival(charge)),
     stated: listedCharges(rates, currency),
-    payAtProperty: fromCents(cents(false)),
-    refundable,
-    freeUntil: deadlines.length ? new Date(Math.min(...deadlines.map(Number))) : null,
-    board: text(rates[0], "boardName") ?? "Room only",
+    payAtProperty: fromCents(cents((charge) => isOnArrival(charge) && !isDeposit(charge))), deposit: fromCents(cents((charge) => isOnArrival(charge) && isDeposit(charge))),
+    refundable: isRefundable && !isOver,
+    freeUntil,
+    steps: isLost ? [] : steps,
+    board: [...new Set(rates.map((rate) => text(rate, "boardName") ?? "Room only"))].join(" + ") || "Room only",
+    stay: { freeUntil: freeUntil?.toISOString() ?? null, ...stayDetails(rates, currency) } satisfies StayDetails,
   };
 }
 
@@ -133,8 +204,11 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   const charged = number(room, "offerRetailRate", "amount");
   const currency = text(room, "offerRetailRate", "currency");
   if (rates.length === 0 || !supplierOfferId || charged === null || !currency) return null;
-  const { mixedCurrency, includedCents, stated, payAtProperty, refundable, freeUntil, board } = readRates(rates, currency);
-  if (mixedCurrency) return null;
+  const read = readRates(rates, currency, charged, context.searchedAt);
+  const { mixedCurrency, includedCents, stated, payAtProperty, refundable, freeUntil, steps, board, stay } = read;
+  // A room that is too small for its guests is a mistake of the supplier.
+  const isTooSmall = rates.some((rate) => { const most = number(rate, "maxOccupancy") ?? 0; return most > 0 && most < (number(rate, "adultCount") ?? 0) + (number(rate, "childCount") ?? 0); });
+  if (mixedCurrency || isTooSmall) return null;
   // Charges the property collects on arrival are part of what the customer really pays.
   const taxes = Math.min(fromCents(includedCents), charged);
   const price = supplierPrice({
@@ -144,10 +218,10 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   if (!price) return null;
 
   const propertyName = text(hotel, "name")!;
-  // Some hotels leave a comma at the end of a room's name.
-  const roomName = [...new Set(rates.flatMap((rate) => text(rate, "name")?.replace(/[\s,;]+$/, "") || []))].join(" + ") || "Room";
+  const roomName = [...new Set(rates.flatMap((rate) => roomNameOf(rate) ?? []))].join(" + ") || "Room";
   const timeZone = timeZoneOf(hotel);
-  const terms = hotelTerms(refundable, freeUntil, timeZone, board, payAtProperty, currency);
+  const terms = hotelTerms(read, timeZone, currency);
+  const localOf = (moment: Date) => localTime(moment, timeZone)?.slice(0, 16) ?? null;
   const offerId = newOfferId();
   return {
     offer: {
@@ -157,10 +231,12 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       address: text(hotel, "address"), imageUrl: text(hotel, "main_photo"),
       starRating: number(hotel, "stars"), guestRating: number(hotel, "rating"),
       freeCancellationUntil: freeUntil?.toISOString() ?? null,
-      freeCancellationUntilLocal: freeUntil && (localTime(freeUntil, timeZone)?.slice(0, 16) ?? null), payAtProperty,
+      freeCancellationUntilLocal: freeUntil && localOf(freeUntil), payAtProperty,
+      cancellationSteps: steps.map(({ from, amount }) => ({ from: from.toISOString(), fromLocal: localOf(from), amount })),
+      propertyCharges: [...stay.atProperty.map((charge) => ({ ...charge, isDeposit: false })), ...stay.deposits.map((charge) => ({ ...charge, isDeposit: true }))],
     },
     issued: {
-      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone },
+      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone, stay },
       offerId, provider: LITEAPI, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Hotel", supplierOfferId, hotelId: text(hotel, "id"),
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),

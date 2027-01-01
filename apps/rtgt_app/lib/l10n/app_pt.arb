@@ -641,5 +641,12 @@
   "errorDocumentExpired": "Um documento de viagem vence antes do último voo.",
   "errorNationality": "Esta tarifa não é vendida para todas as nacionalidades informadas. Escolha outro voo.",
   "passportNumber": "Número do passaporte",
-  "identityCardNumber": "Número do documento de identidade"
+  "identityCardNumber": "Número do documento de identidade",
+  "cancellationCosts": "Cancelar custa até {amount}",
+  "cancellationAfter": "Cancelar após {time} custa até {amount}",
+  "depositAtProperty": "Depósito na hospedagem: {amount}",
+  "otherCharge": "Outra cobrança",
+  "paidAtProperty": "Pago na hospedagem",
+  "stayTotal": "Total da estadia",
+  "remindDeadline": "Avise-me por e-mail um dia antes do fim do cancelamento grátis"
 }

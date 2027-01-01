@@ -2668,6 +2668,58 @@ void main() {
       }
     });
 
+    testWidgets('say what cancelling costs from when, and what the hotel collects', (tester) async {
+      final api = signedIn()
+        ..hotelPage = FakeApi.hotelWith([
+          FakeApi.room([
+            {
+              ...FakeApi.stay(id: 'r1', freeUntil: '2099-01-05T00:00:00Z', freeUntilLocal: '2099-01-05T11:00:00'), 'payAtProperty': 44,
+              'cancellationSteps': [{'from': '2099-01-05T00:00:00Z', 'fromLocal': '2099-01-05T11:00', 'amount': 120}, {'from': '2099-01-07T00:00:00Z', 'fromLocal': null, 'amount': 450.5}],
+              'propertyCharges': [{'name': 'City tax', 'amount': 40, 'isDeposit': false}, {'name': null, 'amount': 4, 'isDeposit': false}, {'name': 'Security deposit', 'amount': 200, 'isDeposit': true}],
+            },
+            {
+              ...FakeApi.stay(id: 'r2', price: 460),
+              'cancellationSteps': [{'from': '2020-01-05T00:00:00Z', 'fromLocal': '2020-01-05T11:00', 'amount': 90}, {'from': '2099-01-07T00:00:00Z', 'fromLocal': '2099-01-07T11:00', 'amount': 460}],
+            },
+          ]),
+        ]);
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      for (final button in ['Search', 'See rooms']) {
+        await press(tester, button);
+      }
+      final shown = {for (final text in tester.widgetList<Text>(find.byType(Text))) (text.data ?? '').replaceAll('\u202f', ' ')};
+      expect(shown, containsAll([
+        'Free cancellation until Mon 5 Jan 2099, 11:00 am', 'Cancelling after Mon 5 Jan 2099, 11:00 am costs up to AUD 120.00', 'Cancelling after Wed 7 Jan 2099, 12:00 am UTC costs up to AUD 450.50',
+        'AUD 44.00 of this is paid at the property', 'City tax: AUD 40.00', 'Other charge: AUD 4.00', 'Deposit at the property: AUD 200.00',
+        'Cancelling costs up to AUD 90.00', 'Cancelling after Wed 7 Jan 2099, 11:00 am costs up to AUD 460.00',
+      ]));
+      expect(shown.where((text) => text == 'Non-refundable' || text.contains('2020')), isEmpty);
+    });
+
+    testWidgets('keep the house rules, the total and the reminder on the page of a booking', (tester) async {
+      final booking = FakeApi.booking(status: 'Completed');
+      ((booking['components']! as List).first as Map)['deadline'] = {'freeUntil': '2099-01-05T00:00:00Z', 'remindAt': '2099-01-04T00:00:00Z', 'isOn': false};
+      final chosen = ((booking['currentRevision']! as Map)['components'] as List).first as Map;
+      chosen['payAtProperty'] = 44;
+      (chosen['lines'] as List).add({'kind': 'notes', 'label': 'Notes from the hotel', 'values': ['Minimum check-in age 21.', 'Two.', 'Three.', 'Four.', 'Five.']});
+      final api = signedIn()..bookings.add(booking);
+      await open(tester, api, at: '/bookings/b1');
+      for (final text in ['Notes from the hotel', 'Minimum check-in age 21.', 'Paid at the property', 'AUD 44.00', 'Total for the stay', 'AUD 494.50']) { expect(find.text(text), findsOneWidget, reason: text); }
+      expect(find.text('Five.'), findsNothing);
+      await press(tester, 'Show all 5');
+      expect(find.text('Five.'), findsOneWidget);
+      bool isOn() => tester.widget<TickRow>(find.widgetWithText(TickRow, 'Email me a day before free cancellation ends')).value;
+      expect(isOn(), isFalse);
+      await tick(tester, 'Email me a day before free cancellation ends');
+      expect(isOn(), isTrue);
+      expect(api.calls, contains('PUT v1/checkouts/b1/components/c1/cancellation-reminder'));
+      // The day before has begun, so it is too late to ask.
+      ((booking['components']! as List).first as Map)['deadline'] = {'freeUntil': '2020-01-05T00:00:00Z', 'remindAt': '2020-01-04T00:00:00Z', 'isOn': true};
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1');
+      expect(find.text('Email me a day before free cancellation ends'), findsNothing);
+    });
+
     testWidgets('follow a language chosen while a checkout is being changed', (tester) async {
       const reading = 'GET v1/checkouts/b1';
       Map<String, Object?> german(Map<String, Object?> booking) => jsonDecode(jsonEncode(booking).replaceAll('Check-in', 'Anreise')) as Map<String, Object?>;

@@ -74,7 +74,7 @@ describe("search rules", () => {
   });
 
   it("words hotel terms in the hotel's own time, or in UTC when that is unknown", () => {
-    const terms = (timeZone: string | null) => hotelTerms(true, new Date("2027-02-09T13:00:00Z"), timeZone, "Breakfast", 12.5, "AUD");
+    const terms = (timeZone: string | null) => hotelTerms({ refundable: true, freeUntil: new Date("2027-02-09T13:00:00Z"), steps: [], board: "Breakfast", payAtProperty: 12.5, deposit: 0 }, timeZone, "AUD");
     expect(terms("Australia/Melbourne"))
       .toBe("Breakfast. Free cancellation until 10 Feb 2027 00:00 local time at the hotel. AUD 12.50 is payable at the property.");
     expect(terms(null)).toBe("Breakfast. Free cancellation until 9 Feb 2027 13:00 UTC. AUD 12.50 is payable at the property.");

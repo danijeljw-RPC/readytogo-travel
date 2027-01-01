@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, paymentCheckedEmail, refundNoneEmail, refundPaidEmail, type Booked,
+  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, deadlineEmail, paymentCheckedEmail, refundNoneEmail, refundPaidEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -68,6 +68,7 @@ export const samples: Sample[] = [
     "Payment checked, refund owed": paymentCheckedEmail(to, stay, { isTaken: true }),
     "Flight reminder": bookingReminderEmail(to, { ...flight, trip: flight.trip! }),
     "Hotel reminder": bookingReminderEmail(to, { ...stay, trip: stay.trip! }),
+    "Free cancellation ending": deadlineEmail(to, { ...stay, detail: `${stay.detail} Cancelling after 10 Feb 2027 00:00 local time at the hotel costs up to AUD 734.81.` }),
   }),
   ...group("Other languages", Object.fromEntries(languages.map((language) => [language, bookingConfirmedEmail(to, language === "ar" ? stay : flight, wordsIn(language))]))),
   ...group("Cancellations", {

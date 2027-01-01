@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import { type AccountClosedPayload, type CheckedPayment, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type Template, type UsagePayload } from "../booking/customer-messages.ts";
+import { type AccountClosedPayload, type CheckedPayment, type Deadline, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type Template, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
@@ -226,6 +226,16 @@ export function bookingReminderEmail(to: string, booked: Booked & { trip: Trip }
   };
 }
 
+export function deadlineEmail(to: string, booked: Booked, words = english): Email {
+  const { t } = words;
+  const conditions = localDetail(words, conditionsOf(booked) ?? "");
+  return {
+    to, words, subject: t`Free cancellation ends soon`, paragraphs: [t`You can still cancel your stay for free.`, conditions],
+    facts: [...referenceOf(words, booked), chosen(words, booked)],
+    closing: [t`You asked us for this reminder.`, seeBooking(words)],
+  };
+}
+
 export interface PaidRefund { amount: number; currency: string }
 export function refundPaidEmail(to: string, booked: Booked, { amount, currency }: PaidRefund, words = english): Email {
   const { t, money } = words;
@@ -286,6 +296,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "cancellation-requested-v1": return cancellationRequestedEmail(to, booked, payload as CancellationRequest, words);
     case "cancellation-declined-v1": return cancellationDeclinedEmail(to, booked, words);
     case "booking-reminder-v1": return bookingReminderEmail(to, { ...booked, trip: booked.trip! }, words);
+    case "cancellation-deadline-v1": return deadlineEmail(to, booked, words);
     case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
     case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);

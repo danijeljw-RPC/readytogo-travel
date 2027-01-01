@@ -4069,6 +4069,122 @@
         ]
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/cancellation-reminder": {
+      "put": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "SetCancellationReminder",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancellationReminderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Asks for an email before the free cancellation of a stay ends, or stops it."
+      }
+    },
     "/api/v1/staff/bookings": {
       "get": {
         "tags": [
@@ -9423,7 +9539,8 @@
           "refund",
           "points",
           "itinerary",
-          "cancellation"
+          "cancellation",
+          "deadline"
         ],
         "type": "object",
         "properties": {
@@ -9503,7 +9620,8 @@
                           "enum": [
                             "room",
                             "time",
-                            "terms"
+                            "terms",
+                            "notes"
                           ],
                           "description": "Which details belong together."
                         },
@@ -9544,6 +9662,17 @@
               },
               {
                 "$ref": "#/components/schemas/CancellationUnderWay"
+              }
+            ]
+          },
+          "deadline": {
+            "description": "When this booked stay can no longer be cancelled for free, and whether the customer gets an email before. Null otherwise.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CancellationDeadline"
               }
             ]
           }
@@ -9830,7 +9959,8 @@
           "title",
           "lines",
           "flight",
-          "passengerRules"
+          "passengerRules",
+          "payAtProperty"
         ],
         "type": "object",
         "properties": {
@@ -9873,7 +10003,8 @@
                   "enum": [
                     "room",
                     "time",
-                    "terms"
+                    "terms",
+                    "notes"
                   ],
                   "description": "Which details belong together."
                 },
@@ -9911,6 +10042,11 @@
                 "$ref": "#/components/schemas/PassengerRules"
               }
             ]
+          },
+          "payAtProperty": {
+            "type": "number",
+            "format": "double",
+            "description": "What the property collects on arrival, on top of the price. Without deposits."
           }
         },
         "additionalProperties": false
@@ -10582,7 +10718,9 @@
           "freeCancellationUntil",
           "freeCancellationUntilLocal",
           "payAtProperty",
-          "breakfastIncluded"
+          "breakfastIncluded",
+          "cancellationSteps",
+          "propertyCharges"
         ],
         "type": "object",
         "properties": {
@@ -10659,6 +10797,63 @@
           },
           "breakfastIncluded": {
             "type": "boolean"
+          },
+          "cancellationSteps": {
+            "type": "array",
+            "description": "From when cancelling costs how much at the most. Empty when it always costs everything, or the supplier does not say clearly.",
+            "items": {
+              "required": [
+                "from",
+                "fromLocal",
+                "amount"
+              ],
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "fromLocal": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "amount": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "propertyCharges": {
+            "type": "array",
+            "description": "What the property collects, one by one, in the currency of the price. A deposit is no part of any total.",
+            "items": {
+              "required": [
+                "name",
+                "amount",
+                "isDeposit"
+              ],
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "amount": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "isDeposit": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -16293,6 +16488,41 @@
             "type": "string",
             "format": "date",
             "description": "Not before the day of the last flight."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CancellationDeadline": {
+        "required": [
+          "freeUntil",
+          "remindAt",
+          "isOn"
+        ],
+        "type": "object",
+        "properties": {
+          "freeUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remindAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "From then on, no reminder can be asked for."
+          },
+          "isOn": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CancellationReminderRequest": {
+        "required": [
+          "isOn"
+        ],
+        "type": "object",
+        "properties": {
+          "isOn": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

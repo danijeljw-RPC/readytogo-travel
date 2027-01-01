@@ -641,5 +641,12 @@
   "errorDocumentExpired": "Có giấy tờ đi lại hết hạn trước chuyến bay cuối cùng.",
   "errorNationality": "Giá vé này không bán cho tất cả quốc tịch bạn đã nhập. Hãy chọn chuyến khác.",
   "passportNumber": "Số hộ chiếu",
-  "identityCardNumber": "Số thẻ căn cước"
+  "identityCardNumber": "Số thẻ căn cước",
+  "cancellationCosts": "Hủy tốn tối đa {amount}",
+  "cancellationAfter": "Hủy sau {time} tốn tối đa {amount}",
+  "depositAtProperty": "Đặt cọc tại nơi ở: {amount}",
+  "otherCharge": "Phí khác",
+  "paidAtProperty": "Trả tại nơi ở",
+  "stayTotal": "Tổng chi phí lưu trú",
+  "remindDeadline": "Gửi email cho tôi một ngày trước khi hết hạn hủy miễn phí"
 }
