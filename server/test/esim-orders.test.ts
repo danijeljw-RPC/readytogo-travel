@@ -51,6 +51,17 @@ describe("eSIM quotes and orders", () => {
     expect((await client().send("GET", `/esims/quotes/${made.body.id}`)).body.orderId).toBe(placed.body.id);
   });
 
+  it("say where a plan only roams, as the search does", async () => {
+    const roaming = { ...data, usedIn: "Roaming" as const };
+    const mixed = await sell(database.db, start, ["FR"], { roaming: ["GB"], allowances: [data, roaming] });
+    const abroad = await sell(database.db, start, ["IT"], { roaming: ["MT"], allowances: [roaming] });
+    const made = await quote([{ count: 1, plans: [plan(mixed, { places: ["FR", "GB"] }), plan(abroad, { places: ["MT"] }), plan(mixed)] }]);
+    expect(made.body.units.map(({ places, roamingPlaces }: Record<string, unknown>) => [places, roamingPlaces])).toEqual([[["FR", "GB"], ["GB"]], [["MT"], ["MT"]], [[], []]]);
+    const found = (await client().send("GET", "/esims/plans?currency=AUD&place=GB")).body.plans.find(({ id }: { id: string }) => id === mixed.productId);
+    expect(found.roamingPlaces).toEqual(["GB"]);
+    expect((await order(made.body.id, made.body.total)).body.units.map(({ roamingPlaces }: Record<string, unknown>) => roamingPlaces)).toEqual([["GB"], ["MT"], []]);
+  });
+
   it("keep what it cost us and the rates, and never tell customers", async () => {
     await rate("AUD", 1.6);
     await rate("USD", 1.2);
@@ -189,10 +200,10 @@ describe("eSIM quotes and orders", () => {
     expect(await quote(devices, { checkoutId: trip }, randomUUID(), "bo")).toMatchObject({ status: 404, body: { code: "checkout_not_found" } });
 
     const full = await sell(database.db, start, ["FR"], {
-      family: "Plus", activation: "OnFirstUse", highSpeed: { megabytes: 1000, per: "24 hours" }, throttleKbps: 512, hotspot: true, technologies: ["4G"], allowances: [{ ...data, amount: null, isUnlimited: true }, { ...data, usedIn: "Roaming" }] });
+      roaming: ["GB"], family: "Plus", activation: "OnFirstUse", highSpeed: { megabytes: 1000, per: "24 hours" }, throttleKbps: 512, hotspot: true, technologies: ["4G"], allowances: [{ ...data, amount: null, isUnlimited: true }, { ...data, usedIn: "Roaming" }] });
     const away = await sell(database.db, start, ["FR"], { allowances: [{ ...data, usedIn: "Roaming", amount: null, isUnlimited: true }] });
     const bare = await sell(database.db, start, ["FR"], { validityDays: null, allowances: [] });
-    const mixed = await quote([{ count: 1, plans: [plan(full), plan(bare), plan(away)] }]);
+    const mixed = await quote([{ count: 1, plans: [plan(full, { places: ["GB"] }), plan(bare), plan(away)] }]);
     const quotes = [ofTrip, mixed, await client().send("GET", `/esims/quotes/${ofTrip.body.id}`)].map(({ body }) => body);
     expectSchema(schemas.EsimQuote!, quotes, "quote");
     await order(mixed.body.id, 15);

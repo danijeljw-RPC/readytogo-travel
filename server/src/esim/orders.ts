@@ -17,7 +17,7 @@ import { addEvent, type EventReason, type OrderStatus } from "./order-events.ts"
 import { closePayment, type PaymentServices } from "./payments.ts";
 import { isPayable, smallestCharge } from "./payable.ts";
 import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
-import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
+import { factsOut, hasDataAtHome, planOut, plansIn, versionsOf } from "./shop-plans.ts";
 import { offersAt, publishedAt } from "./shop.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
@@ -113,15 +113,20 @@ export async function makeQuote(services: OrderServices, customerId: string, req
 }
 
 interface QuoteRow { id: string; currency: string; totalMinor: number; createdAt: Date; expiresAt: Date; checkoutId: string | null; orderId: string | null }
-interface UnitRow { quoteId: string; number: number; device: number; planId: string; versionId: number; amountMinor: number; places: string[]; from: string | null; to: string | null }
+interface UnitRow { quoteId: string; number: number; device: number; planId: string; versionId: number; amountMinor: number; places: string[]; /** Those that are not its own. */ away: string[]; from: string | null; to: string | null }
 const quoteColumns = `q.id, q.currency, q.total_minor as "totalMinor", q.created_at as "createdAt", q.expires_at as "expiresAt", q.checkout_session_id as "checkoutId"`;
 /** The units of quotes as their customers see them. What they cost us is not read at all. */
 async function unitsOf(db: Db, quotes: Pick<QuoteRow, "id" | "currency">[], locale: string) {
   const rows = await db.query<UnitRow>(
-    `select quote_id as "quoteId", number, device, product_id as "planId", version_id as "versionId", amount_minor as "amountMinor", places::text[] as places, starts_on as "from", ends_on as "to"
-       from esim.quote_units where quote_id = any($1::uuid[]) order by quote_id, number`, [quotes.map(({ id }) => id)]);
-  const versions = new Map((await versionsOf(db, [...new Set(rows.map(({ versionId }) => versionId))], locale)).map((row) => [row.versionId, factsOut(row)]));
-  return new Map(quotes.map(({ id, currency }) => [id, rows.filter(({ quoteId }) => quoteId === id).map(({ quoteId: _, amountMinor, ...unit }) => ({ ...unit, amount: amountMinor / 10 ** digitsOf(currency), ...versions.get(unit.versionId)! }))]));
+    `select u.quote_id as "quoteId", u.number, u.device, u.product_id as "planId", u.version_id as "versionId", u.amount_minor as "amountMinor", u.places::text[] as places, u.starts_on as "from", u.ends_on as "to",
+            array(select place::text from unnest(u.places) place where not exists (select 1 from esim.coverage_countries c left join esim.place_codes m on m.supplier_code = c.code
+                   where c.coverage_id = v.coverage_id and c.kind = 'Base' and coalesce(m.place_code, c.code) = place)) as away
+       from esim.quote_units u join esim.product_versions v on v.id = u.version_id where u.quote_id = any($1::uuid[]) order by u.quote_id, u.number`, [quotes.map(({ id }) => id)]);
+  const versions = new Map((await versionsOf(db, [...new Set(rows.map(({ versionId }) => versionId))], locale)).map((row) => [row.versionId, { facts: factsOut(row), isHome: hasDataAtHome(row) }]));
+  return new Map(quotes.map(({ id, currency }) => [id, rows.filter(({ quoteId }) => quoteId === id).map(({ quoteId: _, amountMinor, away, ...unit }) => {
+    const { facts, isHome } = versions.get(unit.versionId)!;
+    return { ...unit, roamingPlaces: isHome ? away : unit.places, amount: amountMinor / 10 ** digitsOf(currency), ...facts };
+  })]));
 }
 
 /** Null when this customer has no such quote. */

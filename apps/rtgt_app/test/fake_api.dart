@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -82,6 +83,9 @@ class FakeApi {
     return {'count': count, 'data': data, 'isComplete': isComplete, 'gaps': gaps, 'ranking': {'cheapest': all, 'fewestInstallations': fewest ?? all, 'bestValue': value ?? all}, 'options': options};
   }
 
+  /// What the server says about a unit, so that the app is never tested with more than it gets.
+  static final _unitFields = ((((jsonDecode(File('../../docs/api/openapi.json').readAsStringSync()) as Map)['components'] as Map)['schemas'] as Map)['EsimQuoteUnit'] as Map)['required'] as List;
+
   /// What was quoted and ordered last.
   Map<String, Object?>? esimQuote;
   Map<String, Object?>? esimOrder;
@@ -107,7 +111,7 @@ class FakeApi {
               if (device++ >= 0)
                 for (final asked in (wish['plans'] as List).cast<Map<String, dynamic>>())
                   {
-                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (key != 'id' && key != 'placeCount') key: value,
+                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (_unitFields.contains(key)) key: value,
                     'planId': asked['planId'], 'device': device, 'places': asked['places'] ?? const <String>[], 'from': asked['from'], 'to': asked['to'],
                   },
             ],
