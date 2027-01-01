@@ -75,6 +75,16 @@ create table esim.order_units (
 
 create trigger reject_change before update on esim.quotes for each row execute function esim.reject_change();
 create trigger reject_change before update on esim.quote_units for each row execute function esim.reject_change();
+-- A unit goes only with its whole quote, which the database deletes first. An ordered quote cannot be deleted.
+create function esim.keep_quote_unit() returns trigger language plpgsql as $$
+begin
+  if exists (select 1 from esim.quotes q where q.id = old.quote_id) then
+    raise exception 'a quote keeps all its units';
+  end if;
+  return old;
+end;
+$$;
+create trigger keep_quote_unit before delete on esim.quote_units for each row execute function esim.keep_quote_unit();
 create trigger reject_change before update or delete on esim.order_units for each row execute function esim.reject_change();
 
 create function esim.guard_order() returns trigger language plpgsql as $$

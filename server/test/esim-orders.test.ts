@@ -187,11 +187,13 @@ describe("eSIM quotes and orders", () => {
       await tx.run(`insert into esim.order_units (id, order_id, number, money_minor, points_minor, points) values ${units}`, [made.body.id]);
     });
     for (const units of ["(gen_random_uuid(), $1, 1, 500, 0, 0)", "(gen_random_uuid(), $1, 1, 500, 0, 0), (gen_random_uuid(), $1, 2, 400, 0, 0)", "(gen_random_uuid(), $1, 1, 500, 0, 0), (gen_random_uuid(), $1, 2, 400, 100, 0)"]) await expect(add(units)).rejects.toThrow();
+    // Before the order too, a quote keeps all its units.
+    await wrong("delete from esim.quote_units where number = 1");
     await order(made.body.id, 10);
     await wrong("update esim.quotes set total_minor = 1");
     await wrong("update esim.quote_units set amount_minor = 1");
     await wrong("update esim.orders set pay_until = pay_until + interval '1 day'");
-    for (const table of ["orders", "order_units", "quotes"]) await wrong(`delete from esim.${table}`);
+    for (const table of ["orders", "order_units", "quotes", "quote_units"]) await wrong(`delete from esim.${table}`);
     await wrong("update esim.order_units set money_minor = 1");
   });
 
