@@ -1,7 +1,7 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import type { Family } from "./items.ts";
-import { digitsOf, isCurrency } from "./uploads.ts";
+import { digitsOf, isCurrency } from "../lib/currencies.ts";
 
 // Suggested prices and what prices earn. The sums are in the functions of migration 0048, so that a page, a draft and a publication can never differ.
 // Nothing here changes a price: a suggestion is a draft, and a low margin is only shown.

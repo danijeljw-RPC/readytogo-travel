@@ -1,6 +1,6 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
-import { isCurrency } from "./uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 
 // What we charge. A price list is always whole and never changes. Publishing makes a new one and says from when it counts, and going back only says that an older one counts again.
 

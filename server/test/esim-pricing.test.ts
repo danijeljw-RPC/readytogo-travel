@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { accountIdOf, publish, saveCosts, saveItems } from "../src/esim/catalogue.ts";
+import { accountIdOf, publish, publishedAt, saveCosts, saveItems, versionsOf } from "../src/esim/catalogue.ts";
 import type { Family, Item } from "../src/esim/items.ts";
 import { previewPrices, type Proposal, publishPrices } from "../src/esim/prices.ts";
 import { acceptMargin, countMargins, listRules, marginsAt, type RuleInput, ruleProblem, saveRule, suggestPrices, withdrawAcceptance } from "../src/esim/pricing.ts";
@@ -91,6 +91,21 @@ describe("eSIM prices and margins", () => {
     await rule({ markupPercent: 50 });
     expect(await suggest()).toEqual({ a: 1500, b: 1500, c: 1500 });
     expect(await listRules(database.db)).toMatchObject([{ family: null, markupPercent: 50 }]);
+  });
+
+  it("use the family that is published, until staff publish another", async () => {
+    await pay("a", "AUD", 10);
+    await rule({ markupPercent: 50, family: "Fixed" }); await rule({ markupPercent: 400, family: "Premium" });
+    later(1);
+    const [account] = await database.db.query<{ id: number }>("select id from esim.supplier_accounts");
+    const published = (await versionsOf(database.db, [(await publishedAt(database.db, now)).find(({ productId }) => productId === ids.a)!.versionId])).values().next().value!;
+    const { productId, versionId: _, number: __, createdAt: ___, ...item } = published;
+    const saved = (await saveItems(database.db, account!.id, [{ ...item, family: "Premium" }], { source: "Upload", createdBy: "x", at: now })).get("a")!;
+    const suggested = () => database.db.one<{ price: number }>("select esim.suggested_price(1000, r) as price from esim.rule_at($1, 'AUD', $2) r", [productId, now]);
+    later(1);
+    expect(await suggested()).toEqual({ price: 1500 });
+    await publish(database.db, [{ productId, versionId: saved.versionId }], { startsAt: now, reason: "x", createdBy: "x", at: now });
+    expect(await suggested()).toEqual({ price: 5000 });
   });
 
   it("leave out what has no cost or rule, and refuse rates that are too old", async () => {

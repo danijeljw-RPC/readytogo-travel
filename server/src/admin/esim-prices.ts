@@ -3,7 +3,7 @@ import { html } from "hono/html";
 import {
   cancelPrices, type ChangeGroup, changeGroups, listDrafts, listPeriods, listRegions, type Mode, modes, type Period, previewPrices, priceChanges, priceListAt, pricesIn, type Proposal, publishPrices,
 } from "../esim/prices.ts";
-import { isCurrency } from "../esim/uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { comesTwice, sydneyTime, time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";

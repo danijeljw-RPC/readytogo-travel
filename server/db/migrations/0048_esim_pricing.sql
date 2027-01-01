@@ -57,7 +57,11 @@ create function esim.rule_at(product uuid, in_currency char(3), at timestamptz) 
   select (r.rule).* from (
     select distinct on (p.family) p as rule from esim.pricing_rules p
      where p.currency = in_currency and p.created_at <= at
-       and (p.family is null or p.family = (select family from esim.product_versions where product_id = product and created_at <= at order by number desc limit 1))
+       and (p.family is null or p.family = coalesce(
+         -- The version that is sold, or the newest while none is.
+         (select v.family from (select version_id from esim.publications where product_id = product and starts_at <= at order by starts_at desc, id desc limit 1) n join esim.product_versions v on v.id = n.version_id),
+         (select family from esim.product_versions where product_id = product and created_at <= at and not exists (
+           select 1 from (select version_id from esim.publications where product_id = product and starts_at <= at order by starts_at desc, id desc limit 1) n where n.version_id is not null) order by number desc limit 1)))
      order by p.family, p.id desc) r
    where not (r.rule).is_withdrawn order by (r.rule).family nulls last limit 1
 $$;

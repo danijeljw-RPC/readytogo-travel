@@ -1,5 +1,5 @@
 import { html } from "hono/html";
-import { digitsOf } from "../esim/uploads.ts";
+import { digitsOf } from "../lib/currencies.ts";
 import { none } from "./rewards.ts";
 
 /** A price that a customer pays, from the smallest unit of its currency. */
