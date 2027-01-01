@@ -188,4 +188,40 @@ describe("eSIM price lists", () => {
     await put({ draftId: id, mode: "Merge", currencies: null, regions: null });
     expect(Object.keys(await current(after(1)))).toHaveLength(50_004);
   }, 30_000);
+
+  it("are refused when the cost that staff saw has changed, also when it was above the price before", async () => {
+    const cost = (amount: number) => saveCosts(database.db, [{ productId: ids.au!, currency: "AUD", amount }], { source: "Staff", createdBy: "x", at: now });
+    await cost(11);
+    const proposal = await from({ "au AUD": 1000 });
+    const seen = await look(proposal);
+    now = after(1);
+    await cost(20);
+    expect(await send(proposal, seen)).toBe("prices_changed");
+    expect(await send(proposal, await look(proposal))).toMatchObject({ id: expect.any(Number) });
+  });
+
+  it("wait for an import that is changing products, and then compare again", async () => {
+    await put(await from(first));
+    const proposal = await from({ "au AUD": 950 }, { mode: "Scope", regions: ["Europe"] });
+    await database.db.run("insert into esim.price_draft_items (draft_id, product_id, currency, amount_minor) values ($1, $2, 'AUD', 1200)", [(proposal as { draftId: string }).draftId, ids.fr]);
+    const seen = await look(proposal);
+    const order: string[] = [];
+    let isHeld: () => void;
+    const held = new Promise<void>((resolve) => { isHeld = resolve; });
+    const importing = database.db.transaction(async (tx) => {
+      const { id } = (await tx.one<{ id: number }>("select id from esim.supplier_accounts for no key update"))!;
+      isHeld();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      // Now only Europe has it, so the draft would take its price away.
+      const item = { sku: "world", name: "world", description: null, groups: [], family: null, tier: null, profile: null, validityDays: null, activation: null, highSpeed: null, throttleKbps: null, hotspot: null, technologies: null, allowances: [], hasRoaming: false, translations: [], countries: [{ code: "FR", kind: "Base" as const, name: "FR", region: "Europe", networks: null }] };
+      await saveItems(tx, id, [item], { source: "Staff", createdBy: "x", at: now });
+      order.push("imported");
+    });
+    await held;
+    const done = send(proposal, seen, { acceptsRemovals: false }).then((result) => { order.push("published"); return result; });
+    expect(await done).toBe("prices_changed");
+    await importing;
+    expect(order).toEqual(["imported", "published"]);
+    expect(await current()).toEqual(first);
+  });
 });

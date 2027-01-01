@@ -105,5 +105,9 @@ describe("exchange rates", () => {
     for (const change of [{ rate: "0" }, { rate: "-1" }, { rate: "1e3" }, { rate: "0.0000000001" }, { rate: "" }]) expect(await enter(change), JSON.stringify(change)).toBe("rate_invalid");
     for (const change of [{ currency: "EUR" }, { currency: "USD" }, { currency: "XXQ" }, { base: "BHD" }]) expect(await enter(change), JSON.stringify(change)).toBe("rate_currency_invalid");
     expect(await enter({ reason: " " })).toBe("reason_invalid");
+    // An old rate would make a new one that looks like today's.
+    later(24 * 6);
+    expect(await enter({})).toBe("rates_stale");
+    expect(await enter({ base: "EUR", rate: "0.33" })).toBeNull();
   });
 });

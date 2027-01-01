@@ -75,7 +75,7 @@ async function previewOn(db: Db, current: Current | undefined, proposal: Proposa
   const counts = Object.entries(changeGroups).map(([name, condition]) => `count(*) filter (where ${condition}) as "${name}"`).join(", ");
   const { rows, ...found } = (await db.one<PriceCounts & { rows: string | null }>(
     `${changesSql} select ${counts}, count(after) as total, count(*) filter (where after is not null and converted is null) as uncompared, count(*) filter (where is_stale) as stale,
-       md5(string_agg(concat_ws('|', product_id, currency, coalesce(before, 0), coalesce(after, 0), coalesce(drafted, 0), is_breach), ',' order by product_id, currency)) as rows from changes`,
+       md5(string_agg(concat_ws('|', product_id, currency, coalesce(before, 0), coalesce(after, 0), coalesce(drafted, 0), coalesce(cost::text, 'none'), coalesce(converted::text, 'none'), is_breach), ',' order by product_id, currency)) as rows from changes`,
     changesParameters(current?.listId ?? null, proposal, at)))!;
   return { ...found, at, listId: current?.listId ?? null, key: `${current?.id ?? 0}-${rows ?? "none"}` };
 }
@@ -102,6 +102,8 @@ export async function publishPrices({ db, now }: PriceServices, subject: string,
     await tx.run("lock table esim.price_list_activations in share row exclusive mode");
     const earlier = await tx.one<{ id: number; listId: number }>(`select id, list_id as "listId" from esim.price_list_activations where request_id = $1`, [requestId]);
     if (earlier) return earlier;
+    // Imports hold this lock while they change products, regions and costs. Without it, the list could differ from what is compared here.
+    await tx.query("select 1 from esim.supplier_accounts order by id for share");
     // The draft cannot be changed between the comparison and the end.
     if ("draftId" in proposal) await tx.one("select 1 from esim.price_drafts where id = $1 for share", [proposal.draftId]);
     if (!await exists(tx, proposal)) return "prices_not_found";
