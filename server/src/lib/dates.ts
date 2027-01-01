@@ -12,12 +12,12 @@ export const formatDate = (isoDate: string): string =>
 export const formatDateTime = (iso: string): string => `${formatDate(iso)} ${iso.slice(11, 16)}`;
 
 const sydney = new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  timeZone: "Australia/Sydney", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
-/** A moment as staff read it, in Sydney's time. */
+/** A moment as staff read it, in Sydney's time. With our own names of months, because "Jul" is "July" in some versions of JavaScript. */
 export function time(value: Date | string): string {
   const parts = Object.fromEntries(sydney.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
+  return `${Number(parts.day)} ${months[Number(parts.month) - 1]} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
 }
 
 /** Drops fractions of a second, so a stored time always compares equal to the original. */
