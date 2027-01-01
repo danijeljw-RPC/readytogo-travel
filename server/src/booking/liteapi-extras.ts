@@ -1,6 +1,8 @@
 import { at, items, type Json, number, text } from "../suppliers/json.ts";
 import type { ExtraStatus } from "./checkout.ts";
 import type { BookedService } from "./extra-sales.ts";
+import type { PassengerType } from "./party.ts";
+import type { LaterCatalogue, LaterSale } from "./suppliers.ts";
 import { type Bag, type Extra, type ExtraCategory, extraId, type ExtraSegment, isSold, type Seat } from "./extras.ts";
 
 // Reads Nuitée's list of what can be added to a held flight. Its categories are only names: that one is listed does not mean that it can be bought.
@@ -63,6 +65,28 @@ export function liteApiOffered(data: Json, currency: string): { segments: ExtraS
     if (extra && known.has(extra.segmentKey) && !extras.has(extra.id)) extras.set(extra.id, extra);
   }
   return { segments, extras: [...extras.values()] };
+}
+
+const passengerTypes: Record<string, PassengerType> = { ADT: "adult", CHD: "child", INF: "infant" };
+/** From a booking and its list of services. The list only shows what the airline still sells, but the booking has to allow it too. */
+export function liteApiLater(booking: Json, listed: Json): LaterCatalogue | null {
+  const [currency, expiry] = [text(booking, "pricing", "currency"), text(listed, "expiresAt")];
+  const expiresAt = new Date(expiry ?? Number.NaN);
+  if (text(booking, "status") !== "CONFIRMED" || at(booking, "canAddServicesAfterTicketing") !== true || currency === null || Number.isNaN(expiresAt.getTime())) return null;
+  return {
+    currency, expiresAt, booked: liteApiBooked(booking) ?? [], offered: liteApiOffered({ booking, servicesAttachable: listed } as Json, currency),
+    passengers: items(booking, "passengers").map((passenger) => ({
+      givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
+      type: passengerTypes[text(passenger, "type") ?? ""] ?? null,
+    })),
+  };
+}
+export function liteApiSale(sale: Json): LaterSale | null {
+  const status = text(sale, "status");
+  const sold = at(sale, "soldServices");
+  const read = Array.isArray(sold) ? (sold as Json[]).map((service) => ({ serviceId: text(service, "serviceId"), passengerIndex: number(service, "passengerIndex") })) : null;
+  const isRead = read?.every((each): each is { serviceId: string; passengerIndex: number } => each.serviceId !== null && each.passengerIndex !== null);
+  return status === null ? null : { status, sold: isRead ? read as { serviceId: string; passengerIndex: number }[] : null, charged: number(sale, "chargedAmount") };
 }
 
 /** Nuitée keeps what was there before, and says that it was replaced. */

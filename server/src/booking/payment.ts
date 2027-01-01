@@ -158,7 +158,7 @@ export const paymentIntentId = (secret: string): string | null => /^(pi_[A-Za-z0
  * publishable key and secret as the payment form. The supplier's own check is not relied on: its
  * sandbox accepted a flight booking whose payment was never completed.
  */
-async function verifyPayment(suppliers: Suppliers, secret: string, amount: number, currency: string): Promise<PaymentReport["status"]> {
+export async function verifyPayment(suppliers: Suppliers, secret: string, amount: number, currency: string): Promise<PaymentReport["status"]> {
   const read = (method: "GET" | "POST", url: string, headers: Record<string, string>, body?: unknown): Promise<Json> =>
     callSupplier(suppliers.fetcher, {
       provider: LITEAPI, operation: "payment check", method, url, headers, body, timeoutMs: 20_000,

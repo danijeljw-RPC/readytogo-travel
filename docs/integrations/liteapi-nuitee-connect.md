@@ -255,6 +255,28 @@ Nuitée's pages list the categories "meal", "pet" and "assistance" among a booki
 - **Staff.** The first request opens a case. Staff take it to the airline or to Nuitée, and record an answer for each flight: confirmed or declined. They get another case when a request is withdrawn, or when its flight is no longer on the booking.
 - **Privacy.** These requests often say something about health or faith. They are stored encrypted, shown only to support staff and the customer, kept out of logs, and deleted when they are withdrawn, when the flight is cancelled, or 7 days after the trip.
 
+### Seats and bags after ticketing (documentation read on 2027-01-02)
+
+`server/src/booking/later-extras.ts` sells seats and bags for a flight whose tickets are issued. The switch "Seats and bags after ticketing" on the staff page "Suppliers" is off. Nuitée has to enable this for our account first.
+
+- **Who can buy.** The booking is `CONFIRMED`, Nuitée says `canAddServicesAfterTicketing`, and the flight has not left. Nuitée allows it only for bookings that were paid for in its own form or from a credit line.
+- **Who it is for.** Our traveller and Nuitée's passenger are matched by name. Two travellers of the same name cannot be told apart, so neither is offered anything.
+- **Payment.** Choosing makes a new Stripe payment, which opens on our own payment page. We refuse an answer that names any way to pay other than `TRANSACTION_ID`, so a credit line never pays. The payment of the flight is never touched.
+- **Sale.** When the customer has paid, we confirm the `batchId`. Nuitée sells a batch once at most, so we may confirm it again. Nuitée takes the money for what was sold and releases the rest.
+- **No clear answer.** The sale stays "Confirming", and nothing else can be bought. A job reads `ticketedServices` on the booking and confirms again only while the batch is still `pending`. After a day, staff get a case.
+- **Nobody paid.** The selection is given up 15 minutes after its page expires.
+- **Money check.** After each sale we check that Stripe took the money for what was sold, and released it for what was not. If this is still wrong after 3 hours, staff get a case.
+- **Cancelled booking.** What was bought later has a refund of its own. Nobody knows its amount at first, so staff get a case.
+
+Free seats are not offered after ticketing, because no page says how they are added without a payment.
+
+To check before this is switched on:
+
+- that Nuitée has enabled it for our account;
+- whether the segment keys of the booking and of the list of services are the same;
+- what `ticketedServices` and `soldServices` look like for a real sale;
+- what becomes of the platform fee when only a part is sold.
+
 ### Seats and bags after payment (documentation only)
 
 A confirmed flight says nothing about its seats and bags. Nuitée gives each a status of its own in `bookedServices`. `server/src/booking/extra-sales.ts` keeps them apart from the booking, in `booking.extra_sales` (the request and its state), `booking.extra_sale_events` (its history) and `booking.extra_refunds`. Each names the payment that it belongs to.

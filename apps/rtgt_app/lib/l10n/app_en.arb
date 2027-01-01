@@ -1404,5 +1404,9 @@
   "withdraw": "Withdraw",
   "traveller": "Traveller",
   "airlineConsent": "The traveller agrees that this is passed on to the airline",
-  "errorFlightRequestNotPossible": "The airline can no longer be asked for this here. Contact us instead."
+  "errorFlightRequestNotPossible": "The airline can no longer be asked for this here. Contact us instead.",
+  "addSeatsOrBags": "Add seats or bags",
+  "removeExtras": "Remove",
+  "errorExtraTaken": "This traveller already has one on this flight.",
+  "errorExtrasClosed": "Nothing can be added to this flight any more."
 }

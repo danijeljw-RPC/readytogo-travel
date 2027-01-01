@@ -76,7 +76,8 @@ const fareLines = (words: Words, terms: string): Line[] => {
   ];
 };
 
-const extraLines = ({ t }: Words, services: readonly SelectedService[]): Line[] => {
+/** Seats first, then bags, each with its flight. */
+export const extraLines = ({ t }: Words, services: readonly SelectedService[]): Line[] => {
   const line = (label: string, chosen: readonly SelectedService[], name: (service: SelectedService) => string): Line[] => chosen.length === 0 ? [] : [{
     kind: "terms", label, values: chosen.map((service) => [name(service), ...(service.origin && service.destination ? [`${service.origin} – ${service.destination}`] : [])].join(" · ")),
   }];

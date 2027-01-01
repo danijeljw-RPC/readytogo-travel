@@ -1,14 +1,16 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, type Ctx, limited } from "../lib/api.ts";
+import { fromCents, toCents } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
 import { localDetail, type Words, wordsFor, wordsIn } from "../lib/words.ts";
-import { describe } from "../search/facts.ts";
+import { describe, extraLines } from "../search/facts.ts";
 import type { FlightSegment } from "../search/flights.ts";
 import { findOffer, isOnSale } from "../search/offers.ts";
 import { sellingNow } from "../search/selling.ts";
 import { type Checkout, currentRevision, isDropped, lastPayment, priceOf } from "./checkout.ts";
 import { isPaidLate } from "./flight-services.ts";
+import { abandonLater, completeLater, findLaterExtras, type LaterExtras, laterDetails } from "./later-extras.ts";
 import { paymentFormEnvironment } from "./payment.ts";
 import { findPrebookByToken, type Prebook, readDetails } from "./prebooks.ts";
 import { abandonPayment, completePayment } from "./service.ts";
@@ -127,9 +129,55 @@ function flightWays(words: Words, ways: readonly (readonly FlightSegment[])[]) {
   });
 }
 
+/** Seats and bags that are bought after ticketing. The flight itself is booked, whatever happens here. */
+const laterOutcome = ({ status }: LaterExtras): Outcome => ({ Preparing: "pending", AwaitingPayment: "unpaid", Confirming: "pending", Sold: "confirmed", Failed: "failed", Cancelled: "cancelled" } as const)[status];
+const laterMessage = ({ t }: Words, status: LaterExtras["status"]): [title: string, body: string] => {
+  switch (status) {
+    case "Sold": return [t`Your extras are added`, t`There is nothing more to pay. You can close this page.`];
+    case "Failed": return [t`The airline could not add your extras`, t`You were not charged for them.`];
+    case "Cancelled": return [t`Your seats or bags have changed`, t`Go back to your booking and choose again.`];
+    default: return [t`Your extras are being confirmed`, t`This can take a few minutes. There is nothing more to pay.`];
+  }
+};
+async function showLater(c: Ctx, sale: LaterExtras) {
+  const { db, now, payments, suppliers } = c.get("services");
+  const words = wordsIn((await loadCheckout(db, sale.checkoutId))!.customerLocale);
+  const { t } = words;
+  const details = laterDetails(payments.dataKeys, sale);
+  if (sale.status !== "AwaitingPayment") return message(c, words, ...laterMessage(words, sale.status));
+  if (!details || sale.expiresAt <= now()) return message(c, words, t`This payment has expired`, t`Go back to your booking and choose again.`, 410);
+  const part = (label: string, amount: string) => html`<div class="part"><span>${label}</span><bdi>${amount}</bdi></div>`;
+  const total = words.money(sale.currency, sale.amount);
+  return page(c, words, t`Pay for your extras`, html`<main data-mode="form" data-form-environment="${paymentFormEnvironment(suppliers)}" data-secret="${details.paymentSecret}" data-amount="${sale.amount}" data-currency="${sale.currency}" data-words="${spoken(words, total)}">
+<section aria-labelledby="summary">
+  <h1 id="summary">${t`Your extras`}</h1>
+  <dl>${extraLines(words, sale.services).map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>
+  ${sale.fee === 0 ? "" : html`${part(t`Price`, words.money(sale.currency, fromCents(toCents(sale.amount) - toCents(sale.fee))))}${part(t`Fee`, words.money(sale.currency, sale.fee))}`}
+  <div class="total"><span>${t`Total to pay now`}</span><strong>${total}</strong></div>
+</section>
+<section aria-labelledby="pay">
+  <h2 id="pay">${t`Payment details`}</h2>
+  ${c.req.query("unpaid") === undefined ? "" : html`<p class="error" role="alert">${t`That payment was not completed. Try again below.`}</p>`}
+  <div id="payment-form"></div>
+  <p id="message" class="error" role="alert" hidden></p>
+  <button class="button quiet" id="cancel" type="button">${t`Cancel and go back`}</button>
+</section>
+</main>
+<script src="https://payment-wrapper.liteapi.travel/dist/liteAPIPayment.js?v=a1"></script>`);
+}
+async function endLater(c: Ctx, sale: LaterExtras, end: typeof completeLater) {
+  const services = c.get("services");
+  const token = c.req.param("token")!;
+  const after = await end(services, sale);
+  const isUnpaid = after.status === "AwaitingPayment";
+  return c.json({ status: laterOutcome(after), location: isUnpaid ? `/pay/${token}?unpaid=1` : returnAddress(services.payments.returnTargets, sale, token, laterOutcome(after)) });
+}
+
 async function show(c: Ctx) {
   const { db, now, payments, suppliers } = c.get("services");
   const prebook = await findPrebookByToken(db, c.req.param("token")!);
+  const later = prebook ? undefined : await findLaterExtras(db, c.req.param("token")!);
+  if (later) return showLater(c, later);
   if (!prebook) return unknownPayment(c);
   const checkout = await loadCheckout(db, prebook.checkoutId);
   const words = checkout ? wordsIn(checkout.customerLocale) : wordsFor(c.req.raw.headers);
@@ -195,17 +243,21 @@ ${summary}
 }
 
 async function confirming(c: Ctx) {
-  const prebook = await findPrebookByToken(c.get("services").db, c.req.param("token")!);
-  if (!prebook) return unknownPayment(c);
-  const checkout = await loadCheckout(c.get("services").db, prebook.checkoutId);
+  const { db } = c.get("services");
+  const prebook = await findPrebookByToken(db, c.req.param("token")!);
+  const later = prebook ? undefined : await findLaterExtras(db, c.req.param("token")!);
+  const checkoutId = (prebook ?? later)?.checkoutId;
+  if (!checkoutId) return unknownPayment(c);
+  const checkout = await loadCheckout(db, checkoutId);
   const words = checkout ? wordsIn(checkout.customerLocale) : wordsFor(c.req.raw.headers);
   const { t } = words;
-  return page(c, words, t`Confirming your booking`, html`<main class="single" data-mode="return" data-words="${spoken(words)}">
+  const title = later ? t`Confirming your extras` : t`Confirming your booking`;
+  return page(c, words, title, html`<main class="single" data-mode="return" data-words="${spoken(words)}">
 <section>
-  <img class="scene" src="/pay/assets/${prebook.product === "Hotel" ? "hotel" : "flight"}.svg" alt="">
-  <h1>${t`Confirming your booking`}</h1>
+  <img class="scene" src="/pay/assets/${prebook?.product === "Hotel" ? "hotel" : "flight"}.svg" alt="">
+  <h1>${title}</h1>
   <p>${t`Keep this page open. This usually takes less than a minute.`}</p>
-  <div class="progress" role="progressbar" aria-label="${t`Confirming your booking`}"></div>
+  <div class="progress" role="progressbar" aria-label="${title}"></div>
   <p id="message" role="status" hidden></p>
 </section>
 </main>`);
@@ -213,7 +265,10 @@ async function confirming(c: Ctx) {
 
 /** What a window with an open payment form asks now and then, so that nobody pays for seats or bags that were changed in another one. */
 async function standing(c: Ctx) {
-  const prebook = await findPrebookByToken(c.get("services").db, c.req.param("token")!);
+  const { db } = c.get("services");
+  const prebook = await findPrebookByToken(db, c.req.param("token")!);
+  const later = prebook ? undefined : await findLaterExtras(db, c.req.param("token")!);
+  if (later) return c.json({ isCurrent: later.status === "AwaitingPayment" });
   return c.json({ isCurrent: prebook !== undefined && !prebook.replacedAt && !prebook.askedServices });
 }
 
@@ -227,6 +282,8 @@ async function complete(c: Ctx) {
   const services = c.get("services");
   const token = c.req.param("token")!;
   const prebook = await findPrebookByToken(services.db, token);
+  const later = prebook ? undefined : await findLaterExtras(services.db, token);
+  if (later) return endLater(c, later, completeLater);
   if (!prebook) throw new Problem(404, "payment_not_found", "Payment not found");
   const checkout = await completePayment(
     services, prebook.checkoutId, prebook.paymentReference, c.req.query("confirmed") === "true" ? token : "hosted-page");
@@ -239,6 +296,8 @@ async function cancel(c: Ctx) {
   const services = c.get("services");
   const token = c.req.param("token")!;
   const prebook = await findPrebookByToken(services.db, token);
+  const later = prebook ? undefined : await findLaterExtras(services.db, token);
+  if (later) return endLater(c, later, abandonLater);
   if (!prebook) throw new Problem(404, "payment_not_found", "Payment not found");
   const checkout = await abandonPayment(services, prebook.checkoutId, prebook.paymentReference);
   const status = (checkout ? null : await replacedOutcome(c, token)) ?? outcomeOf(checkout);
@@ -249,7 +308,7 @@ async function cancel(c: Ctx) {
   });
 }
 
-function returnAddress(targets: Record<string, string>, prebook: Prebook, token: string, status: Outcome): string {
+function returnAddress(targets: Record<string, string>, prebook: Pick<Prebook, "returnTo" | "checkoutId">, token: string, status: Outcome): string {
   if (status === "unpaid") return `/pay/${token}?unpaid=1`;
   const target = targets[prebook.returnTo] ?? targets["default"];
   if (!target) return `/pay/${token}`;

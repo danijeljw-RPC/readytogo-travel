@@ -115,14 +115,14 @@ export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, compone
   return enqueue(db, now, { ...about(checkout, componentId), template: "refund-paid-v1", payload: { amount, currency } });
 };
 
-export interface FailedExtras { extras: { name: string; flight: string | null; refund: number | null }[]; currency: string }
+export interface FailedExtras { extras: { name: string; flight: string | null; refund: number | null }[]; currency: string; /** False when no money was taken for them. Missing when it was. */ isCharged?: boolean }
 /** Seats and bags that the airline did not add. They were paid for, so the email says what goes back. */
-export const enqueueExtrasFailed = (db: Db, now: Date, checkout: Checkout, componentId: string, failed: readonly ExtraSale[]): Promise<number> => enqueue(db, now, {
+export const enqueueExtrasFailed = (db: Db, now: Date, checkout: Checkout, componentId: string, failed: readonly ExtraSale[], isCharged = true): Promise<number> => enqueue(db, now, {
   ...about(checkout, componentId), template: "extras-failed-v1", occasion: failed.map(({ id, updatedAt }) => `${id} ${updatedAt}`).join(),
   payload: {
-    currency: failed[0]!.currency, extras: failed.map(({ id, name, seat, quantity, origin, destination, amount }) => ({
+    ...(isCharged ? {} : { isCharged }), currency: failed[0]!.currency, extras: failed.map(({ id, name, seat, quantity, origin, destination, amount }) => ({
       name: seat ?? (quantity > 1 ? `${quantity} × ${name}` : name), flight: origin && destination ? `${origin} – ${destination}` : null,
-      refund: amount === 0 ? 0 : checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)?.amount ?? null,
+      refund: amount === 0 || !isCharged ? 0 : checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)?.amount ?? null,
     })),
   } satisfies FailedExtras,
 });

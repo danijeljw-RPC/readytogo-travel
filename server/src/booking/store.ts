@@ -3,10 +3,10 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { lockMember } from "../rewards/members.ts";
 import { followWithPoints, knownRefund, type SavedState } from "../rewards/redemptions.ts";
-import { changeCase, openCancellationCases } from "./cases.ts";
+import { changeCase, openCancellationCases, openCase } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, type Product, usesPoints } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
-import { sellExtras } from "./extra-sales.ts";
+import { oweLaterExtras, sellExtras } from "./extra-sales.ts";
 import { oweRefunds } from "./refunds.ts";
 import { StaleCheckout } from "./stale.ts";
 
@@ -121,15 +121,18 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "payment_attempts", owned(checkout.payments), "id",
       ["status", "provider_return_reference", "failure_code", "updated_at"]);
     await upsert(tx, "booking_recovery_cases", owned(checkout.recoveryCases));
+    let laterOwed: string[] = [];
     if (last) {
       sellExtras(checkout, new Date(checkout.updatedAt));
       await oweRefunds(tx, checkout, last.statuses);
+      laterOwed = oweLaterExtras(checkout, new Date(checkout.updatedAt));
     }
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
     await upsert(tx, "extra_sales", owned(checkout.extraSales), "id", ["status", "updated_at"]);
     await upsert(tx, "extra_sale_events", checkout.extraEvents);
     await upsert(tx, "extra_refunds", owned(checkout.extraRefunds), "id", ["amount", "withdrawn_at", "paid_amount", "paid_by", "paid_at"]);
+    for (const componentId of laterOwed) await openCase(tx, new Date(checkout.updatedAt), { scope: "later-extras-refund", key: [componentId], componentId, category: "Extras", reason: "later_extras_on_cancelled_booking" });
     await followBooking(tx, checkout);
     if (usesPoints(checkout)) await followWithPoints(tx, checkout, last);
     if (last) {

@@ -56,6 +56,7 @@ const bookingEvents: Record<Provider, ReadonlySet<string>> = {
     "booking.cancel_error", "booking.rebook.rfn", "booking.rebook.nrfn", "booking.amendment", "booking.amendment.relocation", "booking.refund",
     "booking.compensation", "flight.attachServices", "flight.book.created", "flight.book.pending.confirmation", "flight.book.confirmed",
     "flight.book.cancelled", "flight.book.failed", "flight.book.expired",
+    "flight.book.services_sold", "flight.book.services_failed",
   ]),
   [DUFFEL]: new Set([
     "order.created", "order.updated", "order.airline_initiated_change_detected", "air.order.changed", "order_cancellation.created",

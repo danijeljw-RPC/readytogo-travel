@@ -745,5 +745,9 @@
   "withdraw": "سحب الطلب",
   "traveller": "المسافر",
   "airlineConsent": "يوافق المسافر على إرسال هذا إلى شركة الطيران",
-  "errorFlightRequestNotPossible": "لم يعد بالإمكان طلب هذا من شركة الطيران هنا. تواصل معنا بدلًا من ذلك."
+  "errorFlightRequestNotPossible": "لم يعد بالإمكان طلب هذا من شركة الطيران هنا. تواصل معنا بدلًا من ذلك.",
+  "addSeatsOrBags": "أضف مقاعد أو أمتعة",
+  "removeExtras": "إزالة",
+  "errorExtraTaken": "لدى هذا المسافر واحد بالفعل على هذه الرحلة.",
+  "errorExtrasClosed": "لم يعد بالإمكان إضافة أي شيء إلى هذه الرحلة."
 }

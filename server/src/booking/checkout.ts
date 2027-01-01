@@ -576,9 +576,12 @@ export function chargedFor(checkout: Checkout, componentId: string): number {
   return fromCents(Math.max(toCents(price) - toCents(discount), 0));
 }
 
-/** What is owed or was paid back for single seats and bags of a booking. In cents. */
-const extraRefundCents = (checkout: Checkout, componentId: string, isPaidOnly: boolean): number => checkout.extraRefunds.reduce((sum, { extraSaleId, amount, paidAmount, withdrawnAt }) =>
-  (withdrawnAt || checkout.extraSales.find(({ id }) => id === extraSaleId)?.componentBookingId !== componentId ? sum : sum + toCents(paidAmount ?? (isPaidOnly ? 0 : amount ?? 0))), 0);
+/** Whether a seat or bag was paid for with the booking, and not in a payment of its own later. */
+export const isPaidWithBooking = (checkout: Checkout, { paymentReference }: Pick<ExtraSale, "paymentReference">): boolean => paymentReference === lastPayment(checkout)?.providerPaymentReference;
+const soldWithBooking = (checkout: Checkout, { extraSaleId }: ExtraRefund): ExtraSale | undefined => checkout.extraSales.find((sale) => sale.id === extraSaleId && isPaidWithBooking(checkout, sale));
+/** What is owed or was paid back for single seats and bags that were part of the price of a booking. In cents. */
+const extraRefundCents = (checkout: Checkout, componentId: string, isPaidOnly: boolean): number => checkout.extraRefunds.reduce((sum, refund) =>
+  (refund.withdrawnAt || soldWithBooking(checkout, refund)?.componentBookingId !== componentId ? sum : sum + toCents(refund.paidAmount ?? (isPaidOnly ? 0 : refund.amount ?? 0))), 0);
 /** What was charged for a booking without what goes back for single seats and bags anyway. */
 export const chargedWithoutExtraRefunds = (checkout: Checkout, componentId: string): number =>
   fromCents(Math.max(toCents(chargedFor(checkout, componentId)) - extraRefundCents(checkout, componentId, false), 0));
@@ -603,7 +606,7 @@ export function recordRefundPaid(checkout: Checkout, componentBookingId: string,
 /** A payment as people see it, with what has gone back to the customer. */
 export function refundedPayment(checkout: Checkout, payment: Payment): { status: PaymentStatus | "PartlyRefunded" | "Refunded"; refundedAmount: number } {
   const cents = payment !== lastPayment(checkout) ? 0
-    : [...checkout.refunds, ...checkout.extraRefunds].reduce((sum, refund) => sum + (refund.currency === payment.currency ? toCents(refund.paidAmount ?? 0) : 0), 0);
+    : [...checkout.refunds, ...checkout.extraRefunds.filter((refund) => soldWithBooking(checkout, refund))].reduce((sum, refund) => sum + (refund.currency === payment.currency ? toCents(refund.paidAmount ?? 0) : 0), 0);
   const status = cents === 0 ? payment.status : cents >= toCents(payment.amount) ? "Refunded" : "PartlyRefunded";
   return { status, refundedAmount: fromCents(cents) };
 }

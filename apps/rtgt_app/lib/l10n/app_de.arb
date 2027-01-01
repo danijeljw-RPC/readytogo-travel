@@ -745,5 +745,9 @@
   "withdraw": "Zurückziehen",
   "traveller": "Reisende Person",
   "airlineConsent": "Die reisende Person ist damit einverstanden, dass dies an die Fluggesellschaft weitergegeben wird",
-  "errorFlightRequestNotPossible": "Die Fluggesellschaft kann hier nicht mehr angefragt werden. Bitte kontaktieren Sie uns."
+  "errorFlightRequestNotPossible": "Die Fluggesellschaft kann hier nicht mehr angefragt werden. Bitte kontaktieren Sie uns.",
+  "addSeatsOrBags": "Sitzplätze oder Gepäck hinzufügen",
+  "removeExtras": "Entfernen",
+  "errorExtraTaken": "Diese Person hat auf diesem Flug schon eins.",
+  "errorExtrasClosed": "Zu diesem Flug kann nichts mehr hinzugefügt werden."
 }

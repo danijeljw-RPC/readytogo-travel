@@ -2900,6 +2900,43 @@ void main() {
       });
     });
 
+    testWidgets('take seats and bags after they are booked, and pay for them by themselves', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(id: 'b9', status: 'Completed', product: 'Flight'));
+      await open(tester, api, at: '/bookings/b9');
+      expect(find.text('Add seats or bags'), findsNothing);
+      api.laterExtras = {
+        ...api.laterExtras, 'isOpen': true, 'travellers': [{'travellerId': 't1', 'type': 'adult', 'isMinor': false}],
+        'segments': [for (final (from, to, number) in [('SYD', 'HBA', 'ZZ12'), ('HBA', 'SYD', 'ZZ13')]) {'origin': from, 'destination': to, 'number': number, 'departure': '2027-01-09T09:05:00'}],
+        'extras': [FakeApi.extraBag('e1', 'Checked bag', amount: 45), FakeApi.extraBag('e2', 'Bag home', segment: 1)],
+        'taken': [{'travellerId': 't1', 'segment': 1, 'category': 'bag'}],
+      };
+      await tester.pumpWidget(const SizedBox());
+      opened.clear();
+      await open(tester, api, at: '/bookings/b9');
+      await press(tester, 'Add seats or bags');
+      // The airline takes no second bag for the same flight.
+      expect(find.textContaining('Bag home'), findsNothing);
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      await tick(tester, 'Checked bag · AUD 45.00');
+      await press(tester, 'Continue to payment');
+      expect(api.sent['PUT v1/checkouts/b9/components/c1/extras'], {'returnTo': 'app', 'extras': [{'travellerId': 't1', 'extraId': 'e1', 'quantity': 1}]});
+      expect(opened, [Uri.parse('https://pay.example/later')]);
+      for (final text in ['Checked bag · SYD – HBA', 'AUD 45.00', 'Pay now', 'Change extras']) { expect(find.text(text), findsOneWidget, reason: text); }
+
+      await press(tester, 'Remove');
+      expect(find.text('Pay now'), findsNothing);
+      expect(find.text('Add seats or bags'), findsOneWidget);
+      api.laterExtras = {
+        ...api.laterExtras, 'isOpen': false, 'extras': <Object>[],
+        'pending': {'status': 'Confirming', 'total': 45.0, 'currency': 'AUD', 'paymentUrl': null, 'extras': [{'travellerId': 't1', 'name': 'Checked bag', 'seat': null, 'origin': null, 'destination': null, 'quantity': 1}]},
+      };
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b9');
+      expect(find.text('Being confirmed'), findsOneWidget);
+      for (final text in ['Pay now', 'Change extras', 'Remove', 'Add seats or bags']) { expect(find.text(text), findsNothing, reason: text); }
+    });
+
     testWidgets('carry requests to the airline, for each traveller and flight', (tester) async {
       Future<void> choose(String label, String option) async {
         final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));

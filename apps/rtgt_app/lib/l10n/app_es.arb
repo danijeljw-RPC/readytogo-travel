@@ -745,5 +745,9 @@
   "withdraw": "Retirar",
   "traveller": "Viajero",
   "airlineConsent": "El viajero acepta que esto se comunique a la aerolínea",
-  "errorFlightRequestNotPossible": "Ya no se puede pedir esto a la aerolínea desde aquí. Ponte en contacto con nosotros."
+  "errorFlightRequestNotPossible": "Ya no se puede pedir esto a la aerolínea desde aquí. Ponte en contacto con nosotros.",
+  "addSeatsOrBags": "Añadir asientos o equipaje",
+  "removeExtras": "Quitar",
+  "errorExtraTaken": "Este viajero ya tiene uno en este vuelo.",
+  "errorExtrasClosed": "Ya no se puede añadir nada a este vuelo."
 }

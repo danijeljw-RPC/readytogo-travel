@@ -745,5 +745,9 @@
   "withdraw": "Rút lại",
   "traveller": "Hành khách",
   "airlineConsent": "Hành khách đồng ý chuyển thông tin này cho hãng bay",
-  "errorFlightRequestNotPossible": "Không thể gửi yêu cầu này cho hãng bay tại đây nữa. Hãy liên hệ với chúng tôi."
+  "errorFlightRequestNotPossible": "Không thể gửi yêu cầu này cho hãng bay tại đây nữa. Hãy liên hệ với chúng tôi.",
+  "addSeatsOrBags": "Thêm chỗ ngồi hoặc hành lý",
+  "removeExtras": "Xóa",
+  "errorExtraTaken": "Hành khách này đã có một mục trên chuyến bay này.",
+  "errorExtrasClosed": "Không thể thêm gì vào chuyến bay này nữa."
 }
