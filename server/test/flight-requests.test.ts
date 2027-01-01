@@ -1,0 +1,143 @@
+import { randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { StaffSignIn } from "../src/admin/account.ts";
+import { createAdminApp } from "../src/admin/app.ts";
+import { checkBookings } from "../src/booking/checks.ts";
+import { enqueueCheck, loadCheckout } from "../src/booking/store.ts";
+import { testServices, useDatabase } from "./harness.ts";
+import { acceptanceOf, type JourneyCheckout, startJourney } from "./journey.ts";
+import { described, expectSchema, schemas } from "./openapi.ts";
+import { recording } from "./supplier-stub.ts";
+
+const logs = (["info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+
+describe("requests to an airline", () => {
+  const database = useDatabase();
+  let [app, checkout, adult, other] = [] as unknown as [ReturnType<typeof startJourney>, JourneyCheckout, string, string];
+  const turn = (isOn: boolean) => database.db.run(
+    `insert into booking.supplier_switches (request_id, environment, provider, market, feature, is_on, evidence, verified_on, reason, created_by, created_at)
+     values ($1, 'Sandbox', 'LiteAPI', 'AU', 'FlightRequests', $2, case when $2 then 'x' end, case when $2 then '2027-01-01'::date end, 'x', 'x', now())`, [randomUUID(), isOn]);
+  const [{ booking: recorded }] = JSON.parse(recording("flight-booking")).data;
+  const [first] = recorded.journey.segments;
+  /** A way back, two days later. */
+  const back = { ...first, originCode: first.destinationCode, destinationCode: first.originCode, flight: { marketingNumber: "0606" }, departureTime: "2027-02-13T08:10:00", arrivalTime: "2027-02-13T09:40:00" };
+  const says = (segments: object[], change: object = {}) => app.supplier.reply("GET /v3.0/flights/bookings/flight-booking-1", { data: [{ booking: { ...recorded, status: "CONFIRMED", ...change, journey: { ...recorded.journey, segments } } }] });
+  const check = async () => {
+    app.advance(10);
+    const { components: [component] } = (await loadCheckout(database.db, checkout.id))!;
+    await enqueueCheck(database.db, component!, "Customer", "test", app.services.now());
+    await checkBookings(app.services);
+  };
+  beforeEach(async () => {
+    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.operational_cases cascade");
+    await turn(true);
+    app = startJourney(database.db);
+    const { tripId, travellerId } = await app.prepare(false);
+    adult = travellerId;
+    other = (await app.ok("POST", "/travellers", { givenName: "Wren", familyName: "Pemberton", isMinor: false, guardianAuthorityConfirmed: false })).id;
+    const { offers } = await app.ok("POST", "/search/flights", { legs: [{ origin: "SYD", destination: "AVV", departureDate: "2027-02-11" }], adults: 2, children: 0, infants: 0, cabinClass: "Economy", requestedCurrency: "AUD", pointOfSale: "AU" });
+    const started = await app.ok("POST", "/checkouts", { tripId, offerIds: [offers[0].offerId], travellerAssignments: [{ travellerId: adult }, { travellerId: other }] });
+    await app.ok("POST", `/checkouts/${started.id}/acceptance`, acceptanceOf(started));
+    checkout = { id: started.id, travellerId: adult, componentId: started.components[0].id };
+    const person = { dateOfBirth: "1990-04-12", gender: "X", nationality: "AU", title: "mr" };
+    const { paymentSession } = await app.ok("POST", `/checkouts/${checkout.id}/payment-session`, {
+      contact: { givenName: "Marlowe", familyName: "Pemberton", email: "traveller@example.com", phoneCountryCode: "61", phoneNumber: "491570156" }, passengers: [adult, other].map((id) => ({ travellerId: id, ...person })), returnTo: null,
+    });
+    await app.ok("POST", `${new URL(paymentSession.paymentUrl).pathname}/complete`);
+    says([first, back]);
+    await check();
+    for (const log of logs) log.mockClear();
+  });
+
+  const path = (rest = "") => `/checkouts/${checkout.id}/components/${checkout.componentId}/flight-requests${rest}`;
+  const shown = () => app.ok("GET", path());
+  const ask = (body: object, key?: string) => { app.advance(1); return app.send("POST", path(), { travellerId: adult, hasConsent: true, ...body }, key); };
+  const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where category = 'FlightRequests' and resolved_at is null order by reason")).map(({ reason }) => reason);
+  const flights = async (): Promise<string[]> => (await shown()).flights.map(({ id }: any) => id);
+  const admin = (roles = ["support-agent"]) => createAdminApp({ ...testServices(database.db), ...app.services, authenticate: async () => ({ subject: "staff", email: "s@example.com", roles, needsTwoStep: false }) }, {} as StaffSignIn);
+  const record = (id: string, answer: string, roles?: string[]) => admin(roles).request(`/staff/bookings/${checkout.id}/flight-requests/${id}`, {
+    method: "POST", headers: { origin: "http://localhost", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ answer }).toString(),
+  });
+
+  it("are kept for each traveller and flight, and each has its own answer", async () => {
+    const [out, home] = await flights();
+    expect([out, home].map((id) => id!.split("-").slice(1))).toEqual([["SYD", "AVV", "20270211"], ["AVV", "SYD", "20270213"]]);
+    const key = randomUUID();
+    for (let i = 0; i < 2; i++) expect((await ask({ flights: [out, home], kind: "Wheelchair", note: "Cannot  climb stairs" }, key)).body.requests).toHaveLength(2);
+    expect((await ask({ travellerId: other, flights: [home], kind: "Meal", meal: "Halal" })).status).toBe(200);
+    expect(await cases()).toEqual(["flight_request_waiting"]);
+    const { requests } = await shown();
+    expect(requests.map(({ travellerId, flight, kind, meal, note, status }: any) => [travellerId, flight.id, kind, meal, note, status])).toEqual([
+      [adult, out, "Wheelchair", null, "Cannot climb stairs", "Requested"], [adult, home, "Wheelchair", null, "Cannot climb stairs", "Requested"], [other, home, "Meal", "Halal", null, "Requested"]]);
+
+    expect((await record(requests[0].id, "Confirmed")).status).toBe(303);
+    expect((await record(requests[1].id, "Declined")).status).toBe(303);
+    const now = await shown();
+    expect(now.requests.map(({ status }: any) => status)).toEqual(["Confirmed", "Declined", "Requested"]);
+    expectSchema(described("GET", "/checkouts/{checkoutId}/components/{componentId}/flight-requests").responses["200"]!.content!["application/json"]!.schema, [now], "flight requests");
+    expect(Object.keys(schemas["AskAirlineRequest"]!.properties!)).toEqual(["travellerId", "flights", "kind", "meal", "note", "hasConsent"]);
+    // Nothing is charged, and the supplier is sent nothing.
+    expect((await app.get(checkout)).payments).toHaveLength(1);
+    expect(app.supplier.calls.filter(({ route }) => !route.startsWith("GET")).at(-1)!.route).toBe("POST /v3.0/flights/bookings/");
+    // What was turned down can be asked for again.
+    expect((await ask({ flights: [home], kind: "Wheelchair" })).status).toBe(200);
+  });
+
+  it("are refused without consent, twice, or when they make no sense", async () => {
+    const [out] = await flights();
+    for (const [body, code] of [
+      [{ kind: "Vision", hasConsent: false }, "flight_request_consent_required"], [{ kind: "Meal" }, "flight_request_invalid"], [{ kind: "Pet", meal: "Vegan" }, "flight_request_invalid"],
+      [{ kind: "Other" }, "flight_request_invalid"], [{ kind: "Pet", travellerId: randomUUID() }, "flight_request_invalid"], [{ kind: "Pet", flights: [out, out] }, "flight_request_invalid"],
+      [{ kind: "Pet", flights: ["QF1-SYD-SIN-20270211"] }, "flight_request_not_possible"],
+    ] as const) expect((await ask({ flights: [out], ...body })).body.code, JSON.stringify(body)).toBe(code);
+    expect([(await shown()).requests, await cases()]).toEqual([[], []]);
+    await ask({ flights: [out], kind: "Hearing" });
+    expect((await ask({ flights: [out], kind: "Hearing" })).body.code).toBe("flight_request_repeated");
+    expect((await ask({ flights: [out], kind: "Hearing", travellerId: other })).status).toBe(200);
+    await turn(false);
+    expect(await flights()).toEqual([]);
+    expect((await ask({ flights: [out], kind: "Pet" })).body.code).toBe("flight_request_not_possible");
+    expect((await app.everyone.as("somebody-else").send("GET", path())).status).toBe(404);
+  });
+
+  it("are readable only for support staff and the customer, and stay out of logs and the database's plain text", async () => {
+    const [out] = await flights();
+    await ask({ flights: [out], kind: "MedicalEquipment", note: "Oxygen concentrator" });
+    const page = await admin().request(`/staff/bookings/${checkout.id}`);
+    expect(await page.text()).toContain("Oxygen concentrator");
+    const refused = await admin(["content-editor"]).request(`/staff/bookings/${checkout.id}`);
+    expect([refused.status, (await refused.text()).includes("Oxygen")]).toEqual([403, false]);
+    expect((await record((await shown()).requests[0].id, "Confirmed", ["content-editor"])).status).toBe(403);
+    const kept = await database.db.query(`select to_jsonb(r)::text as row from booking.flight_requests r union all select to_jsonb(i)::text from booking.idempotency_records i union all select to_jsonb(o)::text from booking.operational_cases o`);
+    expect(JSON.stringify([kept, logs.map((log) => log.mock.calls), await app.get(checkout)])).not.toMatch(/Oxygen|MedicalEquipment/);
+    for (const [id, answer, status] of [[randomUUID(), "Confirmed", 404], [(await shown()).requests[0].id, "Maybe", 400]] as const) expect((await record(id, answer)).status).toBe(status);
+  });
+
+  it("can be withdrawn, and staff hear of it", async () => {
+    const [out] = await flights();
+    const { body } = await ask({ flights: [out], kind: "Pet" });
+    for (let i = 0; i < 2; i++) expect((await app.ok("DELETE", path(`/${body.requests[0].id}`))).requests).toEqual([]);
+    expect(await cases()).toEqual(["flight_request_waiting", "flight_request_withdrawn"]);
+  });
+
+  it("go back to staff when the airline changes the flight, and are forgotten when it is cancelled", async () => {
+    const [out, home] = await flights();
+    await ask({ flights: [out], kind: "Bassinet" });
+    says([first, { ...back, flight: { marketingNumber: "0700" } }]);
+    await check();
+    expect(await cases()).toEqual(["flight_request_waiting"]);
+    says([{ ...first, flight: { marketingNumber: "0701" } }, back]);
+    await check();
+    expect(await cases()).toEqual(["flight_request_flight_changed", "flight_request_waiting"]);
+    expect((await shown()).requests[0].flight.id).toBe(out);
+    expect(await flights()).toContain(home);
+    says([first, back], { status: "CANCELLED" });
+    await check();
+    expect((await shown()).requests).toEqual([]);
+  });
+
+  it("end with the departure", async () => {
+    app.advance(46 * 24 * 60);
+    expect((await flights()).map((id) => id.split("-")[3])).toEqual(["20270213"]);
+  });
+});

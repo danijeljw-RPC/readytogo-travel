@@ -2900,6 +2900,42 @@ void main() {
       });
     });
 
+    testWidgets('carry requests to the airline, for each traveller and flight', (tester) async {
+      Future<void> choose(String label, String option) async {
+        final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+        await tester.ensureVisible(box);
+        await tester.pumpAndSettle();
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+      const path = 'POST v1/checkouts/b9/components/c1/flight-requests';
+      final api = signedIn()..bookings.add(FakeApi.booking(id: 'b9', status: 'Completed', product: 'Flight'));
+      api.flightRequests['flights'] = [FakeApi.requestedFlight('ZZ12', 'SYD', 'HBA', '2027-01-09'), FakeApi.requestedFlight('ZZ13', 'HBA', 'SYD', '2027-01-12')];
+      await open(tester, api, at: '/bookings/b9');
+      await press(tester, 'Ask the airline');
+      await choose('Request', 'Meal');
+      await choose('Meal', 'Halal');
+      await tick(tester, 'ZZ12 · SYD – HBA · Sat 9 Jan 2027');
+      // Nothing is sent before the traveller agrees.
+      await press(tester, 'Save');
+      expect(api.calls, isNot(contains(path)));
+      await tick(tester, 'The traveller agrees that this is passed on to the airline');
+      await press(tester, 'Save');
+      expect(api.sent[path], {'travellerId': 't1', 'flights': ['ZZ13-HBA-SYD'], 'kind': 'Meal', 'meal': 'Halal', 'note': null, 'hasConsent': true});
+      for (final text in ['Sam Taylor · Meal · Halal', 'ZZ13 · HBA – SYD · Tue 12 Jan 2027', 'Requested']) { expect(find.text(text), findsOneWidget, reason: text); }
+
+      final [asked as Map] = api.flightRequests['requests']! as List;
+      api.flightRequests['requests'] = [{...asked, 'status': 'Confirmed'}, {...asked, 'id': 'q2', 'status': 'Declined'}];
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b9');
+      for (final text in ['Confirmed by the airline', 'Declined by the airline', 'Withdraw']) { expect(find.text(text), findsOneWidget, reason: text); }
+      await press(tester, 'Withdraw');
+      expect(api.calls, contains('DELETE v1/checkouts/b9/components/c1/flight-requests/q1'));
+      expect(find.text('Confirmed by the airline'), findsNothing);
+    });
+
     testWidgets('have no arrival details once cancelled', (tester) async {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Cancelled'));
       await open(tester, api, at: '/bookings/b1');

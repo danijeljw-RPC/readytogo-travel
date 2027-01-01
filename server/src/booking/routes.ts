@@ -13,6 +13,7 @@ import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { extrasBody } from "./extras.ts";
 import { changeServices, offeredExtras } from "./flight-services.ts";
 import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./stay-requests.ts";
+import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightRequest } from "./flight-requests.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
 import { listProblemCases } from "./cases.ts";
@@ -140,6 +141,22 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const { checkout, component } = await ownedComponent(c);
     if (!await withdrawRequest(c.get("services"), component, pathId(c, "requestId"))) throw problem(c, failure(409, "stay_request_not_possible"));
     return c.json(await shownRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/flight-requests", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .post("/:checkoutId/components/:componentId/flight-requests", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, flightRequestBody)];
+    const { checkout, component } = await ownedComponent(c);
+    const refused = await askAirline(c.get("services"), checkout, component, body, key);
+    if (refused) throw problem(c, failure(["flight_request_invalid", "flight_request_consent_required"].includes(refused) ? 400 : 409, refused));
+    return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .delete("/:checkoutId/components/:componentId/flight-requests/:requestId", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    await withdrawFlightRequest(c.get("services"), component, pathId(c, "requestId"));
+    return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/receipt", async (c) => {
     const { checkout, component } = await ownedComponent(c);

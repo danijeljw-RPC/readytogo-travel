@@ -478,6 +478,9 @@ class FakeApi {
   int _adults = 1;
   int _children = 0;
   /// What the hotel has sent for the booked stay.
+  Map<String, Object?> flightRequests = {'flights': <Object>[], 'requests': <Object>[]};
+  static Map<String, Object?> requestedFlight(String number, String origin, String destination, String date) =>
+      {'id': '$number-$origin-$destination', 'number': number, 'origin': origin, 'destination': destination, 'date': date};
   Map<String, Object?> stayRequests = {'canAsk': false, 'roomCount': 1, 'requests': <Object>[]};
   static Map<String, Object?> stayRequest(String id, String kind, {int room = 1, String? time, String? note, String status = 'Requested', Object? charge, bool canWithdraw = false}) =>
       {'id': id, 'roomNumber': room, 'kind': kind, 'arrivalTime': time, 'note': note, 'status': status, 'charge': charge, 'canWithdraw': canWithdraw, 'createdAt': '2027-01-01T00:00:00.000Z'};
@@ -742,6 +745,20 @@ class FakeApi {
         if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
         if (bookings.last['status'] == 'ReadyForPayment') bookings.last.addAll({'status': 'PaymentPending', 'payments': [{'id': 'p1', 'status': 'ActionRequired'}]});
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
+      case ['GET v1', 'checkouts', _, 'components', _, 'flight-requests']:
+        return (200, flightRequests);
+      case ['POST v1', 'checkouts', _, 'components', _, 'flight-requests']:
+        final asked = flightRequests['requests']! as List;
+        for (final id in body['flights']! as List) {
+          asked.add({
+            'id': 'q${asked.length + 1}', 'travellerId': body['travellerId'], 'flight': (flightRequests['flights']! as List).firstWhere((flight) => (flight as Map)['id'] == id),
+            'kind': body['kind'], 'meal': body['meal'], 'note': body['note'], 'status': 'Requested', 'createdAt': '2027-01-01T00:00:00.000Z',
+          });
+        }
+        return (200, flightRequests);
+      case ['DELETE v1', 'checkouts', _, 'components', _, 'flight-requests', final id]:
+        (flightRequests['requests']! as List).removeWhere((request) => (request as Map)['id'] == id);
+        return (200, flightRequests);
       case ['GET v1', 'checkouts', _, 'components', _, 'requests']:
         return (200, stayRequests);
       case ['POST v1', 'checkouts', _, 'components', _, 'requests']:

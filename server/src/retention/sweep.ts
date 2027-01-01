@@ -77,6 +77,11 @@ const sweeps: Sweep[] = [
     act: (db, id) => db.run("delete from booking.stay_requests where id = $1", [id]),
   },
   {
+    recordClass: "FlightRequests", scope: "flight-requests", failure: "delete_failed",
+    candidates: "select id, component_booking_id as subject, trip_ends_on::timestamptz as trigger_at from booking.flight_requests",
+    act: (db, id) => db.run("delete from booking.flight_requests where id = $1", [id]),
+  },
+  {
     recordClass: "NotificationRenderedContent", scope: "notification-rendered-content", failure: "redact_failed",
     candidates: `select id, component_booking_id as subject, updated_at as trigger_at from booking.notification_outbox
                   where status in ('Sent', 'Failed', 'Bounced') and payload_json <> ''`,
