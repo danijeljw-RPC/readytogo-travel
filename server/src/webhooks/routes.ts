@@ -11,9 +11,12 @@ import { Problem, requestFailed } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import type { Json } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
+import { organiserEvent } from "../booking/organiser-messages.ts";
 import { acceptEvent, type SupplierEvent } from "./inbox.ts";
 
 const maximumBytes = 262_144;
+/** Messages from organisers bring their files along, up to 6 MiB of them. */
+const maximumMessageBytes = 8 * 1_048_576;
 const problem = (status: ContentfulStatusCode, code: string) => new Problem(status, code, requestFailed(status).title);
 const tooLarge = () => problem(413, "webhook_body_too_large");
 const unauthenticated = () => problem(401, "webhook_authentication_failed");
@@ -27,18 +30,18 @@ const duffelEvent = z.looseObject({
 });
 
 /** Refuses what cannot be an event before any of it is read. */
-const checkHeaders = (c: Ctx): void => {
+const checkHeaders = (c: Ctx, most = maximumBytes): void => {
   if (!/^application\/([\w.-]+\+)?json\b/i.test(c.req.header("content-type") ?? "")) throw problem(415, "webhook_content_type_invalid");
-  if (Number(c.req.header("content-length") ?? 0) > maximumBytes) throw tooLarge();
+  if (Number(c.req.header("content-length") ?? 0) > most) throw tooLarge();
 };
 
 /** The body exactly as sent, which is what a signature covers. */
-async function readRaw(c: Ctx): Promise<Buffer> {
+async function readRaw(c: Ctx, most = maximumBytes): Promise<Buffer> {
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of c.req.raw.body ?? []) {
     size += chunk.byteLength;
-    if (size > maximumBytes) throw tooLarge();
+    if (size > most) throw tooLarge();
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
@@ -55,9 +58,9 @@ function parseEvent<T extends z.ZodType>(body: Buffer, schema: T): z.output<T> {
 }
 
 async function accept(c: Ctx, event: Omit<SupplierEvent, "correlationId">): Promise<Response> {
-  const { db, now, webhooks } = c.get("services");
+  const { db, now, webhooks, payments } = c.get("services");
   if (event.isLive !== webhooks.isLive) throw problem(400, "webhook_environment_mismatch");
-  const outcome = await acceptEvent(db, now(), { ...event, correlationId: c.get("correlationId") });
+  const outcome = await acceptEvent(db, now(), payments.dataKeys, { ...event, correlationId: c.get("correlationId") });
   if (outcome === "conflict") throw problem(409, "webhook_event_conflict");
   return c.body(null, 202);
 }
@@ -81,13 +84,14 @@ export const webhookRoutes = new Hono<AppEnv>()
     // More than one secret is accepted while it is being changed.
     const { liteApiSecrets, liteApiSigningSecrets, isLive } = c.get("services").webhooks;
     if (liteApiSecrets.length === 0) throw problem(404, "route_not_found");
-    checkHeaders(c);
+    checkHeaders(c, maximumMessageBytes);
     const supplied = c.req.header("authorization") ?? "";
     if (!liteApiSecrets.some((secret) => secretsMatch(secret, supplied))) throw unauthenticated();
-    const body = await readRaw(c);
+    const body = await readRaw(c, maximumMessageBytes);
     // Nuitée signs once its support has turned that on for this address.
     if (liteApiSigningSecrets.length > 0 && !isSignedByLiteApi(c, body, liteApiSigningSecrets)) throw unauthenticated();
     const event = parseEvent(body, liteApiEvent);
+    if (body.length > maximumBytes && event.event_name !== organiserEvent) throw tooLarge();
     if (c.req.param("environment") !== (isLive ? "production" : "sandbox")) throw problem(400, "webhook_environment_mismatch");
     return accept(c, {
       provider: LITEAPI, isLive: !event.sandbox, eventId: event.event_id, eventName: event.event_name, rawBody: body.toString("utf8"),

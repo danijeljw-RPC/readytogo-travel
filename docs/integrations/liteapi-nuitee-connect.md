@@ -417,7 +417,8 @@ Nuitée calls them Experiences. `server/src/search/experiences.ts` finds them ar
 - **Start time.** Nuitée gives a slot on a clock there and writes the same time on the booking with a `Z`. We keep the accepted time, and move it by as much as Nuitée's own value moves later. When its first value fits neither reading, staff get a case.
 - **Tickets.** Read from Nuitée when the customer opens them, and never kept, logged or emailed. The email only says that they are there.
 - **Cancelling.** The preview is always shown as an estimate. `CANCELLATION_REQUESTED` still counts as booked. The refund is known once the booking names it. We look daily for 30 days.
-- **Events.** All of `experience.book.*` make us read the booking again. A changed price opens a case for staff. Messages from organisers (`experience.supplier.message`) are not handled yet.
+- **Events.** All of `experience.book.*` make us read the booking again. A changed price opens a case for staff.
+- **Messages from organisers** (`experience.supplier.message`). Nuitée only passes them on and takes no answers. Each `messageId` is kept once. The text is encrypted before the event is stored, and the guest's name and address are left out. The customer gets an email that there is a message, and reads it after signing in. Staff see only that one came. Files are not kept. Staff get a case, and ask Nuitée for them. Messages are deleted 30 days after the trip. Subscribe the webhook address to this event in Nuitée's dashboard.
 - **Switch.** "Tours and activities" on the staff page "Suppliers" is off. Live it also needs the answer about access.
 - **Ask Nuitée.** In which form a date is answered. Whether a slot ever has a time zone. Whether prices always include all taxes and fees. Whether searches count towards a limit. Whether `dateTime` on a booking is local time or UTC. Whether a payment is released when the booking fails. Whether an event is sent when only the tickets change.
 

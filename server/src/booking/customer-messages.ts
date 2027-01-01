@@ -18,7 +18,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "stay-news-v1" | "ticket-news-v1" | "voucher-news-v1" | "itinerary-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "refund-known-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
+  | "booking-change-v1" | "stay-news-v1" | "ticket-news-v1" | "voucher-news-v1" | "organiser-message-v1" | "itinerary-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "refund-known-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -201,6 +201,10 @@ export async function enqueueVoucherNews(db: Db, now: Date, checkout: Checkout, 
   await enqueue(db, now, { ...about(checkout, componentId), template: "voucher-news-v1", dueAt: notBefore(isSoon ? "Material" : "Minor", checkout.notificationTimeZoneId, now) });
 }
 
+/** An organiser has written. It may be about today, so the email goes out at any hour. It never repeats the message. */
+export const enqueueOrganiserMessage = (db: Db, now: Date, checkout: Checkout, componentId: string, messageId: string): Promise<number> =>
+  enqueue(db, now, { ...about(checkout, componentId), occasion: messageId, template: "organiser-message-v1" });
+
 const itineraryEveryMs = 10 * minute;
 /** As often as it has changed, or as the customer asks again after a while. */
 export const enqueueItinerary = (db: Db, now: Date, checkout: Checkout, componentId: string, version: number): Promise<number> =>
@@ -273,7 +277,7 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
   "refund-known-v1": ["Cancelled"],
-  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "ticket-news-v1": booked, "voucher-news-v1": booked, "itinerary-v1": booked, "extras-failed-v1": booked, "booking-pending-v1": unsettled,
+  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "ticket-news-v1": booked, "voucher-news-v1": booked, "organiser-message-v1": booked, "itinerary-v1": booked, "extras-failed-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
   if (template === "points-terms-v1") {

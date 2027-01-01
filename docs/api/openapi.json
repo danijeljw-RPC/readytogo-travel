@@ -5443,6 +5443,92 @@
         "summary": "The tickets of a tour or activity, read from the organiser and not kept"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/messages": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetOrganiserMessages",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganiserMessages"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What the organiser of a tour or activity has written"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/add-ons": {
       "get": {
         "tags": [
@@ -15454,7 +15540,8 @@
           "refund",
           "stay",
           "extras",
-          "ticket"
+          "ticket",
+          "organiserMessages"
         ],
         "type": "object",
         "properties": {
@@ -15536,6 +15623,28 @@
                 "$ref": "#/components/schemas/StaffTicket"
               }
             ]
+          },
+          "organiserMessages": {
+            "description": "That the organiser of an activity has written to the customer, but never what.",
+            "type": "array",
+            "items": {
+              "required": [
+                "receivedAt",
+                "files"
+              ],
+              "type": "object",
+              "properties": {
+                "receivedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "files": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -24555,6 +24664,66 @@
               "null",
               "string"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrganiserMessages": {
+        "required": [
+          "messages"
+        ],
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "array",
+            "description": "Newest first. Empty for anything but tours and activities.",
+            "items": {
+              "$ref": "#/components/schemas/OrganiserMessage"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrganiserMessage": {
+        "required": [
+          "messageId",
+          "sender",
+          "subject",
+          "text",
+          "hasFiles",
+          "receivedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sender": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hasFiles": {
+            "type": "boolean",
+            "description": "It came with files, which our team passes on."
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false

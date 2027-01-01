@@ -67,6 +67,11 @@ const sweeps: Sweep[] = [
     act: (db, id) => db.run("update booking.webhook_inbox set raw_body = '' where id = $1 and raw_body <> ''", [id]),
   },
   {
+    recordClass: "OrganiserMessages", scope: "organiser-messages", failure: "delete_failed",
+    candidates: "select id, component_booking_id as subject, trip_ends_on::timestamptz as trigger_at from booking.organiser_messages",
+    act: (db, id) => db.run("delete from booking.organiser_messages where id = $1", [id]),
+  },
+  {
     recordClass: "ArrivalNotes", scope: "arrival-notes", failure: "delete_failed",
     candidates: "select component_booking_id as id, component_booking_id as subject, stay_ends_on::timestamptz as trigger_at from booking.arrival_notes",
     act: (db, id) => forgetArrivalNotes(db, id),

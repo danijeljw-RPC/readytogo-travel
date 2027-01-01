@@ -9,7 +9,10 @@ import { renderText } from "../src/email/layout.ts";
 import type { ExperienceFacts } from "../src/search/facts.ts";
 import { requireApprovedRead, requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { createAccount, mailbox } from "./accounts.ts";
-import { useDatabase } from "./harness.ts";
+import { getBooking } from "../src/booking/views.ts";
+import { sweepRetention } from "../src/retention/sweep.ts";
+import { processEvents } from "../src/webhooks/inbox.ts";
+import { testClient, testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
 import { described, expectSchema, schemas } from "./openapi.ts";
 
@@ -80,7 +83,7 @@ describe("booking a tour or activity", () => {
   const schemaOf = (method: string, path: string) => described(method, path).responses["200"]!.content!["application/json"]!.schema;
 
   beforeEach(async () => {
-    await database.db.run("truncate booking.supplier_usage, booking.operational_cases, booking.reconciliation_work, booking.notification_outbox cascade");
+    await database.db.run("truncate booking.supplier_usage, booking.operational_cases, booking.reconciliation_work, booking.webhook_inbox, booking.notification_outbox cascade");
     await database.db.run(`insert into booking.supplier_switches (request_id, environment, provider, market, feature, is_on, evidence, verified_on, reason, created_by, created_at)
       values ($1, 'Sandbox', 'LiteAPI', 'AU', 'Experiences', true, 'x', '2027-01-01', 'x', 'x', now())`, [randomUUID()]);
     id = `EXP${holds + 1}`;
@@ -284,6 +287,72 @@ const shown = found.currentRevision.components[0].experience;
     price(50);
     app.supplier.reply(routes.details, { data: { ...tour, cancellationPolicy: undefined } });
     expect(await offerId()).toBeNull();
+  });
+
+  describe("a message from the organiser", () => {
+    const message = (more: object = {}, supplierMessage: object = {}) => ({
+      messageId: `msg-${id}`, bookingId: id, contactEmail: "guest-address@example.com", contactLastName: "GuestSurname",
+      supplierMessage: { senderName: "Kayak Ops", senderEmail: "ops@example.com", subject: "New meeting point", messageText: "Meet at Pier 12.\nThe code is SECRET-GATE.", receivedAt: "2026-12-28T07:00:00Z", attachments: [], ...supplierMessage }, ...more,
+    });
+    let events = 0;
+    const receive = async (response: unknown, name = "experience.supplier.message") => {
+      const { status } = await testClient(database.db, { ...app.services, webhooks: { ...testServices(database.db).webhooks, liteApiSecrets: ["secret"] } }).send("POST", "/webhooks/liteapi/sandbox", { event_id: `evt-${id}-${++events}`, event_name: name, sandbox: true, request: "{}", response: typeof response === "string" ? response : JSON.stringify(response) }, { authorization: "secret" });
+      await processEvents(app.services);
+      return status;
+    };
+    const path = (checkout: JourneyCheckout) => `/checkouts/${checkout.id}/components/${checkout.componentId}/messages`;
+    const ready = async () => {
+      const checkout = await booked();
+      await check();
+      app.advance(20);
+      await mail();
+      return checkout;
+    };
+
+    it("reaches the customer once, and is kept only encrypted", async () => {
+      const checkout = await ready();
+      expect(await app.ok("GET", path(checkout))).toEqual({ messages: [] });
+      for (const _ of [1, 2]) expect(await receive(message())).toBe(202);
+      const { messages } = await app.ok("GET", path(checkout));
+      expect(messages).toEqual([{ messageId: expect.any(String), sender: "Kayak Ops", subject: "New meeting point", text: ["Meet at Pier 12.", "The code is SECRET-GATE."], hasFiles: false, receivedAt: "2026-12-28T07:00:00.000Z" }]);
+      expectSchema(schemaOf("GET", "/checkouts/{checkoutId}/components/{componentId}/messages"), [{ messages: [...messages, { ...messages[0], sender: null, subject: null, hasFiles: true }] }], "messages");
+      expect((await app.everyone.as(`customer-${randomUUID()}`).send("GET", path(checkout))).status).toBe(404);
+      const [told, ...others] = await mail();
+      expect([told!.subject, others.length]).toEqual(["A message about your activity", 0]);
+      expect(renderText(told!)).not.toMatch(/SECRET|Pier/);
+      for (const table of ["booking.webhook_inbox", "booking.organiser_messages", "booking.notification_outbox", "booking.operational_cases"]) {
+        expect(await database.db.query(`select 1 from ${table} t where t::text ~ 'SECRET-GATE|Pier 12|GuestSurname|guest-address|ops@example'`), table).toEqual([]);
+      }
+      expect(await reasons()).toEqual([]);
+      expect((await getBooking(database.db, checkout.id))!.components[0]!.organiserMessages).toEqual([{ receivedAt: new Date("2026-12-28T07:00:00Z"), files: 0 }]);
+    });
+
+    it("has staff get its files, however large they are", async () => {
+      const checkout = await ready();
+      const files = { attachments: [{ filename: "map.png", mimeType: "image/png", size: 400_000, data: "SECRETFILE".repeat(40_000) }] };
+      expect(await receive(message({}, files))).toBe(202);
+      expect(await receive(message({}, files), "experience.book.confirmed")).toBe(413);
+      expect([(await app.ok("GET", path(checkout))).messages[0].hasFiles, await reasons()]).toEqual([true, ["organiser_sent_files"]]);
+      expect(await database.db.query("select 1 from booking.webhook_inbox where raw_body like '%SECRETFILE%'")).toEqual([]);
+    });
+
+    it("that cannot be read goes to staff without its text", async () => {
+      await ready();
+      await receive("SECRET-GATE {");
+      await receive(message({ messageId: undefined }));
+      expect((await reasons()).sort()).toEqual(["organiser_message_unreadable", "webhook_booking_reference_missing"]);
+      expect(await database.db.query("select 1 from booking.webhook_inbox where raw_body like '%SECRET-GATE%'")).toEqual([]);
+    });
+
+    it("is deleted 30 days after the trip", async () => {
+      const checkout = await ready();
+      await receive(message());
+      const left = async (at: string) => {
+        await sweepRetention({ db: database.db, now: () => new Date(at), files: testServices(database.db).files });
+        return (await app.ok("GET", path(checkout))).messages.length;
+      };
+      expect([await left("2027-03-12T00:00:00Z"), await left("2027-03-15T00:00:00Z")]).toEqual([1, 0]);
+    });
   });
 
   it("has a ticket for the age of each person", () => {
