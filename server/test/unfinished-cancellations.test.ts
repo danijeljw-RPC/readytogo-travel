@@ -9,13 +9,13 @@ import { runJobs } from "../src/jobs.ts";
 import { SupplierError } from "../src/suppliers/http.ts";
 import { createLiteApiClient } from "../src/suppliers/liteapi.ts";
 import type { StaffAlert } from "../src/support/alerts.ts";
-import { acceptCancellation, askCancellation } from "../src/booking/cancellations.ts";
+import { acceptCancellation, type AcceptedCancellation, askCancellation, readCancellation } from "../src/booking/cancellations.ts";
 import { openCase } from "../src/booking/cases.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { recordCancellation } from "../src/booking/checkout.ts";
 import { liteApiCheckout } from "../src/booking/liteapi.ts";
 import { loadCheckout, saveCheckout } from "../src/booking/store.ts";
-import { followUpCancellations } from "../src/booking/unfinished-cancellations.ts";
+import { declineCancellation, followUpCancellations, markOf } from "../src/booking/unfinished-cancellations.ts";
 import { createAccount, mailbox } from "./accounts.ts";
 import { lockWaits } from "./database.ts";
 import { testServices, useDatabase } from "./harness.ts";
@@ -110,6 +110,10 @@ describe("a cancellation the supplier has not finished", () => {
   });
   const requestOf = async ({ componentId }: JourneyCheckout) => (await database.db.one<{ request: Record<string, unknown> | null }>(
     "select cancellation_request as request from booking.component_bookings where id = $1", [componentId]))!.request;
+
+  /** Staff record that the supplier turned it down. */
+  const declineFor = async ({ app, checkout }: Booking) => expect(await declineCancellation(
+    { db: database.db, now: app.services.now }, checkout.id, checkout.componentId, markOf((await readCancellation(database.db, checkout.componentId)) as AcceptedCancellation), "They called", "staff-1")).toBeNull();
 
   const no = (status = 400) => Response.json({ error: { code: status, description: "no" } }, { status });
   const yes = () => Response.json({ data: [{}] });
@@ -747,6 +751,24 @@ describe("a cancellation the supplier has not finished", () => {
     });
   });
 
+  it("is shown to the customer with the refund they agreed to, until it ends", async () => {
+    const booking = await booked();
+    expect((await booking.component()).cancellation).toBeNull();
+    const reply = await booking.ask();
+    const shown = { requestedAt: expect.any(String), refundAmount: 90.8, cancellationFee: 28.56, currency: "AUD", isEstimate: false, pointsReturned: null };
+    expect(reply.body.components[0].cancellation).toEqual(shown);
+    expect((await booking.component()).cancellation).toEqual(shown);
+    await declineFor(booking);
+    expect((await booking.component()).cancellation).toBeNull();
+  });
+
+  it("is not shown while the supplier has not answered", async () => {
+    const booking = await booked();
+    booking.app.supplier.fail(`POST ${flightRoute}/cancellations`);
+    expect((await booking.ask()).status).toBe(502);
+    expect(await booking.component()).toMatchObject({ status: "Confirmed", cancellation: null });
+  });
+
   it("is asked for once however often the customer asks, and keeps its first time", async () => {
     const booking = await accepted();
     const first = await requestOf(booking.checkout);
@@ -781,6 +803,35 @@ describe("a cancellation the supplier has not finished", () => {
       for (const refund of refunds) await requests.ask(refund);
       for (const which of order) expect(await requests.answer(which, which === good ? yes() : no())).toBe(which === good ? 202 : 502);
       expect(await requestOf(booking.checkout)).toMatchObject({ refundAmount: refunds[good], acceptedAt: expect.any(String) });
+    });
+
+    it.each([["is lost", 503], ["is refused", 400]])("keeps the newer one when the older one is accepted first and the answer to the newer one %s", async (_, status) => {
+      const booking = await booked();
+      const requests = waitingRequests(booking);
+      for (const refund of [60, 50]) await requests.ask(refund);
+      expect(await requests.answer(0, yes())).toBe(202);
+      const both = (await requestOf(booking.checkout))!;
+      expect(both).toMatchObject({ refundAmount: 50, acceptedAt: expect.any(String), earlier: { refundAmount: 60, acceptedAt: both["acceptedAt"] } });
+      // The customer hears about, and sees, the one that was accepted.
+      await booking.jobs();
+      expect(booking.subjects()).toEqual([requested]);
+      expect(booking.text()).toContain("AUD 60.00");
+      expect((await booking.component()).cancellation).toMatchObject({ refundAmount: 60 });
+      const page = site(undefined, booking);
+      const path = `/staff/bookings/${booking.checkout.id}/cancellations/${booking.checkout.componentId}`;
+      expect((await page.get(path)).html).toContain("Asked again");
+      expect(await requests.answer(1, no(status))).toBe(502);
+      if (status === 400) {
+        expect(await requestOf(booking.checkout)).toMatchObject({ refundAmount: 60, acceptedAt: both["acceptedAt"] });
+        return;
+      }
+      expect(await requestOf(booking.checkout)).toEqual(both);
+      // Staff record that the accepted one was turned down, and the supplier still finishes the other one.
+      await declineFor(booking);
+      expect(await requestOf(booking.checkout)).toMatchObject({ refundAmount: 50, acceptedAt: null });
+      booking.answer("CANCELLED");
+      await booking.jobs(20);
+      expect(await booking.component()).toMatchObject({ status: "Cancelled", refund: { amount: 50 }, cancellation: null });
     });
 
     it("keeps one whose answer was lost when the other is refused", async () => {

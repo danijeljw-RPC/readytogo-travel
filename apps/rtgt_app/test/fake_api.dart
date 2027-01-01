@@ -184,11 +184,16 @@ class FakeApi {
   final refusals = <String, (int, Map<String, Object?>)>{};
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
+  /// The supplier accepts a cancellation and finishes it later.
+  bool isCancellingSlow = false;
+  static Map<String, Object?> underWay(Object? amount, {bool isEstimate = false, num? points}) =>
+      {'requestedAt': '2027-01-01T00:00:00.000Z', 'refundAmount': amount, 'cancellationFee': 50.5, 'currency': 'AUD', 'isEstimate': isEstimate, 'pointsReturned': points};
+
   static Map<String, Object?> booking({
-    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, int? points, Object? used, String? payment, Object? refund, bool isOld = false, Object? itinerary, String terms = 'hash',
+    String id = 'b1', String status = 'AwaitingAcceptance', String product = 'Hotel', num total = 450.5, int revision = 1, num discount = 0, String? coupon, int? points, Object? used, String? payment, Object? refund, Object? cancellation, bool isOld = false, Object? itinerary, String terms = 'hash',
   }) => {
         'id': id, 'tripId': 'a', 'status': status, 'productTypes': [product],
-        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'itinerary': itinerary, 'points': used}],
+        'components': [{'id': 'c1', 'product': product, 'status': 'Pending', 'amount': total, 'currency': 'AUD', 'refund': refund, 'cancellation': cancellation, 'itinerary': itinerary, 'points': used}],
         'travellers': [{'travellerId': 't1', 'givenName': 'Sam', 'familyName': 'Taylor'}],
         'currentRevision': {
           'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'points': points, 'total': total, 'termsHash': terms,
@@ -465,6 +470,10 @@ class FakeApi {
       case ['GET v1', 'checkouts', _, 'components', _, 'cancellation-quote']:
         return (200, quote);
       case ['POST v1', 'checkouts', _, 'components', _, 'cancellation']:
+        if (isCancellingSlow) {
+          bookings.last = booking(status: 'Completed', cancellation: underWay(body['acceptedRefundAmount']));
+          return (202, bookings.last);
+        }
         bookings.last = booking(status: 'Cancelled', refund: {'currency': 'AUD', 'amount': body['acceptedRefundAmount'], 'paidAmount': null});
         return (200, bookings.last);
       case ['GET v1', 'checkouts', final id]:

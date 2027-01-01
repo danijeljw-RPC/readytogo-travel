@@ -1,3 +1,4 @@
+import type { CancellationRequest } from "./cancellations.ts";
 import type { CheckedTrip } from "./itinerary.ts";
 import type { OfferFacts } from "../search/facts.ts";
 import type { Breakdown } from "../search/price.ts";
@@ -155,6 +156,8 @@ export interface Checkout {
   trips: CheckedTrip[];
   /** What came of the points of the newest payment attempt that held some. Only read here. */
   redemption: UsedPoints | null;
+  /** What the customer asked to cancel. Only read here. */
+  cancellations: { componentId: string; request: CancellationRequest }[];
 }
 
 /** What a supplier says about a payment. */
@@ -220,7 +223,7 @@ export function createCheckout(
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
         currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null,
       })),
-      payments: [], recoveryCases: [], refunds: [], trips: [], redemption: null,
+      payments: [], recoveryCases: [], refunds: [], trips: [], redemption: null, cancellations: [],
     },
   };
 }

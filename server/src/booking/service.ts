@@ -716,7 +716,7 @@ export async function cancel(
         if (accepted.refundAcceptedAt === accepted.lastAcceptedAt) await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
         await checkSoon(tx);
       });
-      return completed(202, checkout);
+      return completed(202, (await loadCheckout(db, checkout.id))!);
     }
     const cancelled = await recordCancelled(services, checkout, component.id);
     if (currentRevision(cancelled).points === null) return completed(200, cancelled);

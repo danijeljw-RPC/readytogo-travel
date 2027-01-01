@@ -17,6 +17,7 @@ String stateText(Texts texts, BookingState state) => switch (state) {
       BookingState.unpaid || BookingState.unfinished => texts.statusUnpaid,
       BookingState.checking => texts.statusChecking,
       BookingState.failed => texts.statusFailed,
+      BookingState.cancelling => texts.statusCancelling,
       BookingState.cancelled => texts.statusCancelled,
       BookingState.expired => texts.statusExpired,
     };
@@ -138,6 +139,9 @@ class BookingAmounts extends StatelessWidget {
 Widget? _moneyBack(BuildContext context, Booking booking) {
   final texts = context.texts;
   final refund = booking.refund;
+  if (booking.agreedRefund case (:final amount, :final currency, :final isEstimate, points: _)) {
+    return AmountRow(isEstimate ? texts.refundEstimated : texts.refundAgreed, amount == null ? texts.amountUnknown : moneyText(context, Money(currency, amount)));
+  }
   if (refund == null) return booking.state == BookingState.failed ? Text(texts.notCharged) : null;
   final Refund(:paid, :amount, :currency) = refund;
   return paid != null
@@ -151,6 +155,12 @@ Widget? _pointsBack(BuildContext context, Booking booking) {
   final isUnknown = switch (booking.refund) { final refund? => refund.amount == null && refund.paid == null, _ => false };
   // Until payment opens they are those of an earlier try.
   if (booking.state == BookingState.unfinished) return null;
+  if (booking.agreedRefund case (:final isEstimate, :final points, amount: _, currency: _) when booking.points != null) {
+    return Text(switch (points) {
+      null => texts.pointsBackUnknown,
+      final points => isEstimate ? texts.pointsBackAbout(pointsText(context, points)) : texts.pointsBack(pointsText(context, points)),
+    });
+  }
   return switch (booking.paidPoints) {
     (returned: _, isReturning: true) => AmountRow(texts.pointsReturned, texts.pointsOnTheirWay),
     (:final returned, isReturning: _) when returned > 0 => AmountRow(texts.pointsReturned, pointsText(context, returned)),
@@ -169,7 +179,7 @@ class TripTotal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final booked = totalOf(bookings.where((booking) => const {BookingState.booked, BookingState.confirming, BookingState.checking}.contains(booking.state)));
+    final booked = totalOf(bookings.where((booking) => const {BookingState.booked, BookingState.cancelling, BookingState.confirming, BookingState.checking}.contains(booking.state)));
     final unpaid = totalOf(bookings.where((booking) => booking.state == BookingState.unpaid));
     if (booked.isEmpty && unpaid.isEmpty) return const SizedBox.shrink();
     Widget row(String label, List<Money> amounts, TextStyle? style) => MergeSemantics(
@@ -309,7 +319,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
 
   /// The booking stands without these details, so a failure is not shown.
   Future<void> _findHotel() async {
-    if (_isHotelAsked || widget.booking.isFlight || widget.booking.state != BookingState.booked) return;
+    if (_isHotelAsked || widget.booking.isFlight || !const {BookingState.booked, BookingState.cancelling}.contains(widget.booking.state)) return;
     _isHotelAsked = true;
     final reading = ++_hotelReadings;
     try {
@@ -434,7 +444,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
             BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             BookingAmounts(booking, totalLabel: texts.total),
-            if (booking.refund != null) ?_moneyBack(context, booking),
+            if (booking.refund != null || booking.agreedRefund != null) ?_moneyBack(context, booking),
             ?_pointsBack(context, booking),
           ]),
         ),
