@@ -62,6 +62,16 @@ Checked directly against the sandbox with a hotel paid by test card, booked, and
 
 So a refund of a payment that has no booking cannot be seen by our system.
 
+### Who is charged (documentation read on 2027-01-02)
+
+| Topic | Documentation | For us |
+| --- | --- | --- |
+| Ways to pay | `TRANSACTION_ID`, `ACC_CREDIT_CARD`, `WALLET`, `CREDIT`, `CREDIT_CARD`, `CREDIT_CARD_SCHEDULED` and `THIRD_PARTY` | Only `TRANSACTION_ID`. The code refuses the others ([Who pays](../operations/suppliers.md#who-pays)). |
+| First Line support for flights | Nuitee answers travellers and charges their card for changes, as merchant. | Needed before flights are sold live. |
+| The other support model | We pass cases on, and the cost goes to our credit line. | Not used. |
+| [Support and billing](https://docs.nuitee.com/docs/flights-support-billing-model) | The same page also says, for the payment form, that "servicing costs still settle via your credit line". | It does not fit the First Line row, so Nuitee has to settle it in writing. |
+| [Live flights](https://docs.nuitee.com/docs/getting-access-to-flights) | Off until the account is live and flights are activated. Without access, calls answer HTTP 403. The same page's table says "On" by default. | Ask Nuitee. |
+
 Points to raise with Nuitee:
 
 - The sandbox accepted a flight booking with `TRANSACTION_ID` before the payment was made. Our API checks the payment first, but Nuitee should confirm that production rejects this.

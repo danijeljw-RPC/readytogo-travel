@@ -1,5 +1,6 @@
 import { callSupplier, type Fetcher, type SupplierFailureKind } from "./http.ts";
 import { at, type Json, text } from "./json.ts";
+import { requireCustomerFunded } from "./payment-policy.ts";
 
 export const LITEAPI = "LiteAPI";
 const DATA = "https://api.liteapi.travel/v3.0/";
@@ -29,12 +30,17 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
           ?? text(reply, "message"),
       }),
     });
+  /** For what could hold, book or charge. A refusal comes as a failed promise, like any other. */
+  const write = async (method: "POST" | "PUT", host: string, path: string, operation: string, body?: unknown): Promise<Json> => {
+    requireCustomerFunded(LITEAPI, operation, method, path, body);
+    return send(method, host + path, operation, body);
+  };
   return {
     getData: (path: string, operation: string, timeoutMs?: number) => send("GET", DATA + path, operation, undefined, timeoutMs),
-    postData: (path: string, body: unknown, operation: string) => send("POST", DATA + path, operation, body),
+    postData: (path: string, body: unknown, operation: string) => write("POST", DATA, path, operation, body),
     getBooking: (path: string, operation: string, timeoutMs?: number) => send("GET", BOOKING + path, operation, undefined, timeoutMs),
-    postBooking: (path: string, body: unknown, operation: string) => send("POST", BOOKING + path, operation, body),
-    putBooking: (path: string, operation: string) => send("PUT", BOOKING + path, operation),
+    postBooking: (path: string, body: unknown, operation: string) => write("POST", BOOKING, path, operation, body),
+    putBooking: (path: string, operation: string) => write("PUT", BOOKING, path, operation),
     getVouchers: (page: number, operation: string) => send("GET", `${VOUCHERS}?page=${page}&limit=100`, operation),
     postVouchers: (body: unknown, operation: string) => send("POST", VOUCHERS, operation, body),
     putVoucherStatus: (id: number, body: unknown, operation: string) => send("PUT", `${VOUCHERS}/${id}/status`, operation, body),

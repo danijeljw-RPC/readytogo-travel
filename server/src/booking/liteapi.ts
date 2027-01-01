@@ -7,6 +7,7 @@ import { fromCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { at, firstItem, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
+import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { passengerTypeOn } from "./party.ts";
 import {
@@ -72,7 +73,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const guest = guests[room % guests.length]!;
         return { occupancyNumber: room + 1, firstName: guest.givenName, lastName: guest.familyName, email: contact.email };
       }),
-      payment: { method: "TRANSACTION_ID", transactionId: prebook.supplierTransactionId },
+      payment: customerPayment(prebook.supplierTransactionId),
     }, "hotel booking");
     return mapHotel(need(at(reply, "data"), "hotel booking"));
   };
@@ -89,7 +90,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
   const bookFlight = async ({ prebook }: BookingRequest): Promise<Execution> => {
     const send = () => client.postData("flights/bookings/", {
       prebookId: prebook.supplierPrebookId,
-      payment: { method: "TRANSACTION_ID", transactionId: prebook.supplierTransactionId },
+      payment: customerPayment(prebook.supplierTransactionId),
     }, "flight booking");
     // Documented as idempotent per prebook: a repeat returns the existing booking.
     const reply = await send().catch((unanswered: unknown) => {

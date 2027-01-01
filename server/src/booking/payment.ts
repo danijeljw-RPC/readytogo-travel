@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
+import { mayUseVouchers } from "../search/launch.ts";
 import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer } from "../search/offers.ts";
 import type { Breakdown } from "../search/price.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
@@ -52,6 +53,7 @@ export async function preparePayment(
   if (!offer) throw new SupplierError(provider, "offer lookup", "NotFound", null);
   const supplierSearchId = offer.supplierSearchId ?? null;
   if (supplierSearchId && await isSearchUsed(db, provider, supplierSearchId)) return "search_used";
+  if (voucherCode !== null && !(await mayUseVouchers(db, suppliers))) return "voucher_refused";
   const hold = await supplierCheckout(suppliers, provider).hold(offer, party, voucherCode).catch((error: unknown) => {
     if (error instanceof SupplierError) logSupplierFailure(error);
     throw error;

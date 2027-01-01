@@ -4,6 +4,7 @@ import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { formatDate, time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { type Capability, type Environment } from "../search/capabilities.ts";
+import { type Answer, approvals, currentAnswers, isQuestion, openQuestions, pastAnswers, type QuestionKey, questions, saveAnswer, textOf } from "../search/launch.ts";
 import {
   type Block, canBeSwitched, currentBlocks, currentSwitches, environments, type Feature, features, isFeature, markets, pastBlocks, pastSwitches, setBlock, setSwitch, type Switch,
 } from "../search/selling.ts";
@@ -20,6 +21,7 @@ const environmentNames: Record<Environment, string> = { Sandbox: "Test", Product
 const messages: Record<string, string> = {
   reason_invalid: "Enter a reason of up to 500 characters.", evidence_invalid: "Enter what says that our account may sell it, of up to 500 characters.",
   verified_invalid: "Enter the day it was checked. It cannot be in the future.", switch_changed: "Somebody else changed it. Check it, then try again.", feature_unavailable: "This cannot be switched on.",
+  answers_missing: "Nuitée's answers for this product are not complete.", answer_invalid: "Enter the answer, of up to 2,000 characters.",
   block_invalid: "Enter the two-character code of an airline, or the supplier's ID of a hotel.",
 };
 const notices: Record<string, Notice> = { saved: ["Saved."], stopped: ["Nothing more is sold."], resumed: ["Selling again."] };
@@ -38,7 +40,7 @@ const switchOf = (switches: readonly Switch[], environment: Environment, provide
 const isStopped = (switches: readonly Switch[], environment: Environment) => switchOf(switches, environment, null, "All")?.isOn === false;
 const reasonBox = (id: string) => html`<label for="${id}">Reason</label><input id="${id}" name="reason" maxlength="500" autocomplete="off" required>`;
 
-function environmentPart(environment: Environment, switches: readonly Switch[], connected: readonly Capability[], isCurrent: boolean): Html {
+function environmentPart(environment: Environment, switches: readonly Switch[], connected: readonly Capability[], isCurrent: boolean, open: Awaited<ReturnType<typeof openQuestions>>): Html {
   const stopped = isStopped(switches, environment);
   const key = environment.toLowerCase();
   const stop = switchOf(switches, environment, null, "All");
@@ -46,6 +48,7 @@ function environmentPart(environment: Environment, switches: readonly Switch[], 
     if (!features[feature].isBuilt) return pill("Not available", "plain");
     if (!one?.isOn) return pill("Off", "plain");
     if (stopped) return pill("Stopped", "bad");
+    if (environment === "Production" && (feature === "Hotels" || feature === "Flights") && open[feature].length > 0) return pill("Waiting for answers", "bad");
     const product = feature === "Hotels" ? "Accommodation" : "Flight";
     return isCurrent && connected.some((capability) => capability.provider === provider && capability.product === product && capability.environment === environment) ? pill("On", "good") : pill("On, not connected", "wait");
   };
@@ -60,6 +63,17 @@ ${table(["Product", "Supplier", "State", "Evidence", "Checked", ""], Object.entr
 ${reasonBox(`stop-${key}`)}<button class="primary" type="submit">${stopped ? "Sell again" : "Stop selling"}</button></form></details>`;
 }
 
+const isIn = (group: object, key: string) => Object.hasOwn(group, key);
+function answersPart(answers: readonly Answer[], group: typeof questions | typeof approvals, title: string, [good, bad]: [string, string]): Html {
+  const rows = (Object.keys(group) as QuestionKey[]).map((key) => {
+    const one = answers.find(({ question }) => question === key);
+    const sold = isIn(questions, key) ? questions[key as keyof typeof questions].neededFor.map((feature) => featureName(feature)).join(", ") : null;
+    return [textOf(key), ...(sold === null ? [] : [sold]), one ? pill(one.isEnough ? good : bad, one.isEnough ? "good" : "bad") : pill("Open", "wait"), one?.answer ?? none, one ? `${one.evidence}, ${formatDate(one.answeredOn)}` : none,
+      html`<a href="${area}/answers/${key}">Change</a>`];
+  });
+  return html`<h2>${title}</h2>${table(["Question", ...(group === questions ? ["Needed for"] : []), "State", "Answer", "Evidence", ""], rows)}`;
+}
+
 const blockForm = ({ id, environment, provider, kind, code: name }: Block) => html`<form class="lookup" method="post" action="${area}/${environment.toLowerCase()}/blocks"><input type="hidden" name="form" value="${crypto.randomUUID()}">
 <input type="hidden" name="provider" value="${provider!}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="code" value="${name}"><input type="hidden" name="to" value="sell">
 <label for="reason-${id}">Reason</label><div><input id="reason-${id}" name="reason" maxlength="500" autocomplete="off" required><button type="submit">Sell again</button></div></form>`;
@@ -68,6 +82,7 @@ const kindNames = { Airline: "Airline", Hotel: "Hotel" } as const;
 async function showAll(c: Ctx, problem?: string) {
   const { db, suppliers } = c.get("services");
   const [switches, blocks, past, pastBlocked] = [await currentSwitches(db), await currentBlocks(db), await pastSwitches(db, 50), await pastBlocks(db, 50)];
+  const [answers, open] = [await currentAnswers(db), await openQuestions(db)];
   const saved = noticeIn(c, notices);
   const changes = [
     ...past.map((one) => ({ ...one, what: `${featureName(one.feature)}${one.provider ? `, ${supplierName(one.provider)}` : ""}`, to: one.feature === "All" ? (one.isOn ? "Selling again" : "Stopped") : one.isOn ? "On" : "Off" })),
@@ -76,7 +91,9 @@ async function showAll(c: Ctx, problem?: string) {
   const ordered = [suppliers.environment, ...environments.filter((one) => one !== suppliers.environment)];
   return page(c, "Suppliers", html`<h1>Suppliers</h1>
 ${problem ? messageFor(problem) : saved ? notice(saved) : ""}
-${ordered.map((environment) => environmentPart(environment, switches, suppliers.capabilities, environment === suppliers.environment))}
+${ordered.map((environment) => environmentPart(environment, switches, suppliers.capabilities, environment === suppliers.environment, open))}
+${answersPart(answers, questions, "Before selling live", ["Answered", "Not enough"])}
+${answersPart(answers, approvals, "Approvals", ["Approved", "Refused"])}
 <h2>Not sold</h2>
 ${blocks.length === 0 ? empty("Every airline and hotel is sold.") : table(["", "Airline or hotel", "Supplier", "Where", "Reason", "Since", ""], blocks.map((one) => [
     kindNames[one.kind], code(one.code), supplierName(one.provider), environmentNames[one.environment], one.reason, `${time(one.createdAt)}, ${one.createdBy}`, blockForm(one)]))}
@@ -111,6 +128,36 @@ ${one?.isOn ? "" : html`<label for="evidence">What says that our account may sel
 <label for="verifiedOn">Checked on</label><input id="verifiedOn" name="verifiedOn" type="date" value="${typed.verifiedOn ?? ""}" required>`}
 <label for="reason">Reason</label><input id="reason" name="reason" value="${typed.reason ?? ""}" maxlength="500" autocomplete="off" required>
 <button class="primary" type="submit">${one?.isOn ? "Switch off" : "Switch on"}</button></form>`, problem === "switch_changed" ? 409 : problem ? 400 : 200);
+}
+
+async function showAnswer(c: Ctx, problem?: string, typed: { answer?: string; evidence?: string; answeredOn?: string; isEnough?: string } = {}) {
+  const key = c.req.param("question") ?? "";
+  if (!isQuestion(key)) throw requestFailed(404);
+  const past = await pastAnswers(c.get("services").db, key, 20);
+  const [good, bad] = isIn(approvals, key) ? ["Approved", "Refused"] : ["Yes", "No"];
+  const option = (value: string, name: string) => html`<option value="${value}"${typed.isEnough === value ? html` selected` : ""}>${name}</option>`;
+  return page(c, "Answer", html`<p><a href="${area}">Suppliers</a></p>
+<h1>${textOf(key)}</h1>
+${problem ? messageFor(problem) : ""}
+<form class="panel" method="post"><input type="hidden" name="form" value="${crypto.randomUUID()}"><input type="hidden" name="seen" value="${past[0]?.id ?? 0}">
+<label for="answer">Answer</label><textarea id="answer" name="answer" rows="5" maxlength="2000" required>${typed.answer ?? ""}</textarea>
+<label for="evidence">Where it is written</label><input id="evidence" name="evidence" value="${typed.evidence ?? ""}" maxlength="500" autocomplete="off" required>
+<label for="answeredOn">Answered on</label><input id="answeredOn" name="answeredOn" type="date" value="${typed.answeredOn ?? ""}" required>
+<label for="isEnough">${isIn(approvals, key) ? "Decision" : "Can we sell with this answer?"}</label><select id="isEnough" name="isEnough" required><option value=""></option>${option("yes", good!)}${option("no", bad!)}</select>
+<button class="primary" type="submit">Save</button></form>
+${past.length === 0 ? "" : html`<h2>Answers so far</h2>${table(["Answer", "", "Evidence", "Answered", "When", "Who"], past.map((one) => [one.answer, one.isEnough ? good! : bad!, one.evidence, formatDate(one.answeredOn), time(one.createdAt), one.createdBy]))}`}`,
+  problem === "switch_changed" ? 409 : problem ? 400 : 200);
+}
+async function saveAnswerForm(c: Ctx) {
+  const question = c.req.param("question") ?? "";
+  if (!isQuestion(question)) throw requestFailed(404);
+  const form = await readForm(c, ["form", "seen", "answer", "evidence", "answeredOn", "isEnough"] as const);
+  if (!["yes", "no"].includes(form.isEnough)) throw requestFailed(400);
+  const { subject } = signedIn(c);
+  const problem = await saveAnswer(c.get("services"), { ...form, question, isEnough: form.isEnough === "yes", seen: seenIn(form.seen) }, requestIdFor(form.form, subject, [question, form]), subject);
+  if (problem) return showAnswer(c, problem, form);
+  logChange(c, { question, isEnough: form.isEnough === "yes" });
+  return c.redirect(`${area}?done=saved`, 303);
 }
 
 const seenIn = (typed: string): number => {
@@ -157,6 +204,8 @@ async function saveBlock(c: Ctx) {
 
 export const supplierPages = new Hono<AppEnv>()
   .get("/", (c) => showAll(c))
+  .get("/answers/:question", (c: Context<AppEnv>) => showAnswer(c))
+  .post("/answers/:question", (c: Context<AppEnv>) => saveAnswerForm(c))
   .post("/:environment/stop", (c: Context<AppEnv>) => stopOrResume(false)(c))
   .post("/:environment/resume", (c: Context<AppEnv>) => stopOrResume(true)(c))
   .post("/:environment/blocks", (c: Context<AppEnv>) => saveBlock(c))
