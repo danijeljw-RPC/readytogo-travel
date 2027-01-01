@@ -550,6 +550,8 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     if (status === 404) return notFound(c);
     if (status === 429) return page(c, "Too many requests", html`<h1>Too many requests</h1><p>Wait a minute, then try again.</p>`, 429);
     if (status === 403) return noAccess(c);
+    // A form that no page of ours sends.
+    if (status === 400) return page(c, "Something went wrong", html`<h1>Something went wrong</h1><p>Go back and try again.</p>`, 400);
     console.error(JSON.stringify({ message: "staff page failed", correlationId: c.get("correlationId"), error: String(error), stack: error.stack }));
     return page(c, "Something went wrong", html`<h1>Something went wrong</h1><p>Go back and try again.</p>`, 500);
   });

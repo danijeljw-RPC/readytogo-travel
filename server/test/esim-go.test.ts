@@ -36,6 +36,16 @@ describe("a bundle from eSIM Go", () => {
     expect(alone.item).toEqual(readBundle(bundle).item);
   });
 
+  it("is the same item from both when the countries for roaming have their networks too", () => {
+    const [nz, fr] = [{ name: "New Zealand", region: "Oceania", iso: "NZ" }, { name: "France", region: "Europe", iso: "FR" }];
+    const nested = [{ country: nz, networks: [{ ...network, tadig: "NZLEX" }] }, { country: au, networks: [network] }, { country: fr }];
+    const { countryNetworks, ...rest } = bundle;
+    const alone = readBundle({ ...rest, countries: [{ country: au, networks: [network] }], roamingEnabled: nested });
+    expect(alone.problems).toEqual([]);
+    expect(alone.item!.countries.map(({ code, kind, networks }) => [code, kind, networks?.map(({ tadig }) => tadig) ?? null])).toEqual([["AU", "Base", ["AUSEX"]], ["AU", "Roaming", ["AUSEX"]], ["FR", "Roaming", null], ["NZ", "Roaming", ["NZLEX"]]]);
+    expect(alone.item).toEqual(readBundle({ ...bundle, countryNetworks: nested.slice(0, 2), roamingEnabled: [nz, au, fr] }).item);
+  });
+
   it("is unlimited without an amount, and has the data that only the bundle names", () => {
     const data = (change: object) => readBundle({ ...bundle, ...change }).item!.allowances;
     expect(data({ allowances: [{ type: "DATA", service: "ROAMING", amount: -1, unit: "MB", unlimited: true }] })).toEqual([{ service: "Data", usedIn: "Roaming", amount: null, isUnlimited: true, description: null }]);
