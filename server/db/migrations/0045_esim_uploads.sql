@@ -18,6 +18,8 @@ create unique index imports_file_key on esim.imports (account_id, kind, file_che
 
 alter table esim.import_rows
   add column sheet varchar(100),
+  -- What a rate sheet said, before the rest was filled in from the product. Each comparison starts from it.
+  add column given jsonb,
   -- In the smallest unit of the currency. Only for what we charge.
   add column amount_minor bigint check (amount_minor between 1 and 9007199254740991),
   add column last_amount_minor bigint;

@@ -217,6 +217,25 @@ describe("eSIM uploads", () => {
     expect([...(await shop()).keys()]).toEqual(["c"]);
   });
 
+  it("compare a rate sheet again from what it said, when a product changed after staff looked", async () => {
+    const nz = { code: "NZ", kind: "Roaming", name: "New Zealand" };
+    const product = (change: object) => ({ sku: "a", name: "Ours", hasRoaming: true, countries: [{ code: "AU", kind: "Base", name: "Australia" }, nz], allowances: [{ service: "Data", usedIn: "Standard", amount: 1000, isUnlimited: false }, { service: "Data", usedIn: "Roaming", amount: 100, isUnlimited: false }], ...change });
+    const save = (change: object) => load("Items", "", { format: "json", file: bytes(JSON.stringify([product(change)])) });
+    await save({});
+    const sheet = await upload("Items", excel({ A: [["Country", "ISO", "2GB 7 Days Price", "2GB 7 Days Code"], ["Australia", "AU", 1, "a"]] }));
+    await save({ name: "Newer", countries: [{ code: "AU", kind: "Base", name: "Australia" }, nz, { code: "FJ", kind: "Roaming", name: "Fiji" }] });
+    for (const status of ["Ready", "Published"]) {
+      expect(await approveImport(services, "staff-2", sheet.id, { reason: "x", key: await previewKey(database.db, sheet.id) })).toBeNull();
+      await run();
+      expect(await findImport(database.db, sheet.id)).toMatchObject({ status });
+    }
+    now = new Date(now.getTime() + 60_000);
+    const saved = (await shop()).get("a")!;
+    expect(saved).toMatchObject({ name: "Newer", validityDays: 7 });
+    expect(saved.countries.map(({ code }) => code)).toEqual(["AU", "FJ", "NZ"]);
+    expect(saved.allowances.map(({ usedIn, amount }) => [usedIn, amount])).toEqual([["Roaming", 100], ["Standard", 2000]]);
+  });
+
   it("show costs again when they changed after staff looked", async () => {
     await load("Items", items("a"));
     await load("Costs", "sku,currency,amount\na,USD,2\n");

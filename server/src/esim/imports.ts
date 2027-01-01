@@ -255,7 +255,7 @@ async function compare(services: ImportServices, one: Claimed, mayGoOn: () => bo
   for (;;) {
     const done = await whileHeld(services, one, async (tx) => {
       const rows = await tx.query<Row>(
-        `select number, sku, item, cost, currency from esim.import_rows where import_id = $1 and action is null and problems = '{}' order by number limit ${atOnce}`, [one.id]);
+        `select number, sku, coalesce(given, item) as item, cost, currency from esim.import_rows where import_id = $1 and action is null and problems = '{}' order by number limit ${atOnce}`, [one.id]);
       if (rows.length === 0) return true;
       const last = new Map((await tx.query<{ sku: string; versionId: number; lastCost: number | null }>(
         `select p.sku, v.id as "versionId", c.amount as "lastCost" from unnest($2::text[], $3::text[]) as g (sku, currency)
@@ -265,7 +265,7 @@ async function compare(services: ImportServices, one: Claimed, mayGoOn: () => bo
         [one.accountId, rows.map(({ sku }) => sku), rows.map(({ currency }) => currency)])).map((found) => [found.sku, found]));
       const versions = await versionsOf(tx, [...last.values()].map(({ versionId }) => versionId));
       await tx.run(
-        `update esim.import_rows r set item = g.item, action = g.action, base_version_id = g.base, last_cost = g.last_cost, problems = g.problems
+        `update esim.import_rows r set given = case when $3 then coalesce(r.given, r.item) end, item = g.item, action = g.action, base_version_id = g.base, last_cost = g.last_cost, problems = g.problems
            from jsonb_to_recordset($2::jsonb) as g (number integer, item jsonb, action text, base bigint, last_cost numeric, problems text[]) where r.import_id = $1 and r.number = g.number`,
         [one.id, JSON.stringify(rows.map((row) => {
           const { versionId, lastCost } = last.get(row.sku) ?? { versionId: null, lastCost: null };
@@ -273,7 +273,7 @@ async function compare(services: ImportServices, one: Claimed, mayGoOn: () => bo
           const item = normalised(!version ? row.item : one.source === "SupplierApi" ? keepingOurs(row.item, version) : one.format === "xlsx" ? fillingFrom(row.item, version) : row.item);
           const isStrange = row.cost !== null && lastCost !== null && lastCost > 0 && (row.cost / lastCost > strangeChange || lastCost / row.cost > strangeChange);
           return { number: row.number, item, action: !version ? "New" : itemChecksum(item) === itemChecksum(itemOf(version)) ? "Same" : "Changed", base: versionId, last_cost: lastCost, problems: isStrange ? ["cost_far_from_last"] : [] };
-        }))]);
+        })), one.format === "xlsx"]);
       return false;
     });
     if (done) return void await letGo(services, one, { status: "Ready" });
