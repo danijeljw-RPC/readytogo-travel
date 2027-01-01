@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { costsAt, pricesAt, publish, publishedAt, saveItems, versionsOf } from "../src/esim/catalogue.ts";
 import { createEsimGoClient, perPage, readBundle } from "../src/esim/esim-go.ts";
 import { approveImport, checkPrices, discardImport, findImport, lastPriceCheck, listImports, missingFrom, previewKey, rowsOf, runImports, startImport } from "../src/esim/imports.ts";
+import type { Db } from "../src/lib/db.ts";
 import type { Services } from "../src/lib/api.ts";
 import { testServices, useDatabase } from "./harness.ts";
 
@@ -295,6 +296,28 @@ describe("eSIM imports", () => {
     const { id } = await read();
     expect(await findImport(database.db, id)).toMatchObject({ status: "Ready", added: 2, held: 2 });
     expect((await rowsOf(database.db, id, "held", 0, 9)).map(({ sku, item, problems }) => [sku, item, problems.length > 0])).toEqual([["b", null, true], ["c", null, true]]);
+  });
+
+  it("holds back a SKU that cannot be stored, and still sees pages that repeat", async () => {
+    await check();
+    stock = [bundle("a"), bundle("b\0"), bundle("c d")];
+    expect(await read().then(({ id }) => findImport(database.db, id))).toMatchObject({ status: "Ready", added: 1, held: 2 });
+  });
+
+  it.each([["one product", "a"], ["the catalogue", undefined]])("goes on where a run was cut off at the very end of reading %s", async (_, sku) => {
+    await check();
+    stock = [bundle("a"), ...(sku ? [] : [bundle("b"), bundle("b")])];
+    const id = await begin(sku);
+    let isDead = false;
+    const dying = new Proxy(database.db, { get: (target, name: keyof Db) => name !== "transaction" ? target[name] : (work: (tx: Db) => Promise<unknown>) => target.transaction((tx) => work({ ...tx, run: async (sql, values) => {
+      if (isDead || (sql.includes("lease = null") && values?.includes("Comparing"))) { isDead = true; throw new Error("cut off"); }
+      return tx.run(sql, values);
+    } })) });
+    await runImports({ ...services, db: dying }, async () => {}).catch(() => {});
+    expect(isDead).toBe(true);
+    now = new Date(now.getTime() + 3_600_000);
+    await run();
+    expect(await findImport(database.db, id)).toMatchObject({ status: "Ready", isComplete: false, added: sku ? 1 : 2, held: 0 });
   });
 
   it("shows it again when only the cost changed after staff looked", async () => {

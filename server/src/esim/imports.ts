@@ -116,9 +116,11 @@ const whileHeld = <T>({ db, now }: ImportServices, { id, lease }: Claimed, work:
   return work(tx);
 });
 /** Ends this run's part. */
-const letGo = (services: ImportServices, one: Claimed, changes: { status?: ImportStatus; failure?: string | null; failures?: number; nextAttemptAt?: Date }) => whileHeld(services, one, (tx) => tx.run(
+interface Outcome { status?: ImportStatus; failure?: string | null; failures?: number; nextAttemptAt?: Date }
+const letGoIn = (tx: Db, one: Claimed, changes: Outcome) => tx.run(
   `update esim.imports set status = coalesce($2, status), failure = $3, failures = $4, next_attempt_at = coalesce($5, next_attempt_at), lease = null, leased_until = null where id = $1`,
-  [one.id, changes.status ?? null, changes.failure ?? null, changes.failures ?? 0, changes.nextAttemptAt ?? null]));
+  [one.id, changes.status ?? null, changes.failure ?? null, changes.failures ?? 0, changes.nextAttemptAt ?? null]);
+const letGo = (services: ImportServices, one: Claimed, changes: Outcome) => whileHeld(services, one, (tx) => letGoIn(tx, one, changes));
 
 /** A cause that trying again does not take away. */
 class CannotImport extends Error {
@@ -182,7 +184,7 @@ async function read(services: ImportServices, one: Claimed, mayGoOn: () => boole
       await addRows(tx, one, 1, 0, [row]);
       await endReading(tx, one, services.now(), false);
     });
-    return void await letGo(services, one, { status: "Comparing" });
+    return;
   }
   for (let page = one.pagesRead + 1; ; page += 1) {
     await wait(pauseMs);
@@ -192,15 +194,15 @@ async function read(services: ImportServices, one: Claimed, mayGoOn: () => boole
     if (answer.length === 0) {
       // An account that may order nothing is more likely a mistake than an empty shop.
       if (page === 1) throw new CannotImport("catalogue_empty");
-      await whileHeld(services, one, (tx) => endReading(tx, one, services.now(), true));
-      return void await letGo(services, one, { status: "Comparing" });
+      return void await whileHeld(services, one, (tx) => endReading(tx, one, services.now(), true));
     }
     await whileHeld(services, one, async (tx) => {
       const rows = answer.map(readBundle);
+      const skus = [...new Set(rows.map(({ sku }) => sku).filter((sku) => sku !== null))];
       const { last } = (await tx.one<{ last: number }>("select coalesce(max(number), 0) as last from esim.import_rows where import_id = $1", [one.id]))!;
-      const { known } = (await tx.one<{ known: number }>("select count(distinct sku) as known from esim.import_rows where import_id = $1 and sku = any($2::text[])", [one.id, rows.map(({ sku }) => sku)]))!;
+      const { known } = (await tx.one<{ known: number }>("select count(distinct sku) as known from esim.import_rows where import_id = $1 and sku = any($2::text[])", [one.id, skus]))!;
       // The supplier ignores the page that was asked for, and would go on for ever.
-      if (known === new Set(rows.map(({ sku }) => sku)).size) throw new CannotImport("pages_repeat");
+      if (skus.length > 0 && known === skus.length) throw new CannotImport("pages_repeat");
       await addRows(tx, one, page, last, rows);
       await tx.run("update esim.imports set pages_read = $2, failures = 0, failure = null where id = $1", [one.id, page]);
     });
@@ -216,18 +218,20 @@ const addRows = (tx: Db, { id, unit, currency }: Claimed, page: number, last: nu
   [id, JSON.stringify(rows.map(({ sku, item, price, checksum, problems }, index) => {
     const cost = price === null ? null : Number((unit === "Minor" ? price / 10 ** digitsOf(currency!) : price).toFixed(6));
     const isCost = cost !== null && cost > 0 && cost < 1e12;
-    // A SKU that the table cannot hold is a problem of its own.
-    return { number: last + index + 1, page, sku: sku && /^[!-~]{1,200}$/.test(sku) ? sku : null, checksum, item: keepable(item), cost: isCost ? cost : null, currency, problems: [...problems, ...(isCost ? [] : ["cost_missing"])] };
+    return { number: last + index + 1, page, sku, checksum, item: keepable(item), cost: isCost ? cost : null, currency, problems: [...problems, ...(isCost ? [] : ["cost_missing"])] };
   }))]);
 
 /** Two that are the same are one. Two that differ cannot both be right. Either way the pages moved, so something may have been missed. */
-async function endReading(tx: Db, { id }: Claimed, at: Date, isWhole: boolean): Promise<void> {
+async function endReading(tx: Db, one: Claimed, at: Date, isWhole: boolean): Promise<void> {
+  const { id } = one;
   const same = await tx.run(
     "delete from esim.import_rows r where import_id = $1 and exists (select 1 from esim.import_rows o where o.import_id = $1 and o.sku = r.sku and o.checksum = r.checksum and o.number < r.number)", [id]);
   const differing = await tx.run(
     `update esim.import_rows r set problems = problems || '{sku_repeated}' where import_id = $1
         and exists (select 1 from esim.import_rows o where o.import_id = $1 and o.sku = r.sku and o.number <> r.number)`, [id]);
   await tx.run("update esim.imports set read_at = $2, is_complete = $3 where id = $1", [id, at, isWhole && same === 0 && differing === 0]);
+  // At once with the rows, because doing this again after a break would find nothing that is there twice.
+  await letGoIn(tx, one, { status: "Comparing" });
 }
 
 interface Row { number: number; sku: string; item: Item; cost: number; currency: string }

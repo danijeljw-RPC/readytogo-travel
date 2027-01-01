@@ -50,7 +50,8 @@ const units: Record<string, [Allowance["service"], unit: string]> = { DATA: ["Da
 /** Turns one bundle into an item, from the list or by itself: the two are written differently. What is missing stays unknown. */
 export function readBundle(raw: Json): Read {
   const checksum = sha256Hex(JSON.stringify(raw) ?? "");
-  const sku = text(raw, "name");
+  const name = text(raw, "name");
+  const sku = name !== null && /^[!-~]{1,200}$/.test(name) ? name : null;
   const price = number(raw, "price");
   if (typeof raw !== "object" || raw === null || sku === null) return { sku, item: null, price, checksum, problems: ["sku_invalid"] };
   const problems = new Set<string>();
