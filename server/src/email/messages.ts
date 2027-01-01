@@ -125,13 +125,15 @@ const total = (items: { count: number }[]) => items.reduce((sum, { count }) => s
 const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
 const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);
 /** Says what is new for staff, never who it is about. */
-export function staffAlertEmail({ requests, problems, payouts, waitingPayouts }: StaffAlert, staffUrl: string): Email {
+export function staffAlertEmail({ requests, problems, payouts, waitingPayouts, isEsimBalanceLow }: StaffAlert, staffUrl: string): Email {
   const [requestCount, problemCount] = [total(requests), total(problems)];
   const news = [
     { count: requestCount, text: newOf(requestCount, "support request"), path: "/staff/support" }, { count: problemCount, text: newOf(problemCount, "problem case"), path: "/staff/problem-cases" },
     { count: payouts, text: newOf(payouts, "payout request"), path: "/staff/payouts" }, { count: waitingPayouts, text: `${waitingPayouts} payout${waitingPayouts === 1 ? "" : "s"} still open`, path: "/staff/payouts" },
+    { count: isEsimBalanceLow ? 1 : 0, text: "low eSIM balance", path: "/staff/esims/funds" },
   ].filter(({ count }) => count > 0);
-  const subject = new Intl.ListFormat("en-AU").format(news.map(({ text }) => text));
+  const list = new Intl.ListFormat("en-AU").format(news.map(({ text }) => text));
+  const subject = list.charAt(0).toUpperCase() + list.slice(1);
   const path = new Set(news.map((item) => item.path)).size === 1 ? news[0]!.path : "/";
   return {
     to: contact, subject, paragraphs: [],
@@ -141,6 +143,7 @@ export function staffAlertEmail({ requests, problems, payouts, waitingPayouts }:
       ...(problemCount > 0 ? [{ label: "Problem cases", value: problems.map(({ reason, count }) => counted(plain(reason), count)) }] : []),
       ...(payouts > 0 ? [{ label: "Payout requests", value: String(payouts) }] : []),
       ...(waitingPayouts > 0 ? [{ label: "Payouts still open", value: String(waitingPayouts) }] : []),
+      ...(isEsimBalanceLow ? [{ label: "eSIM Go", value: "Low balance" }] : []),
     ],
     button: { label: "Open the staff site", url: staffUrl + path },
   };

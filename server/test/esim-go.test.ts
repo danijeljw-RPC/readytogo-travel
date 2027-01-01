@@ -103,8 +103,19 @@ describe("the eSIM Go client", () => {
     expect(calls[0]![1].headers).toMatchObject({ "X-API-Key": "test-key" });
     expect(await client(200, { message: "no list" }).api.catalogue(1)).toBeNull();
   });
-  it("passes on no more of the organisation than its name and currency", async () => {
-    expect(await client(200, { name: "Example", currency: "USD", apiKey: "secret", addr1: "1 Street", balance: 5 }).api.organisation()).toEqual({ name: "Example", currency: "USD" });
+  it("passes on no more of the organisation than its name, currency and balance", async () => {
+    expect(await client(200, { name: "Example", currency: "USD", apiKey: "secret", addr1: "1 Street", users: [{ firstName: "x" }], balance: 10000, testCredit: 500 }).api.organisation())
+      .toEqual({ name: "Example", currency: "USD", balance: 10_000, testCredit: 500 });
+    expect(await client(200, {}).api.organisation()).toEqual({ name: null, currency: null, balance: null, testCredit: null });
+  });
+  it("asks what an order would cost without buying it", async () => {
+    // As in the documentation.
+    const { api, calls } = client(200, { order: [{ type: "bundle", item: "esim_1GB_7D_AX_V2", quantity: 2, subTotal: 4.56, pricePerUnit: 2.28, AllowReassign: false }], total: 4.56, valid: true, currency: "USD", createdDate: "2025-03-28T14:47:26Z", assigned: true });
+    expect(await api.validate([{ sku: "esim_1GB_7D_AX_V2", quantity: 2 }])).toEqual({ isValid: true, currency: "USD", total: 4.56, lines: [{ sku: "esim_1GB_7D_AX_V2", quantity: 2, price: 2.28 }] });
+    const [url, init] = calls[0]!;
+    expect([url, init.method, JSON.parse(init.body as string)]).toEqual(["https://api.esim-go.com/v2.5/orders", "POST",
+      { type: "validate", assign: true, order: [{ type: "bundle", item: "esim_1GB_7D_AX_V2", quantity: 2, allowReassign: false }] }]);
+    expect(await client(200, { message: "x" }).api.validate([])).toEqual({ isValid: null, currency: null, total: null, lines: [] });
   });
   it.each([[400, "Rejected"], [401, "Unauthorised"], [403, "Unauthorised"], [404, "NotFound"], [429, "Unavailable"], [500, "Unavailable"], [503, "Unavailable"]])("knows what %i means", async (status, kind) => {
     const failure = await client(status, { message: "x" }, { "retry-after": "7" }).api.catalogue(1).catch((error: unknown) => error);

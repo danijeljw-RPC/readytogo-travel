@@ -208,7 +208,7 @@ describe("a cancellation the supplier has not finished", () => {
       await booking.jobs();
       expect(await cases()).toEqual([
         { id: expect.any(String), componentId, category: "Cancellation", reason: "cancellation_not_finished", createdAt: booking.app.services.now(), resolvedAt: null }]);
-      expect(booking.alerts).toEqual([{ requests: [], problems: [{ reason: "cancellation_not_finished", count: 1 }], payouts: 0, waitingPayouts: 0 }]);
+      expect(booking.alerts).toEqual([{ requests: [], problems: [{ reason: "cancellation_not_finished", count: 1 }], payouts: 0, waitingPayouts: 0, isEsimBalanceLow: false }]);
       expect((await booking.component()).status).toBe("Confirmed");
       const { html } = await site(undefined, booking).get("/staff/problem-cases");
       expect(html).toMatch(/Cancellation not finished<\/a>[\s\S]*Cancellation</);

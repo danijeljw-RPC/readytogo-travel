@@ -9,18 +9,28 @@ import { type Allowance, type CoveredCountry, type Item, type Network, normalise
 export const ESIM_GO = "eSIM Go" as const;
 const baseUrl = "https://api.esim-go.com/v2.5";
 export const perPage = 50;
+/** Customers wait for these. */
+const waitsMs = 10_000;
+
+/** Who the key belongs to, and what we have there, in an unknown unit. The balance has the test credit in it. */
+export interface Organisation { name: string | null; currency: string | null; balance: number | null; testCredit: number | null }
+export interface OrderLine { sku: string; quantity: number }
+/** What an order would cost, in an unknown unit. */
+export interface ValidatedOrder { isValid: boolean | null; currency: string | null; total: number | null; lines: { sku: string | null; quantity: number | null; price: number | null }[] }
 
 export interface EsimGoClient {
-  /** Who the key belongs to. The answer also holds the key and our address, which go no further than this. */
-  organisation(): Promise<{ name: string | null; currency: string | null }>;
+  /** The answer also holds the key, our address and our people, which go no further than this. */
+  organisation(): Promise<Organisation>;
+  /** Asks what new eSIMs with these bundles would cost. It buys nothing. */
+  validate(lines: OrderLine[]): Promise<ValidatedOrder>;
   /** Null when the answer is no list. */
   catalogue(page: number): Promise<Json[] | null>;
   bundle(sku: string): Promise<Json>;
 }
 
 export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient {
-  const get = (operation: string, path: string) => callSupplier(fetcher, {
-    provider: ESIM_GO, operation, url: baseUrl + path, method: "GET", headers: { "X-API-Key": key }, timeoutMs: 30_000,
+  const call = (operation: string, path: string, body?: unknown, timeoutMs = 30_000) => callSupplier(fetcher, {
+    provider: ESIM_GO, operation, url: baseUrl + path, method: body === undefined ? "GET" : "POST", headers: { "X-API-Key": key }, ...(body === undefined ? {} : { body }), timeoutMs,
     explain: (status, body) => ({
       kind: status === 401 || status === 403 ? "Unauthorised" : status === 404 ? "NotFound" : status === 429 || status >= 500 ? "Unavailable" : "Rejected",
       code: null, description: text(body, "message"),
@@ -28,14 +38,22 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
   });
   return {
     async organisation() {
-      const body = await get("organisation", "/organisation");
-      return { name: text(body, "name"), currency: text(body, "currency") };
+      const body = await call("organisation", "/organisation", undefined, waitsMs);
+      return { name: text(body, "name"), currency: text(body, "currency"), balance: number(body, "balance"), testCredit: number(body, "testCredit") };
+    },
+    async validate(lines) {
+      const order = lines.map(({ sku, quantity }) => ({ type: "bundle", item: sku, quantity, allowReassign: false }));
+      const body = await call("validate", "/orders", { type: "validate", assign: true, order }, waitsMs);
+      return {
+        isValid: flag(body, "valid"), currency: text(body, "currency"), total: number(body, "total"),
+        lines: items(body, "order").map((line) => ({ sku: text(line, "item"), quantity: number(line, "quantity"), price: number(line, "pricePerUnit") })),
+      };
     },
     async catalogue(page) {
-      const body = await get("catalogue", `/catalogue?page=${page}&perPage=${perPage}&orderBy=name&direction=asc`);
+      const body = await call("catalogue", `/catalogue?page=${page}&perPage=${perPage}&orderBy=name&direction=asc`);
       return Array.isArray(body) ? body : null;
     },
-    bundle: (sku) => get("bundle", `/catalogue/bundle/${encodeURIComponent(sku)}`),
+    bundle: (sku) => call("bundle", `/catalogue/bundle/${encodeURIComponent(sku)}`),
   };
 }
 

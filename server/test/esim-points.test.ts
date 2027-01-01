@@ -4,6 +4,7 @@ import { smallestCharge } from "../src/esim/payable.ts";
 import { expireOrders } from "../src/esim/orders.ts";
 import { type PricedQuote, pointsLimits, pointsProblem, share, worthOfPoints } from "../src/esim/points.ts";
 import { exposure } from "../src/rewards/ledger.ts";
+import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { schemas, expectSchema } from "./openapi.ts";
@@ -15,12 +16,15 @@ const later = (minutes: number) => new Date(start.getTime() + minutes * 60_000);
 describe("points for eSIMs", () => {
   const database = useDatabase();
   let now = start;
+  let supplier = new FakeEsimGo();
   let ann: string;
   beforeEach(async () => {
     now = start;
     await database.db.run("truncate esim.orders, esim.quotes, consumer.customers, fx.rates cascade");
     await database.db.run(emptyTables);
     await clearShop(database.db);
+    supplier = new FakeEsimGo();
+    await trustSupplier(database.db, start);
     await setUpProgramme(database.db);
     for (const subject of ["ann", "bo"]) {
       await database.db.run(
@@ -30,7 +34,7 @@ describe("points for eSIMs", () => {
     }
     ann = await customerIdOf(database.db, "ann");
   });
-  const client = (subject = "ann", change: object = {}) => testClient(database.db, { now: () => now, ...change }).as(subject);
+  const client = (subject = "ann", change: object = {}) => testClient(database.db, { now: () => now, esims: supplier.settings, ...change }).as(subject);
   const quote = async (amounts: number[], currency = "AUD", change: object = {}) => {
     const plans = [];
     for (const amount of amounts) plans.push(await sell(database.db, start, ["FR"], { prices: { [currency]: amount } }));
