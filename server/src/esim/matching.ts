@@ -180,9 +180,12 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     if (amounts.includes("Unlimited")) return limit;
     return Math.min((amounts as number[]).reduce((sum, amount) => sum + amount, 0), limit ?? Number.POSITIVE_INFINITY);
   };
-  const optionFrom = (uses: Use[], open: bigint[]): Option => {
+  const fastIn = (uses: Use[]): number | null => {
     const fast = uses.map(fastOf);
-    const all = fast.includes(null) ? null : (fast as number[]).reduce((sum, amount) => sum + amount, 0);
+    return fast.includes(null) ? null : (fast as number[]).reduce((sum, amount) => sum + amount, 0);
+  };
+  const optionFrom = (uses: Use[], open: bigint[]): Option => {
+    const all = fastIn(uses);
     // More than twice of what was asked for is of no value to this traveller.
     const fastMegabytes = all === null || typeof need.data !== "number" ? all : Math.min(all, 2 * need.data);
     const amountMinor = uses.reduce((sum, { candidate }) => sum + candidate.price, 0);
@@ -216,10 +219,15 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     }
     const useful = [...alike.values()].flat();
     const targets = [...bitOf.values()].map((bit) => ({ bit, able: useful.filter((candidate) => (candidate.base | candidate.roaming) & bit) })).sort((one, other) => one.able.length - other.able.length);
-    const seen = new Map<string, { price: number; installations: number; bundles: number }[]>();
+    const seen = new Map<string, { price: number; installations: number; bundles: number; fast: number }[]>();
     const isBeaten = (price: number, installations: number, bundles: number): boolean => {
       let better = 0;
-      for (const option of found.values()) if (option.installations <= installations && option.amountMinor <= price && option.bundles.length <= bundles && (better += 1) >= alternatives) return true;
+      for (const option of found.values()) {
+        if (option.installations > installations || option.amountMinor > price || option.bundles.length > bundles) continue;
+        // Of those that are equal so far, the one with the most data wins, and nobody knows yet which that is.
+        if (option.installations === installations && option.amountMinor === price && option.bundles.length === bundles) continue;
+        if ((better += 1) >= alternatives) return true;
+      }
       return false;
     };
     const search = (uses: Use[], open: bigint[], price: number) => {
@@ -231,7 +239,10 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
       uses.forEach((use, index) => {
         if (use.isShort) for (const way of waysToUse(use, open, day, bit)) next.push({ uses: uses.with(index, way.use), open: way.open, price, order: 0 });
       });
-      for (const candidate of able) {
+      // No more plans than that, but what is left of these can do.
+      const canBuy = uses.length < mostBundles;
+      if (!canBuy && able.length > 0) isComplete = false;
+      for (const candidate of canBuy ? able : []) {
         if (candidate.isFromToday && day >= candidate.reach) continue;
         if (work > workLimit) { isComplete = false; return; }
         for (const way of waysToUse(started(candidate, day), open, day, bit)) next.push({ uses: [...uses, way.use], open: way.open, price: price + candidate.price, order: candidate.price / Math.max(1, way.most) });
@@ -242,14 +253,17 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
         const installations = installationsOf(one.uses);
         if (installations > need.mostInstallations || isBeaten(one.price, installations, one.uses.length)) continue;
         if (firstOpen(one.open) < 0) { keep(one.uses, one.open); continue; }
-        if (one.uses.length > mostBundles || (one.uses.length === mostBundles && !one.uses.some(({ isShort }) => isShort))) { isComplete = false; continue; }
+        if (one.uses.length === mostBundles && !one.uses.some(({ isShort }) => isShort)) { isComplete = false; continue; }
         // What is open, and what is left of the plans that were bought.
         work += trip.days;
         const key = [one.open.map((mask) => mask.toString(36)).join(), ...one.uses.flatMap(({ candidate }) => candidate.installKey ?? []).sort(),
           ...one.uses.filter(({ isShort, end }) => isShort && end > day).map(({ candidate, end, daysAtHome, daysRoaming, daysUsed }) => `${candidate.plan.productId}:${end}:${daysAtHome}:${daysRoaming}:${daysUsed}`).sort()].join("|");
+        const fast = fastIn(one.uses) ?? -1;
         const before = seen.get(key) ?? [];
-        if (before.filter((other) => other.price <= one.price && other.installations <= installations && other.bundles <= one.uses.length).length >= alternatives) continue;
-        seen.set(key, [...before, { price: one.price, installations, bundles: one.uses.length }]);
+        // More data only matters between those that are equal in all else.
+        if (before.filter((other) => other.price <= one.price && other.installations <= installations && other.bundles <= one.uses.length
+          && (other.fast >= fast || other.price < one.price || other.installations < installations || other.bundles < one.uses.length)).length >= alternatives) continue;
+        seen.set(key, [...before, { price: one.price, installations, bundles: one.uses.length, fast }]);
         search(one.uses, one.open, one.price);
       }
     };
@@ -260,10 +274,22 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     if (found.size === 0) {
       const alone = useful.flatMap((candidate) => {
         const reach = candidate.base | candidate.roaming;
-        // Starting on the first day of a stay covers as much of it as starting later.
-        const firstDays = wanted.flatMap((mask, day) => (mask & reach && !(day > 0 && wanted[day - 1]! & reach) && !(candidate.isFromToday && day >= candidate.reach) ? [day] : []));
-        const all = firstDays.map((day) => useFrom(started(candidate, day), wanted, day)).sort((one, other) => other.use.units - one.use.units);
-        return all.slice(0, 1);
+        // How much there is to cover before each day, which is the most that starting on it can bring.
+        const before = [0];
+        for (const mask of wanted) before.push(before.at(-1)! + bitsOf(mask & reach));
+        const starts = wanted.flatMap((mask, day) => {
+          if (!(mask & reach) || (candidate.isFromToday && day >= candidate.reach)) return [];
+          const use = started(candidate, day);
+          return [{ use, most: before[use.end]! - before[day]! }];
+        }).sort((one, other) => other.most - one.most);
+        let best: Served | null = null;
+        for (const { use, most } of starts) {
+          // With enough data it brings all of that, so the first is the best.
+          if (best && best.use.units >= most) break;
+          const served = useFrom(use, wanted, use.firstDay);
+          if (!best || served.use.units > best.use.units) best = served;
+        }
+        return best && best.use.units > 0 ? [best] : [];
       });
       alone.sort((one, other) => other.use.units - one.use.units || one.use.candidate.price - other.use.candidate.price);
       for (const { use, open } of alone.slice(0, shown)) keep([use], open);

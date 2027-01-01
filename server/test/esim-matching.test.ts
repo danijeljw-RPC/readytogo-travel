@@ -108,6 +108,25 @@ describe("plans for a trip", () => {
     expect(found.options[found.ranking.cheapest[0]!]).toMatchObject({ amountMinor: 4, bundles: { length: 4 } });
   });
 
+  it("have the most data of those that are otherwise equal", () => {
+    const plans = [...[0, 1, 2, 3, 4, 5].map((index) => plan(`FR${index}`, ["FR"], 100, { dataAtHome: 1000 * (index + 1) })), plan("IT", ["IT"], 100, { dataAtHome: 1000 })];
+    const found = match(plans, trip(1, "FR", "IT"), need());
+    for (const order of ["cheapest", "fewestInstallations"] as const) expect(found.options[found.ranking[order][0]!]!.fastMegabytes, order).toBe(7000);
+  });
+
+  it("are shown for the days with the most countries when nothing covers it all", () => {
+    const stops = [["FR", 0, 9], ["IT", 5, 9]] as [string, number, number][];
+    const only = (one: Plan) => match([one], trip(10, ...stops), need(10_000, { mostInstallations: 1 })).options.map(({ bundles }) => bundles);
+    expect(only(plan("both", ["FR", "IT"], 100, { validityDays: 5 }))).toEqual([[{ productId: "both", firstDay: 5, lastDay: 9, places: ["FR", "IT"] }]]);
+    expect(only(plan("both", ["FR", "IT"], 100, { dataAtHome: 3000 }))).toMatchObject([[{ firstDay: 5, lastDay: 7 }]]);
+  });
+
+  it("are never more plans than one traveller can buy", () => {
+    const found = match([plan("fr", ["FR"], 100, { dataAtHome: 1000, profile: "P" })], trip(9, "FR"), need(9000, { mostInstallations: 1 }));
+    expect(found).toMatchObject({ isComplete: false, options: [{ bundles: { length: 1 } }] });
+    expect(match([plan("fr", ["FR"], 100, { dataAtHome: 1000, profile: "P" })], trip(8, "FR"), need(8000, { mostInstallations: 1 })).options).toMatchObject([{ bundles: { length: 8 }, gaps: [] }]);
+  });
+
   it("say why a place cannot be reached, with what is closest to being bought", () => {
     const reasonFor = (...plans: Plan[]) => match(plans, trip(3, "FR"), need("Any", { hotspot: true })).gaps[0]?.reason ?? null;
     expect(reasonFor(plan("a", ["FR"], null))).toBe("no_price");
@@ -153,7 +172,7 @@ describe("plans for a trip", () => {
     for (let round = 0; round < 1000; round += 1) {
       const days = 2 + random(5);
       const stops = Array.from({ length: 1 + random(3) }, (): [string, number, number] => { const first = random(days); return [all[random(3)]!, first, first + random(days - first)]; });
-      const plans = Array.from({ length: 2 + random(4) }, (_, index) => plan(`p${index}`, all.filter(() => random(2) === 0), 100 + random(400), { validityDays: 1 + random(6), profile: random(3) === 0 ? "P" : null, dataAtHome: round % 2 === 0 ? "Unlimited" : 1000 * (1 + random(days)), ...(round % 4 === 3 ? { roaming: all.filter(() => random(2) === 0), dataRoaming: 1000 * (1 + random(days)) } : {}) }))
+      const plans = Array.from({ length: 2 + random(4) }, (_, index) => plan(`p${index}`, all.filter(() => random(2) === 0), round % 3 === 0 ? 100 * (1 + random(2)) : 100 + random(400), { validityDays: 1 + random(6), profile: random(3) === 0 ? "P" : null, dataAtHome: round % 2 === 0 ? "Unlimited" : 1000 * (1 + random(days)), ...(round % 4 === 3 ? { roaming: all.filter(() => random(2) === 0), dataRoaming: 1000 * (1 + random(days)) } : {}) }))
         // In a country of both kinds only the data for home counts.
         .map((one) => ({ ...one, roaming: one.roaming.filter((place) => !one.base.includes(place)) })).filter(({ base }) => base.length > 0);
       const wanted = stops.flatMap(([place, first, last]) => Array.from({ length: last - first + 1 }, (_, index) => `${place}${first + index}`));
@@ -170,13 +189,15 @@ describe("plans for a trip", () => {
         return false;
       };
       const uses = plans.flatMap((one) => Array.from({ length: days }, (_, from) => ({ plan: one, from })));
-      // Installations come first, then plans.
-      let best = { price: Number.POSITIVE_INFINITY, fewest: Number.POSITIVE_INFINITY };
+      // Installations come first, then plans. In the order of their importance, the price is first, and the data is last.
+      let best = { price: Number.POSITIVE_INFINITY, fewest: Number.POSITIVE_INFINITY, cheapest: [Number.POSITIVE_INFINITY, 0, 0] };
+      const isBefore = (one: number[], other: number[]): boolean => { const at = one.findIndex((value, index) => value !== other[index]); return at >= 0 && one[at]! < other[at]!; };
       const tryAll = (chosen: typeof uses, next: number) => {
         const [price, fewest] = [chosen.reduce((sum, one) => sum + one.plan.amountMinor!, 0), new Set(chosen.map((one, index) => one.plan.profile ?? index)).size * 10 + chosen.length];
-        if (price >= best.price && fewest >= best.fewest) return;
+        const rank = [price, fewest, -chosen.reduce((sum, one) => sum + Number(one.plan.dataAtHome), 0)];
+        if (price > best.price && fewest >= best.fewest) return;
         if (covers(chosen)) {
-          best = { price: Math.min(best.price, price), fewest: Math.min(best.fewest, fewest) };
+          best = { price: Math.min(best.price, price), fewest: Math.min(best.fewest, fewest), cheapest: isBefore(rank, best.cheapest) ? rank : best.cheapest };
           return;
         }
         if (chosen.length < 3) for (let index = next; index < uses.length; index += 1) tryAll([...chosen, uses[index]!], index);
@@ -193,6 +214,11 @@ describe("plans for a trip", () => {
       expect(found.isComplete).toBe(true);
       // More than three plans together can still be cheaper.
       expect(found.options[found.ranking.cheapest[0]!]!.amountMinor, `round ${round}`).toBeLessThanOrEqual(best.price);
+      // Here all the data of each plan is at full speed.
+      if (round % 4 === 1) {
+        const first = found.options[found.ranking.cheapest[0]!]!;
+        expect(isBefore(best.cheapest, [first.amountMinor, first.installations * 10 + first.bundles.length, -first.fastMegabytes!]), `round ${round}`).toBe(false);
+      }
       const { installations, bundles } = found.options[found.ranking.fewestInstallations[0]!]!;
       expect(installations * 10 + bundles.length, `round ${round}`).toBeLessThanOrEqual(best.fewest);
     }
