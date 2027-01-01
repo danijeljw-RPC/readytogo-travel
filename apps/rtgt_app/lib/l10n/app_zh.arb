@@ -788,5 +788,18 @@
   "fitsNoFlight": "不适用于这些航班",
   "fitUnknown": "适用性未知",
   "goesToAirline": "将发送给航空公司",
-  "staysWithUs": "不会发送给航空公司"
+  "staysWithUs": "不会发送给航空公司",
+  "preferences": "偏好",
+  "addPreferences": "添加偏好",
+  "usePreferences": "使用已保存的偏好",
+  "noPreference": "无偏好",
+  "preferredSeat": "偏好座位",
+  "seat": "座位",
+  "beds": "床型",
+  "floor": "楼层",
+  "oneLargeBed": "一张大床",
+  "separateBeds": "分开的床",
+  "highFloor": "高楼层",
+  "lowFloor": "低楼层",
+  "errorRequestConflict": "这与同一房间的另一项请求相矛盾。"
 }

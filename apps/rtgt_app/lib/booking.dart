@@ -302,6 +302,9 @@ class Booking {
         names = {
           for (final person in json['travellers'] as List) (person as Json)['travellerId'] as String: '${person['givenName']} ${person['familyName']}',
         },
+        rooms = {
+          for (final person in json['travellers'] as List) if ((person as Json)['roomNumber'] case final int room) person['travellerId'] as String: room,
+        },
         _sold = [for (final extra in _part(json)['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)],
         costs = json['costs'] == null ? null : Costs.fromJson(json['costs'] as Json),
         state = _stateOf(json);
@@ -343,6 +346,9 @@ class Booking {
 
   /// Names by the travellers' IDs.
   final Map<String, String> names;
+
+  /// Who sleeps where, when a stay has more than one room.
+  final Map<String, int> rooms;
 
   List<String> get travellers => [for (final guest in guests) guest.name];
 

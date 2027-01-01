@@ -1448,5 +1448,18 @@
   "fitsNoFlight": "Not eligible on these flights",
   "fitUnknown": "Eligibility not known",
   "goesToAirline": "Will be sent to the airline",
-  "staysWithUs": "Will not be sent to the airline"
+  "staysWithUs": "Will not be sent to the airline",
+  "preferences": "Preferences",
+  "addPreferences": "Add preferences",
+  "usePreferences": "Use saved preferences",
+  "noPreference": "No preference",
+  "preferredSeat": "Preferred",
+  "seat": "Seat",
+  "beds": "Beds",
+  "floor": "Floor",
+  "oneLargeBed": "One large bed",
+  "separateBeds": "Separate beds",
+  "highFloor": "High floor",
+  "lowFloor": "Low floor",
+  "errorRequestConflict": "This contradicts another request for the same room."
 }

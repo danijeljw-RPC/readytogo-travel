@@ -14,6 +14,7 @@ import { hasPointsHeld, pointsOnTheirWay } from "../rewards/redemptions.ts";
 import { valueAt } from "../rewards/settings.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
+import { forgetPreferences, preferencesBody, savedPreferences, savePreferences } from "./preferences.ts";
 import { addMembership, changeMembership, forgetMemberships, membershipBody, numberBody, removeMembership, savedMemberships } from "../loyalty/memberships.ts";
 import { checkContact, checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
 
@@ -71,6 +72,8 @@ async function showMemberships(c: Ctx, customerId: string, refused: keyof typeof
   const { db, payments } = c.get("services");
   return c.json(await savedMemberships(db, payments.dataKeys, customerId), 200, { "cache-control": "private, no-store" });
 }
+
+const showPreferences = async (c: Ctx, customerId: string) => c.json(await savedPreferences(c.get("services"), customerId), 200, { "cache-control": "private, no-store" });
 
 const profileNotFound = () => new Problem(404, "profile_not_found", "Profile not found");
 const tripNotFound = () => new Problem(404, "trip_not_found", "Trip not found");
@@ -155,6 +158,7 @@ export const consumerRoutes = new Hono<AppEnv>()
       }
       await leave({ db: tx, now }, id);
       await forgetMemberships(tx, id);
+      await forgetPreferences(tx, id);
       // Last, because a closed account takes no more entries.
       await tx.run(
         `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2,
@@ -230,6 +234,16 @@ export const consumerRoutes = new Hono<AppEnv>()
     const customer = await activeCustomer(c);
     await c.get("services").db.run("delete from consumer.travellers where id = $1 and customer_id = $2", [id, customer.id]);
     return c.body(null, 204);
+  })
+
+  .use("/preferences", requireUser)
+  .get("/preferences", async (c) => showPreferences(c, (await activeCustomer(c)).id))
+  .put("/travellers/:travellerId/preferences", async (c) => {
+    const [travellerId, body] = [pathId(c, "travellerId"), await readBody(c, preferencesBody)];
+    const { id } = await activeCustomer(c);
+    const refused = await savePreferences(c.get("services"), id, travellerId, body);
+    if (refused) throw new Problem(refused === "traveller_not_found" ? 404 : 400, refused, "The preferences could not be saved");
+    return showPreferences(c, id);
   })
 
   .use("/memberships/*", requireUser)

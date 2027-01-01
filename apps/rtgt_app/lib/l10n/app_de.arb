@@ -788,5 +788,18 @@
   "fitsNoFlight": "Für diese Flüge nicht zulässig",
   "fitUnknown": "Zulässigkeit nicht bekannt",
   "goesToAirline": "Wird an die Fluggesellschaft gesendet",
-  "staysWithUs": "Wird nicht an die Fluggesellschaft gesendet"
+  "staysWithUs": "Wird nicht an die Fluggesellschaft gesendet",
+  "preferences": "Vorlieben",
+  "addPreferences": "Vorlieben hinzufügen",
+  "usePreferences": "Gespeicherte Vorlieben verwenden",
+  "noPreference": "Keine Vorliebe",
+  "preferredSeat": "Bevorzugt",
+  "seat": "Sitzplatz",
+  "beds": "Betten",
+  "floor": "Etage",
+  "oneLargeBed": "Ein großes Bett",
+  "separateBeds": "Getrennte Betten",
+  "highFloor": "Hohe Etage",
+  "lowFloor": "Niedrige Etage",
+  "errorRequestConflict": "Das widerspricht einem anderen Wunsch für dasselbe Zimmer."
 }

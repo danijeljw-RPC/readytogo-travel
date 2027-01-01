@@ -30,3 +30,6 @@ export function unseal<T>([current, previous]: DataKeys, purpose: string, owner:
 
 /** For something short enough to guess, which a plain hash would not hide. */
 export const keyedHash = (secret: string, purpose: string, text: string): string => createHmac("sha256", keyFor(secret, purpose)).update(text).digest("hex");
+
+/** Names a key without telling it. The words stay as they are, since marks are stored. */
+export const keyMark = (secret: string): string => keyedHash(secret, "membership-key", "mark").slice(0, 16);

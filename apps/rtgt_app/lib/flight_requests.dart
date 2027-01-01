@@ -6,6 +6,7 @@ import 'api.dart';
 import 'booking.dart';
 import 'fields.dart';
 import 'l10n/app_localizations.dart';
+import 'preferences.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -52,7 +53,7 @@ Map<String, String> _kinds(Texts texts) => {
       'Wheelchair': texts.wheelchair, 'Mobility': texts.helpWalking, 'Vision': texts.helpVision, 'Hearing': texts.helpHearing, 'MedicalEquipment': texts.medicalEquipment,
       'Bassinet': texts.bassinet, 'Meal': texts.meal, 'Pet': texts.pet, 'SportsEquipment': texts.sportsEquipment, 'Other': texts.otherRequest,
     };
-Map<String, String> _meals(Texts texts) => {
+Map<String, String> mealNames(Texts texts) => {
       'Vegetarian': texts.mealVegetarian, 'Vegan': texts.mealVegan, 'Halal': texts.mealHalal, 'Kosher': texts.mealKosher, 'GlutenFree': texts.mealGlutenFree,
       'Diabetic': texts.mealDiabetic, 'LowLactose': texts.mealLowLactose, 'Child': texts.mealChild,
     };
@@ -96,7 +97,10 @@ class _FlightRequestsViewState extends State<FlightRequestsView> with Sending {
   }
 
   Future<void> _ask() async {
-    final all = await showAbout<FlightRequests>(context, (_) => _AskDialog(booking: widget.booking, flights: _all!.flights, api: context.session.api));
+    var saved = const <String, Preferences>{};
+    await send(checksForm: false, () async => saved = await context.session.api.preferencesOrNone());
+    if (!mounted) return;
+    final all = await showAbout<FlightRequests>(context, (_) => _AskDialog(booking: widget.booking, all: _all!, saved: saved, api: context.session.api));
     if (all != null && mounted) setState(() => _all = all);
   }
 
@@ -106,7 +110,7 @@ class _FlightRequestsViewState extends State<FlightRequestsView> with Sending {
       });
 
   String _title(FlightRequest request) => [
-        ?widget.booking.names[request.travellerId], _kinds(context.texts)[request.kind] ?? context.texts.otherRequest, ?_meals(context.texts)[request.meal],
+        ?widget.booking.names[request.travellerId], _kinds(context.texts)[request.kind] ?? context.texts.otherRequest, ?mealNames(context.texts)[request.meal],
       ].join(' · ');
 
   @override
@@ -148,10 +152,11 @@ class _FlightRequestsViewState extends State<FlightRequestsView> with Sending {
 }
 
 class _AskDialog extends StatefulWidget {
-  const _AskDialog({required this.booking, required this.flights, required this.api});
+  const _AskDialog({required this.booking, required this.all, required this.saved, required this.api});
 
   final Booking booking;
-  final List<RequestedFlight> flights;
+  final FlightRequests all;
+  final Map<String, Preferences> saved;
   final Api api;
 
   @override
@@ -161,10 +166,27 @@ class _AskDialog extends StatefulWidget {
 class _AskDialogState extends State<_AskDialog> with Sending {
   final _note = TextEditingController();
   late String? _traveller = widget.booking.names.length == 1 ? widget.booking.names.keys.single : null;
-  late final _flights = {for (final flight in widget.flights) flight.id};
+  late final _flights = {for (final flight in widget.all.flights) flight.id};
   String? _kind;
   String? _meal;
+  bool _isMealChosen = false;
   bool _hasConsent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _suggest();
+  }
+
+  /// Starts with the meal that the traveller has saved, unless it was asked for already. The customer can still ask for anything else.
+  void _suggest() {
+    if (_isMealChosen) return;
+    _meal = widget.saved[_traveller]?.meal;
+    final isAsked = widget.all.requests.any((request) => request.travellerId == _traveller && request.kind == 'Meal');
+    if (_meal != null && !isAsked) {
+      _kind ??= 'Meal';
+    }
+  }
 
   @override
   void dispose() {
@@ -176,7 +198,7 @@ class _AskDialogState extends State<_AskDialog> with Sending {
     late FlightRequests all;
     final note = _note.text.trim();
     final isSent = await send(() async => all = await widget.api.askAirline(
-        widget.booking, travellerId: _traveller!, flights: [for (final flight in widget.flights) if (_flights.contains(flight.id)) flight.id],
+        widget.booking, travellerId: _traveller!, flights: [for (final flight in widget.all.flights) if (_flights.contains(flight.id)) flight.id],
         kind: _kind!, meal: _kind == 'Meal' ? _meal : null, note: note.isEmpty ? null : note));
     if (isSent && mounted) Navigator.pop(context, all);
   }
@@ -189,12 +211,12 @@ class _AskDialogState extends State<_AskDialog> with Sending {
       child: FormDialog(
         title: texts.askAirline, action: texts.save, onSend: _hasConsent && _flights.isNotEmpty ? _save : null, isBusy: isBusy, error: error, children: [
           if (widget.booking.names.length > 1)
-            ChoiceField<String>(label: texts.traveller, value: _traveller, options: widget.booking.names, onChanged: (id) => setState(() => _traveller = id)),
+            ChoiceField<String>(label: texts.traveller, value: _traveller, options: widget.booking.names, onChanged: (id) => setState(() { _traveller = id; _suggest(); })),
           ChoiceField<String>(label: texts.requestKind, value: _kind, options: _kinds(texts), onChanged: (kind) => setState(() => _kind = kind)),
-          if (_kind == 'Meal') ChoiceField<String>(label: texts.meal, value: _meal, options: _meals(texts), onChanged: (meal) => setState(() => _meal = meal)),
-          if (widget.flights.length > 1)
+          if (_kind == 'Meal') ChoiceField<String>(label: texts.meal, value: _meal, options: mealNames(texts), onChanged: (meal) => setState(() { _meal = meal; _isMealChosen = true; })),
+          if (widget.all.flights.length > 1)
             Column(children: [
-              for (final flight in widget.flights)
+              for (final flight in widget.all.flights)
                 TickRow(
                   label: _flightText(context, flight), value: _flights.contains(flight.id),
                   onChanged: (value) => setState(() => value ? _flights.add(flight.id) : _flights.remove(flight.id))),

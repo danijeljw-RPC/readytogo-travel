@@ -788,5 +788,18 @@
   "fitsNoFlight": "غير مؤهل على هذه الرحلات",
   "fitUnknown": "الأهلية غير معروفة",
   "goesToAirline": "سيُرسل إلى شركة الطيران",
-  "staysWithUs": "لن يُرسل إلى شركة الطيران"
+  "staysWithUs": "لن يُرسل إلى شركة الطيران",
+  "preferences": "التفضيلات",
+  "addPreferences": "إضافة تفضيلات",
+  "usePreferences": "استخدام التفضيلات المحفوظة",
+  "noPreference": "بلا تفضيل",
+  "preferredSeat": "مفضّل",
+  "seat": "المقعد",
+  "beds": "الأسرّة",
+  "floor": "الطابق",
+  "oneLargeBed": "سرير كبير واحد",
+  "separateBeds": "أسرّة منفصلة",
+  "highFloor": "طابق مرتفع",
+  "lowFloor": "طابق منخفض",
+  "errorRequestConflict": "يتعارض هذا مع طلب آخر للغرفة نفسها."
 }
