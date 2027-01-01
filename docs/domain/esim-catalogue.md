@@ -2,7 +2,7 @@
 
 # eSIM Catalogue
 
-The schema `esim` in PostgreSQL holds the eSIMs that we can sell. Nothing in it is ever changed or deleted. What is new is added, so an order can point at the exact rows it was sold from.
+The schema `esim` in PostgreSQL holds the eSIMs that we can sell, and the [quotes and orders](esim-orders.md) for them. Nothing in the catalogue is ever changed or deleted. What is new is added, so an order can point at the exact rows it was sold from.
 
 | What | Table | Changes when |
 | --- | --- | --- |
