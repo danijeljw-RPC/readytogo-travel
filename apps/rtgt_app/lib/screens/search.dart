@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
@@ -135,7 +136,7 @@ class _Results extends StatelessWidget {
       };
 }
 
-enum StaySort { price, stars, score }
+enum StaySort { price, stars, score, distance }
 
 /// Lowest first. Equal ones keep the supplier's order.
 List<T> _ranked<T>(Iterable<T> offers, double Function(T) rank) {
@@ -153,9 +154,10 @@ Iterable<StayOffer> cheapestOfEach(Iterable<StayOffer> offers) {
   return hotels.values;
 }
 
-/// In the chosen order. An unknown rating goes last.
+/// In the chosen order. An unknown rating or distance goes last.
 List<StayOffer> sortStays(Iterable<StayOffer> offers, StaySort sort) => _ranked(offers, (offer) => switch (sort) {
       StaySort.price => offer.price.amount, StaySort.stars => -(offer.stars ?? 0), StaySort.score => -(offer.score ?? 0),
+      StaySort.distance => offer.kilometres ?? double.infinity,
     });
 
 enum FlightSort { price, shortest, earliest }
@@ -198,6 +200,7 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   final _ages = <int>[];
   bool _isFreeOnly = false;
   bool _hasBreakfastOnly = false;
+  final _amenities = <String>{};
   StaySort _sort = StaySort.price;
   List<StayOffer>? _found;
 
@@ -222,7 +225,9 @@ class _StaySearchState extends State<_StaySearch> with Sending {
     final texts = context.texts;
     final api = context.session.api;
     final asked = isBusy ? _asking : _asked;
-    final matches = (_found ?? const <StayOffer>[]).where((offer) => (!_isFreeOnly || offer.freeUntil != null) && (!_hasBreakfastOnly || offer.hasBreakfast));
+    final matches = (_found ?? const <StayOffer>[]).where((offer) => (!_isFreeOnly || offer.freeUntil != null) && (!_hasBreakfastOnly || offer.hasBreakfast) && offer.amenities.containsAll(_amenities));
+    final listed = {..._amenities, for (final offer in _found ?? const <StayOffer>[]) ...offer.amenities};
+    final hasDistances = _sort == StaySort.distance || (_found ?? const []).any((offer) => offer.kilometres != null);
     final shown = sortStays(cheapestOfEach(matches), _sort);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
@@ -266,24 +271,33 @@ class _StaySearchState extends State<_StaySearch> with Sending {
         FieldRow([
           ChoiceField<StaySort>(
             label: texts.sortBy, value: _sort, onChanged: (value) => setState(() => _sort = value),
-            options: {StaySort.price: texts.sortPrice, StaySort.stars: texts.sortStars, StaySort.score: texts.sortScore}),
+            options: {StaySort.price: texts.sortPrice, StaySort.stars: texts.sortStars, StaySort.score: texts.sortScore, if (hasDistances) StaySort.distance: texts.sortDistance}),
           Column(children: [
             TickRow(label: texts.freeCancellationOnly, value: _isFreeOnly, onChanged: (value) => setState(() => _isFreeOnly = value)),
             TickRow(label: texts.breakfastOnly, value: _hasBreakfastOnly, onChanged: (value) => setState(() => _hasBreakfastOnly = value)),
           ]),
         ]),
+        if (listed.isNotEmpty)
+          Folded(texts.facilities, shown: 6, columnWidth: 220, [
+            for (final MapEntry(key: amenity, value: name) in amenityNames(texts).entries)
+              if (listed.contains(amenity))
+                TickRow(label: name, value: _amenities.contains(amenity), onChanged: (value) => setState(() => value ? _amenities.add(amenity) : _amenities.remove(amenity))),
+          ]),
         const SizedBox(height: 16),
         if (shown.isEmpty) Heading(texts.noResults, style: context.type.titleLarge),
-        for (final offer in shown) Padding(padding: const EdgeInsets.only(bottom: 16), child: _StayCard(offer, onChoose: () => _open(offer))),
+        for (final offer in shown) Padding(padding: const EdgeInsets.only(bottom: 16), child: _StayCard(offer, place: _asked.place, onChoose: () => _open(offer))),
       ]),
     ]);
   }
 }
 
 class _StayCard extends StatelessWidget {
-  const _StayCard(this.offer, {required this.onChoose});
+  const _StayCard(this.offer, {required this.place, required this.onChoose});
 
   final StayOffer offer;
+
+  /// What was searched for.
+  final String place;
   final VoidCallback onChoose;
 
   @override
@@ -296,6 +310,10 @@ class _StayCard extends StatelessWidget {
       Heading(asWritten(context, offer.name), style: context.type.titleLarge),
       if (facts.isNotEmpty) Text(facts.join(' · '), style: context.font(16, color: Brand.muted)),
       if (offer.address case final address?) Text(asWritten(context, address), style: context.font(16, color: Brand.muted)),
+      if (offer.kilometres case final distance?)
+        Text(
+          texts.kilometresFrom(NumberFormat.decimalPattern(Localizations.localeOf(context).toLanguageTag()).format(distance), ownDirection(context, place)),
+          style: context.font(16, color: Brand.muted)),
       const SizedBox(height: 10),
       Text(asWritten(context, offer.room), style: context.font(17, weight: 650)),
       if (board != null) Text(board),

@@ -527,6 +527,44 @@ void main() {
       expect(find.text('Nothing found for those details'), findsOneWidget);
     });
 
+    testWidgets('finds hotels by what they are known to have and by distance', (tester) async {
+      final api = signedIn()..stays = [
+        FakeApi.stay(id: 'a', name: 'Far', price: 100, amenities: ['Pool', 'FreeWifi'], distance: 12.5),
+        FakeApi.stay(id: 'b', name: 'Near', price: 300, amenities: ['WheelchairAccessible', 'Pool', 'SomethingNew'], distance: 0.4),
+        FakeApi.stay(id: 'c', name: 'Unknown', price: 200),
+      ];
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      List<String> order() => [for (final text in tester.widgetList<Text>(find.byType(Text))) if (const {'Far', 'Near', 'Unknown'}.contains(text.data)) text.data!];
+      expect(order(), ['Far', 'Unknown', 'Near']);
+      expect(find.textContaining('12.5 km from'), findsOneWidget);
+      expect(find.textContaining(' km from'), findsNWidgets(2));
+      // Only what one of them has can be picked.
+      expect([for (final name in ['Free Wi-Fi', 'Pool', 'Wheelchair accessible', 'Restaurant']) find.text(name).evaluate().length], [1, 1, 1, 0]);
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<StaySort>));
+      await tester.tap(find.byType(DropdownButtonFormField<StaySort>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Closest').last);
+      await tester.pumpAndSettle();
+      expect(order(), ['Near', 'Far', 'Unknown']);
+      await tick(tester, 'Pool');
+      expect(order(), ['Near', 'Far']);
+      await tick(tester, 'Wheelchair accessible');
+      expect(order(), ['Near']);
+      await tick(tester, 'Free Wi-Fi');
+      expect(order(), isEmpty);
+    });
+
+    testWidgets('offers no distance or facilities when none are known', (tester) async {
+      await open(tester, signedIn()..stays = [FakeApi.stay()], at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      expect(find.text('Facilities'), findsNothing);
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<StaySort>));
+      await tester.tap(find.byType(DropdownButtonFormField<StaySort>));
+      await tester.pumpAndSettle();
+      expect(find.text('Closest'), findsNothing);
+    });
+
     // The hotel's date is days from the UTC one, so no device's time zone could turn one into the other.
     for (final (server, local, date, time) in [
       ('gives the hotel\'s time', '2027-01-16T09:59', 'Sat 16 Jan 2027', '9:59\u202fam'),

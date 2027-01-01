@@ -11,6 +11,7 @@ import { type Capability, canSearch } from "./capabilities.ts";
 import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
+import { centreOf, hotelFacts, kilometresBetween, type Library } from "./hotel-library.ts";
 import { readHotelPage } from "./hotel-page.ts";
 import { searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
@@ -70,6 +71,11 @@ const hotelContext = async (c: Ctx, selling: Selling, pointOfSale: string): Prom
   return { environment: selling.environment, searchedAt: now(), margins: await marginsFor(db, selling, pointOfSale), showsPrivateRates: isOn && c.get("principal") !== null, showsSavings: isOn, showsPerks: hasFeature(selling, "Perks", LITEAPI, pointOfSale) };
 };
 
+const libraryFor = (c: Ctx, client: LiteApiClient): Library => {
+  const { db, now, suppliers: { environment } } = c.get("services");
+  return { db, client, environment, now: now(), onFailure: (error) => logFailure(c, error) };
+};
+
 /** Stores what is needed to book each offer, then returns the public part, cheapest first. */
 async function publish<T extends { price: OfferPrice }>(
   c: Ctx, prefix: string, context: SearchContext, found: { offer: T; issued: IssuedOffer }[],
@@ -112,8 +118,16 @@ export const searchRoutes = new Hono<AppEnv>()
     const selling = await sellingNow(db, suppliers);
     if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
     const context = await hotelContext(c, selling, search.pointOfSale);
-    const found = await askSupplier(c, () => counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, context)));
-    return publish(c, "hs", context, found.filter(({ issued }) => !isBlocked(selling, issued)));
+    const library = libraryFor(c, liteApi);
+    const [found, centre] = await Promise.all([
+      askSupplier(c, () => counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, context))), search.destinationId ? centreOf(library, search.destinationId) : null,
+    ]);
+    const shown = found.filter(({ issued }) => !isBlocked(selling, issued));
+    const facts = await hotelFacts(library, shown.flatMap(({ issued }) => issued.hotelId ?? []));
+    return publish(c, "hs", context, shown.map(({ offer, issued }) => {
+      const { amenities = null, point = null } = facts.get(issued.hotelId ?? "") ?? {};
+      return { issued, offer: { ...offer, amenities, distanceKm: centre && point ? kilometresBetween(centre, point) : null } };
+    }));
   })
 
   // The hotel behind an offer from the search above, with every room it has for the same dates and people.
@@ -131,7 +145,7 @@ export const searchRoutes = new Hono<AppEnv>()
     const context = await hotelContext(c, selling, offer.pointOfSale);
     if (offer.isPrivate && !context.showsPrivateRates) throw new Problem(404, "checkout_offer_not_found", "Search again to see this hotel.");
     const { page, issued } = await askSupplier(c, () =>
-      counted(c, LITEAPI, "HotelSearch", readHotelPage(liteApi, { ...offer, hotelId, facts }, wordsIn(locale), context, (error) => logFailure(c, error))));
+      counted(c, LITEAPI, "HotelSearch", readHotelPage(libraryFor(c, liteApi), { ...offer, hotelId, facts }, wordsIn(locale), context)));
     await saveOffers(db, issued);
     return c.json(page);
   })

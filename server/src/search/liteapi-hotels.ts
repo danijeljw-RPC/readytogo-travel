@@ -7,6 +7,7 @@ import { isPrivatePrice, savingOf, suggestedPrice } from "./distribution.ts";
 import type { Charge, StayDetails } from "./facts.ts";
 import type { SearchContext } from "./flights.ts";
 import { paragraphs } from "./hotel-content.ts";
+import type { Amenity } from "./hotel-library.ts";
 import { type IssuedOffer, limitDetail, newOfferId } from "./offers.ts";
 import { occupanciesOf } from "./occupancy.ts";
 import { type Perk, perksOf } from "./perks.ts";
@@ -48,6 +49,10 @@ export interface HotelOffer {
   usualPrice: number | null;
   promotions: string[];
   perks: Perk[];
+  /** What the hotel lists. Null when that is not known. One that is missing may still be there. */
+  amenities: Amenity[] | null;
+  /** From the middle of the place that was searched for, in a straight line. */
+  distanceKm: number | null;
 }
 export interface IssuedHotel { offer: HotelOffer; issued: IssuedOffer }
 
@@ -258,6 +263,7 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       propertyCharges: [...stay.atProperty.map((charge) => ({ ...charge, isDeposit: false })), ...stay.deposits.map((charge) => ({ ...charge, isDeposit: true }))],
       // With the same charges on arrival as the price itself.
       usualPrice: saving && fromCents(toCents(saving.usual) + toCents(payAtProperty)), promotions: saving?.promotions ?? [], perks: perks ?? [],
+      amenities: null, distanceKm: null,
     },
     issued: {
       facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone, stay: { ...stay, saving, ...(perks ? { perks } : {}) } },

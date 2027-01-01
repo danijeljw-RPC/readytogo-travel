@@ -133,6 +133,28 @@ Questions for Nuitée:
 - May customers be given Nuitée's receipt, and whose name is on it?
 - Please turn on signatures for our address.
 
+### What we keep about hotels (sandbox and documentation, 2027-01-02)
+
+Nuitée's hotel guide lets partners keep its hotel list, and forbids reading the details of all hotels one by one. `server/src/search/hotel-library.ts` keeps only what customers come across:
+
+| What | Read again after | Where it comes from |
+| --- | --- | --- |
+| Amenities, accessibility and position of hotels that a search found | 7 days | `GET /data/hotels?hotelIds=` |
+| The middle of a place that was searched for | 30 days | `GET /data/hotels?placeId=` |
+| Words, pictures and rooms of a hotel that a customer opened, for each language | 1 day | `GET /data/hotel` |
+
+- **Never kept:** prices, free rooms, private rates, reviews, and anything about the customer. Each search and each opened hotel asks for its rates again.
+- **When Nuitée does not answer**, older content is used. It is deleted 30 days after it was last read. Without any, the search goes on and the facts are unknown.
+- **Unknown is not "no".** A filter shows hotels that list the amenity. The app never says that a hotel lacks something. Nuitée's "Facilities for disabled guests" is left out, because it does not say which. Of 1,200 sandbox hotels, 435 were listed as wheelchair accessible, and none had its detailed accessibility fields filled in.
+- **Distance** is a straight line from the middle of the place. A whole country or state has none.
+- **Cost.** These addresses are free. The search for places is not (0.01 US dollars each), and was in use before.
+
+A results page asks for the 30 first hotels that Nuitée gives. Its guide suggests about 200 for each request. With 30, the sandbox took almost 10 seconds and sent 280 KB, so this was not raised.
+
+There is no map. It would need a map service, which costs money and learns what customers look at.
+
+Questions for Nuitée: may we keep hotel texts and pictures for 30 days, and may customers see them when a hotel is no longer sold?
+
 ### Paying later by card (documentation read on 2027-01-02)
 
 Nuitée can confirm a stay or a flight now and charge the customer's card 24 hours before check-in or the first departure (`CREDIT_CARD_SCHEDULED`). **We do not offer it, and it is not built.** The only documented way is to send the card number and security code in `billingInfo` to `https://pci-book.liteapi.travel`, together with our private key. The key may not be in a browser or an app, so the card details would have to pass through our server. [ADR-0007](../adr/accepted/ADR-0007-payment-data-and-pci-scope-minimisation.md) rules that out. Nuitée's own payment form, which keeps cards away from us, is only documented for paying now.

@@ -10914,7 +10914,9 @@
           "propertyCharges",
           "usualPrice",
           "promotions",
-          "perks"
+          "perks",
+          "amenities",
+          "distanceKm"
         ],
         "type": "object",
         "properties": {
@@ -11069,6 +11071,37 @@
             "items": {
               "$ref": "#/components/schemas/HotelPerk"
             }
+          },
+          "amenities": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "description": "What the hotel lists. Null when that is not known. One that is missing may still be there.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "FreeWifi",
+                "Parking",
+                "Pool",
+                "Fitness",
+                "AirConditioning",
+                "Restaurant",
+                "PetsAllowed",
+                "FamilyRooms",
+                "AirportShuttle",
+                "WheelchairAccessible",
+                "AccessibleParking"
+              ]
+            }
+          },
+          "distanceKm": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "From the middle of the place that was searched for, in a straight line. Null when either is not known, and for whole countries and states."
           }
         },
         "additionalProperties": false
