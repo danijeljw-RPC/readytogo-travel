@@ -8,6 +8,7 @@ import 'booking.dart';
 import 'screens/account.dart';
 import 'screens/bookings.dart';
 import 'screens/checkout.dart';
+import 'screens/esim_checkout.dart';
 import 'screens/esims.dart';
 import 'screens/help.dart';
 import 'screens/payout.dart';
@@ -135,7 +136,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
           for (final (path, page) in <(String, Widget Function(GoRouterState))>[
             for (final section in EsimSection.values) (section.address, (_) => EsimsPage(section)),
             ('/esims/country/:code', (state) => EsimCountryPage(state.pathParameters['code']!)), ('/esims/region/:key', (state) => EsimRegionPage(state.pathParameters['key']!)),
-            ('/esims/plans/:id', (state) => EsimPlanPage(state.pathParameters['id']!)),
+            ('/esims/plans/:id', (state) => EsimPlanPage(state.pathParameters['id']!)), ('/esims/quotes/:id', (state) => EsimCheckoutPage(state.pathParameters['id']!)),
+            ('/esims/orders/:id', (state) => EsimOrderPage(state.pathParameters['id']!)),
           ])
             GoRoute(
               path: path,

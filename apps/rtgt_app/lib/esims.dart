@@ -74,13 +74,16 @@ class EsimData {
 
 class EsimPlan {
   EsimPlan.fromJson(Json json, String currency)
-      : id = json['id'] as String, name = json['name'] as String, price = Money(currency, (json['amount'] as num).toDouble()),
+      : id = json['id'] as String, versionId = json['versionId'] as int, name = json['name'] as String, price = Money(currency, (json['amount'] as num).toDouble()),
         validityDays = json['validityDays'] as int?, activation = json['activation'] as String?, data = EsimData.read(json['data']), roamingData = EsimData.read(json['roamingData']),
         highSpeedMegabytes = ((json['highSpeed'] as Json?)?['megabytes'] as num?)?.toInt(), isHighSpeedDaily = (json['highSpeed'] as Json?)?['per'] == '24 hours',
         throttleKbps = json['throttleKbps'] as int?, hotspot = json['hotspot'] as bool?, technologies = json['technologies'] == null ? const [] : _strings(json['technologies']),
         places = _strings(json['places']), roamingPlaces = _strings(json['roamingPlaces']), placeCount = json['placeCount'] as int;
 
   final String id;
+
+  /// Changes when the plan does, so that nobody buys something else than they saw.
+  final int versionId;
   final String name;
   final Money price;
   final int? validityDays;
@@ -93,8 +96,11 @@ class EsimPlan {
   /// What there is in the places that were asked about. Data for home when it works in any of them.
   EsimData? get dataHere => places.isNotEmpty && places.every(roamingPlaces.contains) ? roamingData : data ?? roamingData;
 
-  /// Data that only some of those places have to do with.
-  EsimData? get dataElsewhere => places.any(roamingPlaces.contains) && !places.every(roamingPlaces.contains) ? roamingData : null;
+  /// Data that only some of those places have to do with. When none was asked about, that is the data for roaming of a plan that has both.
+  EsimData? get dataElsewhere {
+    final isOnlyForSome = places.isEmpty ? data != null : places.any(roamingPlaces.contains) && !places.every(roamingPlaces.contains);
+    return isOnlyForSome ? roamingData : null;
+  }
 
   /// What comes at full speed, each day or in all. Null when the supplier does not say.
   final int? highSpeedMegabytes;
@@ -215,6 +221,118 @@ class EsimResults {
   final Map<String, EsimPlan> plans;
 }
 
+/// Plans to buy for one or more devices.
+class EsimWish {
+  const EsimWish(this.count, this.plans);
+
+  /// What was found for travellers with the same need.
+  EsimWish.option(EsimResults results, this.count, EsimOption option)
+      : plans = [
+          for (final EsimBundle(:planId, :firstDay, :lastDay, :places) in option.bundles)
+            (
+              plan: results.plans[planId]!, places: places,
+              days: switch (results.start) {
+                DateTime(:final year, :final month, :final day) => (DateTime(year, month, day + firstDay - 1), DateTime(year, month, day + lastDay - 1)), null => null,
+              },
+            ),
+        ];
+
+  final int count;
+  final List<({EsimPlan plan, List<String> places, (DateTime, DateTime)? days})> plans;
+
+  Json toJson() => {
+        'count': count,
+        'plans': [
+          for (final (:plan, :places, :days) in plans)
+            {
+              'planId': plan.id, 'versionId': plan.versionId, if (places.isNotEmpty) 'places': places,
+              if (days case (final from, final to)) ...{'from': dayOf(from), 'to': dayOf(to)},
+            },
+        ],
+      };
+}
+
+/// One plan on one device.
+class EsimUnit {
+  EsimUnit.fromJson(Json json, String currency)
+      : device = json['device'] as int, places = _strings(json['places']), from = _day(json['from']), to = _day(json['to']),
+        plan = EsimPlan.fromJson({...json, 'id': json['planId'], 'placeCount': (json['places'] as List).length}, currency);
+
+  static DateTime? _day(Object? day) => day == null ? null : DateTime.parse(day as String);
+
+  final int device;
+  final EsimPlan plan;
+
+  /// What it was chosen for, if that is known.
+  final List<String> places;
+  final DateTime? from;
+  final DateTime? to;
+
+  /// The same for units that differ only in their device.
+  String get likeness => '${plan.id} ${plan.versionId} $from $to $places';
+}
+
+/// Plans with prices that stand for a few minutes.
+class EsimQuote {
+  EsimQuote.fromJson(Json json)
+      : id = json['id'] as String, total = Money(json['currency'] as String, (json['total'] as num).toDouble()), expiresAt = DateTime.parse(json['expiresAt'] as String),
+        orderId = json['orderId'] as String?, units = _all(json['units'], (one) => EsimUnit.fromJson(one, json['currency'] as String));
+
+  final String id;
+  final Money total;
+  final DateTime expiresAt;
+
+  /// The order that was made from it.
+  final String? orderId;
+  final List<EsimUnit> units;
+}
+
+enum EsimOrderState { unpaid, processing, paid, cancelled, expired }
+
+class EsimOrder {
+  EsimOrder.fromJson(Json json)
+      : id = json['id'] as String, reference = json['reference'] as String, payUntil = DateTime.parse(json['payUntil'] as String), points = json['points'] as int,
+        state = switch (json['status']) {
+          'Paid' => EsimOrderState.paid, 'Cancelled' => EsimOrderState.cancelled, 'Expired' => EsimOrderState.expired,
+          _ => json['isPaymentProcessing'] as bool ? EsimOrderState.processing : EsimOrderState.unpaid,
+        },
+        total = Money(json['currency'] as String, (json['total'] as num).toDouble()), toPay = Money(json['currency'] as String, (json['toPay'] as num).toDouble()),
+        units = _all(json['units'], (one) => EsimUnit.fromJson(one, json['currency'] as String));
+
+  final String id;
+  final String reference;
+  final EsimOrderState state;
+  final DateTime payUntil;
+  final Money total;
+
+  /// The part that is paid with money. Points pay for the rest.
+  final Money toPay;
+  final int points;
+  final List<EsimUnit> units;
+}
+
+/// A number of points for a quote, and what that leaves to pay.
+typedef PointsChoice = ({int points, Money toPay});
+
+/// What can be used for a quote.
+class EsimPoints {
+  const EsimPoints._(this.balance, this.smallest, this.largest);
+
+  /// Null when none can be used.
+  static EsimPoints? read(Json json) => switch (json) {
+        {'reasonCode': null, 'balance': final int balance, 'smallest': final int smallest, 'all': final int all, 'largestWithPayment': final int? most}
+            when balance >= smallest && (balance >= all || most != null) =>
+          EsimPoints._(balance, smallest, balance >= all ? all : balance < most! ? balance : most),
+        _ => null,
+      };
+
+  final int balance;
+  final int smallest;
+
+  /// Some numbers below it can leave too little to charge. The API refuses those.
+  final int largest;
+}
+
 /// Somewhere on a trip: a country, or some of the countries of a region.
 class EsimStop {
   const EsimStop({this.region, required this.places, this.dates, this.isOptional = false});
@@ -276,6 +394,28 @@ extension EsimApi on Api {
         ],
         'hotspot': hotspot,
       }) as Json);
+
+  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes) async =>
+      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()]}) as Json);
+  Future<EsimQuote> esimQuote(String id) async => EsimQuote.fromJson(await get('v1/esims/quotes/$id') as Json);
+
+  Future<EsimPoints?> esimPoints(EsimQuote quote) async => EsimPoints.read(await get('v1/esims/quotes/${quote.id}/points') as Json);
+
+  /// Fails with the reason when this number cannot be used.
+  Future<PointsChoice> esimPointsChoice(EsimQuote quote, int points) async {
+    final answer = await get('v1/esims/quotes/${quote.id}/points?points=$points') as Json;
+    final choice = answer['choice'] as Json?;
+    if ((answer['reasonCode'] ?? choice?['reasonCode']) case final String reason) throw ApiFailure(409, reason);
+    return (points: points, toPay: Money(quote.total.currency, (choice!['toPay'] as num).toDouble()));
+  }
+
+  /// The customer has confirmed that the devices can use eSIMs.
+  Future<EsimOrder> orderEsims(EsimQuote quote, PointsChoice? points) async => EsimOrder.fromJson(await post('v1/esims/orders', {
+        'quoteId': quote.id, 'total': quote.total.amount, 'devicesAreReady': true, if (points != null) ...{'points': points.points, 'toPay': points.toPay.amount},
+      }) as Json);
+  Future<EsimOrder> esimOrder(String id) async => EsimOrder.fromJson(await get('v1/esims/orders/$id') as Json);
+  Future<Uri> esimPaymentPage(String orderId) async => Uri.parse((await post('v1/esims/orders/$orderId/payment', {'returnTo': 'app'}) as Json)['paymentUrl'] as String);
+  Future<void> cancelEsimOrder(String id) => post('v1/esims/orders/$id/cancellation');
 }
 
 const _marked = 'áàâãäåăāçčćéèêëěíìîïıñńóòôõöøōšśúùûüůýžźżğşđł';

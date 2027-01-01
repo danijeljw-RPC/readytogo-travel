@@ -13235,6 +13235,7 @@
           "planId",
           "versionId",
           "places",
+          "roamingPlaces",
           "from",
           "to",
           "amount",
@@ -13275,6 +13276,13 @@
               "type": "string"
             },
             "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "from": {
             "type": [
@@ -13460,6 +13468,7 @@
           "planId",
           "versionId",
           "places",
+          "roamingPlaces",
           "from",
           "to",
           "amount",
@@ -13507,6 +13516,13 @@
               "type": "string"
             },
             "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "from": {
             "type": [

@@ -56,6 +56,8 @@ export const factsOut = (row: VersionRow) => ({
   highSpeed: row.highSpeedMb !== null && row.highSpeedPer !== null ? { megabytes: row.highSpeedMb, per: row.highSpeedPer } : null, throttleKbps: row.throttleKbps, hotspot: row.hotspot, technologies: row.technologies,
 });
 export const versionsOf = (db: Db, ids: number[], locale: string): Promise<VersionRow[]> => db.query(`select ${versionColumns("$2")} from esim.product_versions v where v.id = any($1::bigint[])`, [ids, locale]);
+/** Whether it has data for the places that are its own. Without any, it only roams, wherever it works. */
+export const hasDataAtHome = ({ allowances }: VersionRow): boolean => isUsable(dataIn(allowances, false));
 /** As customers see it. A place counts only when the plan has data there. */
 export function planOut(row: PlanRow, currency: string) {
   const plan = planFrom(row);

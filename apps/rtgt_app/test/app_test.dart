@@ -28,6 +28,7 @@ import 'package:rtgt_app/rewards.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/esim_planner.dart';
+import 'package:rtgt_app/screens/esims.dart';
 import 'package:rtgt_app/screens/help.dart';
 import 'package:rtgt_app/screens/payout.dart';
 import 'package:rtgt_app/screens/register.dart';
@@ -5870,6 +5871,192 @@ void main() {
       expect(find.byType(EsimPlanner), findsOneWidget);
     });
 
+    testWidgets('are bought and paid for on our own page', (tester) async {
+      opened.clear();
+      final api = shop();
+      await open(tester, api, at: '/esims/plans/p1');
+      await tester.ensureVisible(find.byTooltip('More: Devices'));
+      await tester.tap(find.byTooltip('More: Devices'));
+      await press(tester, 'Buy');
+      expect(api.sent['POST v1/esims/quotes'], {'currency': 'AUD', 'devices': [{'count': 2, 'plans': [{'planId': 'p1', 'versionId': 1}]}]});
+      expect(find.text('2 devices'), findsOneWidget);
+      expect(find.text('AUD 12.50 per device'), findsOneWidget);
+      expect(find.text('AUD 25.00'), findsOneWidget);
+      expect(find.text('Sold by Ready To Go Travel'), findsOneWidget);
+      // Without points nothing is said about them.
+      expect(find.text('Use points'), findsNothing);
+      await press(tester, 'Continue to payment');
+      expect(api.calls, isNot(contains('POST v1/esims/orders')));
+      await tick(tester, 'These devices can use eSIMs and are not locked to a provider');
+      // The order is made, and its payment is not.
+      api.esimRefusals['POST v1/esims/orders/o1/payment'] = (409, 'payment_unavailable');
+      await press(tester, 'Continue to payment');
+      expect(find.text("We can't take payments just now. Try again shortly."), findsOneWidget);
+      expect(opened, isEmpty);
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/esims/orders'], {'quoteId': 'q1', 'total': 25.0, 'devicesAreReady': true});
+      expect(api.sent['POST v1/esims/orders/o1/payment'], {'returnTo': 'app'});
+      expect(opened, [Uri.parse('https://pay.example/pay/esims/t1')]);
+      expect(find.text('Waiting for payment'), findsOneWidget);
+      expect(find.text('RTGE-7K2M-9QXA'), findsOneWidget);
+      // The bank takes its time. The page finds out by itself.
+      api.orderBecomes('AwaitingPayment', isProcessing: true);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Your bank has not confirmed it yet. Please do not pay again.'), findsOneWidget);
+      expect(find.text('Pay now'), findsNothing);
+      expect(find.text('Cancel order'), findsNothing);
+      api.orderBecomes('Paid');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Paid'), findsOneWidget);
+      final asked = api.calls.length;
+      await tester.pump(const Duration(seconds: 10));
+      expect(api.calls.length, asked);
+    });
+
+    testWidgets('keep the data for roaming apart when no destination was chosen', (tester) async {
+      await open(tester, shop()..esimPlans = [{...FakeApi.esimPlan(megabytes: 10000), 'roamingData': {'megabytes': 1000, 'isUnlimited': false}}], at: '/esims/plans/p1');
+      await press(tester, 'Buy');
+      expect(find.text('10 GB · 30 days'), findsOneWidget);
+      expect(find.text('Data while roaming: 1 GB'), findsOneWidget);
+    });
+
+    testWidgets('are paid with points, in part or in full', (tester) async {
+      opened.clear();
+      final api = shop()..pointsAtCheckoutEnabled = true..esimBalance = 5000;
+      await open(tester, api, at: '/esims/plans/p1');
+      await press(tester, 'Buy');
+      expect(find.text('5,000 points'), findsOneWidget);
+      await press(tester, 'Use points');
+      await type(tester, {'Points': '1251'});
+      await press(tester, 'Apply');
+      expect(find.text('Enter at most 1,250 points'), findsOneWidget);
+      await type(tester, {'Points': '1,230'});
+      await press(tester, 'Apply');
+      expect(find.text('That leaves too little to charge. Use fewer points, or enough for the whole price.'), findsOneWidget);
+      await type(tester, {'Points': '500'});
+      await press(tester, 'Apply');
+      expect(find.text('−AUD 5.00'), findsOneWidget);
+      expect(find.text('AUD 7.50'), findsOneWidget);
+      await press(tester, 'Change');
+      await press(tester, 'Use all');
+      await press(tester, 'Apply');
+      expect(find.text('AUD 0.00'), findsOneWidget);
+      await tick(tester, 'These devices can use eSIMs and are not locked to a provider');
+      await press(tester, 'Place order');
+      expect(api.sent['POST v1/esims/orders'], {'quoteId': 'q1', 'total': 12.5, 'devicesAreReady': true, 'points': 1250, 'toPay': 0.0});
+      expect(find.text('Paid'), findsOneWidget);
+      expect([opened, api.calls.where((call) => call.endsWith('/payment'))], [isEmpty, isEmpty]);
+    });
+
+    testWidgets('start again when the prices are gone, and find an order that was made', (tester) async {
+      final api = shop();
+      await open(tester, api, at: '/esims/plans/p1');
+      api.esimRefusals['POST v1/esims/quotes'] = (409, 'plan_changed');
+      await press(tester, 'Buy');
+      expect(find.text('A plan or its price has changed. Choose your plans again.'), findsOneWidget);
+      await press(tester, 'Buy');
+      await tick(tester, 'These devices can use eSIMs and are not locked to a provider');
+      api.esimRefusals['POST v1/esims/orders'] = (409, 'supply_unavailable');
+      await press(tester, 'Continue to payment');
+      expect(find.text("We can't sell eSIMs just now. Try again later."), findsOneWidget);
+      api.esimRefusals['POST v1/esims/orders'] = (409, 'quote_expired');
+      await press(tester, 'Continue to payment');
+      expect(find.text('These prices have expired. Choose your plans again.'), findsOneWidget);
+      expect(find.text('Continue to payment'), findsNothing);
+      await press(tester, 'Choose plans again');
+      expect(find.byType(EsimPlanner), findsOneWidget);
+      // Another window has ordered from the quote.
+      await api.client.post(Uri.parse('https://app.example.com/api/v1/esims/orders'), body: '{}');
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/esims/quotes/q1');
+      expect(find.text('RTGE-7K2M-9QXA'), findsOneWidget);
+    });
+
+    testWidgets('can be given up until they are paid', (tester) async {
+      opened.clear();
+      final api = shop();
+      await open(tester, api, at: '/esims/plans/p1');
+      await press(tester, 'Buy');
+      await tick(tester, 'These devices can use eSIMs and are not locked to a provider');
+      await press(tester, 'Continue to payment');
+      opened.clear();
+      api.esimRefusals['POST v1/esims/orders/o1/cancellation'] = (409, 'payment_in_progress');
+      await press(tester, 'Cancel order');
+      await press(tester, 'Keep order');
+      expect(api.calls.where((call) => call.endsWith('cancellation')), isEmpty);
+      await press(tester, 'Cancel order');
+      await press(tester, 'Cancel order');
+      expect(find.text('Your payment is still being checked. Try again shortly.'), findsOneWidget);
+      await press(tester, 'Cancel order');
+      await press(tester, 'Cancel order');
+      expect(find.text('Cancelled'), findsOneWidget);
+      expect(find.text('You have not been charged.'), findsOneWidget);
+      expect(find.text('Pay now'), findsNothing);
+      // It ended while the page was open: that is shown, and no error.
+      api.orderBecomes('AwaitingPayment');
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/esims/orders/o1');
+      api.orderBecomes('Expired');
+      await press(tester, 'Pay now');
+      expect(find.text('Order expired'), findsOneWidget);
+      expect(find.text('This order can no longer be paid.'), findsNothing);
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('say before buying when it is more than one order takes', (tester) async {
+      final api = shop();
+      api.esimMatches = (asked) => {'from': '2027-03-30', 'travellers': [
+        FakeApi.esimMatch(count: 20, [
+          FakeApi.esimOption(count: 20, installations: 3, bundles: [for (final (plan, day) in [('p1', 1), ('p2', 3), ('p1', 5)]) {'planId': plan, 'firstDay': day, 'lastDay': day + 1, 'places': ['FR']}]),
+        ]),
+      ]};
+      await open(tester, api, at: '/esims', size: desktop);
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      await search(tester);
+      expect(find.text('You can buy up to 50 eSIMs at a time. This is 60.'), findsOneWidget);
+      await press(tester, 'Buy');
+      expect(api.calls, isNot(contains('POST v1/esims/quotes')));
+    });
+
+    testWidgets('are bought together for devices with different needs', (tester) async {
+      final api = shop();
+      api.esimMatches = (asked) => {'from': '2027-03-30', 'travellers': [
+        FakeApi.esimMatch(count: 2, [
+          FakeApi.esimOption(count: 2, installations: 2, bundles: [{'planId': 'p1', 'firstDay': 1, 'lastDay': 3, 'places': ['FR']}, {'planId': 'p2', 'firstDay': 4, 'lastDay': 7, 'places': ['IT']}]),
+        ]),
+        FakeApi.esimMatch([FakeApi.esimOption(amount: 30, bundles: [{'planId': 'p2', 'firstDay': 1, 'lastDay': 7, 'places': ['FR', 'IT']}])]),
+      ]};
+      await open(tester, api, at: '/esims', size: desktop);
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      await search(tester);
+      expect(find.text('Buy'), findsNothing);
+      await tester.ensureVisible(find.text('Choose').first);
+      await tester.tap(find.text('Choose').first);
+      await tester.pumpAndSettle();
+      expect(find.text('2 devices · AUD 25.00'), findsOneWidget);
+      await tester.ensureVisible(find.text('Choose').last);
+      await tester.tap(find.text('Choose').last);
+      await tester.pumpAndSettle();
+      expect(find.text('3 devices · AUD 55.00'), findsOneWidget);
+      await press(tester, 'Buy');
+      expect(api.sent['POST v1/esims/quotes']!['devices'], [
+        {'count': 2, 'plans': [{'planId': 'p1', 'versionId': 1, 'places': ['FR'], 'from': '2027-03-30', 'to': '2027-04-01'}, {'planId': 'p2', 'versionId': 1, 'places': ['IT'], 'from': '2027-04-02', 'to': '2027-04-05'}]},
+        {'count': 1, 'plans': [{'planId': 'p2', 'versionId': 1, 'places': ['FR', 'IT'], 'from': '2027-03-30', 'to': '2027-04-05'}]},
+      ]);
+      expect(find.text('2 devices'), findsOneWidget);
+      expect(find.text('1 device'), findsOneWidget);
+      expect(find.textContaining('Italy'), findsNWidgets(2));
+      // The results are still there.
+      await press(tester, 'Back');
+      expect(find.text('3 devices · AUD 55.00'), findsOneWidget);
+    });
+
     testWidgets('fit a small phone in every language', (tester) async {
       for (final language in Language.values) {
         FakeApi api() => FakeApi(isSignedIn: true, locale: language.code)
@@ -5907,6 +6094,21 @@ void main() {
           }
           await tester.pumpWidget(const SizedBox());
         }
+        final sale = api()..pointsAtCheckoutEnabled = true..esimBalance = 1000;
+        await open(tester, sale, at: '/esims/plans/p2', language: language, size: const Size(320, 640));
+        final texts = tester.element(find.byType(EsimPlanPage)).texts;
+        Future<void> goOn(String label) async {
+          await press(tester, label);
+          expect(tester.takeException(), isNull, reason: '$language $label');
+        }
+        await goOn(texts.buy);
+        await goOn(texts.usePoints);
+        await type(tester, {texts.points: '500'});
+        await goOn(texts.apply);
+        await tick(tester, texts.devicesReady);
+        await goOn(texts.continueToPayment);
+        expect(find.text(texts.statusUnpaid), findsOneWidget, reason: '$language');
+        await tester.pumpWidget(const SizedBox());
       }
     });
   });

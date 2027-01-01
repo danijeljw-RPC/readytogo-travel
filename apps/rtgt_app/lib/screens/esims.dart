@@ -9,6 +9,7 @@ import '../fields.dart';
 import '../hotel_view.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'esim_checkout.dart';
 import 'esim_planner.dart';
 import 'trips.dart';
 
@@ -136,11 +137,32 @@ class _Details extends StatelessWidget {
           if (PlanTags.hasAny(plan, withHotspot: false)) PlanTags(plan, withHotspot: false),
         ]),
       ),
-      const SizedBox(height: 28),
+      const SizedBox(height: 20), _Buy(places.currency, plan), const SizedBox(height: 28),
       Heading(texts.worksIn(details.countries.length), style: context.type.headlineSmall), const SizedBox(height: 12),
       FactGrid(minimumWidth: 300, [for (final country in details.countries) _PlanCountry(places, country)]),
     ]);
   }
+}
+
+/// How many of a plan to buy.
+class _Buy extends StatefulWidget {
+  const _Buy(this.currency, this.plan);
+
+  final String currency;
+  final EsimPlan plan;
+
+  @override
+  State<_Buy> createState() => _BuyState();
+}
+
+class _BuyState extends State<_Buy> {
+  int _count = 1;
+
+  @override
+  Widget build(BuildContext context) => Wrap(crossAxisAlignment: WrapCrossAlignment.end, spacing: 20, runSpacing: 16, children: [
+        CountField(label: context.texts.devices, value: _count, least: 1, most: 20, onChanged: (count) => setState(() => _count = count)),
+        BuyButton(widget.currency, [EsimWish(_count, [(plan: widget.plan, places: const [], days: null)])]),
+      ]);
 }
 
 class _PlanCountry extends StatelessWidget {

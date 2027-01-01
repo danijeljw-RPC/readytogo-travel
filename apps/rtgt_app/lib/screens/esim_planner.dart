@@ -5,12 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_artwork/rtgt_artwork.dart';
 
 import '../api.dart';
+import '../booking.dart';
 import '../esims.dart';
 import '../fields.dart';
 import '../hotel_view.dart';
 import '../l10n/app_localizations.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'esim_checkout.dart';
 import 'esims.dart';
 import 'search.dart' show SearchPanel;
 
@@ -73,6 +75,9 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   bool _isWithout = false;
   EsimSort _sort = EsimSort.cheapest;
 
+  /// What was chosen for each need, when there are several.
+  final _chosen = <EsimMatch, EsimOption>{};
+
   @override
   void dispose() {
     _days.dispose();
@@ -111,7 +116,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
           results = await Future.wait([search(stops), if (needed.isNotEmpty && needed.length < stops.length) search(needed)]);
         } while (mounted && _isOutdated);
         final [all, ...others] = results;
-        if (mounted) setState(() { _found = _Found(stops, all, others.firstOrNull); _isWithout = _isWithout && others.isNotEmpty; });
+        if (mounted) setState(() { _found = _Found(stops, all, others.firstOrNull); _isWithout = _isWithout && others.isNotEmpty; _chosen.clear(); });
       });
 
   void _add(EsimStop stop) => setState(() {
@@ -254,11 +259,12 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
     final results = _isWithout ? found.without ?? found.all : found.all;
     final stops = _isWithout && found.without != null ? [...found.stops.where((stop) => !stop.isOptional)] : found.stops;
     final wanted = {for (final stop in stops) ...stop.places};
+    final isForSeveral = results.matches.where((match) => match.options.isNotEmpty).length > 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (found.without != null) ...[
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (label, isWithout) in [(texts.withStopovers, false), (texts.withoutStopovers, true)])
-            ChoiceButton(label, isChosen: isWithout == _isWithout, onPressed: () => setState(() => _isWithout = isWithout)),
+            ChoiceButton(label, isChosen: isWithout == _isWithout, onPressed: () => setState(() { _isWithout = isWithout; _chosen.clear(); })),
         ]),
         const SizedBox(height: 18),
       ],
@@ -281,9 +287,28 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
               // A new order starts at the top again.
               Folded(
                 _needText(texts, match), key: ValueKey((_sort, results)), shown: 3, style: context.type.headlineSmall,
-                [for (final option in match.sorted(_sort)) Padding(padding: const EdgeInsets.only(bottom: 8), child: _OptionCard(widget.places, results, match, option, wanted: wanted))]),
+                [for (final option in match.sorted(_sort)) Padding(padding: const EdgeInsets.only(bottom: 8), child: _OptionCard(
+                  widget.places, results, match, option, wanted: wanted,
+                  action: isForSeveral
+                      ? ChoiceButton(texts.chooseOption, isChosen: _chosen[match] == option, onPressed: () => setState(() => _chosen[match] = option))
+                      : BuyButton(widget.places.currency, [EsimWish.option(results, match.count, option)])))]),
             if (!match.isComplete && match.options.isNotEmpty) Text(texts.moreCombinations, style: context.font(16, color: Brand.muted)),
           ]),
+        ),
+      if (isForSeveral && _chosen.isNotEmpty)
+        Panel(
+          color: Brand.skyPale,
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 12, children: [
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  '${texts.deviceCount(_chosen.keys.fold(0, (sum, match) => sum + match.count))} · ${moneyText(context, Money(widget.places.currency, _chosen.values.fold(0.0, (sum, option) => sum + option.total.amount)))}',
+                  style: context.type.titleLarge)),
+              BuyButton(widget.places.currency, [for (final MapEntry(key: match, value: option) in _chosen.entries) EsimWish.option(results, match.count, option)]),
+            ]),
+          ),
         ),
     ]);
   }
@@ -527,7 +552,7 @@ class _EstimatorState extends State<_Estimator> {
 
 /// One way to cover the trip, with what each plan in it is for.
 class _OptionCard extends StatelessWidget {
-  const _OptionCard(this.places, this.results, this.match, this.option, {required this.wanted});
+  const _OptionCard(this.places, this.results, this.match, this.option, {required this.wanted, required this.action});
 
   final EsimPlaces places;
   final EsimResults results;
@@ -536,6 +561,9 @@ class _OptionCard extends StatelessWidget {
 
   /// The countries of the trip.
   final Set<String> wanted;
+
+  /// Chooses or buys it.
+  final Widget action;
 
   @override
   Widget build(BuildContext context) {
@@ -558,6 +586,7 @@ class _OptionCard extends StatelessWidget {
         for (final bundle in option.bundles)
           if (results.plans[bundle.planId] case final plan?) _BundleRow(places, plan, bundle, start: results.start),
         if (option.gaps.isNotEmpty) _Gaps(places, option.gaps, start: results.start),
+        action,
       ]),
     );
   }
@@ -572,7 +601,7 @@ String daysText(BuildContext context, DateTime? start, int first, int last) {
 }
 
 /// The first few names, and how many more there are.
-String _namesOf(BuildContext context, EsimPlaces places, List<String> codes) {
+String placeNames(BuildContext context, EsimPlaces places, List<String> codes) {
   const most = 8;
   final names = [for (final code in codes) places.nameOf(code)]..sort();
   return names.length <= most ? names.join(', ') : context.texts.andMore(names.take(most).join(', '), names.length - most);
@@ -591,7 +620,7 @@ class _BundleRow extends StatelessWidget {
         const Divider(),
         Text(asWritten(context, plan.name), style: context.type.titleMedium),
         PlanFacts(plan),
-        Text('${daysText(context, start, bundle.firstDay, bundle.lastDay)} · ${_namesOf(context, places, bundle.places)}'),
+        Text('${daysText(context, start, bundle.firstDay, bundle.lastDay)} · ${placeNames(context, places, bundle.places)}'),
         Text(context.texts.worksIn(plan.placeCount), style: context.font(16, color: Brand.muted)),
         if (PlanTags.hasAny(plan)) PlanTags(plan),
         DetailsButton(plan),
@@ -619,7 +648,7 @@ class _Gaps extends StatelessWidget {
       for (final MapEntry(key: (first, last, reason), value: codes) in alike.entries)
         MergeSemantics(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_namesOf(context, places, codes), style: context.font(17, weight: 650)),
+            Text(placeNames(context, places, codes), style: context.font(17, weight: 650)),
             Text('${daysText(context, start, first, last)} · $reason', style: context.font(16, color: Brand.muted)),
           ]),
         ),

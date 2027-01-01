@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -80,6 +81,72 @@ class FakeApi {
   static Map<String, Object?> esimMatch(List<Map<String, Object?>> options, {int count = 1, Object? data, List<Map<String, Object?>> gaps = const [], bool isComplete = true, List<int>? fewest, List<int>? value}) {
     final all = [for (var index = 0; index < options.length; index++) index];
     return {'count': count, 'data': data, 'isComplete': isComplete, 'gaps': gaps, 'ranking': {'cheapest': all, 'fewestInstallations': fewest ?? all, 'bestValue': value ?? all}, 'options': options};
+  }
+
+  /// What the server says about a unit, so that the app is never tested with more than it gets.
+  static final _unitFields = ((((jsonDecode(File('../../docs/api/openapi.json').readAsStringSync()) as Map)['components'] as Map)['schemas'] as Map)['EsimQuoteUnit'] as Map)['required'] as List;
+
+  /// What was quoted and ordered last.
+  Map<String, Object?>? esimQuote;
+  Map<String, Object?>? esimOrder;
+
+  /// What the customer has for eSIMs: how many points, and the most that leave enough to charge.
+  int esimBalance = 0;
+
+  /// Refuses these calls with a code, once each.
+  final esimRefusals = <String, (int, String)>{};
+
+  /// What becomes of the order, as the payment page or time does it.
+  void orderBecomes(String status, {bool isProcessing = false}) => esimOrder = {...esimOrder!, 'status': status, 'isPaymentProcessing': isProcessing};
+
+  (int, Object?) _esimSale(String call, Map<String, dynamic> body) {
+    if (esimRefusals.remove(call) case (final status, final code)) return (status, {'code': code});
+    final total = (esimQuote?['total'] ?? 0) as num;
+    switch (call) {
+      case 'POST v1/esims/quotes':
+        var device = 0;
+        final units = [
+          for (final wish in (body['devices'] as List).cast<Map<String, dynamic>>())
+            for (var one = 0; one < (wish['count'] as int); one++) ...[
+              if (device++ >= 0)
+                for (final asked in (wish['plans'] as List).cast<Map<String, dynamic>>())
+                  {
+                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (_unitFields.contains(key)) key: value,
+                    'planId': asked['planId'], 'device': device, 'places': asked['places'] ?? const <String>[], 'from': asked['from'], 'to': asked['to'],
+                  },
+            ],
+        ];
+        esimQuote = {
+          'id': 'q1', 'currency': body['currency'], 'total': units.fold<num>(0, (sum, unit) => sum + (unit['amount']! as num)), 'createdAt': '2027-01-02T03:04:00Z', 'expiresAt': '2027-01-02T03:19:00Z',
+          'checkoutId': null, 'orderId': null, 'units': [for (final (index, unit) in units.indexed) {...unit, 'number': index + 1}],
+        };
+        return (201, esimQuote);
+      case 'GET v1/esims/quotes/q1':
+        return esimQuote == null ? (404, {'code': 'quote_not_found'}) : (200, esimQuote);
+      case 'GET v1/esims/quotes/q1/points':
+        final points = int.tryParse(asked.last.queryParameters['points'] ?? '');
+        final all = (total * 100).round();
+        return (200, {
+          'currency': 'AUD', 'total': total, 'balance': esimBalance, 'pointsPerAud': 100, 'reasonCode': esimBalance == 0 ? 'points_not_a_member' : null, 'smallest': 1, 'largestWithPayment': all - 50, 'all': all,
+          'choice': points == null ? null : {'points': points, 'reasonCode': points > all - 50 && points < all ? 'points_leave_too_little' : null, 'value': points / 100, 'toPay': (all - points) / 100},
+        });
+      case 'POST v1/esims/orders':
+        esimOrder ??= {
+          'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'status': body['toPay'] == 0 ? 'Paid' : 'AwaitingPayment', 'createdAt': '2027-01-02T03:04:00Z', 'payUntil': '2027-01-02T03:34:00Z', 'currency': 'AUD',
+          'total': total, 'toPay': body['toPay'] ?? total, 'points': body['points'] ?? 0, 'isPaymentProcessing': false, 'checkoutId': null, 'units': esimQuote!['units'],
+        };
+        esimQuote = {...esimQuote!, 'orderId': 'o1'};
+        return (esimOrder!['points'] == (body['points'] ?? 0)) ? (201, esimOrder) : (409, {'code': 'order_already_placed'});
+      case 'GET v1/esims/orders/o1':
+        return esimOrder == null ? (404, {'code': 'order_not_found'}) : (200, esimOrder);
+      case 'POST v1/esims/orders/o1/payment':
+        if (esimOrder!['status'] != 'AwaitingPayment') return (409, {'code': 'order_not_payable'});
+        return (200, {'paymentUrl': 'https://pay.example/pay/esims/t1', 'expiresAt': '2027-01-02T03:34:00Z'});
+      case 'POST v1/esims/orders/o1/cancellation':
+        orderBecomes('Cancelled');
+        return (200, esimOrder);
+    }
+    return (404, {'code': 'request_failed'});
   }
 
   static const _esimNames = [('AU', 'Australia', 'flag.au'), ('CW', 'Curaçao', 'flag.cw'), ('FR', 'France', 'flag.fr'), ('GB', 'United Kingdom', 'flag.gb'), ('IT', 'Italy', 'flag.it'), ('NO', 'Norway', 'flag.no'), ('SE', 'Sweden', 'flag.se')];
@@ -407,6 +474,8 @@ class FakeApi {
         return (200, coupons);
       case _ when call.contains(' v1/esims') && !esimsEnabled:
         return refused(404, 'esims_off');
+      case _ when call.contains(' v1/esims/quotes') || call.contains(' v1/esims/orders'):
+        return _esimSale(call, body);
       case 'GET v1/esims/places':
         final currency = asked.last.queryParameters['currency']!;
         final isSold = esimCurrencies.contains(currency);
