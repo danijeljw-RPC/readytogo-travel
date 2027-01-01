@@ -548,5 +548,7 @@
   "errorTotalTooSmall": "Questo totale è troppo basso per essere addebitato.",
   "errorCurrency": "Scegli un'altra valuta.",
   "errorPointsLeave": "L'importo rimanente è troppo basso. Usa meno punti, o abbastanza per l'intero prezzo.",
-  "errorOrderNotFound": "Non troviamo questo ordine."
+  "errorOrderNotFound": "Non troviamo questo ordine.",
+  "esimNotDelivered": "Non consegnata",
+  "refundOnItsWay": "Rimborso in arrivo"
 }

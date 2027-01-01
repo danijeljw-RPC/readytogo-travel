@@ -548,5 +548,7 @@
   "errorTotalTooSmall": "Tổng tiền này quá nhỏ để thu.",
   "errorCurrency": "Hãy chọn loại tiền khác.",
   "errorPointsLeave": "Số tiền còn lại quá nhỏ để thu. Hãy dùng ít điểm hơn, hoặc đủ cho toàn bộ giá.",
-  "errorOrderNotFound": "Chúng tôi không tìm thấy đơn hàng đó."
+  "errorOrderNotFound": "Chúng tôi không tìm thấy đơn hàng đó.",
+  "esimNotDelivered": "Không giao được",
+  "refundOnItsWay": "Tiền hoàn đang được chuyển"
 }

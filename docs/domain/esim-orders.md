@@ -63,7 +63,7 @@ Money goes to our own Stripe account, and never touches Nuitée's. `server/src/e
 
 Stripe sends events to `/api/v1/webhooks/stripe-esims`. `server/src/esim/payment-events.ts` checks the signature over the exact bytes, the time and the mode, saves the event's ID, and only then answers. Nothing else of an event is kept, because it can hold who paid and how.
 
-Each minute a job goes through the events. An event is only a reason to ask Stripe how the payment stands, so repeated, late and reordered events do no harm. Every five minutes another job reads Stripe's own list, for events that never arrived. Staff are told of refunds, disputes and answers that do not fit an order.
+Each minute a job goes through the events. An event is only a reason to ask Stripe how the payment stands, so repeated, late and reordered events do no harm. Every five minutes another job reads Stripe's own list, for events that never arrived. Staff are told of refunds that we did not send, of disputes, and of answers that do not fit an order.
 
 When an order becomes `Paid`, by money or by points, PostgreSQL puts each of its eSIMs into `fulfilments` in the same transaction. A unit can be there only once.
 
@@ -78,11 +78,32 @@ When an order becomes `Paid`, by money or by points, PostgreSQL puts each of its
 
 Without an answer, or after a crash, the row stays. Then we only look: the supplier's orders from around that time are read, and one is taken if it is the only one of that product that is nobody's. Meanwhile no other order for the same product is placed for 15 minutes, so two are never mixed up. After two hours, or with two that fit, staff decide. Nothing is ever ordered again by itself.
 
-Only answers that say no (400, 401, 403, 404, 422, 429) count as not ordered. After three refusals the unit is `Failed`: its points are `Released` and its money is owed to the customer.
+Only answers that say no (400, 401, 403, 404, 422, 429) count as not ordered. After three refusals the unit is `Failed`: its points are `Released` and its money goes back by itself.
 
 Customers see `delivery` at each unit: `Preparing`, `Ready` or `Failed`. Installation details are encrypted with `DATA_KEY`, tied to their unit, and encrypted again by a job after that key was changed. They are in no answer, page or log.
 
 Points that the money earns are given for each delivered eSIM: see [Points From eSIMs](../operations/points.md#points-from-esims).
+
+## Money Back
+
+`server/src/esim/refunds.ts` gives back what was paid for one eSIM. Nothing that was ordered, priced or paid is changed: each refund is a row in `esim.refunds`, with a reason and who asked.
+
+- **An eSIM that is not delivered** is refunded by itself. That is so after three refusals, and when staff give it up or withdraw it.
+- **A delivered eSIM** is only refunded by staff, in full or in part. An eSIM that a customer has cannot be taken back at the supplier, so staff decide.
+- A part of the price is split into money and points as the eSIM was paid. Several parts always add up to exactly what was paid, and PostgreSQL refuses more.
+- The money goes back to the original payment in its currency. Our refund's ID is Stripe's idempotency key and is saved at Stripe. Stripe forgets keys after a day, so after a lost answer its list of refunds is read before anything is asked again.
+- Once Stripe says that the money went back, used points are `Returned`, and the points that it earned are `Reversed` by the same share, below zero if they were spent. An order without money to pay gets its points at once.
+- A refund that fails later is `Failed`. Its points stay where they are, and the money can be sent once more.
+
+Example: two eSIMs for AUD 30 each, AUD 10 of it paid with 1,000 points, and 250 points earned. One goes back: AUD 25 to the card, 500 points returned, 125 points reversed.
+
+**Disputes.** While the customer's bank decides, nothing is sent back or delivered, and earned points wait. If we win, everything goes on. If we lose, the bank took the money, so it is written down as gone for each eSIM, refunds that were not sent yet are dropped, and earned points are reversed. Used points stay used until staff give them back.
+
+**Refunds sent in Stripe's dashboard.** Nobody knows which eSIM they were for. Nothing else is sent or delivered for the order until staff say so. Then the points follow.
+
+**Credit from eSIM Go** is kept in `esim.supplier_credits`, apart from everything above. Customers get their money whether or not the supplier pays us back.
+
+Customers see `refund` at each unit: the money, the points, and whether all of it has gone out.
 
 ## Supplier Cost and Balance
 

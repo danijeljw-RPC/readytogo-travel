@@ -61,7 +61,7 @@ describe("our balance at eSIM Go", () => {
     await expireOrders(services());
     expect(await left()).toBe(100);
     expect(await database.db.query("select outcome from esim.fund_holds")).toEqual([{ outcome: "Released" }, { outcome: "Released" }]);
-    expect(JSON.stringify(placed.body)).not.toMatch(/balance|cost|fund/i);
+    expect(JSON.stringify(placed.body)).not.toMatch(/balance|cost|(?<!re)fund/i);
   });
 
   it("is never promised twice, when two orders want the last of it", async () => {

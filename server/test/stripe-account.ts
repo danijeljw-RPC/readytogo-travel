@@ -13,6 +13,10 @@ export class FakeStripe {
   before: (path: string) => Promise<void> = async () => {};
   /** What its list of events holds, the newest first. */
   events: { id: string; type: string; created: number; livemode: boolean; account?: string; data: { object: Record<string, unknown> } }[] = [];
+  refunds: { id: string; object: "refund"; status: string; amount: number; currency: string; payment_intent: string; metadata: Record<string, string> }[] = [];
+  disputes: { id: string; object: "dispute"; status: string; amount: number; currency: string; payment_intent: string }[] = [];
+  /** How the next refunds stand when they are made. */
+  refundsAre = "succeeded";
   #answers = new Map<string, [number, unknown]>();
 
   async fetch(url: string, init: RequestInit): Promise<Response> {
@@ -38,6 +42,21 @@ export class FakeStripe {
       const from = rest.findIndex(({ id }) => id === asked.get("starting_after")) + 1;
       return [200, { object: "list", data: rest.slice(from, from + this.pageOf), has_more: rest.length > from + this.pageOf }];
     }
+    const resource = path.split(/[/?]/)[1];
+    if (method === "GET" && (resource === "refunds" || resource === "disputes")) {
+      const all: { id: string; payment_intent: string }[] = this[resource];
+      const one = /^\/refunds\/([^?]+)/.exec(path)?.[1];
+      if (one) return all.some(({ id }) => id === one) ? [200, { ...all.find(({ id }) => id === one) }] : [404, { error: { code: "resource_missing", message: "x" } }];
+      const about = new URL(path, "https://x").searchParams.get("payment_intent");
+      return [200, { object: "list", data: all.filter((found) => found.payment_intent === about).map((found) => ({ ...found })), has_more: false }];
+    }
+    if (resource === "refunds") {
+      const paid = this.intents.get(form["payment_intent"]!)!;
+      const charge = paid.latest_charge!;
+      if (this.disputes.some((found) => found.payment_intent === paid.id && !["won", "lost"].includes(found.status))) return [400, { error: { code: "charge_disputed", message: "x" } }];
+      if (Number(form["amount"]) > paid.amount - charge.amount_refunded) return [400, { error: { code: "charge_already_refunded", message: "x" } }];
+      return [200, { ...this.refund(Number(form["amount"]), paid, form["metadata[refund]"], this.refundsAre) }];
+    }
     const [, , id, action] = path.replace(/\?.*/, "").split("/");
     if (!id) {
       const intent: Stored = {
@@ -62,6 +81,25 @@ export class FakeStripe {
     intent.status = status;
     intent.amount_received = status === "succeeded" ? intent.amount : 0;
     intent.latest_charge = { amount_refunded: 0, disputed: false };
+  }
+  /** Money that goes back. Without one of our IDs, somebody sent it in the dashboard. */
+  refund(amount: number, intent = this.only, ours?: string, status = "succeeded") {
+    const made = { id: `re_${this.refunds.length + 1}x`, object: "refund" as const, status, amount, currency: intent.currency, payment_intent: intent.id, metadata: (ours ? { refund: ours } : {}) as Record<string, string> };
+    this.refunds.unshift(made);
+    intent.latest_charge!.amount_refunded += amount;
+    return made;
+  }
+  /** The bank could not pay it out, so Stripe has the money again. */
+  refundFails(made = this.refunds[0]!) {
+    made.status = "failed";
+    this.intents.get(made.payment_intent)!.latest_charge!.amount_refunded -= made.amount;
+  }
+  /** What the customer's bank asks for, and how it decides. */
+  dispute(status: string, intent = this.only, amount = intent.amount) {
+    intent.latest_charge!.disputed = true;
+    const known = this.disputes.find((found) => found.payment_intent === intent.id);
+    if (known) known.status = status;
+    else this.disputes.push({ id: `du_${this.disputes.length + 1}x`, object: "dispute", status, amount, currency: intent.currency, payment_intent: intent.id });
   }
   get settings(): Services["esimPayments"] {
     return {

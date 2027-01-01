@@ -13394,7 +13394,8 @@
           "money",
           "pointsValue",
           "points",
-          "delivery"
+          "delivery",
+          "refund"
         ],
         "type": "object",
         "properties": {
@@ -13567,6 +13568,17 @@
               null
             ],
             "description": "Null until the order is paid."
+          },
+          "refund": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimRefund"
+              }
+            ],
+            "description": "What goes back to the customer for it. Null when nothing does."
           }
         },
         "additionalProperties": false
@@ -13916,6 +13928,29 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimRefund": {
+        "required": [
+          "money",
+          "points",
+          "isComplete"
+        ],
+        "type": "object",
+        "properties": {
+          "money": {
+            "type": "number",
+            "description": "To the way it was paid."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "isComplete": {
+            "type": "boolean",
+            "description": "False while some of the money is on its way."
           }
         },
         "additionalProperties": false

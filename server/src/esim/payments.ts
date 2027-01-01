@@ -9,7 +9,8 @@ import { SupplierError } from "../suppliers/http.ts";
 import { concernsPlan, recheckSupply } from "./funds.ts";
 import { addEvent, type OrderStatus } from "./order-events.ts";
 import { stripeAmount } from "./payable.ts";
-import type { Intent, StripeClient } from "./stripe.ts";
+import { readRefunds, recordDisputes } from "./refunds.ts";
+import type { Intent, StripeClient, StripeDispute } from "./stripe.ts";
 
 // One payment for each order, in our own Stripe account. Only what Stripe tells our server counts, never what a browser says.
 
@@ -109,8 +110,10 @@ const fits = (intent: Intent, { id, providerId, isLive, currency, providerAmount
 /** For staff. Each payment has one of each kind until it is resolved. */
 export const paymentCase = (paymentId: string, reason: string, more: string[] = []) => ({ scope: "esim-payment", key: [paymentId, ...more], componentId: null, category: "EsimPayment", reason });
 
+/** Every other status, also one that is new to us, means that the bank has not decided. */
+const closedDisputes = new Set(["won", "lost", "warning_closed", "prevented"]);
 /** Saves what Stripe says about a payment, and lets the order go on once it is paid. False when it is not about this payment. */
-async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPayment, intent: Intent): Promise<boolean> {
+async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPayment, intent: Intent, disputes: StripeDispute[] = []): Promise<boolean> {
   const status = statuses[intent.status];
   if (!status || !fits(intent, payment)) {
     console.error(JSON.stringify({ message: "a Stripe payment does not fit its eSIM order", paymentId: payment.id, orderId: payment.orderId, status: intent.status }));
@@ -131,12 +134,13 @@ async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPaym
     }
     await tx.run("update esim.payments set has_wrong_answer = false where id = $1 and has_wrong_answer", [payment.id]);
     if (!intent.charge) return;
-    const { refunded, isDisputed } = intent.charge;
+    const { refunded } = intent.charge;
+    const isDisputed = disputes.some(({ status }) => !closedDisputes.has(status));
     const before = (await tx.one<{ refunded: number; isDisputed: boolean }>(`select provider_refunded as refunded, is_disputed as "isDisputed" from esim.payments where id = $1`, [payment.id]))!;
-    if (refunded === before.refunded && (before.isDisputed || !isDisputed)) return;
-    await tx.run("update esim.payments set provider_refunded = $2, is_disputed = is_disputed or $3, updated_at = $4 where id = $1", [payment.id, refunded, isDisputed, at]);
-    // Nobody but staff sends money back, and the eSIMs may still be on their way.
-    if (refunded > before.refunded) await openCase(tx, at, paymentCase(payment.id, "esim_payment_refunded_at_stripe", [String(refunded)]));
+    if (refunded === before.refunded && before.isDisputed === isDisputed) return;
+    await tx.run("update esim.payments set provider_refunded = $2, is_disputed = $3, updated_at = $4 where id = $1", [payment.id, refunded, isDisputed, at]);
+    // Somebody sent money back in Stripe's dashboard, and we do not know for which eSIM.
+    if (refunded > before.refunded && await tx.one("select 1 where esim.refunded_elsewhere($1) > 0", [payment.orderId])) await openCase(tx, at, paymentCase(payment.id, "esim_payment_refunded_at_stripe", [String(refunded)]));
     // It was taken back, and the customer is still without it.
     if (refunded < before.refunded) await openCase(tx, at, paymentCase(payment.id, "esim_payment_refund_failed", [String(refunded)]));
     if (isDisputed && !before.isDisputed) await openCase(tx, at, paymentCase(payment.id, "esim_payment_disputed"));
@@ -149,8 +153,20 @@ export async function settlePayment(services: PaymentServices, payment: EsimPaym
   const { db, esimPayments: { stripe } } = services;
   // A test key cannot see live payments, nor the other way round.
   if (!stripe || !payment.providerId || stripe.isLive !== payment.isLive) return { payment, intent: null, outcome: "unanswered" };
-  const intent = await stripe.read(payment.providerId).catch(failed);
-  const isSaved = intent !== null && await save(services, payment, intent);
+  let intent: Intent | null;
+  let disputes: StripeDispute[] = [];
+  try {
+    intent = await stripe.read(payment.providerId);
+    // Once a payment was disputed its charge says so for good.
+    if (intent.charge?.isDisputed) disputes = await stripe.disputesOf(payment.providerId);
+  } catch (error) {
+    intent = failed(error);
+  }
+  const isSaved = intent !== null && await save(services, payment, intent, disputes);
+  if (isSaved) {
+    await recordDisputes(services, payment.orderId, disputes);
+    if (!await readRefunds(services, payment.orderId, payment.providerId).then(() => true, failed)) return { payment: (await findPayment(db, payment.id))!, intent, outcome: "unanswered" };
+  }
   return { payment: (await findPayment(db, payment.id))!, intent: isSaved ? intent : null, outcome: isSaved ? "saved" : intent ? "wrong_answer" : "unanswered" };
 }
 

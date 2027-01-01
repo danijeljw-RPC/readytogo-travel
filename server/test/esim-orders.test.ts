@@ -182,7 +182,7 @@ describe("eSIM quotes and orders", () => {
     const list = (await client().send("GET", "/esims/orders")).body;
     expectSchema(described("GET", "/esims/orders").responses["200"]!.content!["application/json"]!.schema,
       // esim-deliveries.test.ts has paid ones.
-      [list, { ...list, orders: list.orders.map((one: any) => ({ ...one, units: one.units.map((unit: object) => ({ ...unit, delivery: "Ready" })) })) }], "orders");
+      [list, { ...list, orders: list.orders.map((one: any) => ({ ...one, units: one.units.map((unit: object) => ({ ...unit, delivery: "Ready", refund: { money: 1.5, points: 0, isComplete: false } })) })) }], "orders");
   });
 
   it("cannot be changed afterwards, nor disagree with their quote", async () => {

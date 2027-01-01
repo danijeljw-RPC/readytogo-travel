@@ -548,5 +548,7 @@
   "errorTotalTooSmall": "هذا الإجمالي أصغر من أن يُحصَّل.",
   "errorCurrency": "اختر عملة أخرى.",
   "errorPointsLeave": "المبلغ المتبقي أصغر من أن يُحصَّل. استخدم نقاطًا أقل، أو ما يكفي للسعر كاملًا.",
-  "errorOrderNotFound": "تعذر العثور على هذا الطلب."
+  "errorOrderNotFound": "تعذر العثور على هذا الطلب.",
+  "esimNotDelivered": "لم يتم التسليم",
+  "refundOnItsWay": "المبلغ المسترد في الطريق"
 }

@@ -244,6 +244,7 @@ class EsimWish {
 class EsimUnit {
   EsimUnit.fromJson(Json json, String currency)
       : device = json['device'] as int, places = _strings(json['places']), from = _day(json['from']), to = _day(json['to']),
+        isFailed = json['delivery'] == 'Failed', refund = EsimRefund.read(json['refund'] as Json?, currency),
         plan = EsimPlan.fromJson({...json, 'id': json['planId'], 'placeCount': (json['places'] as List).length}, currency);
 
   static DateTime? _day(Object? day) => day == null ? null : DateTime.parse(day as String);
@@ -256,8 +257,26 @@ class EsimUnit {
   final DateTime? from;
   final DateTime? to;
 
+  /// It is paid, and will never come.
+  final bool isFailed;
+  final EsimRefund? refund;
+
   /// The same for units that differ only in their device.
-  String get likeness => '${plan.id} ${plan.versionId} $from $to $places';
+  String get likeness => '${plan.id} ${plan.versionId} $from $to $places $isFailed ${refund?.money.amount} ${refund?.points} ${refund?.isComplete}';
+}
+
+/// What goes back to the customer for one eSIM.
+class EsimRefund {
+  const EsimRefund._(this.money, this.points, {required this.isComplete});
+
+  static EsimRefund? read(Json? json, String currency) =>
+      json == null ? null : EsimRefund._(Money(currency, (json['money'] as num).toDouble()), json['points'] as int, isComplete: json['isComplete'] as bool);
+
+  final Money money;
+  final int points;
+
+  /// False while some of the money is on its way.
+  final bool isComplete;
 }
 
 /// Plans with prices that stand for a few minutes.

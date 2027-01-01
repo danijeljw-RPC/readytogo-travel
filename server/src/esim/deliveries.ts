@@ -10,6 +10,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import type { InstallDetails, SupplierOrder } from "./esim-go.ts";
 import { concernsPlan, fundSettings, recheckSupply, validateSupply } from "./funds.ts";
 import { accountOf, lastPriceCheck } from "./imports.ts";
+import { refundUndelivered } from "./refunds.ts";
 import { redeemUnits, releaseUnits } from "./points.ts";
 
 // Gets every paid eSIM from the supplier, each with an order of its own. The supplier takes no number of ours and does not notice a repeat,
@@ -91,8 +92,9 @@ async function hold({ db, now }: DeliveryServices, unit: Unit, reason: string): 
 
 /** Whether the customer's money is still ours, or staff have seen that it is not and deliver all the same. */
 const isStillPaid = async (tx: Db, { id, order_id }: Pick<Unit, "id" | "order_id">): Promise<boolean> => !(await tx.one(
-  `select 1 from esim.payments p where p.order_id = $1 and p.status = 'Succeeded' and (p.provider_refunded > 0 or p.is_disputed or p.has_wrong_answer)
-      and not exists (select 1 from esim.fulfilment_actions a where a.unit_id = $2 and a.action = 'Retry' and a.created_at >= p.updated_at)`, [order_id, id]));
+  `select 1 from (select greatest((select max(p.updated_at) from esim.payments p where p.order_id = $1), (select max(r.created_at) from esim.refunds r where r.unit_id = $2)) as at) changed
+    where (not esim.payment_is_sound($1) or exists (select 1 from esim.refunds r where r.unit_id = $2 and r.status <> 'Failed'))
+      and not exists (select 1 from esim.fulfilment_actions a where a.unit_id = $2 and a.action = 'Retry' and a.created_at >= changed.at)`, [order_id, id]));
 
 async function deliver(services: DeliveryServices, unit: Unit): Promise<void> {
   const { db, now } = services;
@@ -263,15 +265,15 @@ async function handOver(services: DeliveryServices, claimed: Unit, { iccid, matc
   });
   if (problem) await hold(services, claimed, problem);
 }
-/** The customer does not get this one. Its points go back now, and its money is then owed to them. Nothing happens when it may have been bought. */
-async function giveUp(tx: Db, unitId: string, reason: string, at: Date): Promise<void> {
+/** The customer does not get this one. Its points go back now, and its money follows. Nothing happens when it may have been bought, unless staff know that it was. */
+async function giveUp(tx: Db, unitId: string, reason: string, at: Date, isWithdrawn = false): Promise<void> {
   const unit = await lockUnit(tx, unitId);
-  if (unit.endedAt || unit.attemptStatus) return;
+  if (unit.endedAt || (unit.attemptStatus && !isWithdrawn)) return;
   await tx.run("update esim.fulfilments set status = 'Failed', reason = $2, next_attempt_at = null, lease_owner = null, lease_expires_at = null, ended_at = $3 where id = $1", [unitId, reason, at]);
   await releaseUnits(tx, unit.customerId, [{ unitId, points: unit.points }], at);
   await settleFunds(tx, unit.order_id, at);
   await endCases(tx, unitId, at);
-  await openCase(tx, at, unitCase(unitId, "esim_not_delivered"));
+  await refundUndelivered(tx, unitId, at);
 }
 async function lockUnit(tx: Db, unitId: string): Promise<Unit & { endedAt: Date | null }> {
   const { customerId, order_id } = (await findUnit(tx, unitId))!;
@@ -305,8 +307,8 @@ async function sealAgain({ db, payments: { dataKeys } }: DeliveryServices): Prom
 /** What installs an eSIM. Only for whoever may have it, and never for a log. */
 export const installDetailsOf = (dataKeys: Services["payments"]["dataKeys"], unitId: string, details: string): { matchingId: string; smdpAddress: string } => unseal(dataKeys, purpose, unitId, details);
 
-export type StaffAction = { action: "Retry" } | { action: "NotOrdered" } | { action: "GiveUp" } | { action: "Link"; reference: string };
-export type StaffProblem = "not_held" | "may_be_ordered" | "not_unclear" | "reference_used" | "reference_unknown" | "does_not_fit" | "not_connected" | "supplier_failed";
+export type StaffAction = { action: "Retry" } | { action: "NotOrdered" } | { action: "GiveUp" } | { action: "Withdraw" } | { action: "Link"; reference: string };
+export type StaffProblem = "not_held" | "may_be_ordered" | "not_ordered" | "not_unclear" | "reference_used" | "reference_unknown" | "does_not_fit" | "not_connected" | "supplier_failed";
 /** Staff decide about a delivery that is held. What they say is checked where it can be. Null when it is done. */
 export async function decide(services: DeliveryServices, unitId: string, asked: StaffAction, { id, reason, by }: { id: string; reason: string; by: string }): Promise<StaffProblem | "unknown" | null> {
   const { db, now, esims } = services;
@@ -334,6 +336,7 @@ export async function decide(services: DeliveryServices, unitId: string, asked: 
     if (endedAt || (status !== "Held" && !(asked.action === "GiveUp" && ["Pending", "Retrying"].includes(status)))) return "not_held";
     const isUnclear = attemptStatus === "Started" || attemptStatus === "Unclear";
     if (asked.action === "GiveUp" && attemptStatus) return "may_be_ordered";
+    if (asked.action === "Withdraw" && attemptStatus !== "Ordered") return "not_ordered";
     if ((asked.action === "NotOrdered" || asked.action === "Link") && !isUnclear) return "not_unclear";
     if (asked.action === "Link" && await tx.one("select 1 from esim.supplier_orders where reference = $1", [asked.reference])) return "reference_used";
     const at = now();
@@ -343,7 +346,7 @@ export async function decide(services: DeliveryServices, unitId: string, asked: 
     if (asked.action === "Link") {
       await tx.run("update esim.supplier_orders set status = 'Ordered', reference = $2, currency = $3, cost = $4, ended_at = $5, failure = null where id = $1", [attemptId, asked.reference, bought!.currency, bought!.cost, at]);
     }
-    if (asked.action === "GiveUp") await giveUp(tx, unitId, "given_up", at);
+    if (asked.action === "GiveUp" || asked.action === "Withdraw") await giveUp(tx, unitId, asked.action === "GiveUp" ? "given_up" : "withdrawn", at, asked.action === "Withdraw");
     else await tx.run("update esim.fulfilments set status = 'Pending', attempts = 0, reason = null, next_attempt_at = $2 where id = $1", [unitId, at]);
     await endCases(tx, unitId, at);
     return null;

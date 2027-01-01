@@ -157,7 +157,8 @@ describe("what Stripe tells us about eSIMs", () => {
     intent.latest_charge = { amount_refunded: 1000, disputed: false };
     for (const _ of [1, 2]) { await send(event(intent, "refund.created")); await work(); }
     expect(await cases()).toEqual(["esim_payment_refunded_at_stripe"]);
-    intent.latest_charge = { amount_refunded: 0, disputed: true };
+    intent.latest_charge!.amount_refunded = 0;
+    stripe.dispute("needs_response", intent);
     for (const type of ["refund.failed", "charge.dispute.created", "charge.dispute.closed"]) { await send(event(intent, type)); await work(); }
     expect((await cases()).sort()).toEqual(["esim_payment_disputed", "esim_payment_refund_failed", "esim_payment_refunded_at_stripe"]);
     expect(await database.db.query("select status, provider_refunded, is_disputed from esim.payments")).toEqual([{ status: "Succeeded", provider_refunded: 0, is_disputed: true }]);
@@ -219,7 +220,8 @@ describe("what Stripe tells us about eSIMs", () => {
       expect(await staff("POST", `${area}/${payment}/check`, { form })).toMatchObject({ status: 409, text: expect.stringContaining("Stripe did not answer") });
       expect((await staff("POST", `${area}/${payment}/check`, { form })).status).toBe(303);
       expect(await statusOf(id)).toBe("Paid");
-      intent.latest_charge = { amount_refunded: 4000, disputed: true };
+      intent.latest_charge!.amount_refunded = 4000;
+      stripe.dispute("needs_response", intent);
       await staff("POST", `${area}/${payment}/check`, { form: randomUUID() });
       const attention = await staff("GET", `${area}?show=attention`);
       for (const text of ["Refunded", "Disputed", "Checked by hand", "staff-1"]) expect(attention.text).toContain(text);

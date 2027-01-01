@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0057. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0058. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -30,15 +30,15 @@ To change the signing secret, set the current one as `STRIPE_WEBHOOK_PREVIOUS_SE
 
 ## Payments
 
-**eSIMs → Payments** lists what customers paid, by order number. Refunds and disputes are dealt with in Stripe's dashboard, and show up here and as a problem for staff.
+**eSIMs → Payments** lists what customers paid, by order number. Disputes are answered in Stripe's dashboard, and show up here and as a problem for staff. Money goes back from the page of each eSIM, see [Money Back](#money-back).
 
 | Problem | What to do |
 | --- | --- |
 | Esim payment not checked | Stripe did not answer for about two hours. Choose **Check** at the payment. |
 | Esim payment does not fit | Another amount, currency or payment than the order asked for. Compare it with Stripe. Nothing is delivered for it. |
-| Esim payment refunded at stripe | Somebody sent money back in Stripe's dashboard. Make sure that the customer does not get the eSIM as well. |
-| Esim payment refund failed | A refund came back. Arrange another way with the customer. |
-| Esim payment disputed | Answer in Stripe's dashboard before its deadline. |
+| Esim payment refunded at stripe | Somebody sent money back in Stripe's dashboard. Open the eSIM that it was for and fill in **Refund that was sent in Stripe**. Until then nothing else is delivered or sent back for the order. |
+| Esim payment refund failed | Money that went back has come back to us. See below if it was our refund. Otherwise arrange another way with the customer. |
+| Esim payment disputed | Answer in Stripe's dashboard before its deadline. Meanwhile nothing goes back to the customer from here. |
 
 If events did not arrive for some time, nothing has to be done: our server reads Stripe's list every five minutes, from where it stopped. **Read Stripe's events again** goes back further, up to 29 days.
 
@@ -52,10 +52,25 @@ A paid eSIM is ordered within a minute. **eSIMs → Deliveries** lists them by o
 | Esim order unclear | We asked eSIM Go for an eSIM, got no answer, and cannot tell which order is ours, or see none after two hours. Look in the portal for an order of this SKU at that time. If there is one that belongs to no other eSIM, choose **It was ordered** and type its reference. If there is none, choose **It was never ordered, order it again**. That buys one, so be sure. |
 | Esim details missing | It is ordered and paid for, but after half an hour it still cannot be installed. Ask eSIM Go, then choose **Go on**. It is not ordered again. |
 | Esim given twice | eSIM Go gave us an eSIM that another customer has. Ask eSIM Go. |
-| Esim payment reversed | The customer's money was sent back or is disputed. **Go on** delivers it all the same. **Do not deliver it** is possible while nothing is ordered. |
-| Esim not delivered | The customer does not get this eSIM: eSIM Go refused it three times, or staff gave it up. Its points are back. Send its money back in Stripe's dashboard. |
+| Esim payment reversed | The customer's money was sent back or is disputed. **Go on** delivers it all the same. **Do not deliver it** gives back whatever has not gone back yet. |
 
 What installs an eSIM is encrypted, and is not shown to staff. Whoever has it can take the eSIM, so never ask eSIM Go to send it by email.
+
+### Money Back
+
+Open the eSIM under **eSIMs → Deliveries**. Only publishers can give money back, and always with a reason.
+
+- An eSIM that was not delivered is refunded within a minute, without staff. If it was bought but never reached the customer, choose **Do not deliver it, although it was bought**.
+- For a delivered one, type the part of its price, look at what that is in money and points, and confirm. Ask eSIM Go whether it was used first: one that was installed cannot be sold again.
+- What eSIM Go gives back to us is written under **Credit from eSIM Go**. It is a record only.
+
+| Problem | What to do |
+| --- | --- |
+| Esim refund waiting | It has not gone out for a day: Stripe does not answer, the payment is disputed, or a refund from Stripe's dashboard is not written down yet. It goes on by itself. |
+| Esim refund failed | Stripe refused it, or the customer's bank sent it back. Give the money back again from the page of the eSIM, or agree on another way with the customer. |
+| Esim dispute lost | The bank gave the money to the customer. Decide whether used points go back too. |
+| Esim dispute won later | We got money back after we had lost. Decide with finance. |
+| Esim points ... | The daily check found points that do not fit a delivery or a refund. Compare the member's page with the eSIM's page and correct them there. |
 
 ## Importing
 

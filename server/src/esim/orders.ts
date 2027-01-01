@@ -266,10 +266,15 @@ export async function findOrders(db: Db, customerId: string, locale: string, id:
     `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId",
             exists (select 1 from esim.payments p where p.order_id = o.id and p.status = 'Processing') as "isPaymentProcessing"
        from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) order by o.created_at desc, o.id desc limit $3`, [customerId, id, ordersAtOnce]);
-  const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number; delivery: "Preparing" | "Ready" | "Failed" | null }>(
+  const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number; delivery: "Preparing" | "Ready" | "Failed" | null; moneyBack: number; pointsBack: number; isOnItsWay: boolean }>(
     `select u.order_id as "orderId", u.id, u.number, u.money_minor as "moneyMinor", u.points_minor as "pointsMinor", u.points,
-            case when f.id is null then null when f.status = 'Delivered' then 'Ready' when f.status = 'Failed' then 'Failed' else 'Preparing' end as delivery
-       from esim.order_units u left join esim.fulfilments f on f.id = u.id where u.order_id = any($1::uuid[])`, [rows.map(({ id: orderId }) => orderId)]);
+            case when f.id is null then null when f.status = 'Delivered' then 'Ready' when f.status = 'Failed' then 'Failed' else 'Preparing' end as delivery,
+            case when f.status = 'Failed' then u.money_minor else coalesce(r.money, 0) end as "moneyBack",
+            case when f.status = 'Failed' then u.points else (select coalesce(sum(e.available), 0) from rewards.entries e where e.esim_unit_id = u.id and e.kind = 'Returned') + coalesce(r.points, 0) end as "pointsBack",
+            coalesce(r."isOpen", false) or (f.status = 'Failed' and coalesce(r.money, 0) < u.money_minor) as "isOnItsWay"
+       from esim.order_units u left join esim.fulfilments f on f.id = u.id
+       left join lateral (select sum(r.money_minor) filter (where r.status <> 'Failed') as money, sum(r.points) filter (where r.ended_at is null) as points, bool_or(r.ended_at is null) as "isOpen" from esim.refunds r where r.unit_id = u.id) r on true
+      where u.order_id = any($1::uuid[])`, [rows.map(({ id: orderId }) => orderId)]);
   const units = await unitsOf(db, rows.map(({ quoteId, currency }) => ({ id: quoteId, currency })), locale);
   return rows.map(({ quoteId, totalMinor, ...order }) => {
     const scale = 10 ** digitsOf(order.currency);
@@ -278,8 +283,9 @@ export async function findOrders(db: Db, customerId: string, locale: string, id:
     return {
       ...order, total: totalMinor / scale, toPay: sum("moneyMinor") / scale, points: sum("points"),
       units: units.get(quoteId)!.map((unit) => {
-        const { id: unitId, moneyMinor, pointsMinor, points, delivery } = own.find(({ number }) => number === unit.number)!;
-        return { ...unit, id: unitId, money: moneyMinor / scale, pointsValue: pointsMinor / scale, points, delivery };
+        const { id: unitId, moneyMinor, pointsMinor, points, delivery, moneyBack, pointsBack, isOnItsWay } = own.find(({ number }) => number === unit.number)!;
+        return { ...unit, id: unitId, money: moneyMinor / scale, pointsValue: pointsMinor / scale, points, delivery,
+          refund: moneyBack + pointsBack === 0 ? null : { money: moneyBack / scale, points: pointsBack, isComplete: !isOnItsWay } };
       }),
     };
   });

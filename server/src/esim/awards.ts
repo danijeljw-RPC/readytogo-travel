@@ -92,18 +92,20 @@ const give = ({ db, now }: AwardServices, unitId: string): Promise<void> => db.t
   const at = now();
   if (await addEntry(tx, { customerId, kind: "Pending", pending: points, earnedUnitId: unitId, dedupeKey: `esim:${unitId}:earned`, createdAt: at }) === null) return;
   await tx.run("insert into rewards.due_esim_awards (unit_id, due_at) select id, ended_at + $2 * interval '1 millisecond' from esim.fulfilments where id = $1", [unitId, availableAfterMs]);
+  // Some of the money may have gone back first.
+  await reverseEarned(tx, unitId, at);
 });
 
 const heldBy = async (tx: Db, unitId: string): Promise<{ pending: number; available: number }> => (await tx.one<{ pending: number; available: number }>(
   "select coalesce(sum(pending), 0) as pending, coalesce(sum(available), 0) as available from rewards.entries where earned_unit_id = $1", [unitId]))!;
+/** Entries so far, which makes the key of the next one its own. The member is locked. */
+const countOf = async (tx: Db, unitId: string): Promise<number> => (await tx.one<{ count: number }>("select count(*) as count from rewards.entries where earned_unit_id = $1", [unitId]))!.count;
 const release = ({ db, now }: AwardServices, unitId: string): Promise<void> => db.transaction(async (tx) => {
   const { customerId } = await customerOf(tx, unitId);
   await lockMember(tx, customerId);
   if (!(await isClosed(tx, customerId))) {
     // Money that is disputed, or went back in a way that nobody has written down here yet, may still take the points with it.
-    if (await tx.one(
-      `select 1 from esim.order_units u join esim.payments p on p.order_id = u.order_id and p.status = 'Succeeded'
-        where u.id = $1 and (p.is_disputed or p.has_wrong_answer or p.provider_refunded > 0)`, [unitId])) return;
+    if (await tx.one("select 1 from esim.order_units where id = $1 and not esim.payment_is_sound(order_id)", [unitId])) return;
     const { pending } = await heldBy(tx, unitId);
     if (pending !== 0) await addEntry(tx, { customerId, kind: "Available", pending: -pending, available: pending, earnedUnitId: unitId, dedupeKey: `esim:${unitId}:available`, createdAt: now() });
   }
@@ -111,15 +113,15 @@ const release = ({ db, now }: AwardServices, unitId: string): Promise<void> => d
 });
 
 /**
- * Takes back what an eSIM earned on money that went back to the customer. `refundedMinor` is all that has gone back for it so far, so calling it again changes nothing.
- * Points that were spent meanwhile leave the balance below zero, as they do for hotels. The caller has locked the customer.
+ * Takes back what an eSIM earned on money that went back to the customer, counting all that has gone back for it so far. So calling it again changes nothing.
+ * Points that were spent meanwhile leave the balance below zero, as they do for hotels.
  */
-export async function reverseEarned(tx: Db, unitId: string, refundedMinor: number, at: Date): Promise<number> {
-  const unit = await tx.one<{ customerId: string; points: number; paidMinor: number }>(
-    `select a.customer_id as "customerId", u.points, o.money_minor as "paidMinor" from rewards.esim_award_units u join rewards.esim_awards a on a.id = u.award_id join esim.order_units o on o.id = u.unit_id where u.unit_id = $1`, [unitId]);
+export async function reverseEarned(tx: Db, unitId: string, at: Date): Promise<number> {
+  const unit = await tx.one<{ customerId: string; points: number; paidMinor: number; refundedMinor: number }>(
+    `select a.customer_id as "customerId", u.points, o.money_minor as "paidMinor",
+            (select coalesce(sum(r.money_minor), 0) from esim.refunds r where r.unit_id = u.unit_id and r.status = 'Succeeded') as "refundedMinor" from rewards.esim_award_units u join rewards.esim_awards a on a.id = u.award_id join esim.order_units o on o.id = u.unit_id where u.unit_id = $1`, [unitId]);
   if (!unit || unit.points === 0) return 0;
-  const { customerId, points, paidMinor } = unit;
-  if (!Number.isSafeInteger(refundedMinor) || refundedMinor < 0 || refundedMinor > paidMinor) throw new RangeError("more went back than was paid");
+  const { customerId, points, paidMinor, refundedMinor } = unit;
   await lockMember(tx, customerId);
   if (await isClosed(tx, customerId) || !(await tx.one("select 1 from rewards.entries where earned_unit_id = $1", [unitId]))) return 0;
   const scale = scaleOf(points);
@@ -128,6 +130,6 @@ export async function reverseEarned(tx: Db, unitId: string, refundedMinor: numbe
   const back = addPoints(pending, available, -kept! / scale);
   if (back <= 0) return 0;
   const ofPending = Math.min(back, pending);
-  await addEntry(tx, { customerId, kind: "Reversed", pending: -ofPending, available: addPoints(ofPending, -back), earnedUnitId: unitId, dedupeKey: `esim:${unitId}:refunded:${refundedMinor}`, createdAt: at });
+  await addEntry(tx, { customerId, kind: "Reversed", pending: -ofPending, available: addPoints(ofPending, -back), earnedUnitId: unitId, dedupeKey: `esim:${unitId}:refunded:${refundedMinor}:${await countOf(tx, unitId)}`, createdAt: at });
   return back;
 }
