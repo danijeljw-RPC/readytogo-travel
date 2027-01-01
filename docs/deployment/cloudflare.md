@@ -70,8 +70,8 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | Secret | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Signs sessions. Changing it signs everyone out. |
-| `DATA_KEY` | Encrypts held payment details and payout recipients, and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
-| `PREVIOUS_DATA_KEY` | Optional. Still opens payments, guest links and payout recipients from before `DATA_KEY` changed. Delete it, or change `DATA_KEY` a second time, only after a day and once every payout requested before the change has ended. |
+| `DATA_KEY` | Encrypts held payment details, payout recipients and membership numbers, and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
+| `PREVIOUS_DATA_KEY` | Optional. Still opens payments, guest links and payout recipients from before `DATA_KEY` changed. Delete it, or change `DATA_KEY` a second time, only after a day and once every payout requested before the change has ended. Membership numbers are encrypted again by themselves, a few hundred each minute: before you delete it, `key_mark` has to be the same in all rows of `consumer.memberships` and `booking.membership_choices`. |
 | `LITEAPI_PRIVATE_KEY` | LiteAPI key. Only sandbox keys are accepted. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel token. Only test tokens are accepted. |
 | `DUFFEL_WEBHOOK_SECRET` | Checks Duffel events. Duffel shows it once, when the webhook is created. |

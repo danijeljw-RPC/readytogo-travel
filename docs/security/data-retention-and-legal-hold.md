@@ -38,6 +38,7 @@ The periods below are project policy, not a claim that Australian law requires e
 | What travellers asked an airline for, such as assistance or a meal, which may say something about their health or faith | 7 days | The trip ends. Cancelling the flight deletes it at once, and so does withdrawing the request. | Destroy, unless a legal hold applies. |
 | What guests asked a hotel for, which may say something about their health | 7 days | The stay ends. Cancelling the stay deletes it at once. | Destroy, unless a legal hold applies. |
 | Arrival instructions from a hotel, which may hold door codes | 7 days | The stay ends. Cancelling the stay deletes them at once. | Destroy, unless a legal hold applies. |
+| Loyalty programme and number that a traveller chose for a booking | 90 days | The trip ends, by the dates it was booked with. | Destroy, unless a legal hold applies. What the traveller has saved is the customer's to delete, and goes with the traveller or when the account is closed. |
 | Codes of an eSIM or a ride voucher that the supplier sold with a stay | 30 days | The last day on which the code can be used. A voucher that states none counts as usable for 365 days after check-out. | Destroy, unless a legal hold applies. |
 | Search results, abandoned offers and unconfirmed checkout state | 30 days | Last customer or system activity | Destroy unless needed for an ambiguous payment/booking investigation. |
 

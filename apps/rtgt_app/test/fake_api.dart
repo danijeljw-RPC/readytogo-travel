@@ -36,6 +36,11 @@ class FakeApi {
   Map<String, Object?> contact = {'givenName': null, 'familyName': null, 'phoneCountryCode': null, 'phoneNumber': null};
   final trips = <Map<String, Object?>>[];
   final travellers = <Map<String, Object?>>[];
+  List<Map<String, Object?>> memberships = [];
+  List<Map<String, Object?>> bookedMemberships = [];
+  static const programmes = [
+    {'key': 'qantas-frequent-flyer', 'kind': 'Airline', 'name': 'Qantas Frequent Flyer'}, {'key': 'hilton-honors', 'kind': 'Hotel', 'name': 'Hilton Honors'},
+  ];
   final calls = <String>[];
   final sent = <String, Map<String, dynamic>>{};
   final bookings = <Map<String, Object?>>[];
@@ -685,6 +690,8 @@ class FakeApi {
       case 'POST v1/trips':
         trips.add({...body, 'id': 'trip-${trips.length + 1}', 'status': 'Planning'});
         return (201, trips.last);
+      case 'GET v1/memberships':
+        return (200, memberships);
       case 'GET v1/travellers':
         return (200, travellers);
       case 'POST v1/travellers':
@@ -808,6 +815,25 @@ class FakeApi {
           },
         };
         return (200, {'paymentUrl': isNone ? null : 'https://pay.example/later'});
+      case ['GET v1', 'loyalty-programmes']:
+        final query = asked.last.queryParameters['query']!;
+        final kind = asked.last.queryParameters['kind'];
+        return (200, [for (final programme in programmes) if (programme['name']!.toLowerCase().contains(query.toLowerCase()) && (kind ?? programme['kind']) == programme['kind']) programme]);
+      case ['POST v1', 'travellers', final id, 'memberships']:
+        final listed = programmes.where((programme) => programme['key'] == body['programmeKey']).firstOrNull;
+        if (memberships.any((saved) => saved['travellerId'] == id && (saved['programme']! as Map)['key'] == listed?['key'])) return refused(409, 'membership_exists');
+        memberships.add({
+          'id': 'm${memberships.length + 1}', 'travellerId': id, 'programme': listed ?? {'key': null, 'kind': body['kind'], 'name': body['name']}, 'isRetired': false, 'number': body['number'],
+        });
+        return (200, memberships);
+      case ['PUT v1', 'memberships', final id]:
+        memberships = [for (final saved in memberships) saved['id'] == id ? {...saved, 'number': body['number']} : saved];
+        return (200, memberships);
+      case ['DELETE v1', 'memberships', final id]:
+        memberships = [for (final saved in memberships) if (saved['id'] != id) saved];
+        return (200, memberships);
+      case ['GET v1', 'checkouts', _, 'components', _, 'memberships']:
+        return (200, bookedMemberships);
       case ['GET v1', 'checkouts', _, 'components', _, 'flight-requests']:
         return (200, flightRequests);
       case ['POST v1', 'checkouts', _, 'components', _, 'flight-requests']:

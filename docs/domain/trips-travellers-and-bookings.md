@@ -30,6 +30,15 @@ The server checks each document before anything is held or paid: an accepted typ
 
 A document goes to the supplier once, when the flight is held. It is not in the kept booking details, the traveller profile, idempotency records or logs. Nuitée may repeat passenger details when it refuses them, so only its error code is logged. There is no saving for next time, so there is no opt-in to ask for. If the airline starts to require a document before payment, the customer has to accept the checkout again.
 
+### Loyalty programmes
+
+Each traveller can have several memberships, with one number for each programme. A programme comes from the [catalogue](../operations/suppliers.md#loyalty-programmes), or the customer enters its name and type. These memberships have nothing to do with our own points.
+
+- **Numbers** are text, so zeros at the start stay. They are kept encrypted and are never logged. The customer sees the whole number, staff only its last three characters, and nothing of a number shorter than seven.
+- **At checkout** the customer chooses one programme for each traveller, or none. That choice is for this booking alone, and changes no saved number unless the customer asks for it to be saved.
+- **The booking keeps its own copy** with the programme's name at that time and what became of it: `SavedOnly`, `Submitted`, `Rejected` or `Unknown`. `Submitted` only says that the supplier was told. Later changes to the traveller leave the copy alone.
+- **Deletion.** A saved number goes when the customer removes it, removes the traveller or closes the account. The booking's copy goes 90 days after the trip.
+
 ## Booking
 
 A booking is the platform's durable representation of an external reservation. It has a platform ID, customer and trip ownership, product category, supplier mappings, external references, current platform and supplier status, price records, cancellation/refund state, current normalised travel detail, reconciliation state and version history.

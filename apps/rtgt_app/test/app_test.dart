@@ -18,6 +18,7 @@ import 'package:rtgt_app/airline_logos.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
+import 'package:rtgt_app/extras.dart';
 import 'package:rtgt_app/fields.dart';
 import 'package:rtgt_app/flight_view.dart';
 import 'package:rtgt_app/hotel_view.dart';
@@ -3101,6 +3102,99 @@ void main() {
       expect(find.text('Confirmed by the airline'), findsNothing);
     });
 
+    group('loyalty programmes', () {
+      Finder box(String label) => find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byType(TextField));
+      Future<void> choose(WidgetTester tester, String label, String option) async {
+        final list = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+        await tester.ensureVisible(list);
+        await tester.pumpAndSettle();
+        await tester.tap(list);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      Map<String, Object?> saved(String id, {String traveller = 't1', int programme = 0, String number = '0012345678', bool isRetired = false}) =>
+          {'id': id, 'travellerId': traveller, 'programme': FakeApi.programmes[programme], 'isRetired': isRetired, 'number': number};
+
+      testWidgets('are saved for a traveller, changed and removed', (tester) async {
+        final api = signedIn();
+        await open(tester, api, at: '/travellers');
+        await press(tester, 'Add loyalty programme');
+        await suggest(tester, box('Programme'), 'qan', 'Qantas Frequent Flyer');
+        expect(find.text('Type of programme'), findsNothing);
+        await type(tester, {'Membership number': '?'});
+        await press(tester, 'Save');
+        expect(find.text('Check the programme and the membership number.'), findsOneWidget);
+        await type(tester, {'Membership number': ' 0012345678 '});
+        await press(tester, 'Save');
+        expect(api.sent['POST v1/travellers/t1/memberships'], {'programmeKey': 'qantas-frequent-flyer', 'number': '0012345678'});
+        expect(find.text('0012345678'), findsOneWidget);
+
+        // One that is not in the list needs a type.
+        await press(tester, 'Add loyalty programme');
+        await type(tester, {'Programme': 'Regional Club', 'Membership number': '77'});
+        await tester.pumpAndSettle(const Duration(milliseconds: 300));
+        await press(tester, 'Save');
+        expect(api.memberships, hasLength(1));
+        await choose(tester, 'Type of programme', 'Lounge');
+        await press(tester, 'Save');
+        expect(api.sent['POST v1/travellers/t1/memberships'], {'name': 'Regional Club', 'kind': 'Lounge', 'number': '77'});
+
+        await press(tester, 'Change');
+        await type(tester, {'Membership number': '78'});
+        await press(tester, 'Save');
+        expect(api.sent['PUT v1/memberships/m2'], {'number': '78'});
+        await tester.ensureVisible(find.text('78'));
+        final remove = find.descendant(of: find.ancestor(of: find.text('78'), matching: find.byType(Wrap)).first, matching: find.text('Remove'));
+        await tester.tap(remove);
+        await tester.pumpAndSettle();
+        await press(tester, 'Remove');
+        expect(api.calls, contains('DELETE v1/memberships/m2'));
+        expect(find.text('78'), findsNothing);
+        expect(find.text('0012345678'), findsOneWidget);
+      });
+
+      Future<void> toReview(WidgetTester tester, FakeApi api) async {
+        await open(tester, api, at: '/trips/a/stays', size: desktop);
+        for (final button in ['Search', 'See rooms', 'Choose']) {
+          await press(tester, button);
+        }
+        await tick(tester, 'Sam Taylor');
+      }
+
+      testWidgets('are chosen for one stay, only from those that are saved', (tester) async {
+        final api = signedIn()..memberships = [saved('m1'), saved('m2', programme: 1, number: '555123')];
+        await toReview(tester, api);
+        await type(tester, {'Mobile number': '0400 000 000'});
+        await press(tester, 'Continue');
+        await choose(tester, 'Sam Taylor', 'Hilton Honors · \u2066555123\u2069');
+        await tick(tester, 'I accept this price and these conditions');
+        await press(tester, 'Continue to payment');
+        expect((api.sent['POST v1/checkouts/b1/payment-session']! as Map)['memberships'], [{'travellerId': 't1', 'programmeKey': 'hilton-honors', 'number': '555123'}]);
+
+        // Without one there is nothing to choose, as hotels are not told a number.
+        await tester.pumpWidget(const SizedBox());
+        await toReview(tester, signedIn()..memberships = [saved('m1')]);
+        await type(tester, {'Mobile number': '0400 000 000'});
+        await press(tester, 'Continue');
+        expect(find.text('Loyalty programmes'), findsNothing);
+      });
+
+      testWidgets('show on the booking what became of them', (tester) async {
+        final api = signedIn()..bookings.add(FakeApi.booking(id: 'b9', status: 'Completed', product: 'Flight'));
+        await open(tester, api, at: '/bookings/b9');
+        expect(find.text('Loyalty programmes'), findsNothing);
+        for (final (outcome, text) in [('SavedOnly', 'Not sent to the airline'), ('Submitted', 'Sent to the airline'), ('Rejected', 'Not accepted by the airline'), ('Unknown', 'Not known whether it was accepted')]) {
+          api.bookedMemberships = [{'travellerId': 't1', 'programme': FakeApi.programmes[0], 'number': '•••• 678', 'outcome': outcome}];
+          await tester.pumpWidget(const SizedBox());
+          await open(tester, api, at: '/bookings/b9');
+          expect(find.text(text), findsOneWidget);
+          expect(find.text('Qantas Frequent Flyer · \u2066•••• 678\u2069'), findsOneWidget);
+        }
+      });
+    });
+
     testWidgets('have no arrival details once cancelled', (tester) async {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Cancelled'));
       await open(tester, api, at: '/bookings/b1');
@@ -3281,6 +3375,43 @@ void main() {
       opened.clear();
     }
 
+    testWidgets('takes the number of a loyalty programme for one flight, and saves it only when asked', (tester) async {
+      Finder list() => find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == 'Sam Taylor'), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+      Future<void> choose(String option) async {
+        await tester.ensureVisible(list());
+        await tester.pumpAndSettle();
+        await tester.tap(list());
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      const path = 'POST v1/checkouts/b1/payment-session';
+      final api = signedIn();
+      await acceptFlight(tester, api);
+      await choose('Another programme');
+      await press(tester, 'Cancel');
+      expect(find.descendant(of: list(), matching: find.text('None')), findsOneWidget);
+      await choose('Another programme');
+      await suggest(tester, field('Programme'), 'qan', 'Qantas Frequent Flyer');
+      await type(tester, {'Membership number': '001234'});
+      await press(tester, 'Choose');
+      expect(api.memberships, isEmpty);
+      api.refusals[path] = (502, {'code': 'supplier_unavailable'});
+      await press(tester, 'Continue to payment');
+      expect(api.sent[path]!['memberships'], [{'travellerId': 't1', 'programmeKey': 'qantas-frequent-flyer', 'number': '001234'}]);
+
+      await choose('Another programme');
+      await suggest(tester, field('Programme'), 'qan', 'Qantas Frequent Flyer');
+      await type(tester, {'Membership number': '005678'});
+      await tick(tester, 'Save for Sam Taylor');
+      await press(tester, 'Choose');
+      expect(api.memberships.single['number'], '005678');
+      await choose('None');
+      await press(tester, 'Continue to payment');
+      expect(api.sent[path]!.containsKey('memberships'), isFalse);
+    });
+
     testWidgets('offers extra bags before payment, and asks for the new total to be accepted', (tester) async {
       final api = signedIn()..extras = [
         FakeApi.extraBag('e1', 'First bag', amount: 50, mostInAll: 2), FakeApi.extraBag('e2', 'Heavy bag', amount: 70.25, most: 3, mostInAll: 2), FakeApi.extraBag('e3', 'Bag home', segment: 1), FakeApi.extraOnRequest('meal'), FakeApi.extraOnRequest('wifi'),
@@ -3347,6 +3478,9 @@ void main() {
       bool isOpen(String number) => tester.widget<InkWell>(seat(number)).onTap != null;
       await acceptFlight(tester, api);
       await press(tester, 'Continue to payment');
+      // From its start, wherever the step before it was scrolled to.
+      expect(tester.getTopLeft(find.text('Seats')).dy, greaterThan(0));
+      expect(tester.getTopLeft(find.byType(ExtrasStep)).dy, greaterThanOrEqualTo(0));
       expect(find.text('Seats'), findsOneWidget);
       expect(find.text('SYD – HBA'), findsNWidgets(2));
       // The infant sits on somebody's lap.

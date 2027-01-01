@@ -5,6 +5,7 @@ import { DUFFEL } from "../suppliers/duffel.ts";
 import { type Checkout, currentRevision } from "./checkout.ts";
 import { checkDocument, documentBody, type TravelDocument } from "./documents.ts";
 import { allocateRooms } from "./rooms.ts";
+import { choiceBody } from "../loyalty/memberships.ts";
 
 export const paymentBody = z.strictObject({
   contact: z.strictObject({
@@ -14,6 +15,8 @@ export const paymentBody = z.strictObject({
     travellerId: z.guid().toLowerCase(), dateOfBirth: z.iso.date(), gender: z.string(), nationality: z.string(), title: z.string().nullish(),
     document: documentBody.nullish(),
   })).nullish(),
+  /** The loyalty programme that each traveller chose for this booking alone. */
+  memberships: z.array(choiceBody).max(50).nullish(),
   returnTo: z.string().nullish(),
 });
 export type PaymentRequest = z.output<typeof paymentBody>;

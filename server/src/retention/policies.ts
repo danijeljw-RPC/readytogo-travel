@@ -27,6 +27,7 @@ export const policies = {
   StayRequests: { period: "7 days", action: "Delete", subject: "componentBooking" },
   AddOnCodes: { period: "30 days", action: "Delete", subject: "componentBooking" },
   FlightRequests: { period: "7 days", action: "Delete", subject: "componentBooking" },
+  MembershipNumbers: { period: "90 days", action: "Delete", subject: "componentBooking" },
   CustomerAccountClosure: { period: "90 days", action: "DeIdentify", subject: "customer" },
 } as const satisfies Record<string, Policy>;
 

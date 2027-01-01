@@ -18,6 +18,7 @@ import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightReque
 import { chooseLater, laterExtrasBody, offeredLater } from "./later-extras.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
+import { choicesOf } from "../loyalty/memberships.ts";
 import { listProblemCases } from "./cases.ts";
 import { logSupplierFailure } from "./suppliers.ts";
 import { findBookings, getBooking, getHistory } from "./views.ts";
@@ -194,6 +195,12 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const { checkout, component } = await ownedComponent(c);
     await withdrawFlightRequest(c.get("services"), component, pathId(c, "requestId"));
     return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/memberships", async (c) => {
+    const { component } = await ownedComponent(c);
+    const { db, payments } = c.get("services");
+    const chosen = await choicesOf(db, payments.dataKeys, [component]);
+    return c.json(chosen.map(({ componentId: _, ...choice }) => choice), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/receipt", async (c) => {
     const { checkout, component } = await ownedComponent(c);
