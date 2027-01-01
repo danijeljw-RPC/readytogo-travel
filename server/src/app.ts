@@ -3,6 +3,7 @@ import { payPages } from "./booking/pay-pages.ts";
 import { checkoutRoutes, staffBookingRoutes } from "./booking/routes.ts";
 import { consumerRoutes } from "./consumer/routes.ts";
 import { staffEsimRoutes } from "./esim/routes.ts";
+import { esimRoutes } from "./esim/shop-routes.ts";
 import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
 import { uuidv7 } from "./lib/ids.ts";
 import { Problem, problemResponse, requestFailed } from "./lib/problem.ts";
@@ -64,12 +65,13 @@ export const createApp = (services: Services) => {
   });
   api.get("/platform", (c) => c.json({
     product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen, couponsEnabled: services.couponsEnabled,
-    rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services),
+    rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services), esimsEnabled: services.esimsEnabled,
   }));
   api.route("/", consumerRoutes);
   api.route("/me/rewards", rewardsRoutes);
   api.route("/search", searchRoutes);
   api.route("/checkouts", checkoutRoutes);
+  api.route("/esims", esimRoutes);
   api.route("/staff/esims", staffEsimRoutes);
   api.route("/staff", staffBookingRoutes);
   api.route("/support", supportRoutes);

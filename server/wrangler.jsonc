@@ -37,6 +37,8 @@
     "PAYOUTS_ENABLED": "false",
     // Members can pay part of a hotel with their points. Only counts while the programme is on.
     "POINTS_AT_CHECKOUT_ENABLED": "false",
+    // Customers can see and buy eSIMs. Stays off until ADR-0018 lists every approval as given.
+    "ESIMS_ENABLED": "false",
     // How often the eSIM catalogue is read by itself. 0 is never: eSIM Go has to agree to a pace first.
     "ESIM_READ_EVERY_HOURS": "0",
     // Reads the reference rates of the European Central Bank four times a day, for our own reports and warnings.

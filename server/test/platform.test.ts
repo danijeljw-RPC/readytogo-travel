@@ -9,7 +9,7 @@ describe("platform", () => {
   it("returns the product identity", async () => {
     const { status, body } = await testClient(database.db).send("GET", "/platform");
     expect(status).toBe(200);
-    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true, rewardsEnabled: true, payoutsEnabled: true, pointsAtCheckoutEnabled: true });
+    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true, rewardsEnabled: true, payoutsEnabled: true, pointsAtCheckoutEnabled: true, esimsEnabled: true });
   });
 
   it("says whether coupons, points, payouts and paying with points are switched on", async () => {

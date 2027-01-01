@@ -41,6 +41,7 @@ export const testServices = (db: Db): Services => ({
   rewardsEnabled: true,
   payoutsEnabled: true,
   pointsAtCheckoutEnabled: true,
+  esimsEnabled: true,
   esims: { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: null, readEveryHours: 0 },
   fx: { fetch: null },
   payments: testPayments,

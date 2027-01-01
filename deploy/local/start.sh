@@ -88,7 +88,7 @@ serve_api() {
   exec npx wrangler dev --name "$1" --port "$3" --inspector-port "$4" --local-upstream "$2:$3" --upstream-protocol http \
     --env-file "$secrets" --show-interactive-dev-session=false \
     --var "API_ORIGIN:$api_origin" --var "APP_ORIGIN:$app_origin" --var "ADMIN_ORIGIN:$staff_origin" \
-    --var "REGISTRATION_OPEN:true" --var "COUPONS_ENABLED:true" --var "REWARDS_ENABLED:true" --var "PAYOUTS_ENABLED:true" --var "POINTS_AT_CHECKOUT_ENABLED:true" --var "EXCHANGE_RATES_ENABLED:true" --var "LOCAL_DEMO:true"
+    --var "REGISTRATION_OPEN:true" --var "COUPONS_ENABLED:true" --var "REWARDS_ENABLED:true" --var "PAYOUTS_ENABLED:true" --var "POINTS_AT_CHECKOUT_ENABLED:true" --var "ESIMS_ENABLED:true" --var "EXCHANGE_RATES_ENABLED:true" --var "LOCAL_DEMO:true"
 }
 (serve_api rtgt-api localhost "$api_port" 9331) > >(show_emails) 2>&1 &
 # Without --local-upstream, Wrangler changes the Origin header to the live address and the API refuses it.
