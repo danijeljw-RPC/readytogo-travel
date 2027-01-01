@@ -5611,6 +5611,29 @@ void main() {
       expect(api.asked.last.queryParameters['region'], 'global');
     });
 
+    testWidgets('keep the pages of a list when an earlier one arrives late', (tester) async {
+      final api = shop()..esimPlans = [for (var at = 1; at <= 31; at++) FakeApi.esimPlan(id: 'p$at', name: 'Plan $at', megabytes: null)];
+      const call = 'GET v1/esims/plans';
+      await open(tester, api, at: '/esims/countries');
+      final late = api.waits[call] = Completer<void>();
+      await tester.tap(find.text('France'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      api.waits.remove(call);
+      // At once, as waiting for the page to rest would outlast the request.
+      await tester.tap(find.text('Unlimited'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Load more');
+      expect(find.text('Plan 31'), findsOneWidget);
+      late.complete();
+      await tester.pumpAndSettle();
+      // Anything that draws the list again.
+      tester.element(find.byWidgetPredicate((widget) => '${widget.runtimeType}' == '_PlanList')).markNeedsBuild();
+      await tester.pumpAndSettle();
+      expect(find.text('Plan 31'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+    });
+
     testWidgets('are planned for several countries, dates and devices', (tester) async {
       final api = shop();
       api.esimMatches = (asked) => {'travellers': [

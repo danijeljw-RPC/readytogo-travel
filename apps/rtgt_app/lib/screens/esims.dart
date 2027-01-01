@@ -353,10 +353,12 @@ class _PlanListState extends State<_PlanList> with Sending {
       currency: widget.places.currency, place: widget.country?.code, region: widget.region?.key, isUnlimited: _isUnlimited, page: page);
 
   Future<(List<EsimPlan>, int)> _start() async {
-    _list++;
+    final list = ++_list;
     final found = await _load(1);
-    _more.clear();
-    _page = 1;
+    if (list == _list) {
+      _more.clear();
+      _page = 1;
+    }
     return found;
   }
 
