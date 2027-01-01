@@ -11,6 +11,7 @@ import { getBooking } from "../src/booking/views.ts";
 import { issueCoupon } from "../src/coupons/coupons.ts";
 import { changeCase, openCase } from "../src/booking/cases.ts";
 import { runJobs } from "../src/jobs.ts";
+import { checkAwards } from "../src/rewards/check.ts";
 import { awardPoints, endOfTrip, settlePoints } from "../src/rewards/earn.ts";
 import { bases, type EarningChoices, type EarningSettingsInput, proposed, publishEarningSettings, roundings } from "../src/rewards/earning-settings.ts";
 import { addEntry, adjust, balanceOf } from "../src/rewards/ledger.ts";
@@ -136,7 +137,7 @@ describe("points for bookings", () => {
     errors.mockClear();
     now = launchedAt;
     await database.db.run(`truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.coupons,
-      booking.operational_cases, booking.notification_outbox, booking.booking_versions, rewards.programme_changes, rewards.point_values, rewards.terms, rewards.full_looks,
+      booking.operational_cases, booking.notification_outbox, booking.booking_versions, rewards.programme_changes, rewards.point_values, rewards.terms, rewards.full_looks, rewards.award_checks,
       rewards.earning_rules, rewards.earning_settings, rewards.members cascade`);
     await launch();
   });
@@ -1295,6 +1296,147 @@ describe("points for bookings", () => {
       await settleAt(due);
       expect(await balance(customerId)).toEqual(none);
       expect(await balance(waitingFor.customerId)).toEqual(released);
+    });
+  });
+
+  describe("checked against their bookings", () => {
+    const check = (enabled = true) => checkAwards({ ...services, rewardsEnabled: enabled });
+    const found = () => database.db.query<{ componentId: string; reason: string }>(
+      `select component_booking_id as "componentId", reason from booking.operational_cases where category = 'PointsCheck' order by created_at, reason`);
+    const checkAt = async (at: string) => {
+      now = new Date(at);
+      await check();
+      return (await found()).map(({ reason }) => reason);
+    };
+
+    it("are left alone when they fit: waiting, released, reversed, and given to nobody", async () => {
+      const members = await Promise.all([1, 2, 3].map(addMember));
+      const [waitingFor, , cancelled] = [await book(members[0]!), await book(members[1]!), await book(members[2]!), await book(await addCustomer())];
+      now = after(12);
+      await awardPoints(services);
+      await change(cancelled.id, "Cancelled");
+      await settlePoints(services);
+      expect(await checkAt("2027-01-10T00:00:00Z")).toEqual([]);
+      await settleAt(due);
+      expect(await balance(waitingFor.customerId)).toEqual(released);
+      expect(await checkAt("2027-03-01T00:00:00Z")).toEqual([]);
+    });
+
+    it("are reported once when a cancelled booking still holds them, after the jobs had a day", async () => {
+      const { checkout, componentId } = await awarded();
+      await breakBooking("entries", [componentId]);
+      try {
+        await change(checkout.id, "Cancelled");
+        await settlePoints(services);
+        expect(await checkAt(after(60).toISOString())).toEqual([]);
+        expect(await checkAt(after(26 * 60).toISOString())).toEqual(["points_left_on_ended_booking"]);
+        expect(await checkAt(after(51 * 60).toISOString())).toEqual(["points_left_on_ended_booking"]);
+      } finally {
+        await mend("entries");
+      }
+      expect(await found()).toEqual([{ componentId, reason: "points_left_on_ended_booking" }]);
+    });
+
+    it.each([null, { ...stayFacts, checkOut: "" }] as (OfferFacts | null)[])("are reported when nobody knows when the trip ends (%j), which keeps them from nothing", async (facts) => {
+      const { customerId, checkout, componentId } = await awarded({ facts });
+      expect(await checkAt(after(30).toISOString())).toEqual([]);
+      expect(await checkAt("2027-01-02T00:00:00Z")).toEqual(["trip_end_unknown_for_points"]);
+      await database.db.run(
+        `insert into booking.booking_versions
+           (id, component_booking_id, version_number, observed_at, source, canonicalisation_version, canonical_snapshot_json, canonical_hash, metadata_json, flags_json, diff_json, severity, correlation_id)
+         values ($1, $2, 1, $3, 'Test', '1', '{}', 'x', $4, '{}', '{}', 'Informational', 'x')`,
+        [randomUUID(), componentId, now, JSON.stringify({ trip: { confirmation: "x", hotel: { propertyName: "Novotel", checkIn: "2027-02-11", checkOut: "2027-02-13", room: "Queen", inclusions: [], cancellationPolicy: "None" }, flights: [] } })]);
+      expect(endOfTrip((await loadCheckout(database.db, checkout.id))!, componentId)).toBe("2027-02-13");
+      await settleAt(due);
+      expect(await balance(customerId)).toEqual(released);
+    });
+
+    it("are reported when they are still pending days after the trip, unless staff already have the booking", async () => {
+      const [stuck, held] = [await awarded(), await awarded()];
+      const other = (await openCase(database.db, now, { scope: "test", key: [held.componentId], componentId: held.componentId, category: "Test", reason: "test" }))!;
+      await breakBooking("entries", [stuck.componentId]);
+      try {
+        await settleAt(due);
+        expect(await checkAt("2027-02-17T00:00:00Z")).toEqual([]);
+        expect(await checkAt("2027-02-19T00:00:00Z")).toEqual(["points_pending_after_trip"]);
+      } finally {
+        await mend("entries");
+      }
+      expect((await found())[0]!.componentId).toBe(stuck.componentId);
+      await changeCase(database.db, now, other, "staff-1", { action: "resolve", note: "Done" });
+      await settleAt("2027-02-20T00:00:00Z");
+      for (const { customerId } of [stuck, held]) expect(await balance(customerId)).toEqual(released);
+    });
+
+    it("are reported when nothing looks at them any more", async () => {
+      await awarded();
+      await database.db.run("delete from rewards.due_awards");
+      expect(await checkAt("2027-01-02T00:00:00Z")).toEqual(["points_pending_after_trip"]);
+    });
+
+    it("are reported when they are not what was written down", async () => {
+      const { componentId } = await awarded();
+      await database.db.run("alter table rewards.entries disable trigger user");
+      try {
+        await database.db.run("update rewards.entries set pending = 1 where component_booking_id = $1", [componentId]);
+      } finally {
+        await database.db.run("alter table rewards.entries enable trigger user");
+      }
+      expect(await checkAt("2026-12-30T00:00:00Z")).toEqual(["points_do_not_match_award"]);
+    });
+
+    it("are missed when a booking cannot be judged, but not for one that only waits for its turn", async () => {
+      const checkout = await book(await addMember());
+      const componentId = checkout.components[0]!.id;
+      await breakBooking("awards", [componentId]);
+      try {
+        now = after(12);
+        await awardPoints(services);
+        // Nobody has looked since, as after points were switched off for long.
+        now = after(50 * 60);
+        await check();
+        expect(await found()).toEqual([]);
+        await awardPoints(services);
+        now = after(75 * 60);
+        await check(false);
+        expect(await found()).toEqual([]);
+        now = after(100 * 60);
+        await check();
+        expect(await found()).toEqual([{ componentId, reason: "booking_not_judged_for_points" }]);
+      } finally {
+        await mend("awards");
+      }
+    });
+
+    it("are reported again a week after staff closed the case, if they still do not fit", async () => {
+      await awarded({ facts: null });
+      expect(await checkAt("2027-01-02T00:00:00Z")).toHaveLength(1);
+      const { id } = (await database.db.one<{ id: string }>("select id from booking.operational_cases"))!;
+      await changeCase(database.db, now, id, "staff-1", { action: "resolve", note: "Asked the hotel" });
+      expect(await checkAt("2027-01-08T00:00:00Z")).toHaveLength(1);
+      expect(await checkAt("2027-01-10T00:00:00Z")).toHaveLength(2);
+    });
+
+    it("are gone through 50 a minute, once a day, by one of the runs that overlap", async () => {
+      const customerId = await addMember();
+      for (let count = 0; count < 60; count++) await book(customerId, { facts: null });
+      now = after(12);
+      await awardPoints(services);
+      now = after(13);
+      await awardPoints(services);
+      now = new Date("2027-01-02T00:00:00Z");
+      await Promise.all([1, 2, 3].map(() => check()));
+      expect([50, 60]).toContain((await found()).length);
+      await check();
+      expect(await found()).toHaveLength(60);
+      // A later booking waits for the next day.
+      await database.db.run("truncate booking.operational_cases cascade");
+      now = new Date("2027-01-02T23:00:00Z");
+      await check();
+      expect(await found()).toEqual([]);
+      now = new Date("2027-01-03T00:00:00Z");
+      for (const _ of [1, 2]) await check();
+      expect(await found()).toHaveLength(60);
     });
   });
 

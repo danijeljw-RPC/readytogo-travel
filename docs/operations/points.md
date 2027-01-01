@@ -223,11 +223,17 @@ Leave the booking out for goodwill. The points are available at once, and stay w
 
 ## When Something Goes Wrong
 
+Awards are compared with their bookings once a day, also while points are paused or switched off. What does not fit opens one problem case and changes no points. If a case is closed and the points still do not fit a week later, it opens again.
+
 | What you see | What it means | What to do |
 | --- | --- | --- |
 | Points stay pending after the trip | The booking has an open problem case. | Resolve the case. The points follow within a day. |
 | Points stay pending after a cancellation was asked for | The supplier accepted the cancellation and has not finished it. A problem case, **Cancellation not finished**, opens 48 hours after it was accepted, or 24 hours before the trip starts if that is sooner. | Ask the supplier. If it cancels, the case closes and the points go back by themselves. If it declines, open the booking, choose **Supplier declined to cancel** and give the reason. That closes the case and emails the customer, and the points follow within a day once the trip is over. Do not also adjust the points. |
-| Points stay pending, and the trip has no known end date | Nobody can tell when the trip is over. It is looked at again every day. | Ask the supplier to correct the dates in the booking. Staff cannot enter them here ([#167](https://github.com/danijeljw-RPC/readytogo-travel/issues/167)). |
+| Points stay pending, and the trip has no known end date | Nobody can tell when the trip is over. It is looked at again every day. | A problem case, **Trip end unknown for points**, opens after a day. Ask the supplier to correct the dates in the booking, and the points follow by themselves. Staff cannot enter dates. If the supplier cannot either, wait until the trip is over. Then take the points off with an adjustment that names the booking, and give the same number with one that does not. |
+| A problem case **Points pending after trip** | The trip has been over for days, nothing holds the points back, and they are still pending. | Look for "points could not be made available" in the logs. They are tried again every hour. |
+| A problem case **Points left on ended booking** | The booking was cancelled or failed more than a day ago and still holds points. | Look for "points could not be reversed" in the logs. They are tried again every hour. |
+| A problem case **Points do not match award** | What was written down for a booking is not what it earned. This must never happen. | Do not adjust anything. Give it to the developers. |
+| A problem case **Booking not judged for points** | The booking was paid more than a day ago and its points could not be worked out. | Look for "points could not be awarded" in the logs. It is tried again every hour. |
 | A booking earned nothing | **Result**, under **Paid bookings**, says why. | Adjust the points and name the booking, if the customer should have them. |
 | A booking is not under **Paid bookings** | It is not judged: it was paid before the programme first started or less than about ten minutes ago, is not confirmed, its supplier collects no payment, or the account was closed. Nothing is judged while points are switched off. | Wait if it was just paid or is not confirmed. Otherwise adjust the points without the booking, if the customer should have them and the account is open. |
 | A cancelled booking was reinstated | Its points do not come back by themselves. | Adjust the points and name the booking. They go back if it is cancelled again. |

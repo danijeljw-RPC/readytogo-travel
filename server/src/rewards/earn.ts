@@ -1,4 +1,5 @@
 import { readCancellation } from "../booking/cancellations.ts";
+import { pointsCheckCategory } from "../booking/cases.ts";
 import { chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
 import { isBooked, isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
@@ -32,18 +33,21 @@ const oldNoteMs = 3 * day;
 type EarnServices = Pick<Services, "db" | "now" | "rewardsEnabled">;
 export type AwardOutcome = "Earned" | "NotMember" | "NotRunning" | "NoRule" | "NoValue" | "NotAud" | "TooSmall" | "NoBreakdown";
 
+/** Paid bookings without an award, as id and since, whose payment was opened by then. Group it by c.id. */
+export const unjudgedSql = (openedBy: string): string => `select c.id, min(p.created_at) as since
+   from booking.payment_attempts p join booking.component_bookings c on c.checkout_session_id = p.checkout_session_id
+  where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= ${openedBy}
+    and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
+    and c.status in ('Confirmed', 'Completed') and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id)
+    and not exists (select 1 from booking.checkout_sessions s join consumer.customers u on u.id = s.customer_id where s.id = c.checkout_session_id and u.status = 'Closed')`;
+
 /** Judges each paid booking once: what it earns goes by the moment its payment was opened. */
 export async function awardPoints({ db, now, rewardsEnabled }: EarnServices): Promise<void> {
   if (!rewardsEnabled) return;
   const at = now();
   const judge = async (openedFrom: Date, limit: number): Promise<{ taken: number; found: number }> => {
     const { ids, found } = await take(db, at, limit,
-      `select c.id, min(p.created_at) as since from booking.payment_attempts p join booking.component_bookings c on c.checkout_session_id = p.checkout_session_id
-        where p.status in ('Authorised', 'Captured') and p.is_collected and p.created_at <= $4 and p.created_at >= $5
-          and p.created_at >= (select min(created_at) from rewards.programme_changes where is_running)
-          and c.status in ('Confirmed', 'Completed') and not exists (select 1 from rewards.awards a where a.component_booking_id = c.id)
-          and not exists (select 1 from booking.checkout_sessions s join consumer.customers u on u.id = s.customer_id where s.id = c.checkout_session_id and u.status = 'Closed')
-        group by c.id`, [new Date(at.getTime() - settledAfterMs), openedFrom]);
+      `${unjudgedSql("$4")} and p.created_at >= $5 group by c.id`, [new Date(at.getTime() - settledAfterMs), openedFrom]);
     await each(db, ids, "points could not be awarded", async (tx, id) => {
       await award(tx, now, id);
       await letGo(tx, id);
@@ -134,7 +138,7 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
 }
 
 /** Noon UTC, when the whole day after the last day of the trip is over everywhere, also in Honolulu. NaN, which no time reaches, when that is not known or not a date. */
-const availableAt = (end: string | null): number => (end === null ? NaN : Date.parse(end) + 2 * day + 12 * hour);
+export const availableAt = (end: string | null): number => (end === null ? NaN : Date.parse(end) + 2 * day + 12 * hour);
 /** At least daily, because dates can move. */
 const nextLook = (end: string | null, now: Date): Date => {
   const [available, tomorrow] = [availableAt(end), now.getTime() + day];
@@ -208,9 +212,9 @@ async function reverse(tx: Db, now: () => Date, componentId: string): Promise<vo
 }
 
 /** Whether staff still have a problem to solve with this booking, or with its checkout as a whole. */
-const hasOpenCase = async (tx: Db, { recoveryCases }: Checkout, componentId: string): Promise<boolean> =>
+export const hasOpenCase = async (tx: Db, { recoveryCases }: Checkout, componentId: string): Promise<boolean> =>
   recoveryCases.some((item) => !item.resolvedAt && (item.componentBookingId === null || item.componentBookingId === componentId))
-  || await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and resolved_at is null", [componentId]) !== undefined;
+  || await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and resolved_at is null and category <> $2", [componentId, pointsCheckCategory]) !== undefined;
 
 /** The local date a booking's trip ends, as the supplier last described it, or else as it was booked. Null when neither says. */
 export const endOfTrip = (checkout: Checkout, componentId: string): string | null => {
