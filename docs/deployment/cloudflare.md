@@ -75,6 +75,8 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | `LITEAPI_PRIVATE_KEY` | LiteAPI key. Only sandbox keys are accepted. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel token. Only test tokens are accepted. |
 | `DUFFEL_WEBHOOK_SECRET` | Checks Duffel events. Duffel shows it once, when the webhook is created. |
+| `STRIPE_SECRET_KEY` | Takes payments for eSIMs in our own Stripe account. A restricted key that may write PaymentIntents and nothing else is enough. Only test keys work until the approvals in ADR-0018 are recorded. |
+| `STRIPE_PUBLISHABLE_KEY` | Shows Stripe's form on our payment page. From the same account and mode. Without both, no eSIM can be paid for. |
 | `ESIM_GO_API_KEY` | Reads the eSIM catalogue. Until it is set, nothing can be read from eSIM Go. |
 | `LITEAPI_WEBHOOK_SECRET` | Checks LiteAPI events. Until it is set, that address answers 404. |
 

@@ -7690,7 +7690,7 @@
             }
           },
           "409": {
-            "description": "`order_not_cancellable` when it is paid or has ended, or `profile_required`.",
+            "description": "`order_not_cancellable` when it is paid or has ended, `payment_in_progress` while nobody knows yet whether it is paid, or `profile_required`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7719,6 +7719,98 @@
               }
             }
           }
+        }
+      }
+    },
+    "/api/v1/esims/orders/{id}/payment": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Opens the payment page for an order. Asking again gives the same page.",
+        "operationId": "StartEsimPayment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimPaymentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid, or `return_target_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`order_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`order_not_payable` when it is paid or has ended, `payment_unavailable` while we cannot take payments, `plan_unavailable`, `supply_unavailable`, or `profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartEsimPaymentRequest"
+              }
+            }
+          },
+          "required": true
         }
       }
     }
@@ -13558,6 +13650,7 @@
           "total",
           "toPay",
           "points",
+          "isPaymentProcessing",
           "checkoutId",
           "units"
         ],
@@ -13603,6 +13696,10 @@
             "type": "integer",
             "format": "int64",
             "description": "How many points pay for the rest."
+          },
+          "isPaymentProcessing": {
+            "type": "boolean",
+            "description": "The customer has paid and their bank has not confirmed it yet. The order waits for that, also after `payUntil`."
           },
           "checkoutId": {
             "type": [
@@ -13854,6 +13951,39 @@
               }
             ],
             "description": "For the `points` that were asked about."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StartEsimPaymentRequest": {
+        "required": [
+          "returnTo"
+        ],
+        "type": "object",
+        "properties": {
+          "returnTo": {
+            "type": "string",
+            "maxLength": 50,
+            "description": "The name of the place to go back to. `app` is the customer app."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPaymentPage": {
+        "required": [
+          "paymentUrl",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "paymentUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Our payment page. Whoever has the address can open it."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false

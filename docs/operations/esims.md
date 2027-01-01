@@ -6,12 +6,20 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0050. They only add two schemas, and change tables in them that are still empty.
+1. Run migrations 0043 to 0054. They add two schemas. 0052 also adds a column and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
 
 Check the prices again after eSIM Go changes the account or its currency. An import stops by itself when the organisation or currency is not the one that was checked.
+
+## Before The First Sale
+
+1. Under **eSIMs → Balance**, type the balance that eSIM Go's portal shows. Nothing can be ordered until the two match.
+2. Set when to be told of a low balance, and decide whether test credit counts. It should only count on a test account.
+3. Set the secrets `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` from our own Stripe account. Choose which ways to pay are shown in Stripe's dashboard.
+
+**Stop buying** on the same page ends all new orders at once, for example when something is wrong at eSIM Go. Orders that are already paid wait.
 
 ## Importing
 

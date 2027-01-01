@@ -13,6 +13,8 @@ import { lockActive } from "../rewards/payouts.ts";
 import { audFor } from "../rewards/points.ts";
 import { valueAt } from "../rewards/settings.ts";
 import { concernsPlan, holdFunds, releaseFunds, reportShortage, type SupplyProblem, validateSupply } from "./funds.ts";
+import { addEvent, type EventReason, type OrderStatus } from "./order-events.ts";
+import { closePayment, type PaymentServices } from "./payments.ts";
 import { isPayable, smallestCharge } from "./payable.ts";
 import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
 import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
@@ -154,10 +156,6 @@ export async function pointsForQuote(services: OrderServices, customerId: string
 }
 
 const newReference = (): string => `RTGE-${Array.from(randomBytes(8), (byte) => codeAlphabet[byte % codeAlphabet.length]).join("")}`;
-type EventReason = "placed" | "paid_with_points" | "customer_cancelled" | "not_paid_in_time";
-const addEvent = (tx: Db, orderId: string, status: OrderStatus, reason: EventReason, by: string, at: Date) => tx.run(
-  "insert into esim.order_events (order_id, status, reason, created_by, created_at) values ($1, $2, $3, $4, $5)", [orderId, status, reason, by, at]);
-
 /** Makes the one order of a quote, for the price that the customer saw, and holds the points that they chose. */
 export async function placeOrder(services: OrderServices, customerId: string, { quoteId, total, points, toPay }: z.output<typeof orderBody>, locale: string): Promise<Made> {
   const { db, now } = services;
@@ -225,10 +223,15 @@ class FundsShort extends Error {}
 /** Customers do not hear why. */
 const supplyRefused = (problem: SupplyProblem): Refusal => refused(409, concernsPlan(problem) ? "plan_unavailable" : "supply_unavailable");
 
-/** Ends an order that still waits for its payment, and gives its points back. False when it does not wait any more. */
-async function endOrder({ db, now }: Pick<Services, "db" | "now">, orderId: string, customerId: string, status: "Cancelled" | "Expired", reason: EventReason, by: string): Promise<boolean> {
+/** Ends an order that still waits for its payment, and gives its points back. False when it does not wait any more, or may still be paid. */
+async function endOrder(services: PaymentServices, orderId: string, customerId: string, status: "Cancelled" | "Expired", reason: EventReason, by: string): Promise<boolean> {
+  const { db, now } = services;
+  if (await closePayment(services, orderId) !== "closed") return false;
   return db.transaction(async (tx) => {
     await lockMember(tx, customerId);
+    await tx.one("select id from esim.orders where id = $1 for update", [orderId]);
+    // Another tab has opened one since.
+    if (await tx.one("select 1 from esim.payments where order_id = $1 and status <> 'Cancelled'", [orderId])) return false;
     if (await tx.run("update esim.orders set status = $2 where id = $1 and status = 'AwaitingPayment'", [orderId, status]) === 0) return false;
     const at = now();
     await addEvent(tx, orderId, status, reason, by, at);
@@ -238,29 +241,33 @@ async function endOrder({ db, now }: Pick<Services, "db" | "now">, orderId: stri
   });
 }
 /** Null when it is cancelled now. */
-export async function cancelOrder(services: OrderServices, customerId: string, id: string): Promise<Refusal | null> {
+export async function cancelOrder(services: PaymentServices, customerId: string, id: string): Promise<Refusal | null> {
   const find = () => services.db.one<{ status: OrderStatus }>("select status from esim.orders where id = $1 and customer_id = $2", [id, customerId]);
   if (!(await find())) return refused(404, "order_not_found");
   await endOrder(services, id, customerId, "Cancelled", "customer_cancelled", "customer");
-  return (await find())!.status === "Cancelled" ? null : refused(409, "order_not_cancellable");
+  const { status } = (await find())!;
+  return status === "Cancelled" ? null : refused(409, status === "AwaitingPayment" ? "payment_in_progress" : "order_not_cancellable");
 }
-/** Ends the orders that nobody paid for in time. */
-export async function expireOrders(services: Pick<Services, "db" | "now">): Promise<void> {
-  const late = await services.db.query<{ id: string; customerId: string }>(
-    `select id, customer_id as "customerId" from esim.orders where status = 'AwaitingPayment' and pay_until <= $1 order by pay_until limit 100`, [services.now()]);
+/** Ends the orders that nobody paid for in time. One that still waits for its bank goes to the back, so that it never keeps others from their turn. */
+export async function expireOrders(services: PaymentServices, atOnce = 100): Promise<void> {
+  const { db, now } = services;
+  const late = await db.query<{ id: string; customerId: string }>(
+    `select o.id, o.customer_id as "customerId" from esim.orders o left join esim.order_expiry_tries t on t.order_id = o.id
+      where o.status = 'AwaitingPayment' and o.pay_until <= $1 order by coalesce(t.tried_at, o.pay_until), o.id limit $2`, [now(), atOnce]);
   for (const { id, customerId } of late) {
+    await db.run("insert into esim.order_expiry_tries (order_id, tried_at) values ($1, $2) on conflict (order_id) do update set tried_at = excluded.tried_at", [id, now()]);
     await endOrder(services, id, customerId, "Expired", "not_paid_in_time", "system").catch((error: unknown) =>
       console.error(JSON.stringify({ message: "an eSIM order could not be ended", orderId: id, ...causeOf(error) })));
   }
 }
 
-export type OrderStatus = "AwaitingPayment" | "Paid" | "Cancelled" | "Expired";
-interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null }
+interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; isPaymentProcessing: boolean }
 const ordersAtOnce = 50;
 /** A customer's orders, newest first, or the one that is asked for. */
 export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null) {
   const rows = await db.query<OrderRow>(
-    `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId"
+    `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId",
+            exists (select 1 from esim.payments p where p.order_id = o.id and p.status = 'Processing') as "isPaymentProcessing"
        from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) order by o.created_at desc, o.id desc limit $3`, [customerId, id, ordersAtOnce]);
   const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number }>(
     `select order_id as "orderId", id, number, money_minor as "moneyMinor", points_minor as "pointsMinor", points from esim.order_units where order_id = any($1::uuid[])`, [rows.map(({ id: orderId }) => orderId)]);

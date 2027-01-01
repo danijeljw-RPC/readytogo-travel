@@ -109,7 +109,7 @@ describe("points for eSIMs", () => {
     expect(placed.body).toMatchObject({ status: "Paid", toPay: 0, points: 5999 });
     expect(await database.db.query("select status, reason, created_by from esim.order_events")).toEqual([{ status: "Paid", reason: "paid_with_points", created_by: "customer" }]);
     now = later(60);
-    await expireOrders({ db: database.db, now: () => now });
+    await expireOrders({ ...testServices(database.db), now: () => now });
     expect(await client().send("POST", `/esims/orders/${placed.body.id}/cancellation`)).toMatchObject({ status: 409, body: { code: "order_not_cancellable" } });
     expect(await balance()).toEqual({ available: 1, reserved: 5999 });
   });
@@ -122,7 +122,7 @@ describe("points for eSIMs", () => {
     const answers = await Promise.all([1, 2, 3].map(() => cancel(first.body.id)));
     expect(answers.map(({ status, body }) => [status, body.status])).toEqual(Array(3).fill([200, "Cancelled"]));
     expect(await balance()).toEqual({ available: 2000, reserved: 1000 });
-    const expire = () => expireOrders({ db: database.db, now: () => now });
+    const expire = () => expireOrders({ ...testServices(database.db), now: () => now });
     now = later(29);
     await expire();
     expect((await client().send("GET", `/esims/orders/${second.body.id}`)).body.status).toBe("AwaitingPayment");

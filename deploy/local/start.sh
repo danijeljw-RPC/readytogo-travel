@@ -57,8 +57,10 @@ done
     } > "$secrets"
   fi
   # Added after the first run too, once there is a key.
-  esim_key=$(sed -n "s/^ESIM_GO_API_KEY=//p" deploy/local/.env 2> /dev/null | tail -1) || true
-  if [ -n "$esim_key" ] && ! grep -q '^ESIM_GO_API_KEY=' "$secrets"; then echo "ESIM_GO_API_KEY=$esim_key" >> "$secrets"; fi
+  for name in ESIM_GO_API_KEY STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY; do
+    value=$(sed -n "s/^$name=//p" deploy/local/.env 2> /dev/null | tail -1) || true
+    if [ -n "$value" ] && ! grep -q "^$name=" "$secrets"; then echo "$name=$value" >> "$secrets"; fi
+  done
   [ -f "$staff_secrets" ] || echo "RTGT_ACCOUNT_PASSWORD=$(openssl rand -hex 12)" > "$staff_secrets"
 )
 if [ -z "$(docker exec rtgt-demo-db psql -U postgres -Atc "select 1 from auth.\"user\" where email = '$staff_email'")" ]; then

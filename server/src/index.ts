@@ -8,6 +8,7 @@ import { customerMessageSender } from "./email/bookings.ts";
 import { alertSender, payoutCodeSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
 import { readRates } from "./fx/rates.ts";
+import { createStripe } from "./esim/stripe.ts";
 import { createEsimGoClient, ESIM_GO } from "./esim/esim-go.ts";
 import { type JobServices, runJobs } from "./jobs.ts";
 import type { DataKeys, LimitName } from "./lib/api.ts";
@@ -51,6 +52,11 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
       account: { issuer: ESIM_GO, account: "main", environment: "Test" },
       client: env.ESIM_GO_API_KEY ? createEsimGoClient((url, init) => fetch(url, init), env.ESIM_GO_API_KEY) : null,
       readEveryHours: Number(env.ESIM_READ_EVERY_HOURS) || 0,
+    },
+    esimPayments: {
+      // Live keys do nothing until the code says so, once the approvals in ADR-0018 are recorded.
+      stripe: createStripe((url, init) => fetch(url, init), { secretKey: env.STRIPE_SECRET_KEY, publishableKey: env.STRIPE_PUBLISHABLE_KEY, mode: "test" }),
+      returnTargets: { app: `${env.APP_ORIGIN}/esims/orders/{orderId}` },
     },
     fx: { fetch: env.EXCHANGE_RATES_ENABLED === "true" ? (url, init) => fetch(url, init) : null },
     webhooks: {

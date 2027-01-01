@@ -1,0 +1,62 @@
+import type { Services } from "../src/lib/api.ts";
+import { createStripe } from "../src/esim/stripe.ts";
+
+interface Stored { id: string; object: "payment_intent"; status: string; livemode: boolean; currency: string; amount: number; amount_received: number; metadata: Record<string, string>; client_secret: string }
+/** Answers as Stripe documents it, and repeats its answers for the same key. */
+export class FakeStripe {
+  intents = new Map<string, Stored>();
+  calls: { method: string; path: string; headers: Record<string, string>; form: Record<string, string> }[] = [];
+  /** An error status, or null for no answer at all, for the next calls to these paths. */
+  failing: { path: RegExp; status: number | null }[] = [];
+  /** Runs before an answer is given. */
+  before: (path: string) => Promise<void> = async () => {};
+  #answers = new Map<string, [number, unknown]>();
+
+  async fetch(url: string, init: RequestInit): Promise<Response> {
+    const path = url.replace("https://api.stripe.com/v1", "");
+    const headers = init.headers as Record<string, string>;
+    const form = Object.fromEntries(new URLSearchParams((init.body as string | undefined) ?? ""));
+    this.calls.push({ method: init.method!, path, headers, form });
+    await this.before(path);
+    const key = headers["idempotency-key"];
+    const saved = key && this.#answers.get(key);
+    const failure = this.failing.findIndex((one) => one.path.test(path));
+    const failed = failure < 0 ? undefined : this.failing.splice(failure, 1)[0]!.status;
+    // Without an answer it did the work all the same.
+    const [status, body] = saved || (failed ? [failed, { error: { type: "api_error", message: "x" } }] as const : this.#answer(init.method!, path, form));
+    if (key && status !== 409) this.#answers.set(key, [status, body]);
+    if (failed === null) throw new TypeError("connection lost");
+    return new Response(JSON.stringify(body), { status });
+  }
+  #answer(method: string, path: string, form: Record<string, string>): [number, unknown] {
+    const [, , id, action] = path.split("/");
+    if (!id) {
+      const intent: Stored = {
+        id: `pi_${this.intents.size + 1}x`, object: "payment_intent", status: "requires_payment_method", livemode: false, currency: form["currency"]!, amount: Number(form["amount"]), amount_received: 0,
+        metadata: { payment: form["metadata[payment]"]!, order: form["metadata[order]"]! }, client_secret: `pi_${this.intents.size + 1}x_secret_y`,
+      };
+      this.intents.set(intent.id, intent);
+      return [200, intent];
+    }
+    const intent = this.intents.get(id);
+    if (!intent) return [404, { error: { code: "resource_missing", message: "x" } }];
+    if (method === "POST" && action === "cancel") {
+      if (!intent.status.startsWith("requires_")) return [400, { error: { code: "payment_intent_unexpected_state", message: "x" } }];
+      intent.status = "canceled";
+    }
+    return [200, { ...intent }];
+  }
+  get only(): Stored { return [...this.intents.values()].at(-1)!; }
+  /** What the customer does on the page, and what the bank says. */
+  pay(status: "succeeded" | "processing" | "requires_payment_method" | "requires_action" = "succeeded", intent = this.only) {
+    if (intent.status === "canceled") throw new Error("This PaymentIntent was canceled");
+    intent.status = status;
+    intent.amount_received = status === "succeeded" ? intent.amount : 0;
+  }
+  get settings(): Services["esimPayments"] {
+    return {
+      stripe: createStripe((url, init) => this.fetch(url, init), { secretKey: "rk_test_x", publishableKey: "pk_test_x", mode: "test" }),
+      returnTargets: { app: "https://app.example.test/esims/orders/{orderId}" },
+    };
+  }
+}

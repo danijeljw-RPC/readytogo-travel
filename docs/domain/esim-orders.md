@@ -11,6 +11,7 @@ An eSIM order is a contract of its own between a customer and us, as [ADR-0018](
 | How each unit is paid for | `order_units` | never |
 | Every status that an order had, why and by whom | `order_events` | never |
 | What the supplier said about it | `validations` | never |
+| The money taken for it | `payments` | only its status, until it has succeeded or ended |
 | What it holds of our balance there | `fund_holds` | until the supplier is paid or the order is over |
 
 ## Quotes
@@ -44,6 +45,18 @@ Members can pay for a part, or for everything, with points from our own ledger. 
 - With nothing left to pay, an order is `Paid` at once and Stripe is never asked. Its event says `paid_with_points`.
 - An order that the customer gives up is `Cancelled`. A job ends those that nobody paid for in time as `Expired`. Both give the points back in the same transaction.
 
+## Payment
+
+Money goes to our own Stripe account, and never touches Nuitée's. `server/src/esim/payments.ts` has the rules, `stripe.ts` the calls, and `pay-pages.ts` the page at `/pay/esims/{token}`, which every client opens as [ADR-0012](../adr/accepted/ADR-0012-hosted-payment-page-and-client-return.md) says. An eSIM has a payment of its own, also when a trip was paid for a minute ago.
+
+- `POST /esims/orders/{id}/payment` checks the supply again, makes one Stripe PaymentIntent for the amount that the order says, and gives the address of the page. Asking again gives the same page. Callers send no amount.
+- The payment's own ID is the idempotency key. Stripe repeats its own errors for a key, so after one of those the next try is a new payment. After no answer at all it is the same one.
+- A declined card leaves the payment open. While a bank takes longer it is `Processing`: nothing can be paid twice, and the order keeps its points and its place, also after its 30 minutes.
+- Coming back from Stripe proves nothing. The page asks our server, and the server asks Stripe. The ID, amount, currency, mode and our own reference in the PaymentIntent have to fit. Only then is the order `Paid`. Delivery starts from there, never from the page.
+- Before an order is cancelled or expires, its PaymentIntent is cancelled at Stripe. If the money came first, the order is `Paid` instead. If nobody can tell, the order waits. It is tried again in turn with the other late ones.
+- PostgreSQL refuses a paid order without its money, an ended order that could still be paid, and a second payment.
+- Stripe counts HUF, IDR and COP with two decimals, where our prices have none. `stripeAmount` converts them.
+
 ## Supplier Cost and Balance
 
 We pay eSIM Go in advance, so an order is only made when it can be delivered from what we have there. `server/src/esim/funds.ts` does this before an order is made, also when points pay for everything.
@@ -53,7 +66,7 @@ We pay eSIM Go in advance, so an order is only made when it can be delivered fro
 3. New costs are saved as what the product costs us. If the margin is then below what the rules allow and nobody accepted it, the plan is refused. The customer's price never changes. A cost that moved more than five times is refused as a likely mistake.
 4. The cost is held, with the supplier's account locked, if enough is left. So two orders never count on the same money.
 
-What is left is the newest balance, less test credit unless staff count it, less what open orders hold, and less what was spent since the balance was read (`esim.funds_left`). An order that is cancelled or expires lets go of its money.
+What is left is the newest balance, less test credit unless staff count it, less what open orders hold, and less what was spent since the balance was read (`esim.funds_left`). An order that is cancelled or expires lets go of its money. So does one whose eSIMs cannot be had any more when its customer wants to pay, but only once its PaymentIntent is cancelled.
 
 The supplier's yes binds nobody, so `recheckSupply` asks again before a payment when the answer is five minutes old, and always before the order goes to the supplier. An unpaid order that fails lets go of its money. A paid one keeps it, because we still owe the eSIMs, and staff decide.
 

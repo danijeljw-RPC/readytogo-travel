@@ -8,4 +8,6 @@ interface Env {
   DUFFEL_WEBHOOK_SECRET?: string;
   /** Without it, the eSIM catalogue cannot be read from eSIM Go. */
   ESIM_GO_API_KEY?: string;
+  STRIPE_SECRET_KEY?: string;
+  STRIPE_PUBLISHABLE_KEY?: string;
 }

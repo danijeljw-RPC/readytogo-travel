@@ -43,6 +43,7 @@ export const testServices = (db: Db): Services => ({
   pointsAtCheckoutEnabled: true,
   esimsEnabled: true,
   esims: { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: null, readEveryHours: 0 },
+  esimPayments: { stripe: null, returnTargets: { app: "https://app.example.test/esims/orders/{orderId}" } },
   fx: { fetch: null },
   payments: testPayments,
   support: { linkKeys: ["test-only-link-key"], send: null },
