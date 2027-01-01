@@ -13374,7 +13374,10 @@
           "status": {
             "type": "string",
             "enum": [
-              "AwaitingPayment"
+              "AwaitingPayment",
+              "Paid",
+              "Cancelled",
+              "Expired"
             ]
           },
           "createdAt": {
