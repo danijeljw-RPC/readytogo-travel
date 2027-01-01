@@ -91,6 +91,16 @@ Nuitée's own commission reports may cost a monthly fee. They are only asked for
 - **Supplier codes.** What Nuitée or Duffel calls the programme when a number is sent. Without one, nothing is sent to that supplier. Flying Blue has none yet, because two airlines share it.
 - **Retired.** Nobody can choose it any more. Travellers and bookings that have it keep its name. A programme cannot be deleted.
 
+**Partner airlines.** An airline programme also has rules for the flights on which points can be earned. Each rule names the airline that sells the flight, the airline that flies it, whether points are eligible, where that is written, when it was read, and its first and last day. It can be limited to a supplier, to booking codes or to fare families. A rule is never changed: end it and add another.
+
+At checkout, customers see for each programme whether it is eligible on all of their flights, on some, on none, or whether that is not known:
+
+- A rule that fits the flight decides. If two of them say the opposite, it is not known.
+- Without a rule, only a flight that the programme's own airline both sells and flies counts as eligible.
+- Everything else is not known. Being in the same alliance proves nothing, and neither does a missing operating airline, booking code or fare family that a rule asks for.
+
+No rules are recorded yet. None of this promises that points are credited.
+
 The first list comes from general knowledge of January 2027 and should be checked once. Customers can enter a programme that is not listed by its name.
 
 ## The record

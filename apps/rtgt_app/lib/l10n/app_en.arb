@@ -1442,5 +1442,9 @@
   "errorMembership": "Check the programme and the membership number.",
   "errorMembershipExists": "This programme is already saved.",
   "errorMembershipLimit": "No more programmes can be saved.",
-  "@saveFor": {"placeholders": {"name": {"type": "String"}}}
+  "@saveFor": {"placeholders": {"name": {"type": "String"}}},
+  "fitsAllFlights": "Eligible on all flights",
+  "fitsSomeFlights": "Eligible on some flights",
+  "fitsNoFlight": "Not eligible on these flights",
+  "fitUnknown": "Eligibility not known"
 }

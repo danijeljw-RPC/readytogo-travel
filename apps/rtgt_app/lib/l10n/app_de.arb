@@ -782,5 +782,9 @@
   "numberUnknown": "Nicht bekannt, ob sie angenommen wurde",
   "errorMembership": "Bitte prüfen Sie das Programm und die Mitgliedsnummer.",
   "errorMembershipExists": "Dieses Programm ist bereits gespeichert.",
-  "errorMembershipLimit": "Es können keine weiteren Programme gespeichert werden."
+  "errorMembershipLimit": "Es können keine weiteren Programme gespeichert werden.",
+  "fitsAllFlights": "Für alle Flüge zulässig",
+  "fitsSomeFlights": "Für einige Flüge zulässig",
+  "fitsNoFlight": "Für diese Flüge nicht zulässig",
+  "fitUnknown": "Zulässigkeit nicht bekannt"
 }

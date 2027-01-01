@@ -782,5 +782,9 @@
   "numberUnknown": "No se sabe si se aceptó",
   "errorMembership": "Revisa el programa y el número de socio.",
   "errorMembershipExists": "Este programa ya está guardado.",
-  "errorMembershipLimit": "No se pueden guardar más programas."
+  "errorMembershipLimit": "No se pueden guardar más programas.",
+  "fitsAllFlights": "Válido en todos los vuelos",
+  "fitsSomeFlights": "Válido en algunos vuelos",
+  "fitsNoFlight": "No válido en estos vuelos",
+  "fitUnknown": "Validez desconocida"
 }

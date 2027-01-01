@@ -5849,6 +5849,95 @@
         "summary": "The loyalty programmes that a booking was made with"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/programmes": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetProgrammeFits",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProgrammeFit"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "The airline programmes, and how they fit the flights"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/receipt": {
       "get": {
         "tags": [
@@ -20923,6 +21012,29 @@
               "Unknown"
             ],
             "description": "What became of it. Submitted says that the supplier was told, not that anything is credited."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProgrammeFit": {
+        "type": "object",
+        "required": [
+          "programme",
+          "fit"
+        ],
+        "properties": {
+          "programme": {
+            "$ref": "#/components/schemas/NamedProgramme"
+          },
+          "fit": {
+            "type": "string",
+            "enum": [
+              "All",
+              "Some",
+              "None",
+              "Unknown"
+            ],
+            "description": "The flights on which points can be earned, by rules that were checked. Unknown when nobody has. No points are promised."
           }
         },
         "additionalProperties": false

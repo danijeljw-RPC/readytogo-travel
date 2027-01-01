@@ -57,6 +57,13 @@ const reminderOf = (checkout: Checkout, component: Pick<Component, "id" | "offer
   return deadline && { freeUntil: deadline.until.toISOString(), remindAt: remindAt(deadline.until).toISOString(), isOn: component.remindsOfDeadline };
 };
 
+/** What the customer has to fill in. What else the supplier said about the fare stays with us. */
+const rulesShown = (facts: OfferFacts | null | undefined) => {
+  if (facts?.product !== "Flight" || !facts.passengers) return null;
+  const { document, documentTypes, nationalities } = facts.passengers;
+  return { document, documentTypes, nationalities };
+};
+
 /** A flight as separate details. Null for hotels, and for flights booked before those were kept. */
 const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null : {
   carrierName: facts.carrier, carrierCode: facts.ways[0]![0]!.marketingCarrier, fare: fareOf(facts.terms),
@@ -127,7 +134,7 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), addOns: addOnsOf(facts).map(({ kind, value, currency: own, amount }) => ({ kind, price: value, currency: own, amount })), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, extras: extrasOf(facts), minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), addOns: addOnsOf(facts).map(({ kind, value, currency: own, amount }) => ({ kind, price: value, currency: own, amount })), passengerRules: rulesShown(facts), extras: extrasOf(facts), minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (

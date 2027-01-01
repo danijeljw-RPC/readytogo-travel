@@ -782,5 +782,9 @@
   "numberUnknown": "Non si sa se sia stato accettato",
   "errorMembership": "Controlla il programma e il numero di tessera.",
   "errorMembershipExists": "Questo programma è già salvato.",
-  "errorMembershipLimit": "Non è possibile salvare altri programmi."
+  "errorMembershipLimit": "Non è possibile salvare altri programmi.",
+  "fitsAllFlights": "Valido su tutti i voli",
+  "fitsSomeFlights": "Valido su alcuni voli",
+  "fitsNoFlight": "Non valido su questi voli",
+  "fitUnknown": "Validità non nota"
 }

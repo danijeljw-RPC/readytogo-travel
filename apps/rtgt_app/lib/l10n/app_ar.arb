@@ -782,5 +782,9 @@
   "numberUnknown": "لا يُعرف ما إذا كان قد قُبل",
   "errorMembership": "تحقق من البرنامج ورقم العضوية.",
   "errorMembershipExists": "هذا البرنامج محفوظ بالفعل.",
-  "errorMembershipLimit": "لا يمكن حفظ المزيد من البرامج."
+  "errorMembershipLimit": "لا يمكن حفظ المزيد من البرامج.",
+  "fitsAllFlights": "مؤهل على جميع الرحلات",
+  "fitsSomeFlights": "مؤهل على بعض الرحلات",
+  "fitsNoFlight": "غير مؤهل على هذه الرحلات",
+  "fitUnknown": "الأهلية غير معروفة"
 }
