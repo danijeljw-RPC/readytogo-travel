@@ -148,7 +148,7 @@ Questions for Nuitée:
 - May our account send its own margin for flights?
 - Does a partial refund lower the commission, and by how much? Is commission that was already paid taken back?
 - In which currency is commission paid, and at which rate is it exchanged?
-- Is the currency of `processingFee` that of the booking? How are amounts rounded?
+- In which currency is `processingFee`? It is given as the payment processor reports it, which is not named. How are amounts rounded?
 - Which day and currency does the commission report use, and does our plan include it?
 - Which of our fees are taken from the commission, and where does a statement show them?
 - Does opening one hotel count as a search for the 5,000 to 1?

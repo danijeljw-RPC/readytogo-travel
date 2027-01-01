@@ -197,7 +197,7 @@ async function saveMargin(c: Ctx) {
 
 /** As a number, so that a spreadsheet can add up charges too. */
 const fixed = (amount: number | null): string | number => (amount === null ? "" : Number(formatMoney(amount)));
-const bookingHeadings = ["Entry", "Date (Sydney)", "Nuitée booking ID", "Trip ends", "Currency", "Price", "Base", "Taxes", "Fees", "Commission", "Worked out by us", "Ticketing fee", "Merchant fee", "Seat and bag fee", "Processing fee", "Coupons and points", "Goodwill", "Cancellation fee", "Refunded", "Paid to us", "State", "Statement", "Note"];
+const bookingHeadings = ["Entry", "Date (Sydney)", "Nuitée booking ID", "Trip ends", "Currency", "Price", "Base", "Taxes", "Fees", "Commission", "Worked out by us", "Ticketing fee", "Merchant fee", "Seat and bag fee", "Processing fee (currency not stated)", "Coupons and points", "Goodwill", "Cancellation fee", "Refunded", "Paid to us", "State", "Statement", "Note"];
 export const moneyPages = new Hono<AppEnv>()
   .get("/", showMonths)
   .get("/download", async (c) => {
