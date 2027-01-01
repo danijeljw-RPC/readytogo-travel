@@ -109,7 +109,7 @@ describe("eSIMs for a trip", () => {
       product: facts.product, offerId: randomUUID(), providerBinding: `${LITEAPI}:x`, productDetail: "x", minimumTotal: 100, breakdown: null, currency: "AUD", facts, termsHash: "terms", providerRevision: "r1",
       expiresAt: new Date(now.getTime() + 3_600_000).toISOString(),
     };
-    const travellers = travellerIds.slice(0, people).map((travellerId) => ({ offerId: offer.offerId, travellerId, givenName: "A", familyName: "B", isMinor: false, guardianAuthorityConfirmedAt: null, ageAtTravel: null }));
+    const travellers = travellerIds.slice(0, people).map((travellerId) => ({ offerId: offer.offerId, travellerId, givenName: "A", familyName: "B", isMinor: false, guardianAuthorityConfirmedAt: null, ageAtTravel: null, roomNumber: null, isLead: false }));
     const made = createCheckout({ customerId: ann, tripId: trip, locale: "en-AU" }, [offer], travellers, now);
     if (!made.ok) throw new Error(made.code);
     const { checkout } = made;

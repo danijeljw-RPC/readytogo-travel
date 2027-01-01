@@ -625,5 +625,8 @@
   "atSeaAndInPort": "In mare e in porto",
   "noSeaService": "Nessun servizio confermato in mare per questa nave",
   "seaDetails": "Aggiungi compagnia, nave e date per verificare il servizio in mare",
-  "seaDays": "{count, plural, one{1 giorno in mare} other{{count} giorni in mare}}"
+  "seaDays": "{count, plural, one{1 giorno in mare} other{{count} giorni in mare}}",
+  "roomNumber": "Camera {number}",
+  "leadGuest": "Ospite principale",
+  "errorRooms": "Ogni camera richiede un adulto e può ospitare solo le persone indicate nella ricerca."
 }

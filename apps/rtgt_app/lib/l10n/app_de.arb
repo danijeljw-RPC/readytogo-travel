@@ -625,5 +625,8 @@
   "atSeaAndInPort": "Auf See und im Hafen",
   "noSeaService": "Kein bestätigter Empfang auf See für dieses Schiff",
   "seaDetails": "Gib Reederei, Schiff und Daten an, um den Empfang auf See zu prüfen",
-  "seaDays": "{count, plural, one{1 Tag auf See} other{{count} Tage auf See}}"
+  "seaDays": "{count, plural, one{1 Tag auf See} other{{count} Tage auf See}}",
+  "roomNumber": "Zimmer {number}",
+  "leadGuest": "Hauptgast",
+  "errorRooms": "Jedes Zimmer braucht eine erwachsene Person und ist nur für die Personen, für die du gesucht hast."
 }

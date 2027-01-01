@@ -24,6 +24,14 @@ A booking is the platform's durable representation of an external reservation. I
 
 Accommodation and flights share lifecycle concepts but should not be forced into one universal detail model. Accommodation needs property, room, occupancy, stay, meal and cancellation concepts. Flights need journey, leg, segment, airport, local time, carrier, cabin, fare, baggage, seat, PNR and ticket concepts.
 
+### Who sleeps where
+
+A search for several rooms prices each room for its own people: adults and children are spread over the rooms in order, and every room has an adult. `occupanciesOf` in `server/src/search/occupancy.ts` is the only place that decides this, for the search and for the booking.
+
+At checkout, every traveller of a stay gets a room, and every room gets one adult as its lead guest. With a single room, or a single adult in a room, the lead is clear and nobody is asked. The server refuses a room with more adults or children than it was priced for, a child whose given age is not one of the ages searched for, and a room without an adult. Not everybody has to be named, but each room needs its lead guest.
+
+The allocation is kept with the checkout's traveller snapshots and is shown on the booking to the customer and to staff. The hotel gets the lead guest of each room, by room number, apart from the person who books and pays, who need not travel.
+
 ## Manual Items
 
 Manually entered flights, hotels, activities, rail, restaurants, notes and documents must be clearly distinguished from supplier-managed bookings because the platform cannot necessarily reconcile, cancel or service them.

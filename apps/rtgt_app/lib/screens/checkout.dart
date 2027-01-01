@@ -66,6 +66,12 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   bool _isChangingContact = false;
   bool _savesContact = false;
   final _going = <String, _Passenger>{};
+
+  /// Which room of a stay each of them is in, counted from 1.
+  final _rooms = <String, int>{};
+
+  /// The adult chosen as the lead guest of a room. Without a choice it is the first.
+  final _leads = <int, String>{};
   Booking? _booking;
   bool _isAccepted = false;
   bool _isChanged = false;
@@ -168,17 +174,23 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   }
 
   Future<void> _review() async {
-    final Choice(:people, :isFlight) = widget.choice;
+    final Choice(:people, :isFlight, :rooms) = widget.choice;
     final chosen = widget.travellers.where((traveller) => _going.containsKey(traveller.id));
-    final fits = isFlight ? chosen.length == people : chosen.length <= people && chosen.any((traveller) => !traveller.isMinor);
-    if (!fits) return setState(() => error = context.texts.errorParty);
+    final fits = isFlight ? chosen.length == people : rooms.indexed.every((room) {
+      final adults = _adultsIn(room.$1 + 1).length;
+      return adults > 0 && adults <= room.$2.adults && chosen.where((traveller) => traveller.isMinor && _rooms[traveller.id] == room.$1 + 1).length <= room.$2.children;
+    });
+    if (!fits) return setState(() => error = rooms.length > 1 ? context.texts.errorRooms : context.texts.errorParty);
     final session = context.session;
     await send(() async {
       if (_savesContact) {
         await session.saveContact(_contact);
         _savesContact = _isChangingContact = false;
       }
-      final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, _going.keys);
+      final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, [
+        for (final id in _going.keys)
+          {'travellerId': id, if (_rooms[id] case final room?) ...{'roomNumber': room, 'isLead': _leadOf(room)?.id == id}},
+      ]);
       if (!mounted) return;
       setState(() {
         _booking = booking;
@@ -187,6 +199,46 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
       });
       unawaited(_findPoints());
     });
+  }
+
+  /// In the order in which they are listed.
+  Iterable<Traveller> _adultsIn(int room) => widget.travellers.where((traveller) => _rooms[traveller.id] == room && !traveller.isMinor);
+  Traveller? _leadOf(int room) => _adultsIn(room).where((traveller) => traveller.id == _leads[room]).firstOrNull ?? _adultsIn(room).firstOrNull;
+
+  void _choose(Traveller traveller, bool isGoing, {int? room}) => setState(() {
+        if (!isGoing) {
+          _going.remove(traveller.id);
+          _rooms.remove(traveller.id);
+          _leads.removeWhere((_, id) => id == traveller.id);
+          return;
+        }
+        _going[traveller.id] = _Passenger();
+        if (room != null) _rooms[traveller.id] = room;
+        if (_given.text.isEmpty && _family.text.isEmpty && !traveller.isMinor) {
+          _given.text = traveller.givenName;
+          _family.text = traveller.familyName;
+        }
+      });
+
+  /// Who is in a room, leaving out those who are in another one.
+  List<Widget> _roomForm(BuildContext context, int room, RoomFor priced) {
+    final texts = context.texts;
+    final adults = _adultsIn(room);
+    final isOnly = widget.choice.rooms.length == 1;
+    return [
+      if (!isOnly) ...[
+        const SizedBox(height: 14), Heading(texts.roomNumber(room), style: context.type.titleLarge),
+        Text([texts.adultCount(priced.adults), if (priced.children > 0) texts.childCount(priced.children)].join(', '), style: context.font(17, color: Brand.muted)),
+      ],
+      for (final traveller in widget.travellers) if ((_rooms[traveller.id] ?? room) == room)
+        TickRow(key: ValueKey((room, traveller.id)), label: traveller.name, value: _rooms[traveller.id] == room, onChanged: (value) => _choose(traveller, value, room: room)),
+      if (adults.length > 1)
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 12),
+          child: ChoiceField<String>(
+            key: ValueKey((room, [for (final adult in adults) adult.id].join(' '))), label: texts.leadGuest, value: _leadOf(room)!.id,
+            options: {for (final adult in adults) adult.id: adult.name}, onChanged: (id) => setState(() => _leads[room] = id))),
+    ];
   }
 
   Contact get _contact => Contact.typed(givenName: _given.text, familyName: _family.text, dialCode: _dialCode.text, phone: _phone.text);
@@ -413,21 +465,12 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           Heading(texts.whoTravels, style: context.type.headlineSmall), const SizedBox(height: 6),
           if (widget.choice.isFlight) Text(texts.chooseTravellers(widget.choice.people), style: context.font(17, color: Brand.muted)),
           const SizedBox(height: 10),
-          for (final traveller in widget.travellers) ...[
+          for (final (index, room) in widget.choice.rooms.indexed) ..._roomForm(context, index + 1, room),
+          if (widget.choice.isFlight) for (final traveller in widget.travellers) ...[
             TickRow(
               label: traveller.name, value: _going.containsKey(traveller.id),
-              onChanged: (value) => setState(() {
-                    if (!value) {
-                      _going.remove(traveller.id);
-                    } else {
-                      _going[traveller.id] = _Passenger();
-                      if (_given.text.isEmpty && _family.text.isEmpty && !traveller.isMinor) {
-                        _given.text = traveller.givenName;
-                        _family.text = traveller.familyName;
-                      }
-                    }
-                  })),
-            if (_going[traveller.id] case final passenger? when widget.choice.isFlight)
+              onChanged: (value) => _choose(traveller, value)),
+            if (_going[traveller.id] case final passenger?)
               Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 22),
                 child: FieldRow(key: ValueKey(traveller.id), [

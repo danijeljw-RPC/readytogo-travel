@@ -50,7 +50,7 @@ const paidCheckout = (customerId: string, order: Order = {}): Checkout => {
     termsHash: "terms", providerRevision: "r1", expiresAt: new Date(at.getTime() + 3_600_000).toISOString(),
   }));
   const travellers = offers.map(({ offerId }) => ({
-    offerId, travellerId: randomUUID(), givenName: "Ari", familyName: "Taylor", isMinor: false, guardianAuthorityConfirmedAt: null, ageAtTravel: null,
+    offerId, travellerId: randomUUID(), givenName: "Ari", familyName: "Taylor", isMinor: false, guardianAuthorityConfirmedAt: null, ageAtTravel: null, roomNumber: null, isLead: false,
   }));
   const created = createCheckout({ customerId, tripId: randomUUID(), locale: "en-AU" }, offers, travellers, at);
   if (!created.ok) throw new Error(created.code);

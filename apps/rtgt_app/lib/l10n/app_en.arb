@@ -1242,5 +1242,15 @@
         "type": "int"
       }
     }
-  }
+  },
+  "roomNumber": "Room {number}",
+  "@roomNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "leadGuest": "Lead guest",
+  "errorRooms": "Each room needs an adult, and can hold only the people you searched for."
 }

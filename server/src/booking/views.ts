@@ -71,7 +71,7 @@ export async function getBooking(db: Db, checkoutId: string) {
   return {
     checkoutId, customerId: checkout.customerId, tripId: checkout.tripId, status: checkout.status, total: revision.total,
     currency: revision.transactionCurrency, createdAt: checkout.createdAt, updatedAt: checkout.updatedAt,
-    travellers: [...travellers.values()].map(({ givenName, familyName, isMinor }) => ({ name: `${givenName} ${familyName}`, isMinor })),
+    travellers: [...travellers.values()].map(({ givenName, familyName, isMinor, roomNumber, isLead }) => ({ name: `${givenName} ${familyName}`, isMinor, roomNumber, isLead })),
     components: checkout.components.map((component) => ({
       componentBookingId: component.id, product: component.product,
       detail: revision.components.find((item) => item.offerId === component.offerId)?.productDetail ?? "",

@@ -229,7 +229,7 @@ ${redemptions.length === 0 ? "" : html`<section class="panel"><h2 id="redemption
 ${redemptionTable(c, redemptions)}
 </section>`}
 <section class="panel"><h2>Travellers</h2>
-<ul>${booking.travellers.map((traveller) => html`<li>${traveller.name}${traveller.isMinor ? " (child)" : ""}</li>`)}</ul>
+<ul>${booking.travellers.map((traveller) => html`<li>${traveller.name}${traveller.isMinor ? " (child)" : ""}${traveller.roomNumber === null ? "" : `, room ${traveller.roomNumber}${traveller.isLead ? ", lead guest" : ""}`}</li>`)}</ul>
 ${facts([["Checkout ID", code(booking.checkoutId)], ["Customer ID", code(booking.customerId)]])}
 </section>`, status);
 }

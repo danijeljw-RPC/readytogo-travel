@@ -5,6 +5,7 @@ import { at, flag, instant, items, type Json, number, text } from "../suppliers/
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import type { SearchContext } from "./flights.ts";
 import { type IssuedOffer, limitDetail, newOfferId } from "./offers.ts";
+import { occupanciesOf } from "./occupancy.ts";
 import { findDestinations } from "./places.ts";
 import { breakdownOf, type OfferPrice, type StatedCharges, supplierPrice } from "./price.ts";
 import type { HotelSearch } from "./requests.ts";
@@ -52,7 +53,7 @@ export const findRoomRates = (client: LiteApiClient, hotelId: string, search: Ho
 async function askRates(client: LiteApiClient, search: HotelSearch, context: SearchContext, which: Record<string, unknown>): Promise<RoomRate[]> {
   const reply = await client.postData("hotels/rates", {
     ...which, checkin: search.checkIn, checkout: search.checkOut, currency: search.requestedCurrency,
-    guestNationality: search.pointOfSale, occupancies: occupancies(search), includeHotelData: true, timeout: 10,
+    guestNationality: search.pointOfSale, occupancies: occupanciesOf(search).map(({ adults, childAges }) => ({ adults, children: childAges })), includeHotelData: true, timeout: 10,
   }, "hotel search");
   const hotels = new Map(items(reply, "hotels").map((hotel) => [text(hotel, "id"), hotel]));
   return items(reply, "data").flatMap((availability) => {
@@ -176,12 +177,4 @@ async function resolvePlace(client: LiteApiClient, search: HotelSearch): Promise
   // "Melbourne" is also a city in Florida: prefer the customer's own market when it matches.
   const country = new Intl.DisplayNames(["en"], { type: "region" }).of(search.pointOfSale)!.toLowerCase();
   return (places.find((place) => place.region.toLowerCase().endsWith(country)) ?? places[0])?.destinationId ?? null;
-}
-
-function occupancies(search: HotelSearch) {
-  const rooms = Math.min(search.rooms, search.adults);
-  return Array.from({ length: rooms }, (_, room) => ({
-    adults: Math.floor(search.adults / rooms) + (room < search.adults % rooms ? 1 : 0),
-    children: search.childAges.filter((_, index) => index % rooms === room),
-  }));
 }

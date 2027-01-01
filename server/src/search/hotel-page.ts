@@ -6,6 +6,7 @@ import type { OfferFacts } from "./facts.ts";
 import type { SearchContext } from "./flights.ts";
 import { fetchHotel, type HotelContent, hotelContent, paragraphs, photosOf, supplierLanguage } from "./hotel-content.ts";
 import { findRoomRates, type HotelOffer, type RoomRate } from "./liteapi-hotels.ts";
+import { type Occupancy, occupanciesOf } from "./occupancy.ts";
 import type { IssuedOffer } from "./offers.ts";
 
 const mostHotelPhotos = 30;
@@ -33,6 +34,8 @@ export interface HotelPage {
   children: number;
   /** Every price is for this many rooms together. */
   roomCount: number;
+  /** Who each of them was priced for, in order. */
+  occupancies: Occupancy[];
   /** Rooms that are free, cheapest first. */
   rooms: HotelRoom[];
   reviews: HotelReview[];
@@ -74,7 +77,7 @@ export async function readHotelPage(
         starRating: number(hotel, "starRating") ?? first?.offer.starRating ?? null, guestRating: number(hotel, "rating") ?? first?.offer.guestRating ?? null,
         reviewCount: number(hotel, "reviewCount"), photos: photos.length > 0 ? photos : [first?.offer.imageUrl ?? []].flat(),
       },
-      checkIn, checkOut, adults: party.adults, children: party.childAges.length, roomCount: Math.min(party.rooms, party.adults),
+      checkIn, checkOut, adults: party.adults, children: party.childAges.length, roomCount: occupanciesOf(party).length, occupancies: occupanciesOf(party),
       rooms: roomsOf(kept, items(hotel, "rooms")), reviews: reviewsOf(items(reviews, "data")),
     },
   };

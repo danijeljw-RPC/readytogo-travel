@@ -625,5 +625,8 @@
   "atSeaAndInPort": "No mar e no porto",
   "noSeaService": "Sem serviço confirmado no mar para este navio",
   "seaDetails": "Adicione a companhia, o navio e as datas para verificar o serviço no mar",
-  "seaDays": "{count, plural, one{1 dia no mar} other{{count} dias no mar}}"
+  "seaDays": "{count, plural, one{1 dia no mar} other{{count} dias no mar}}",
+  "roomNumber": "Quarto {number}",
+  "leadGuest": "Hóspede principal",
+  "errorRooms": "Cada quarto precisa de um adulto e comporta apenas as pessoas da sua busca."
 }

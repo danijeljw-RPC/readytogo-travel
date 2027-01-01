@@ -625,5 +625,8 @@
   "atSeaAndInPort": "海上及靠港时",
   "noSeaService": "该船暂无已确认的海上服务",
   "seaDetails": "请填写邮轮公司、船名和日期以查询海上服务",
-  "seaDays": "{count, plural, other{海上 {count} 天}}"
+  "seaDays": "{count, plural, other{海上 {count} 天}}",
+  "roomNumber": "房间 {number}",
+  "leadGuest": "主要住客",
+  "errorRooms": "每间房需要一名成人，且只能入住您搜索时填写的人数。"
 }

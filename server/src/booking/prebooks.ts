@@ -3,7 +3,7 @@ import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
 import type { Product } from "./checkout.ts";
-import type { Party } from "./party.ts";
+import type { KeptParty } from "./party.ts";
 
 /** Links a checkout payment to what the supplier is holding for it. */
 export interface Prebook {
@@ -38,7 +38,7 @@ export const paymentWindowMs = 30 * 60_000;
 export const latePaymentMs = 15 * 60_000;
 /** How long after its price was held a booking keeps its details, and may still be made. */
 export const detailRetentionMs = 24 * 60 * 60_000;
-export interface PrebookDetails { browserToken: string; paymentSecret: string | null; /** Null once it is sent. */ party: Party | null }
+export interface PrebookDetails { browserToken: string; paymentSecret: string | null; /** Null once it is sent. */ party: KeptParty | null }
 
 const columns = {
   id: "id", operationKey: "operation_key", paymentReference: "payment_reference", checkoutId: "checkout_id", offerId: "offer_id",

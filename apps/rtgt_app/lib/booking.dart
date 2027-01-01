@@ -178,9 +178,14 @@ class FlightOffer {
   bool get hasCheckedBag => fare.bags.any((bag) => bag.kind == BagKind.checked);
 }
 
+typedef RoomFor = ({int adults, int children});
+
+/// Somebody on a booking. Without a room on a flight, and on a stay booked before rooms were asked about.
+typedef Guest = ({String name, int? room, bool isLead});
+
 /// What the customer picked from the results, and who it was priced for.
 class Choice {
-  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false});
+  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false, this.rooms = const []});
 
   final String offerId;
   final bool isFlight;
@@ -195,6 +200,9 @@ class Choice {
 
   /// Part of a journey that books a stay, then a flight.
   final bool isBoth;
+
+  /// Who each room of a stay was priced for. Empty for a flight.
+  final List<RoomFor> rooms;
 
   int get people => adults + children + infants;
 }
@@ -235,7 +243,10 @@ class Booking {
           {'currency': final String currency, 'isEstimate': final bool isEstimate, 'refundAmount': final amount, 'pointsReturned': final num? points} => (amount: _number(amount), currency: currency, isEstimate: isEstimate, points: points),
           _ => null,
         },
-        travellers = [for (final person in json['travellers'] as List) '${(person as Json)['givenName']} ${person['familyName']}'],
+        guests = [
+          for (final person in json['travellers'] as List)
+            (name: '${(person as Json)['givenName']} ${person['familyName']}', room: person['roomNumber'] as int?, isLead: person['isLead'] == true),
+        ],
         state = _stateOf(json);
 
   static Json _part(Json json) => (json['components'] as List).first as Json;
@@ -267,8 +278,10 @@ class Booking {
 
   /// Null without any, and until payment opens.
   final BookedPoints? paidPoints;
-  final List<String> travellers;
+  final List<Guest> guests;
   final BookingState state;
+
+  List<String> get travellers => [for (final guest in guests) guest.name];
 
   Json get _chosen => (revision['components'] as List).first as Json;
 
@@ -376,6 +389,7 @@ class HotelDetails {
         reviewCount = profile['reviewCount'] as int?, photos = Hotel._texts(profile['photos']),
         checkIn = DateTime.parse(json['checkIn'] as String), checkOut = DateTime.parse(json['checkOut'] as String),
         adults = json['adults'] as int, children = json['children'] as int, roomCount = json['roomCount'] as int,
+        occupancies = [for (final room in json['occupancies'] as List) (adults: (room as Json)['adults'] as int, children: (room['childAges'] as List).length)],
         rooms = [for (final room in json['rooms'] as List) HotelRoom.fromJson(room as Json)],
         reviews = [for (final review in json['reviews'] as List) HotelReview.fromJson(review as Json)];
 
@@ -392,6 +406,9 @@ class HotelDetails {
 
   /// Every price is for this many rooms together.
   final int roomCount;
+
+  /// Who each of them was priced for.
+  final List<RoomFor> occupancies;
   final List<HotelRoom> rooms;
   final List<HotelReview> reviews;
 }
@@ -514,8 +531,8 @@ extension BookingApi on Api {
   Future<List<Booking>> bookings(String tripId) => _list('v1/checkouts?tripId=$tripId', Booking.fromJson);
   Future<Booking> booking(String id) async => Booking.fromJson(await get('v1/checkouts/$id') as Json);
 
-  Future<Booking> startBooking(String tripId, String offerId, Iterable<String> travellerIds) async => Booking.fromJson(await postOnce('v1/checkouts', {
-        'tripId': tripId, 'offerIds': [offerId], 'travellerAssignments': [for (final id in travellerIds) {'travellerId': id}],
+  Future<Booking> startBooking(String tripId, String offerId, Iterable<Json> travellers) async => Booking.fromJson(await postOnce('v1/checkouts', {
+        'tripId': tripId, 'offerIds': [offerId], 'travellerAssignments': [...travellers],
       }) as Json);
 
   Future<List<Coupon>> coupons() => _list('v1/me/coupons', Coupon.fromJson);
