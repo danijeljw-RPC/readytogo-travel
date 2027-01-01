@@ -121,14 +121,14 @@ const total = (items: { count: number }[]) => items.reduce((sum, { count }) => s
 const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;
 const counted = (name: string, count: number) => (count === 1 ? name : `${count} × ${name}`);
 /** Says what is new for staff, never who it is about. */
-export function staffAlertEmail({ requests, problems, payouts }: StaffAlert, staffUrl: string): Email {
+export function staffAlertEmail({ requests, problems, payouts, waitingPayouts }: StaffAlert, staffUrl: string): Email {
   const [requestCount, problemCount] = [total(requests), total(problems)];
   const news = [
-    { count: requestCount, name: "support request", path: "/staff/support" }, { count: problemCount, name: "problem case", path: "/staff/problem-cases" },
-    { count: payouts, name: "payout request", path: "/staff/payouts" },
+    { count: requestCount, text: newOf(requestCount, "support request"), path: "/staff/support" }, { count: problemCount, text: newOf(problemCount, "problem case"), path: "/staff/problem-cases" },
+    { count: payouts, text: newOf(payouts, "payout request"), path: "/staff/payouts" }, { count: waitingPayouts, text: `${waitingPayouts} payout${waitingPayouts === 1 ? "" : "s"} still open`, path: "/staff/payouts" },
   ].filter(({ count }) => count > 0);
-  const subject = new Intl.ListFormat("en-AU").format(news.map(({ count, name }) => newOf(count, name)));
-  const path = news.length === 1 ? news[0]!.path : "/";
+  const subject = new Intl.ListFormat("en-AU").format(news.map(({ text }) => text));
+  const path = new Set(news.map((item) => item.path)).size === 1 ? news[0]!.path : "/";
   return {
     to: contact, subject, paragraphs: [],
     facts: [
@@ -136,6 +136,7 @@ export function staffAlertEmail({ requests, problems, payouts }: StaffAlert, sta
         value: requests.map(({ category, isUrgent, count }) => counted(`${plain(category)}${isUrgent ? " (urgent)" : ""}`, count)) }] : []),
       ...(problemCount > 0 ? [{ label: "Problem cases", value: problems.map(({ reason, count }) => counted(plain(reason), count)) }] : []),
       ...(payouts > 0 ? [{ label: "Payout requests", value: String(payouts) }] : []),
+      ...(waitingPayouts > 0 ? [{ label: "Payouts still open", value: String(waitingPayouts) }] : []),
     ],
     button: { label: "Open the staff site", url: staffUrl + path },
   };

@@ -18,7 +18,7 @@ import { textProblem } from "./settings.ts";
 export interface Balance { available: number; pending: number; reserved: number }
 /**
  * Points that a payout or a redemption holds are `Reserved`, and then `Released` or `Redeemed`. What a cancelled booking gives back of those is
- * `Returned`. Those left when the account is closed are `Forfeited`.
+ * `Returned`, and so is a payout that was not paid after all. Those left when the account is closed are `Forfeited`.
  */
 export type EntryKind = "Pending" | "Available" | "Reversed" | "Adjusted" | "Reserved" | "Released" | "Redeemed" | "Forfeited" | "Returned";
 export interface Entry {
@@ -46,7 +46,7 @@ export interface Activity {
   /** The whole ones, toward zero. Older apps cannot read a fraction. */
   points: number;
   exactPoints: number;
-  /** The points of a booking that was cancelled. Their entry is `Returned`, which older clients do not know, so they are told `Released`. */
+  /** The points of a booking that was cancelled. Entries that are `Returned` are told as `Released`, because older clients do not know them. */
   isFromCancelledBooking: boolean;
   createdAt: Date;
   booking: { checkoutId: string; title: string } | null;
@@ -123,7 +123,7 @@ export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: n
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
 export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number, headers?: Headers): Promise<{ items: Activity[]; next: number | null }> => {
   const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
-    `select e.number as id, case e.kind when 'Returned' then 'Released' else e.kind end as kind, trunc(change) as points, change as "exactPoints", e.kind = 'Returned' as "isFromCancelledBooking",
+    `select e.number as id, case e.kind when 'Returned' then 'Released' else e.kind end as kind, trunc(change) as points, change as "exactPoints", e.kind = 'Returned' and e.redemption_id is not null as "isFromCancelledBooking",
             e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
        from rewards.entries e
        cross join lateral (select case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as change) changed

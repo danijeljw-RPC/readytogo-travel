@@ -169,10 +169,11 @@ export const listPayouts = (db: Db, status: PayoutStatus, offset: number, limit:
   `${listedPayouts} where p.status = $1 order by p.ended_at desc, p.requested_at, p.id offset $2 limit $3`, [status, offset, limit]);
 export const countPayouts = async (db: Db): Promise<Map<PayoutStatus, number>> =>
   new Map((await db.query<{ status: PayoutStatus; count: number }>("select status, count(*) as count from rewards.payouts group by status")).map(({ status, count }) => [status, count]));
-/** The payout with this ID, and those paid with this reference: at most one for each channel. */
+/** The payout with this ID, and those paid with this reference, or recorded with it by mistake. */
 export const findPayouts = async (db: Db, query: string): Promise<ListedPayout[]> => {
   const read = readReference(query);
-  return read.ok ? db.query<ListedPayout>(`${listedPayouts} where p.id = $1 or upper(p.settled_reference) = upper($2) order by p.channel`, [isUuid(query) ? query : null, read.reference]) : [];
+  return read.ok ? db.query<ListedPayout>(`${listedPayouts} where p.id = $1 or upper(p.settled_reference) = upper($2)
+      or p.id in (select e.payout_id from rewards.payout_events e where upper(e.settled_reference) = upper($2)) order by p.channel, p.settled_reference is null, p.id`, [isUuid(query) ? query : null, read.reference]) : [];
 };
 
 export interface StaffPayout {
@@ -185,6 +186,8 @@ export interface StaffPayout {
   reference: string | null; paidOn: string | null;
   /** Somebody else went on with it after it was first claimed. */
   isTakenOver: boolean;
+  /** It was recorded as paid by mistake. */
+  isCorrected: boolean;
   /** See `versionSql`. */
   version: number;
 }
@@ -193,14 +196,16 @@ export const findStaffPayout = (db: Db, id: string): Promise<StaffPayout | undef
           json_build_object('name', p.masked_name, 'account', p.masked_account) as recipient, p.customer_id as "customerId", u.email, c.subject,
           p.requested_at as "requestedAt", p.claimed_at as "claimedAt", p.unclear_at as "unclearAt", p.ended_at as "endedAt",
           p.claimed_by as "claimedBy", ${actorSql("p.claimed_by", "s")} as "claimerName", p.settled_reference as reference, p.settled_on as "paidOn",
-          exists (select 1 from rewards.payout_events t where t.payout_id = p.id and t.action = 'TakenOver') as "isTakenOver", ${versionSql} as version
+          exists (select 1 from rewards.payout_events t where t.payout_id = p.id and t.action = 'TakenOver') as "isTakenOver",
+          exists (select 1 from rewards.payout_events t where t.payout_id = p.id and t.action = 'Corrected') as "isCorrected", ${versionSql} as version
      from rewards.payouts p join consumer.customers c on c.id = p.customer_id left join auth."user" u on u.id = c.subject left join auth."user" s on s.id = p.claimed_by
     where p.id = $1`, [id]);
 
-export interface StaffPayoutEvent { action: PayoutAction; actor: string; reason: string | null; createdAt: Date }
+export interface StaffPayoutEvent { action: PayoutAction; actor: string; reason: string | null; /** What a correction took back. */ reference: string | null; paidOn: string | null; createdAt: Date }
 /** What happened to a payout, oldest first. The customer is not named. */
 export const payoutHistory = (db: Db, id: string): Promise<StaffPayoutEvent[]> => db.query<StaffPayoutEvent>(
-  `select e.action, case when e.actor_subject is null then 'System' when e.actor_subject = c.subject then 'Customer' else ${actorSql("e.actor_subject")} end as actor, e.reason, e.created_at as "createdAt"
+  `select e.action, case when e.actor_subject is null then 'System' when e.actor_subject = c.subject then 'Customer' else ${actorSql("e.actor_subject")} end as actor, e.reason,
+          e.settled_reference as reference, e.settled_on as "paidOn", e.created_at as "createdAt"
      from rewards.payout_events e join rewards.payouts p on p.id = e.payout_id join consumer.customers c on c.id = p.customer_id left join auth."user" u on u.id = e.actor_subject
     where e.payout_id = $1 order by e.id`, [id]);
 
