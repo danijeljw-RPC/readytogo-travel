@@ -1,6 +1,6 @@
 import { html } from "hono/html";
 import type { Item } from "../esim/items.ts";
-import { digitsOf } from "../esim/uploads.ts";
+import { digitsOf } from "../lib/currencies.ts";
 import { words } from "./layout.ts";
 import { none } from "./rewards.ts";
 

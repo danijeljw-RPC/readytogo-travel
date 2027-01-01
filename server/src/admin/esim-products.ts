@@ -4,7 +4,7 @@ import { versionsOf } from "../esim/catalogue.ts";
 import { families, type Family } from "../esim/items.ts";
 import { listDrafts, listRegions } from "../esim/prices.ts";
 import { browse, costHistory, findProduct, type Gap, gaps, isAllStopped, listStops, priceHistory, priceLines, type ProductFilter, publicationHistory, publishProduct, stopSales } from "../esim/shop.ts";
-import { isCurrency } from "../esim/uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
 import { time } from "../lib/dates.ts";
 import { isUuid } from "../lib/ids.ts";

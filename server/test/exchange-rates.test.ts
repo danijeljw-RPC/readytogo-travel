@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { enterRate, rateBetween, ratesAt, readBankRates, readRates } from "../src/fx/rates.ts";
 import type { Services } from "../src/lib/api.ts";
-import { digitsOf, isCurrency } from "../src/esim/uploads.ts";
+import { allCurrencies, digitsOf } from "../src/lib/currencies.ts";
 import { testServices, useDatabase } from "./harness.ts";
 
 const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -33,9 +33,9 @@ describe("exchange rates", () => {
   const between = async (from: string, to: string, at = now) => (await rateBetween(database.db, from, to, at))?.rate;
 
   it("have the same currencies and decimals as the rest of the server", async () => {
-    const all = await database.db.query<{ code: string; digits: number }>("select code, digits from fx.currencies");
-    expect(all.filter(({ code, digits }) => !isCurrency(code) || digitsOf(code) !== digits)).toEqual([]);
-    expect(Intl.supportedValuesOf("currency").filter((code) => !all.some((one) => one.code === code))).toEqual([]);
+    const all = await database.db.query<{ code: string; digits: number }>("select code, digits from fx.currencies order by code");
+    expect(allCurrencies.map((code) => ({ code, digits: digitsOf(code) }))).toEqual(all);
+    expect(["AUD", "JPY", "KWD", "PKR"].map(digitsOf)).toEqual([2, 0, 3, 2]);
   });
 
   it("come from the bank, go both ways and make every other pair", async () => {

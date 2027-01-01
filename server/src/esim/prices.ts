@@ -1,6 +1,6 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
-import { isCurrency } from "./uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 
 // What we charge. A price list is always whole and never changes. Publishing makes a new one and says from when it counts, and going back only says that an older one counts again.
 
@@ -75,7 +75,7 @@ async function previewOn(db: Db, current: Current | undefined, proposal: Proposa
   const counts = Object.entries(changeGroups).map(([name, condition]) => `count(*) filter (where ${condition}) as "${name}"`).join(", ");
   const { rows, ...found } = (await db.one<PriceCounts & { rows: string | null }>(
     `${changesSql} select ${counts}, count(after) as total, count(*) filter (where after is not null and converted is null) as uncompared, count(*) filter (where is_stale) as stale,
-       md5(string_agg(concat_ws('|', product_id, currency, coalesce(before, 0), coalesce(after, 0), coalesce(drafted, 0), coalesce(cost::text, 'none'), coalesce(converted::text, 'none'), is_breach), ',' order by product_id, currency)) as rows from changes`,
+       md5(string_agg(concat_ws('|', product_id, currency, coalesce(before, 0), coalesce(after, 0), coalesce(drafted, 0), coalesce(cost::text, 'none'), coalesce(converted::text, 'none'), coalesce(left_percent::text, 'none'), is_stale, is_breach), ',' order by product_id, currency)) as rows from changes`,
     changesParameters(current?.listId ?? null, proposal, at)))!;
   return { ...found, at, listId: current?.listId ?? null, key: `${current?.id ?? 0}-${rows ?? "none"}` };
 }
