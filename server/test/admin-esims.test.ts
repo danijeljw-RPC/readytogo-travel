@@ -141,6 +141,16 @@ describe("the staff eSIM pages", () => {
     expect(html).toMatch(/Selling prices, prices\.CSV[\s\S]*Make a price draft[\s\S]*JPY 480</);
     expect((await site(viewer).get(`${prices.location}/problems`)).html).toBe("sheet,line,sku,problems\r\n,3,example_1GB_7D,Amount too precise\r\n,4,'=1+1,Sku unknown\r\n");
   });
+  it("stop reading a file that is too big, also when the browser does not say how big it is", async () => {
+    let sent = 0;
+    const body = new ReadableStream({ pull: (controller) => { sent += 1; controller.enqueue(new Uint8Array(1_000_000)); if (sent === 200) controller.close(); } });
+    const app = createAdminApp({ ...services, authenticate: async () => ({ subject: "staff-1", email: "staff@example.com", roles: editor, needsTwoStep: false }) }, {} as StaffSignIn);
+    const post = (init: object) => app.request(`${origin}${area}/upload`, { method: "POST", headers: { origin, "content-type": "multipart/form-data; boundary=x" }, ...init });
+    const answer = await post({ body, duplex: "half" });
+    expect([answer.status, sent < 30]).toEqual([400, true]);
+    expect(await answer.text()).toContain("too large");
+    expect((await post({ body: "no form" })).status).toBe(400);
+  });
   it("say why they do not take a file", async () => {
     const file = new File(["x"], "a.csv");
     for (const [form, text] of [[{ kind: "Costs" }, "Choose a file"], [{ file, kind: "Other" }, "Choose what the file holds"], [{ file: new File(["x"], "a.pdf"), kind: "Costs" }, "Choose a CSV"], [{ file: new File(["x"], "a.xlsx"), kind: "Items" }, "Enter the currency"],
