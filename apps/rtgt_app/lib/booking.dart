@@ -317,8 +317,8 @@ class Booking {
 
   /// The hotel, or the airline and route. Null for bookings made before the details were kept, which have only [detail].
   String? get title => _shown['title'] as String?;
-  List<({String kind, String label, List<String> values})> get lines =>
-      [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
+  List<({String kind, String label, List<String> values, bool isLong})> get lines =>
+      [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>(), isLong: line['isLong'] == true)];
   late final FlightDetails? flight = _shown['flight'] == null ? null : FlightDetails.fromJson(_shown['flight'] as Json);
   String get detail => _chosen['productDetail'] as String;
   int get number => revision['number'] as int;
