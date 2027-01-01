@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { createEsimGoClient, keepingOurs, readBundle } from "../src/esim/esim-go.ts";
+import { SupplierError } from "../src/suppliers/http.ts";
+
+const au = { name: "Australia", region: "Oceania", iso: "AU" };
+const network = { name: "Example Mobile", brandName: "Example", tadig: "AUSEX", mccMnc: ["505-01", "505-001"], speeds: ["4g", "5G"] };
+/** An invented bundle, written as the list does. */
+const bundle = {
+  name: "esim_1GB_7D_AU_V2", description: "eSIM, 1GB, 7 Days, Australia", groups: ["Standard Fixed"], countries: [au],
+  countryNetworks: [{ country: au, networks: [network], potentialNetworks: [{ name: "Other", speeds: null }] }],
+  dataAmount: 1000, duration: 7, speed: ["4G"], autostart: true, unlimited: false, roamingEnabled: [{ name: "New Zealand", region: "Oceania", iso: "NZ" }], price: 1.5, billingType: "FixedCost", profileName: "Profile 1",
+  allowances: [{ type: "DATA", service: "STANDARD", description: "Data", amount: 1000, unit: "MB", unlimited: false }],
+};
+
+describe("a bundle from eSIM Go", () => {
+  it("is read with its networks, and what is not said stays unknown", () => {
+    expect(readBundle(bundle)).toMatchObject({ sku: bundle.name, price: 1.5, problems: [] });
+    expect(readBundle(bundle).item).toEqual({
+      sku: bundle.name, name: bundle.description, description: bundle.description, groups: ["Standard Fixed"], family: null, tier: null, profile: "Profile 1", validityDays: 7, activation: null,
+      highSpeed: null, throttleKbps: null, hotspot: null, technologies: ["4G"], hasRoaming: true, translations: [],
+      allowances: [{ service: "Data", usedIn: "Standard", amount: 1000, isUnlimited: false, description: "Data" }],
+      countries: [
+        { code: "AU", kind: "Base", name: "Australia", region: "Oceania", networks: [
+          { name: "Example Mobile", brand: "Example", tadig: "AUSEX", mccMnc: ["505-001", "505-01"], technologies: ["4G", "5G"], certainty: "Confirmed" },
+          { name: "Other", brand: null, tadig: null, mccMnc: [], technologies: null, certainty: "Possible" },
+        ] },
+        { code: "NZ", kind: "Roaming", name: "New Zealand", region: "Oceania", networks: null },
+      ],
+    });
+  });
+
+  it("is the same item from the list and by itself", () => {
+    const { countryNetworks, groups, ...rest } = bundle;
+    const alone = readBundle({ ...rest, group: groups, countries: countryNetworks });
+    expect(alone.problems).toEqual([]);
+    expect(alone.item).toEqual(readBundle(bundle).item);
+  });
+
+  it("is unlimited without an amount, and has the data that only the bundle names", () => {
+    const data = (change: object) => readBundle({ ...bundle, ...change }).item!.allowances;
+    expect(data({ allowances: [{ type: "DATA", service: "ROAMING", amount: -1, unit: "MB", unlimited: true }] })).toEqual([{ service: "Data", usedIn: "Roaming", amount: null, isUnlimited: true, description: null }]);
+    expect(data({ allowances: [] })).toEqual([{ service: "Data", usedIn: null, amount: 1000, isUnlimited: false, description: null }]);
+    expect(data({ allowances: null, unlimited: true, dataAmount: -1 })).toEqual([{ service: "Data", usedIn: null, amount: null, isUnlimited: true, description: null }]);
+    expect(data({ allowances: null, unlimited: null, dataAmount: null })).toEqual([]);
+    expect(readBundle({ ...bundle, countryNetworks: undefined, roamingEnabled: undefined }).item).toMatchObject({ hasRoaming: false, countries: [{ networks: null }] });
+    expect(readBundle({ ...bundle, countryNetworks: [{ country: au, networks: [] }] }).item).toMatchObject({ countries: [{ networks: [] }, {}] });
+  });
+
+  it.each([
+    [{ name: null }, "sku_invalid"], [{ countries: [] }, "network_country_unknown"], [{ allowances: [{ type: "FAX", unit: "MB" }] }, "allowance_unknown"], [{ duration: 0 }, "validity_invalid"],
+    [{ allowances: [{ type: "DATA", amount: 1, unit: "GB" }] }, "allowance_unit_unknown"], [{ allowances: [{ type: "DATA", amount: -1, unit: "MB" }] }, "allowance_invalid"],
+    [{ countries: [{ ...au, iso: "Australia" }], countryNetworks: [] }, "country_invalid"], [{ countryNetworks: [{ country: au, networks: [{ ...network, mccMnc: ["50501"] }] }] }, "mcc_mnc_invalid"],
+  ])("is held back when it cannot be understood: %j", (change, problem) => {
+    expect(readBundle({ ...bundle, ...change }).problems).toContain(problem);
+  });
+  it("is held back when it is no bundle", () => {
+    for (const raw of [null, undefined, "text", 5, []]) expect(readBundle(raw).problems, String(raw)).toEqual(["sku_invalid"]);
+  });
+
+  it("is held back when a part of it is missing, and never stops the others", () => {
+    for (const nothing of [null, 5, "text", []]) {
+      for (const change of [{ countries: [{ country: au, networks: [network] }, nothing] }, { countries: [nothing, au] }, { countryNetworks: [nothing] }, { roamingEnabled: [nothing] }, { allowances: [nothing] },
+        { countryNetworks: [{ country: nothing, networks: [] }] }, { countryNetworks: [{ country: au, networks: [nothing] }] }]) expect(readBundle({ ...bundle, ...change }).problems.length, JSON.stringify(change)).toBeGreaterThan(0);
+    }
+  });
+
+  it("is held back when it has words that mean something to JavaScript, or cannot be read at all", () => {
+    for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(readBundle({ ...bundle, allowances: [{ type: word, service: word, description: word, amount: 1, unit: word, unlimited: false }] }).problems, word).toContain("allowance_unknown");
+      expect(() => readBundle({ ...bundle, speed: [word], autostart: word, countries: [{ name: word, iso: word }], groups: [word] })).not.toThrow();
+    }
+    const broken = Object.defineProperty({ ...bundle }, "countries", { enumerable: false, get: () => { throw new Error("surprise"); } });
+    expect(readBundle(broken)).toMatchObject({ sku: bundle.name, item: null, price: null, problems: ["entry_unreadable"] });
+  });
+
+  it("keeps what only we know", () => {
+    const { item } = readBundle(bundle);
+    const ours = { family: "Lite", tier: "Gold", activation: "OnFirstUse", highSpeed: { megabytes: 5, per: "Plan" }, throttleKbps: 512, hotspot: true, translations: [{ locale: "de", name: "A", description: null }] } as const;
+    expect(keepingOurs(item!, { ...item!, name: "Old", validityDays: 1, ...ours, translations: [...ours.translations] })).toEqual({ ...item, ...ours });
+  });
+});
+
+describe("the eSIM Go client", () => {
+  const client = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+    const calls: [string, RequestInit][] = [];
+    return { calls, api: createEsimGoClient(async (url, init) => { calls.push([url, init]); return new Response(JSON.stringify(body), { status, headers }); }, "test-key") };
+  };
+
+  it("sends its key in a header, and asks for an exact SKU", async () => {
+    const { api, calls } = client(200, bundle);
+    await api.bundle("esim_A/b c");
+    expect(calls[0]![0]).toBe("https://api.esim-go.com/v2.5/catalogue/bundle/esim_A%2Fb%20c");
+    expect(calls[0]![1].headers).toMatchObject({ "X-API-Key": "test-key" });
+    expect(await client(200, { message: "no list" }).api.catalogue(1)).toBeNull();
+  });
+  it("passes on no more of the organisation than its name and currency", async () => {
+    expect(await client(200, { name: "Example", currency: "USD", apiKey: "secret", addr1: "1 Street", balance: 5 }).api.organisation()).toEqual({ name: "Example", currency: "USD" });
+  });
+  it.each([[400, "Rejected"], [401, "Unauthorised"], [403, "Unauthorised"], [404, "NotFound"], [429, "Unavailable"], [500, "Unavailable"], [503, "Unavailable"]])("knows what %i means", async (status, kind) => {
+    const failure = await client(status, { message: "x" }, { "retry-after": "7" }).api.catalogue(1).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(SupplierError);
+    expect(failure).toMatchObject({ kind, retryAfterSeconds: 7 });
+    expect(String(failure)).not.toContain("test-key");
+  });
+});

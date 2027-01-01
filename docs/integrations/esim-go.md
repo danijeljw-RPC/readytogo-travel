@@ -5,8 +5,10 @@
 Supplies the eSIMs that we sell ourselves ([ADR-0018](../adr/accepted/ADR-0018-rtgt-as-merchant-for-esims.md)). This page follows [version 2.5 of its API](https://docs.esim-go.com/api/v2_5/) as documented on 2027-01-01. Nothing here has been checked against a real account yet.
 
 - The key goes in the header `X-API-Key`. It is a server secret.
-- [`GET /catalogue`](https://docs.esim-go.com/api/v2_5/operations/catalogue/get/) lists what our organisation can order, in pages. eSIM Go asks its customers to keep the answer and not to ask often.
-- [`GET /catalogue/bundle/{name}`](https://docs.esim-go.com/api/v2_5/operations/cataloguebundlename/get/) gives one bundle. Names are case sensitive.
+- [`GET /catalogue`](https://docs.esim-go.com/api/v2_5/operations/catalogue/get/) lists what our organisation can order, in pages. The answer is a plain list that does not say how many pages there are, so we read until an empty one. eSIM Go asks its customers to keep the answer and not to ask often.
+- [`GET /catalogue/bundle/{name}`](https://docs.esim-go.com/api/v2_5/operations/cataloguebundlename/get/) gives one bundle. Names are case sensitive. Its networks are written inside the countries, and in the list next to them.
+- [Ten requests a second](https://docs.esim-go.com/guides/rate_limits/) are allowed from one address. We read one page at a time with a pause, and wait as long as `Retry-After` says.
+- The documentation names one address and no separate one for testing. An account can have test credit.
 
 ## What It Says And What It Does Not
 
@@ -17,6 +19,6 @@ Supplies the eSIMs that we sell ourselves ([ADR-0018](../adr/accepted/ADR-0018-r
 | Roaming countries | `roamingEnabled`, without their networks |
 | Allowances | `allowances`, in MB, minutes or messages |
 | Profile | `profileName` |
-| Our cost | `price`, in the currency of the organisation, which the answer does not name |
+| Our cost | `price`, in the currency of the organisation. The documentation does not say whether it is in dollars or cents, so staff compare one price with the rate sheet first |
 
 The documentation has no field for the family, the tier, hotspot use, the limit on high speed, or the speed after it. These stay unknown until an upload or staff give them.

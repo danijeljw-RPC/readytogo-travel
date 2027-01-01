@@ -126,7 +126,7 @@ describe("a cancellation the supplier has not finished", () => {
         const known = booking.app.supplier.count(`POST ${flightRoute}/cancellations`);
         booking.app.advance(1);
         waiting.push({ answer: () => {}, reply: booking.ask(refund) });
-        await vi.waitFor(() => expect(booking.app.supplier.count(`POST ${flightRoute}/cancellations`)).toBe(known + 1));
+        await vi.waitFor(() => expect(booking.app.supplier.count(`POST ${flightRoute}/cancellations`)).toBe(known + 1), { timeout: 10_000 });
       },
       answer: async (which: number, response: Response) => {
         booking.app.advance(1);

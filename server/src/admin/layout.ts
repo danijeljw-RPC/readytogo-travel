@@ -7,6 +7,11 @@ export const isAgent = (c: Ctx): boolean => c.get("principal")?.roles.includes("
 export const isOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("legal-hold-officer") ?? false;
 export const isRewardsManager = (c: Ctx): boolean => c.get("principal")?.roles.includes("rewards-manager") ?? false;
 export const isPayoutOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("payout-officer") ?? false;
+const hasRole = (c: Ctx, role: string): boolean => c.get("principal")?.roles.includes(role) ?? false;
+/** Reads what we pay for eSIMs, changes what is not published yet, and publishes. Each is a role of its own, and the last two can read too. */
+export const canEditEsims = (c: Ctx): boolean => hasRole(c, "esim-editor");
+export const canPublishEsims = (c: Ctx): boolean => hasRole(c, "esim-publisher");
+export const canSeeEsims = (c: Ctx): boolean => hasRole(c, "esim-viewer") || canEditEsims(c) || canPublishEsims(c);
 /** Coupons already given out can be looked after even while no new ones are. */
 export const canIssueCoupons = (c: Ctx): boolean => isRewardsManager(c) && c.get("services").couponsEnabled;
 
@@ -15,6 +20,7 @@ export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isAgent(c) ? [["/staff/support", "Support queue"], ["/staff/bookings", "Bookings"], ["/staff/problem-cases", "Problem cases"]] as const : []),
   ...(isRewardsManager(c) ? [["/staff/rewards", "Points"], ["/staff/coupons", "Coupons"]] as const : []),
   ...(isPayoutOfficer(c) ? [["/staff/payouts", "Payouts"]] as const : []),
+  ...(canSeeEsims(c) ? [["/staff/esims", "eSIMs"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 

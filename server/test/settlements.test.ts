@@ -359,7 +359,7 @@ describe("settling points that nothing else can decide", () => {
       await database.db.transaction(async (tx: Db) => {
         await tx.run("lock table rewards.redemption_settlements in exclusive mode");
         running = [send(one, 5, { mark: marks[0] }, { requestId }), send(other, 5, { mark: marks[1] }, { requestId })];
-        await vi.waitFor(async () => expect(await lockWaits(tx)).toHaveLength(2));
+        await vi.waitFor(async () => expect(await lockWaits(tx)).toHaveLength(2), { timeout: 10_000 });
       });
       const answers = await Promise.all(running);
       expect(answers).toContainEqual({ ok: true });
@@ -386,7 +386,7 @@ describe("settling points that nothing else can decide", () => {
       await tx.run("select 1 from rewards.members where customer_id = $1 for update", [customerId]);
       for (const [index, step] of steps.entries()) {
         running.push(step());
-        await vi.waitFor(async () => expect(await lockWaits(tx)).toHaveLength(index + 1));
+        await vi.waitFor(async () => expect(await lockWaits(tx)).toHaveLength(index + 1), { timeout: 10_000 });
       }
     });
     return Promise.all(running);

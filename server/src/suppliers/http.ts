@@ -20,6 +20,8 @@ export class SupplierError extends Error {
   readonly status: number | null;
   readonly supplierCode: string | null;
   readonly supplierDescription: string | null;
+  /** How long the supplier asked us to wait. Null when it did not. */
+  retryAfterSeconds: number | null = null;
 
   constructor(
     provider: string, operation: string, kind: SupplierFailureKind, status: number | null,
@@ -76,5 +78,8 @@ export async function callSupplier(fetcher: Fetcher, call: SupplierCall): Promis
   }
   if (response.ok) return body;
   const { kind, code, description } = call.explain(response.status, body);
-  throw new SupplierError(call.provider, call.operation, kind, response.status, code, description);
+  const error = new SupplierError(call.provider, call.operation, kind, response.status, code, description);
+  const wait = response.headers.get("retry-after");
+  if (wait && /^\d{1,6}$/.test(wait)) error.retryAfterSeconds = Number(wait);
+  throw error;
 }
