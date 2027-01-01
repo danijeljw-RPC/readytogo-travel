@@ -75,6 +75,7 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | `LITEAPI_PRIVATE_KEY` | LiteAPI key. Only sandbox keys are accepted. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel token. Only test tokens are accepted. |
 | `DUFFEL_WEBHOOK_SECRET` | Checks Duffel events. Duffel shows it once, when the webhook is created. |
+| `ESIM_GO_API_KEY` | Reads the eSIM catalogue. Until it is set, nothing can be read from eSIM Go. |
 | `LITEAPI_WEBHOOK_SECRET` | Checks LiteAPI events. Until it is set, that address answers 404. |
 
 ## Accounts
@@ -82,7 +83,7 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 Public sign-up is closed on the live site. Create an account with:
 
 ```bash
-RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer,rewards-manager,payout-officer]
+RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer,rewards-manager,payout-officer,esim-viewer,esim-editor,esim-publisher]
 ```
 
 Staff set up two-step sign-in the first time they sign in. If someone loses both their phone and their backup codes, check that it is really them, then run:

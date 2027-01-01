@@ -7,6 +7,7 @@ import { recordBounces } from "./email/bounces.ts";
 import { customerMessageSender } from "./email/bookings.ts";
 import { alertSender, payoutCodeSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
+import { createEsimGoClient, ESIM_GO } from "./esim/esim-go.ts";
 import { type JobServices, runJobs } from "./jobs.ts";
 import type { DataKeys, LimitName } from "./lib/api.ts";
 import { createPool, fromPool } from "./lib/db.ts";
@@ -43,6 +44,11 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     rewardsEnabled: env.REWARDS_ENABLED === "true",
     payoutsEnabled: env.PAYOUTS_ENABLED === "true",
     pointsAtCheckoutEnabled: env.POINTS_AT_CHECKOUT_ENABLED === "true",
+    // The key is for a test account until the approvals in ADR-0018 are recorded.
+    esims: {
+      supplier: env.ESIM_GO_API_KEY ? { client: createEsimGoClient((url, init) => fetch(url, init), env.ESIM_GO_API_KEY), account: { issuer: ESIM_GO, account: "main", environment: "Test" } } : null,
+      readEveryHours: Number(env.ESIM_READ_EVERY_HOURS) || 0,
+    },
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),

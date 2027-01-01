@@ -1,3 +1,4 @@
+import type { EsimSettings } from "../esim/imports.ts";
 import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 import type { SendCustomerMessage } from "../booking/customer-messages.ts";
@@ -81,6 +82,8 @@ export interface Services {
   payoutsEnabled: boolean;
   /** Whether members can use points at checkout, while the programme is on too. Points already held for a booking go on without it. */
   pointsAtCheckoutEnabled: boolean;
+  /** Where the eSIM catalogue comes from. */
+  esims: EsimSettings;
   /** Returns false when the caller has used up the named limit. */
   allow: (limit: LimitName, key: string) => Promise<boolean>;
 }

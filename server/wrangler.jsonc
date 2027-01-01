@@ -37,6 +37,8 @@
     "PAYOUTS_ENABLED": "false",
     // Members can pay part of a hotel with their points. Only counts while the programme is on.
     "POINTS_AT_CHECKOUT_ENABLED": "false",
+    // How often the eSIM catalogue is read by itself. 0 is never: eSIM Go has to agree to a pace first.
+    "ESIM_READ_EVERY_HOURS": "0",
     // Only deploy/local/start.sh turns this on.
     "LOCAL_DEMO": "false"
   },

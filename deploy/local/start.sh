@@ -15,7 +15,7 @@ api_origin="http://localhost:$api_port"
 app_origin="http://localhost:$app_port"
 staff_origin="http://admin.localhost:$staff_port"
 staff_email="staff@example.com"
-staff_roles="support-agent,legal-hold-officer,rewards-manager,payout-officer"
+staff_roles="support-agent,legal-hold-officer,rewards-manager,payout-officer,esim-editor,esim-publisher"
 secrets="$root/deploy/local/.env.demo"
 staff_secrets="$root/deploy/local/.env.demo-staff"
 
@@ -56,6 +56,9 @@ done
       echo "DUFFEL_ACCESS_TOKEN=$(key DUFFEL_API_KEY)"
     } > "$secrets"
   fi
+  # Added after the first run too, once there is a key.
+  esim_key=$(sed -n "s/^ESIM_GO_API_KEY=//p" deploy/local/.env 2> /dev/null | tail -1) || true
+  if [ -n "$esim_key" ] && ! grep -q '^ESIM_GO_API_KEY=' "$secrets"; then echo "ESIM_GO_API_KEY=$esim_key" >> "$secrets"; fi
   [ -f "$staff_secrets" ] || echo "RTGT_ACCOUNT_PASSWORD=$(openssl rand -hex 12)" > "$staff_secrets"
 )
 if [ -z "$(docker exec rtgt-demo-db psql -U postgres -Atc "select 1 from auth.\"user\" where email = '$staff_email'")" ]; then
