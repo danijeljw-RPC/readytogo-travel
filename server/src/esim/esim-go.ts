@@ -1,5 +1,6 @@
 import { type Fetcher, callSupplier } from "../suppliers/http.ts";
 import { flag, items, type Json, number, text } from "../suppliers/json.ts";
+import { causeOf } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { type Allowance, type CoveredCountry, type Item, type Network, normalised, problemsOf } from "./items.ts";
 
@@ -45,19 +46,27 @@ const list = (value: Json, name: string): string[] | null => {
   return Array.isArray(found) ? found.map((one) => (typeof one === "string" ? one.trim() : "")).filter((one) => one !== "") : null;
 };
 const upper = (values: string[] | null) => values?.map((value) => value.toUpperCase()) ?? null;
-const units: Record<string, [Allowance["service"], unit: string]> = { DATA: ["Data", "MB"], VOICE: ["Voice", "MINS"], SMS: ["SMS", "SMS"] };
+const units = new Map<string, [Allowance["service"], unit: string]>([["DATA", ["Data", "MB"]], ["VOICE", ["Voice", "MINS"]], ["SMS", ["SMS", "SMS"]]]);
 
 /** Turns one bundle into an item, from the list or by itself: the two are written differently. What is missing stays unknown. */
 export function readBundle(raw: Json): Read {
   const checksum = sha256Hex(JSON.stringify(raw) ?? "");
   const name = text(raw, "name");
   const sku = name !== null && /^[!-~]{1,200}$/.test(name) ? name : null;
-  const price = number(raw, "price");
-  if (typeof raw !== "object" || raw === null || sku === null) return { sku, item: null, price, checksum, problems: ["sku_invalid"] };
+  if (typeof raw !== "object" || raw === null || sku === null) return { sku, item: null, price: number(raw, "price"), checksum, problems: ["sku_invalid"] };
+  try {
+    return { sku, checksum, price: number(raw, "price"), ...itemIn(raw, sku) };
+  } catch (error) {
+    // One product that nobody thought of must not stop all the others.
+    console.warn(JSON.stringify({ message: "eSIM product could not be read", sku, ...causeOf(error) }));
+    return { sku, item: null, price: null, checksum, problems: ["entry_unreadable"] };
+  }
+}
+function itemIn(raw: Json, sku: string): Pick<Read, "item" | "problems"> {
   const problems = new Set<string>();
 
   const allowances = items(raw, "allowances").map((allowance): Allowance => {
-    const [service, unit] = units[text(allowance, "type") ?? ""] ?? ["Data", ""];
+    const [service, unit] = units.get(text(allowance, "type") ?? "") ?? ["Data", ""];
     const used = text(allowance, "service");
     const usedIn = used === "STANDARD" ? "Standard" : used === "ROAMING" ? "Roaming" : null;
     if (unit === "" || (used !== null && usedIn === null)) problems.add("allowance_unknown");
@@ -102,7 +111,7 @@ export function readBundle(raw: Json): Read {
     family: null, tier: null, activation: null, highSpeed: null, throttleKbps: null, hotspot: null, translations: [],
   };
   for (const problem of problemsOf(item)) problems.add(problem);
-  return { sku, item: problems.size === 0 ? normalised(item) : item, price, checksum, problems: [...problems] };
+  return { item: problems.size === 0 ? normalised(item) : item, problems: [...problems] };
 }
 
 /** What eSIM Go never says stays as staff or an upload gave it. */

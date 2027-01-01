@@ -64,6 +64,15 @@ describe("a bundle from eSIM Go", () => {
     }
   });
 
+  it("is held back when it has words that mean something to JavaScript, or cannot be read at all", () => {
+    for (const word of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(readBundle({ ...bundle, allowances: [{ type: word, service: word, description: word, amount: 1, unit: word, unlimited: false }] }).problems, word).toContain("allowance_unknown");
+      expect(() => readBundle({ ...bundle, speed: [word], autostart: word, countries: [{ name: word, iso: word }], groups: [word] })).not.toThrow();
+    }
+    const broken = Object.defineProperty({ ...bundle }, "countries", { enumerable: false, get: () => { throw new Error("surprise"); } });
+    expect(readBundle(broken)).toMatchObject({ sku: bundle.name, item: null, price: null, problems: ["entry_unreadable"] });
+  });
+
   it("keeps what only we know", () => {
     const { item } = readBundle(bundle);
     const ours = { family: "Lite", tier: "Gold", activation: "OnFirstUse", highSpeed: { megabytes: 5, per: "Plan" }, throttleKbps: 512, hotspot: true, translations: [{ locale: "de", name: "A", description: null }] } as const;
