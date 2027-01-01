@@ -111,6 +111,12 @@ export async function enqueuePaymentChecked(db: Db, now: Date, checkout: Checkou
   if (isTold) await enqueue(db, now, { ...about(checkout, componentId), template: "payment-checked-v1", payload: { isTaken } satisfies CheckedPayment });
 }
 
+/** The payment was never made after all. Only for a customer who was told that the booking is pending, and apart from the email about a payment made later. */
+async function enqueueNotPaid(db: Db, now: Date, checkout: Checkout, componentId: string): Promise<void> {
+  const isTold = await db.one(`select 1 from ${table} where component_booking_id = $1 and template = 'booking-pending-v1' and status <> 'Pending'`, [componentId]);
+  if (isTold) await enqueue(db, now, { ...about(checkout, componentId), occasion: "not-paid", template: "booking-failed-v1" });
+}
+
 /** When the trip begins: the first flight, or the morning of check-in. */
 export const startOf = (
   { flights, hotel }: { flights: readonly Pick<Trip["flights"][number], "scheduledDeparture">[]; hotel: Pick<NonNullable<Trip["hotel"]>, "checkIn"> | null }, timeZone: string,
@@ -148,6 +154,8 @@ export async function enqueueProgress(db: Db, checkout: Checkout, before: Readon
       await enqueue(db, now, {
         ...about(checkout, component.id), template: "booking-pending-v1", dueAt: new Date(now.getTime() + unsettledWaitMs),
       });
+    } else if (component.status === "PaymentPending" && (checkout.status === "Expired" || checkout.status === "Failed")) {
+      await enqueueNotPaid(db, now, checkout, component.id);
     }
   }
 }

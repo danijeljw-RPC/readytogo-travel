@@ -109,6 +109,7 @@ describe("the messages", () => {
     const refused = bookingFailedEmail("a@b.co", { ...booked, paymentStatus: "Failed" });
     expect(refused.paragraphs).toContain("You have not been charged.");
     expect(JSON.stringify(refused)).not.toMatch(/refund/i);
+    expect(bookingFailedEmail("a@b.co", { ...booked, paymentStatus: "ActionRequired" })).toMatchObject({ paragraphs: expect.arrayContaining(["You have not been charged."]), facts: refused.facts });
     const unclear = bookingFailedEmail("a@b.co", { ...booked, paymentStatus: "OutcomeUnknown" });
     expect(unclear.paragraphs).toContain("We are checking your payment. If it was taken, you will get a refund of the full amount.");
     expect(JSON.stringify(unclear)).not.toContain("owed");

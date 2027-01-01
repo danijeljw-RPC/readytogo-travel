@@ -19,7 +19,7 @@ import { type CheckoutResult, type CreateRequest, creationPending, failure, toRe
 import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
-import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
+import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { type CancellationQuote, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
@@ -441,6 +441,12 @@ async function checkStanding(services: BookingServices, paymentReference: string
   }
 }
 
+/** Whether the time to pay is over, so that a payment that the supplier does not accept cannot be made again. */
+const isPayingOver = async ({ db, now }: BookingServices, paymentReference: string): Promise<boolean> => {
+  const prebook = await findPrebookByPayment(db, paymentReference);
+  return !prebook || now().getTime() - prebook.expiresAt.getTime() > latePaymentMs;
+};
+
 async function bookComponents(services: BookingServices, checkout: Checkout): Promise<Reply> {
   const { db, now } = services;
   // The payment may still complete, even after the customer cancelled, so this answer must not be kept as the final one.
@@ -455,7 +461,9 @@ async function bookComponents(services: BookingServices, checkout: Checkout): Pr
     if (checkout.status !== "BookingPending") break;
     if (component.status !== "BookingPending" || component.providerBookingReference) continue;
     const execution = await bookWithSupplier(services, checkout, component, standing);
-    if (execution.errorCode === "payment_not_completed" && reopenPayment(checkout, now()) === null) {
+    // Money may be held for a payment that we see and the supplier does not. Once it is too late to pay again, that is followed until it is known.
+    const isStuck = standing === "Paid" && await isPayingOver(services, lastPayment(checkout)!.providerPaymentReference);
+    if (execution.errorCode === "payment_not_completed" && !isStuck && reopenPayment(checkout, now()) === null) {
       await saveCheckout(db, checkout);
       return released(409, checkout, "payment_not_completed");
     }
