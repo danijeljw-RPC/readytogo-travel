@@ -7,7 +7,7 @@ import type { Db } from "../lib/db.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
 import { isForfeited, payoutOf } from "../rewards/payouts.ts";
-import { payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail } from "./messages.ts";
+import { payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail } from "./messages.ts";
 import type { SendAnEmail } from "./send.ts";
 
 /** A booking as its emails describe it. */
@@ -276,7 +276,7 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
   return { ...booked, trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
-function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | PayoutTemplate>, payload: unknown, booked: Booked, words: Words): Email {
+function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | "points-terms-v1" | PayoutTemplate>, payload: unknown, booked: Booked, words: Words): Email {
   switch (template) {
     case "booking-confirmed-v1": return bookingConfirmedEmail(to, booked, words);
     case "booking-pending-v1": return bookingPendingEmail(to, booked, words);
@@ -305,6 +305,7 @@ export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMe
   const words = wordsIn(message.locale);
   const { template } = message;
   if (template === "account-closed-v1") return send(accountClosedEmail(account.email, message.payload as AccountClosedPayload, words));
+  if (template === "points-terms-v1") return send(pointsTermsEmail(account.email, words));
   if (isPayouts(template)) {
     const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);
     if (!payout) return { sent: false, retryable: false, errorCode: "payout_unavailable" };

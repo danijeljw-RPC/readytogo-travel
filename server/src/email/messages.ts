@@ -65,6 +65,10 @@ export const payoutPaidEmail = (to: string, payout: PayoutReview, words = englis
   to, subject: t`Your payout has been paid`, paragraphs: [t`We have paid out your points. The money may take a few days to arrive.`],
   facts: payoutFacts(words, payout), closing: [t`Reply to this email if you need help.`],
 }));
+export const pointsTermsEmail = (to: string, words = english): Email => write(words, (t) => ({
+  to, subject: t`The terms for your points have changed`, paragraphs: [t`You can read the new terms in your account, under Points.`],
+  closing: [t`Reply to this email if you need help.`],
+}));
 /** A closed account has no balance for the points to go back to. `isLost` when they were taken as the payout ended, and not with the closing. */
 interface Closed { isLost: boolean }
 const notPaid = (t: Words["t"], closed: Closed | null) => (closed ? t`No money was paid out.` : t`No money was paid out, and your points are back in your balance.`);

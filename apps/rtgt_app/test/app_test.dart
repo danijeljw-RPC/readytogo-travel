@@ -3287,6 +3287,24 @@ void main() {
       }
     });
 
+    testWidgets('show terms that changed since the member accepted them, before anything else', (tester) async {
+      const changes = ['The terms have changed', 'Version 3', 'You accepted version 1'];
+      await open(tester, withPoints(FakeApi.points(isMember: true, version: 3, accepted: 1)), at: '/rewards');
+      for (final text in [...changes, 'Terms', terms]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(tester.getTopLeft(find.text(changes.first)).dy, lessThan(tester.getTopLeft(find.text('Available')).dy));
+      // An older API does not say.
+      for (final rewards in [FakeApi.points(isMember: true, version: 3), FakeApi.points(isMember: true, version: 3)..remove('acceptedTermsVersion'), FakeApi.points(version: 3, available: 5)]) {
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, withPoints(rewards), at: '/rewards');
+        expect(find.text(terms), findsOneWidget);
+        for (final gone in changes) {
+          expect(find.text(gone), findsNothing, reason: gone);
+        }
+      }
+    });
+
     testWidgets('list what changed them, with the way to its booking', (tester) async {
       final api = withPoints(member)
         ..trips.add({'id': 'a', 'title': 'Hobart', 'primaryDestination': null, 'startDate': null, 'endDate': null, 'status': 'Planning'})

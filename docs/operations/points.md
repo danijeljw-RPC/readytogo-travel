@@ -86,7 +86,7 @@ Only the supplier's own list is used, and nothing is estimated. It is saved with
 | Returned | A booking that was paid with points was cancelled, or staff settled its points. |
 | Forfeited | The customer closed the account. |
 
-Rules, earning settings, point values and terms are never edited: publish a new one. A new rule, or new earning settings, count for payments opened after they start. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
+Rules, earning settings, point values and terms are never edited: publish a new one. New terms are emailed once to every member who accepted others, within minutes, or after 7 am in Sydney when they are published at night. Their Points page shows the new terms first, with the version they accepted, until they accept the new ones with a payout or by joining again. They keep earning meanwhile: whether they must accept first is for legal advice to say ([#166](https://github.com/danijeljw-RPC/readytogo-travel/issues/166)). A new rule, or new earning settings, count for payments opened after they start. A new point value changes at once what all existing points are worth, so check **Total owed** in its preview.
 
 ## Closing An Account
 

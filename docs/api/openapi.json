@@ -9764,6 +9764,7 @@
           "isMember",
           "joinedAt",
           "terms",
+          "acceptedTermsVersion",
           "balance",
           "pointsPerAud",
           "value"
@@ -9795,6 +9796,14 @@
               }
             ],
             "description": "The current terms. Null when none are published."
+          },
+          "acceptedTermsVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "The newest version of the terms that the member accepted, on joining or with a payout. Lower than `terms.version` when the terms have changed since. Null when not a member now."
           },
           "balance": {
             "$ref": "#/components/schemas/PointsBalance"

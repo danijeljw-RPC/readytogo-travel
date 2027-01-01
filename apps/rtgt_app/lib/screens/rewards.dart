@@ -130,6 +130,7 @@ class _ProgrammeState extends State<_Programme> with Sending {
       constraints: const BoxConstraints(maxWidth: 760),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Landing(_heading, child: Heading(texts.pointsProgramme, style: context.type.headlineSmall)), const SizedBox(height: 16),
+        if (_rewards.haveTermsChanged) ...[PointsTerms(_rewards.terms!.body, version: _rewards.terms!.version, accepted: _rewards.acceptedTerms), const SizedBox(height: 28)],
         if (_rewards.showsBalance) ...[_Balance(_rewards), const SizedBox(height: 28)],
         Loaded(
           key: ValueKey((Payouts, widget.rewards)), load: () => context.session.api.payouts(),
@@ -144,7 +145,7 @@ class _ProgrammeState extends State<_Programme> with Sending {
   }
 
   List<Widget> _membership(BuildContext context) => [
-        if (_rewards.terms case final terms?) ...[PointsTerms(terms.body), const SizedBox(height: 28)],
+        if (_rewards.terms case final terms? when !_rewards.haveTermsChanged) ...[PointsTerms(terms.body), const SizedBox(height: 28)],
         ErrorNote(error),
         OutlinedButton(onPressed: isBusy ? null : _leave, child: Text(context.texts.leavePoints)),
       ];
@@ -308,12 +309,15 @@ class PayoutView extends StatelessWidget {
 }
 
 class PointsTerms extends StatelessWidget {
-  const PointsTerms(this.body, {super.key, this.version});
+  const PointsTerms(this.body, {super.key, this.version, this.accepted});
 
   final String body;
 
   /// Shown where it matters which one is accepted.
   final int? version;
+
+  /// The version that the member accepted, when the terms have changed since.
+  final int? accepted;
 
   @override
   Widget build(BuildContext context) => Panel(
@@ -321,7 +325,9 @@ class PointsTerms extends StatelessWidget {
           width: double.infinity,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 12, children: [
             Heading(context.texts.pointsTerms, style: context.type.titleLarge),
+            if (accepted != null) Align(alignment: AlignmentDirectional.centerStart, child: Tag.caution(context.texts.termsChanged, icon: Icons.info_outline)),
             if (version case final version?) Text(context.texts.termsVersion(version), style: context.font(16, color: Brand.muted)),
+            if (accepted case final accepted?) Text(context.texts.acceptedTermsVersion(accepted), style: context.font(16, color: Brand.muted)),
             // Staff write these in one language, whichever one the page is in.
             Text(body, textDirection: Bidi.detectRtlDirectionality(body) ? TextDirection.rtl : TextDirection.ltr),
           ]),

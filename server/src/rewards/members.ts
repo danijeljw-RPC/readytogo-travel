@@ -26,6 +26,13 @@ export const joinedAtOf = async (db: Db, customerId: string): Promise<Date | nul
 export const wasMemberAt = async (db: Db, customerId: string, at: Date): Promise<boolean> => (await db.one<{ action: string }>(
   "select action from rewards.membership_events where customer_id = $1 and created_at <= $2 order by created_at desc limit 1", [customerId, at]))?.action === "Joined";
 
+/** The newest terms that each of these members has accepted, on joining or with a payout since. Nobody who is not a member now is in it. */
+export const acceptedTermsOf = async (db: Db, customerIds: string[]): Promise<Map<string, number>> => new Map((await db.query<{ id: string; version: number }>(
+  `select e.customer_id as id,
+          greatest(e.terms_version, (select max(p.terms_version) from rewards.payouts p where p.customer_id = e.customer_id and p.requested_at >= e.created_at)) as version
+     from (select distinct on (customer_id) * from rewards.membership_events where customer_id = any($1::uuid[]) order by customer_id, created_at desc) e
+    where e.action = 'Joined'`, [customerIds])).map(({ id, version }) => [id, version]));
+
 /** Always after the last event: this Worker's clock may be behind the one that added it. */
 const timeAfter = (now: () => Date, last: Date | undefined): Date => new Date(Math.max(now().getTime(), last ? last.getTime() + 1 : 0));
 

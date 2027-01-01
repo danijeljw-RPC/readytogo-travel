@@ -363,6 +363,7 @@
   "accountRevolut": "Revtag oder Handynummer",
   "recipientTag": "Nutzername",
   "reviewPayout": "Auszahlung prüfen",
+  "acceptedTermsVersion": "Du hast Version {number} akzeptiert",
   "termsVersion": "Version {number}",
   "confirmPayout": "Auszahlung bestätigen",
   "cancelPayout": "Auszahlung stornieren",

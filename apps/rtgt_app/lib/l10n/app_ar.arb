@@ -363,6 +363,7 @@
   "accountRevolut": "Revtag أو رقم الجوال",
   "recipientTag": "وسم",
   "reviewPayout": "راجع طلب الصرف",
+  "acceptedTermsVersion": "وافقت على الإصدار {number}",
   "termsVersion": "الإصدار {number}",
   "confirmPayout": "تأكيد الصرف",
   "cancelPayout": "إلغاء الصرف",

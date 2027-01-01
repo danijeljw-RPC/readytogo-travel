@@ -363,6 +363,7 @@
   "accountRevolut": "Revtag 或手机号码",
   "recipientTag": "用户名",
   "reviewPayout": "核对收款信息",
+  "acceptedTermsVersion": "您接受的是版本 {number}",
   "termsVersion": "版本 {number}",
   "confirmPayout": "确认申请",
   "cancelPayout": "取消申请",

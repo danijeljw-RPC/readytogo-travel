@@ -7,12 +7,13 @@ class Rewards {
   Rewards._(Json json, Json balance, Json? terms)
       : isOpen = json['isOpen'] != false, joinedAt = json['isMember'] == true ? DateTime.parse(json['joinedAt'] as String) : null,
         terms = terms == null ? null : (version: terms['version'] as int, body: terms['body'] as String),
+        acceptedTerms = json['acceptedTermsVersion'] as int?,
         available = balance['available'] as int, pending = balance['pending'] as int, reserved = balance['reserved'] as int,
         pointsPerAud = json['pointsPerAud'] as int?, worth = json['value'] == null ? null : Money('AUD', (json['value'] as num).toDouble());
 
   /// Leaving changes nothing else: the points stay.
   Rewards.left(Rewards before)
-      : isOpen = before.isOpen, joinedAt = null, terms = before.terms, available = before.available, pending = before.pending, reserved = before.reserved,
+      : isOpen = before.isOpen, joinedAt = null, acceptedTerms = null, terms = before.terms, available = before.available, pending = before.pending, reserved = before.reserved,
         pointsPerAud = before.pointsPerAud, worth = before.worth;
 
   /// Whether somebody could join now. An older API does not say, and refuses instead.
@@ -23,6 +24,9 @@ class Rewards {
 
   /// Null when none are published.
   final ({int version, String body})? terms;
+
+  /// The version that a member accepted. Null when not a member, and from an older API.
+  final int? acceptedTerms;
 
   /// Below zero when a trip was cancelled after its points became available.
   final int available;
@@ -36,6 +40,9 @@ class Rewards {
   final Money? worth;
 
   bool get isMember => joinedAt != null;
+
+  /// Since the member accepted them.
+  bool get haveTermsChanged => switch ((acceptedTerms, terms)) { (final accepted?, final terms?) => accepted < terms.version, _ => false };
 
   bool get canJoin => !isMember && isOpen && terms != null;
 

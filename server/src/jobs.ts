@@ -8,6 +8,7 @@ import { checkAwards } from "./rewards/check.ts";
 import { awardPoints, settlePoints } from "./rewards/earn.ts";
 import { forgetCodes } from "./rewards/payouts.ts";
 import { sweepRedemptions } from "./rewards/redemptions.ts";
+import { tellOfTerms } from "./rewards/terms-news.ts";
 import { alertStaff } from "./support/alerts.ts";
 import { deliverSupportMessages } from "./support/notifications.ts";
 import { processEvents } from "./webhooks/inbox.ts";
@@ -26,6 +27,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["points settled", settlePoints],
   ["points checked", checkAwards],
   ["payout codes", forgetCodes],
+  ["points terms", tellOfTerms],
   ["customer messages", deliverCustomerMessages],
   ["support messages", deliverSupportMessages],
   ["staff alerts", alertStaff],
