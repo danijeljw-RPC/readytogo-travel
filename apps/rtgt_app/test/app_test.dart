@@ -744,6 +744,27 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('draws the return flight box like the fields around it', (tester) async {
+      for (final size in [phone, desktop]) {
+        await open(tester, signedIn(), at: '/trips/a/flights', size: size);
+        final box = find.widgetWithText(TickField, 'Return flight');
+        final dates = find.ancestor(of: find.byIcon(Icons.calendar_today_outlined), matching: find.byWidgetPredicate((widget) => widget is OutlinedButton));
+        expect(tester.getSize(box).height, tester.getSize(dates.first).height, reason: '$size');
+        expect(tester.getTopLeft(box).dx, tester.getTopLeft(find.byType(TextField).first).dx, reason: '$size');
+        if (size == phone) expect(tester.getSize(box).width, tester.getSize(find.byType(TextField).first).width);
+        final tile = tester.widget<CheckboxListTile>(find.descendant(of: box, matching: find.byType(CheckboxListTile)));
+        expect(tile.tileColor, Brand.white);
+        expect((tile.shape! as RoundedRectangleBorder).side, Brand.border);
+
+        // Anywhere in the box ticks it, and a one way flight has no return date.
+        expect(dates, findsNWidgets(2));
+        await tester.tapAt(tester.getRect(box).centerRight - const Offset(12, 0));
+        await tester.pumpAndSettle();
+        expect(dates, findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('keeps short fields whole on every width of phone', (tester) async {
       for (final kind in ['flights', 'stays']) {
         await open(tester, signedIn(), at: '/trips/a/$kind', size: const Size(320, 740));

@@ -425,7 +425,9 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
           ].join(' · '),
           children: [
             FieldRow([airport(texts.from, (airport) => _from = airport), airport(texts.to, (airport) => _to = airport)]),
-            TickRow(label: texts.returnTrip, value: _isReturn, onChanged: (value) => setState(() => _isReturn = value)),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: context.isWide ? 280 : double.infinity),
+              child: TickField(label: texts.returnTrip, value: _isReturn, onChanged: (value) => setState(() => _isReturn = value))),
             if (context.isWide) ...[
               FieldRow([...dates, cabin]), FieldRow(party),
             ] else ...[
