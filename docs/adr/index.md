@@ -36,6 +36,7 @@ None.
 | [ADR-0015](accepted/ADR-0015-corporate-site-repository.md) | Corporate Site in Its Own Repository | Product, Architecture |
 | [ADR-0016](accepted/ADR-0016-support-files-without-scanning.md) | Support Files Without Malware Scanning | Product, Architecture |
 | [ADR-0017](accepted/ADR-0017-rtgt-travel-points-programme.md) | RTGT Travel Points Programme | Product, Architecture |
+| [ADR-0018](accepted/ADR-0018-rtgt-as-merchant-for-esims.md) | RTGT as Merchant for eSIMs Only | Product, Architecture |
 
 ## Rejected
 
