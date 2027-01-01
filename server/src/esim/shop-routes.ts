@@ -3,7 +3,7 @@ import type { AppEnv, Ctx } from "../lib/api.ts";
 import { Problem } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { listGroups, listPlaces, placeName, placesForSale } from "./places.ts";
-import { digitsOf, isCurrency } from "./uploads.ts";
+import { digitsOf, isCurrency } from "../lib/currencies.ts";
 
 // What customers see of eSIMs. Costs, suppliers and margins are never in here.
 

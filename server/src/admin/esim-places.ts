@@ -2,7 +2,7 @@ import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import { locales } from "../consumer/rules.ts";
 import { findGroup, findPlace, type Group, type GroupKind, groupKinds, listCodes, listGroups, listPlaces, type Names, type Place, type PlaceChange, placeChanges, placeName, placesForSale, plansInGroups, saveCode, saveGroup, savePlace, unknownCodes } from "../esim/places.ts";
-import { isCurrency } from "../esim/uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
