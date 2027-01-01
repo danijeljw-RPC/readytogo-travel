@@ -25,6 +25,8 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
   // Asks about a price. Nothing is held.
   ["POST", /^flights\/verify$/, (body) => isObject(body) && Object.keys(body).join() === "offerId"],
   ["POST", /^(rates\/prebook|flights\/prebooks)$/, isHeldForCustomer],
+  // Makes a new payment for the customer, in the same form as the prebook. The server never asks for another way to pay.
+  ["POST", /^flights\/prebooks\/[^/?]+\/services$/, (body) => isObject(body) && Object.keys(body).join() === "selectedServices" && !mentionsPayment(body)],
   ["POST", /^(rates\/book|flights\/bookings\/)$/, isPaidByCustomer],
   // Cancelling gives money back to whoever paid.
   ["PUT", /^bookings\/[^/?]+$/, saysNothing],

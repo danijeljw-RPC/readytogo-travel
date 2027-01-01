@@ -1,0 +1,1 @@
+{"data": [{"prebookId": "flight-prebook-1", "transactionId": "transaction-3", "secretKey": "pi_test3_secret_test3", "price": 164.36, "currency": "AUD", "booking": {"selectedServices": [{"passengerIndex": 0, "serviceId": "seat-12A", "quantity": 1}, {"passengerIndex": 0, "serviceId": "bag-20kg", "quantity": 1}]}}]}

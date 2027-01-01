@@ -11,7 +11,7 @@ import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -101,6 +101,14 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
   };
 
   return {
+    changeServices: async (prebookId, services) => heldPrice(
+      await client.postData(`flights/prebooks/${encodeURIComponent(prebookId)}/services`, { selectedServices: services }, flightServices).catch((error: unknown) => {
+        // A seat that is gone, and an airline that sells none of this. Nuitée answers both like a fault of its own, but has changed nothing.
+        if (error instanceof SupplierError && ["54003", "54016"].includes(error.supplierCode ?? "")) throw new SupplierError(LITEAPI, flightServices, "Rejected", error.status, error.supplierCode);
+        throw error;
+      }), flightServices),
+    heldPrice: async (prebookId) => heldPrice(await client.getData(`flights/prebooks/${encodeURIComponent(prebookId)}`, "flight prebook lookup"), "flight prebook lookup"),
+
     verify: (offer) => verifyLiteApiFlight(client, airports, offer),
 
     async hold(offer, party, voucherCode) {
@@ -207,6 +215,22 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     },
   };
 }
+
+const flightServices = "flight services";
+const heldPrice = (reply: Json, operation: string): HeldPrice => {
+  const data = need(firstItem(reply, "data"), operation);
+  const selected = at(data, "booking", "selectedServices");
+  const currency = need(text(data, "currency"), operation);
+  const total = need(number(data, "price"), operation);
+  return {
+    transactionId: need(text(data, "transactionId"), operation), paymentSecret: need(text(data, "secretKey"), operation), total, currency,
+    // Nuitée's taxes and fees are those of the flights alone.
+    breakdown: Array.isArray(selected) && selected.length === 0 ? breakdownOf(total, flightCharges(at(data, "booking", "journey"), currency)) : null,
+    services: Array.isArray(selected) ? selected.map((service: Json) => ({
+      passengerIndex: need(number(service, "passengerIndex"), operation), serviceId: need(text(service, "serviceId"), operation), quantity: number(service, "quantity") ?? 1,
+    })) : null,
+  };
+};
 
 const flightBooking = (reply: Json, operation: string): Json => {
   const data = need(firstItem(reply, "data"), operation);

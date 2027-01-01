@@ -71,6 +71,23 @@ Every chosen flight is checked with `/flights/verify` twice: when the checkout s
 
 In the sandbox, 8 of 10 checked offers gave the same price as the search, and a new end time about 15 minutes away. For four of them the conditions, times and taxes were compared too, and were the same. Two gave HTTP 502 with code 52023, "the provider returned an error for this offer". An unknown offer gives HTTP 404 with code 42004. The answer also says whether the airline needs a travel document: `unknown` for the Jetstar fares seen, `optional` from New York to London. The sandbox often lists flights of other days first, and these are left out.
 
+### Seats and bags while a flight is held (documentation read on 2027-01-02)
+
+`POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).
+
+- The new total, the selection and the new payment are saved together. The checkout gets a new revision, and the customer has to accept it. The payment page then has a new link, and no second prebook is made.
+- The caller says which revision the customer was looking at. Of two windows, one changes it and the other is told.
+- Before anything is sent, the old payment is checked. Once it is made or under way, nothing can be changed.
+- While Nuitée's answer is missing, nobody can pay or book. We look at the prebook: another `transactionId` means that it was changed. If it was not, the same set is sent once more. What is still unknown after that is looked up again by the sweep after 4 minutes, and given up after a day.
+- An old payment page closes by itself within 20 seconds, or when its window is looked at. Money that still arrives in the old payment never pays for a booking. It opens a problem case with the reason `replaced_payment_taken`, and the customer cannot open another payment for that checkout until support has sorted it out. Our code cannot cancel or refund such a payment. Staff do that with Nuitée.
+- A checkout with a coupon or points cannot be changed, and a changed one cannot get them, because the voucher was made for another total.
+
+Not seen in the sandbox: the answers come from the documentation, and `test/recordings/flight-services.json` is made up. To confirm with Nuitée:
+
+- Does Nuitée cancel the old payment? Its documentation only says to use the new one.
+- Does the time to pay stay the same after a change? We keep the first end time.
+- Does `GET /flights/prebooks/{prebookId}` always show the newest payment? We rely on it after a missing answer.
+
 ### Who is charged (documentation read on 2027-01-02)
 
 | Topic | Documentation | For us |

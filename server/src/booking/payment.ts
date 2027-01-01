@@ -26,6 +26,15 @@ export interface PaymentSession {
 /** The breakdown is that of this very hold, and never for the customer. Missing when the hold was made by an earlier attempt. */
 export interface PreparedPayment { session: PaymentSession; breakdown?: Breakdown | null }
 
+/** The payment page of what is held, or null once its details are gone. */
+export const sessionOf = ({ dataKeys, baseUrl }: BookingServices["payments"], prebook: Prebook): PaymentSession | null => {
+  const token = readDetails(dataKeys, prebook)?.browserToken;
+  return token ? {
+    paymentReference: prebook.paymentReference, browserToken: token, browserTokenExpiresAt: prebook.expiresAt.toISOString(),
+    paymentUrl: new URL(`/pay/${token}`, baseUrl).href,
+  } : null;
+};
+
 /**
  * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",
  * after saving the supplier's new price, when that is not what the customer accepted,
@@ -37,13 +46,7 @@ export async function preparePayment(
   { voucherCode, total: accepted }: { voucherCode: string | null; total: number },
 ): Promise<PreparedPayment | "offer_changed" | "search_used" | "voucher_refused"> {
   const { db, suppliers, payments } = services;
-  const sessionFor = (prebook: Prebook): PaymentSession | null => {
-    const token = readDetails(payments.dataKeys, prebook)?.browserToken;
-    return token ? {
-      paymentReference: prebook.paymentReference, browserToken: token, browserTokenExpiresAt: prebook.expiresAt.toISOString(),
-      paymentUrl: new URL(`/pay/${token}`, payments.baseUrl).href,
-    } : null;
-  };
+  const sessionFor = (prebook: Prebook) => sessionOf(payments, prebook);
   const existing = await findPrebookByOperation(db, operationKey);
   const waiting = existing && sessionFor(existing);
   if (waiting) return { session: waiting };
@@ -92,6 +95,7 @@ export async function preparePayment(
     protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party: withoutDocuments(party) }),
     browserTokenHash: hashToken(browserToken), returnTo, amount: fromCents(toCents(hold.charged)), currency: hold.currency, status: "AwaitingPayment",
     bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
+    services: [], askedServices: null, askedAt: null, replacedAt: null, paidLateAt: null,
   };
   // If another request got there first, both customers' tabs must show its page.
   const isAdded = await addPrebook(db, prebook);
@@ -140,7 +144,7 @@ const statuses: Record<string, PaymentReport["status"]> = {
   succeeded: "Captured", requires_capture: "Authorised", processing: "Processing", canceled: "Failed",
   requires_payment_method: "ActionRequired", requires_confirmation: "ActionRequired", requires_action: "ActionRequired",
 };
-const paymentIntentId = (secret: string): string | null => /^(pi_[A-Za-z0-9_]+?)_secret_[A-Za-z0-9_]*$/.exec(secret)?.[1] ?? null;
+export const paymentIntentId = (secret: string): string | null => /^(pi_[A-Za-z0-9_]+?)_secret_[A-Za-z0-9_]*$/.exec(secret)?.[1] ?? null;
 
 /**
  * Reads the real state of a supplier-hosted payment before anything is booked, using the same

@@ -8,6 +8,7 @@ import type { FlightSegment } from "../search/flights.ts";
 import { findOffer, isOnSale } from "../search/offers.ts";
 import { sellingNow } from "../search/selling.ts";
 import { type Checkout, currentRevision, isDropped, lastPayment, priceOf } from "./checkout.ts";
+import { isPaidLate } from "./flight-services.ts";
 import { paymentFormEnvironment } from "./payment.ts";
 import { findPrebookByToken, type Prebook, readDetails } from "./prebooks.ts";
 import { abandonPayment, completePayment } from "./service.ts";
@@ -134,6 +135,10 @@ async function show(c: Ctx) {
   const words = checkout ? wordsIn(checkout.customerLocale) : wordsFor(c.req.raw.headers);
   const { t } = words;
   const outcome = outcomeOf(checkout);
+  if (prebook.paidLateAt) return message(c, words, ...outcomeIn(words, "support", true));
+  if (prebook.replacedAt || prebook.askedServices) {
+    return message(c, words, t`Your seats or bags have changed`, t`Go back to your trip to see the new total and pay.`, 410);
+  }
   const isCurrent = checkout && lastPayment(checkout)?.providerPaymentReference === prebook.paymentReference;
   if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome, lastPayment(checkout)!.isCollected));
 
@@ -205,6 +210,18 @@ async function confirming(c: Ctx) {
 </main>`);
 }
 
+/** What a window with an open payment form asks now and then, so that nobody pays for seats or bags that were changed in another one. */
+async function standing(c: Ctx) {
+  const prebook = await findPrebookByToken(c.get("services").db, c.req.param("token")!);
+  return c.json({ isCurrent: prebook !== undefined && !prebook.replacedAt && !prebook.askedServices });
+}
+
+/** How it ended for a payment that is not the current one any more. Null when it still is. */
+async function replacedOutcome(c: Ctx, token: string): Promise<Outcome | null> {
+  const prebook = await findPrebookByToken(c.get("services").db, token);
+  return prebook?.replacedAt ? await isPaidLate(c.get("services"), prebook) ? "support" : "unpaid" : null;
+}
+
 async function complete(c: Ctx) {
   const services = c.get("services");
   const token = c.req.param("token")!;
@@ -212,7 +229,7 @@ async function complete(c: Ctx) {
   if (!prebook) throw new Problem(404, "payment_not_found", "Payment not found");
   const checkout = await completePayment(
     services, prebook.checkoutId, prebook.paymentReference, c.req.query("confirmed") === "true" ? token : "hosted-page");
-  const status = outcomeOf(checkout);
+  const status = (checkout ? null : await replacedOutcome(c, token)) ?? outcomeOf(checkout);
   return c.json({ status, location: returnAddress(services.payments.returnTargets, prebook, token, status) });
 }
 
@@ -223,11 +240,11 @@ async function cancel(c: Ctx) {
   const prebook = await findPrebookByToken(services.db, token);
   if (!prebook) throw new Problem(404, "payment_not_found", "Payment not found");
   const checkout = await abandonPayment(services, prebook.checkoutId, prebook.paymentReference);
-  const status = outcomeOf(checkout);
+  const status = (checkout ? null : await replacedOutcome(c, token)) ?? outcomeOf(checkout);
   const target = services.payments.cancelTargets?.[prebook.returnTo];
   return c.json({
     status, location: status !== "unpaid" ? returnAddress(services.payments.returnTargets, prebook, token, status)
-      : target ? target.replace("{tripId}", checkout!.tripId) : `/pay/${token}`,
+      : target ? target.replace("{tripId}", (checkout ?? await loadCheckout(services.db, prebook.checkoutId))!.tripId) : `/pay/${token}`,
   });
 }
 
@@ -248,5 +265,6 @@ export const payPages = new Hono<AppEnv>()
   })
   .get("/:token", show)
   .get("/:token/return", confirming)
+  .get("/:token/standing", standing)
   .post("/:token/complete", complete)
   .post("/:token/cancel", cancel);

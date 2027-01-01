@@ -83,7 +83,24 @@ export interface BookingRequest {
 /** Its offer is null once erased. */
 export interface LostOrder { product: Product; offer: IssuedOffer | null; reference: string }
 
+/** A held flight with its seats and bags, and the payment that goes with exactly those. */
+export interface HeldPrice {
+  transactionId: string;
+  paymentSecret: string;
+  total: number;
+  currency: string;
+  breakdown: Breakdown | null;
+  /** Null when the supplier does not repeat them. */
+  services: HeldService[] | null;
+}
+/** The passenger is counted from 0, in the order in which they were sent. */
+export interface HeldService { passengerIndex: number; serviceId: string; quantity: number }
+
 export interface SupplierCheckout {
+  /** Replaces all seats and bags of a held flight, and with them its payment. Safe to repeat. */
+  changeServices?(prebookId: string, services: HeldService[]): Promise<HeldPrice>;
+  /** What is held now. Changes nothing. Every supplier that can change services has this. */
+  heldPrice?(prebookId: string): Promise<HeldPrice>;
   /** The price, flights and conditions as they are now, for a supplier whose hold does not show them all. Holds nothing. */
   verify?(offer: IssuedOffer): Promise<VerifiedFlight>;
   /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
