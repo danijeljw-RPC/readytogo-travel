@@ -4,6 +4,7 @@ import { approveImport, discardImport, findImport, missingFrom, previewKey, rows
 import type { Item } from "../src/esim/items.ts";
 import { fillingFrom, readRateSheets } from "../src/esim/rate-sheets.ts";
 import { exactUnits, readUpload, type Staged, templates, type UploadKind } from "../src/esim/uploads.ts";
+import { allCurrencies } from "../src/lib/currencies.ts";
 import type { Services } from "../src/lib/api.ts";
 import { csv } from "../src/lib/csv.ts";
 import { MemoryFiles } from "./files.ts";
@@ -327,7 +328,7 @@ describe("eSIM uploads", () => {
 
   it("take 50,000 prices, and publish them together", async () => {
     await load("Items", items(...Array.from({ length: 1000 }, (_, index) => `s${index}`)));
-    const currencies = Intl.supportedValuesOf("currency").slice(0, 50);
+    const currencies = allCurrencies.slice(0, 50);
     const text = `sku,currency,amount\n${currencies.flatMap((currency) => Array.from({ length: 1000 }, (_, index) => `s${index},${currency},${index + 1}\n`)).join("")}`;
     expect(await load("Retail", text)).toMatchObject({ status: "Published", rows: 50_000, added: 50_000, held: 0 });
     expect(await database.db.one("select count(*) as count from esim.price_draft_items")).toEqual({ count: 50_000 });
