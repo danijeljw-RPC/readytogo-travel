@@ -52,6 +52,21 @@ The supplier's regions are only labels, so the geography that customers browse i
 
 `esim.reach_at(moment, currency)` says where the plans on sale work. It reads coverage alone, never a region. A country for roaming counts only if the supplier says that the plan has data for roaming. `GET /api/v1/esims/places` gives countries and regions in the customer's language. A region lists all its countries, also those without a plan, and never says that one plan covers them all.
 
+## Searching For A Trip
+
+`POST /api/v1/esims/search` takes countries or regions, dates or a number of days, and what each traveller needs. `server/src/esim/matching.ts` finds the plans, alone or together, that work in each country on every day that it is needed.
+
+- Coverage is read from each plan. A region in the request stands for all its countries, and its name proves nothing about a plan.
+- A stop without dates counts on every day, because nobody has said when the traveller is there.
+- An amount of data is shared evenly between the days of the trip, and each plan has to have enough for the days that it is used. Data for home and for roaming, and two allowances of one kind, are never added up. Data at reduced speed does not count towards an amount.
+- When a plan's data ends before its days do, the search tries what to use it for, so that it can be kept for the places that only it covers.
+- A plan that starts on first use counts from the day it is first needed. One that starts when it is installed is installed the day before. One that starts when it is bought has to last from today. Without a word on when it starts, the last of these is assumed.
+- Plans with the same supplier profile in the same account go on one eSIM. All others are an installation each.
+- An option that leaves something out has `coversTrip` false and lists each place, the days and the reason.
+- The cheapest and the fewest installations are exact as long as `isComplete` is true. The search stops after a fixed amount of work, or at eight plans for one traveller, and then says so. Value is compared between the options that were found.
+
+`server/test/esim-matching.test.ts` holds the results against trying every combination.
+
 ## Importing
 
 Every supplier and upload turns its data into the `Item` of `server/src/esim/items.ts`. `problemsOf` says what is wrong with an item, and `saveItems` saves the right ones. An item with the same content as last time makes no new version, in whatever order its parts come. Saving publishes nothing.
