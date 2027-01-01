@@ -161,8 +161,8 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     if (day >= use.end || !((base | roaming) & bit)) return [];
     const all = useFrom(use, open, day);
     const most = all.use.units - use.units;
-    if (most === 0) return [];
-    if (!all.use.isShort) return [{ ...all, most }];
+    if (!all.use.isShort) return most === 0 ? [] : [{ ...all, most }];
+    // Data for home can be over while there is some for roaming, and the other way round.
     const [here, away] = [open[day]! & base, open[day]! & roaming];
     return ([[here, away], [here, 0n], [0n, away]] as const).filter(([one, other], index) => (one | other) & bit && (index === 0 || (here !== 0n && away !== 0n))).flatMap(([one, other]) => {
       const used = useOn(use, day, one, other);
@@ -216,10 +216,10 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     }
     const useful = [...alike.values()].flat();
     const targets = [...bitOf.values()].map((bit) => ({ bit, able: useful.filter((candidate) => (candidate.base | candidate.roaming) & bit) })).sort((one, other) => one.able.length - other.able.length);
-    const seen = new Map<string, { price: number; installations: number }[]>();
-    const isBeaten = (price: number, installations: number): boolean => {
+    const seen = new Map<string, { price: number; installations: number; bundles: number }[]>();
+    const isBeaten = (price: number, installations: number, bundles: number): boolean => {
       let better = 0;
-      for (const option of found.values()) if (option.installations <= installations && option.amountMinor <= price && (better += 1) >= alternatives) return true;
+      for (const option of found.values()) if (option.installations <= installations && option.amountMinor <= price && option.bundles.length <= bundles && (better += 1) >= alternatives) return true;
       return false;
     };
     const search = (uses: Use[], open: bigint[], price: number) => {
@@ -234,13 +234,13 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
       for (const candidate of able) {
         if (candidate.isFromToday && day >= candidate.reach) continue;
         if (work > workLimit) { isComplete = false; return; }
-        for (const way of waysToUse(started(candidate, day), open, day, bit)) next.push({ uses: [...uses, way.use], open: way.open, price: price + candidate.price, order: candidate.price / way.most });
+        for (const way of waysToUse(started(candidate, day), open, day, bit)) next.push({ uses: [...uses, way.use], open: way.open, price: price + candidate.price, order: candidate.price / Math.max(1, way.most) });
       }
       next.sort((one, other) => one.order - other.order);
       for (const one of next) {
         if (work > workLimit) { isComplete = false; return; }
         const installations = installationsOf(one.uses);
-        if (installations > need.mostInstallations || isBeaten(one.price, installations)) continue;
+        if (installations > need.mostInstallations || isBeaten(one.price, installations, one.uses.length)) continue;
         if (firstOpen(one.open) < 0) { keep(one.uses, one.open); continue; }
         if (one.uses.length > mostBundles || (one.uses.length === mostBundles && !one.uses.some(({ isShort }) => isShort))) { isComplete = false; continue; }
         // What is open, and what is left of the plans that were bought.
@@ -248,8 +248,8 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
         const key = [one.open.map((mask) => mask.toString(36)).join(), ...one.uses.flatMap(({ candidate }) => candidate.installKey ?? []).sort(),
           ...one.uses.filter(({ isShort, end }) => isShort && end > day).map(({ candidate, end, daysAtHome, daysRoaming, daysUsed }) => `${candidate.plan.productId}:${end}:${daysAtHome}:${daysRoaming}:${daysUsed}`).sort()].join("|");
         const before = seen.get(key) ?? [];
-        if (before.filter((other) => other.price <= one.price && other.installations <= installations).length >= alternatives) continue;
-        seen.set(key, [...before, { price: one.price, installations }]);
+        if (before.filter((other) => other.price <= one.price && other.installations <= installations && other.bundles <= one.uses.length).length >= alternatives) continue;
+        seen.set(key, [...before, { price: one.price, installations, bundles: one.uses.length }]);
         search(one.uses, one.open, one.price);
       }
     };
