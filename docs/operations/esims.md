@@ -108,7 +108,7 @@ Markup and margin are different. A cost of 10 and a price of 14 are a markup of 
 
 ## Margins
 
-**Margins** works out what the current prices earn, each time it is opened, with the newest costs, rates and rules. A price is too low when it is not above cost, or when less is left than its rule asks for. A publisher can accept one with a reason. It shows up again when the price is another or earns less than what was accepted.
+**Margins** works out what the current prices earn, each time it is opened, with the newest costs, rates and rules. A price is too low when it is not above cost, or when less is left than its rule asks for. A publisher can accept one with a reason. That counts until another price is published, also when the old price comes back later. While less is left than what was accepted, the price shows up again. Once as much is left as before, for example after a rate recovers, it is accepted again.
 
 Choose a date and time to see the margins as they were known then. Later costs, rates and rules do not change that.
 

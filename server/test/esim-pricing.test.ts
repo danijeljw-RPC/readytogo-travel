@@ -160,6 +160,24 @@ describe("eSIM prices and margins", () => {
     expect(await database.db.query(`select reason, created_by as by from esim.margin_overrides order by id`)).toEqual(["Launch offer", "Launch offer", "Offer is over", "Launch offer"].map((reason) => ({ reason, by: "staff-2" })));
   });
 
+  it("have to be accepted again when another price came in between", async () => {
+    await pay("a", "AUD", 10);
+    await rule({ minimumMarginPercent: 50 });
+    await sell([["a", "AUD", 1400]]);
+    later(1);
+    expect(await acceptMargin(services, "staff-2", { productId: ids.a!, currency: "AUD", amountMinor: 1400, leftPercent: 28.57, reason: "Launch offer" })).toBeNull();
+    later(1);
+    // The same price in a new list is still the one that was accepted.
+    await sell([["a", "AUD", 1400], ["b", "AUD", 5000]]);
+    later(1);
+    expect(await countMargins(database.db, now, null)).toMatchObject({ accepted: 1 });
+    await sell([["a", "AUD", 1500]]);
+    later(1);
+    await sell([["a", "AUD", 1400]]);
+    later(1);
+    expect(await countMargins(database.db, now, null)).toMatchObject({ low: 1, accepted: 0 });
+  });
+
   it("refuse rules that make no sense", () => {
     const of = (change: Partial<RuleInput>) => ruleProblem({ ...plain, ...change });
     expect([of({}), of({ currency: "XXQ" }), of({ markupPercent: -1 }), of({ markupPercent: 1.005 }), of({ markupPercent: Number.NaN }), of({ minimumMarginPercent: 60, feePercent: 40 }), of({ rewardPercent: 51 }),

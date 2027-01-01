@@ -60,6 +60,8 @@ export async function enterRate({ db, now }: FxServices, subject: string, { base
   if (currency === "EUR" || base === currency) return "rate_currency_invalid";
   if (!reason.trim() || reason.length > 500) return "reason_invalid";
   const at = now();
+  // What is worked out from an old rate is as old, whatever day it is entered on.
+  if ((await db.one<{ isStale: boolean }>(`select fx.is_stale(as_of, $2) as "isStale" from fx.rates_at($2) where currency = $1`, [base, at]))?.isStale) return "rates_stale";
   const saved = await db.run(
     `insert into fx.rates (currency, per_eur, source, as_of, stated_base, stated_rate, reason, created_by, created_at)
      select c.code, round(b.per_eur * $3::numeric, 15), 'Staff', $4, b.currency, $3::numeric, $5, $6, $7 from fx.currencies c, fx.rates_at($7) b
