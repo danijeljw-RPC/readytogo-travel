@@ -106,6 +106,23 @@ describe("eSIM quotes and orders", () => {
     expect(await order(second.body.id, 5)).toMatchObject({ status: 409, body: { code: "quote_expired" } });
   });
 
+  it("keep their price when a new price list leaves the plan out", async () => {
+    const sold = await sell(database.db, start, ["FR"]);
+    const other = await sell(database.db, start, ["IT"]);
+    const devices = [{ count: 1, plans: [plan(sold)] }];
+    const [first, second] = [await quote(devices), await quote(devices)];
+    now = later(5);
+    const list = (await database.db.one<{ id: number }>("insert into esim.price_lists (request_id, mode, reason, created_by, created_at) values (gen_random_uuid(), 'Replace', 'x', 'x', $1) returning id", [now]))!.id;
+    await database.db.run("insert into esim.price_list_items (list_id, product_id, currency, amount_minor) values ($1, $2, 'AUD', 700)", [list, other.productId]);
+    await database.db.run("insert into esim.price_list_activations (request_id, list_id, starts_at, reason, created_by, created_at) values (gen_random_uuid(), $1, $2, 'x', 'x', $2)", [list, now]);
+    // It is not offered any more, but what was offered stands.
+    expect(await quote(devices)).toMatchObject({ status: 409, body: { code: "plan_unavailable" } });
+    expect(await order(first.body.id, 5)).toMatchObject({ status: 201, body: { total: 5 } });
+    // Stopping it is something else.
+    await database.db.run("insert into esim.sales_stops (product_id, is_stopped, reason, created_by, created_at) values ($1, true, 'x', 'x', $2)", [sold.productId, now]);
+    expect(await order(second.body.id, 5)).toMatchObject({ status: 409, body: { code: "plan_unavailable" } });
+  });
+
   it("are refused for what is not for sale, or is no longer what was seen", async () => {
     const [sold, other, yen] = [await sell(database.db, start, ["FR"]), await sell(database.db, start, ["IT"]), await sell(database.db, start, ["FR"], { prices: { JPY: 100 } })];
     const tiny = await sell(database.db, start, ["FR"], { prices: { AUD: 49 } });
@@ -192,11 +209,16 @@ describe("eSIM quotes and orders", () => {
       await tx.run(`insert into esim.order_units (id, order_id, number, money_minor, points_minor, points) values ${units}`, [made.body.id]);
     });
     for (const units of ["(gen_random_uuid(), $1, 1, 500, 0, 0)", "(gen_random_uuid(), $1, 1, 500, 0, 0), (gen_random_uuid(), $1, 2, 400, 0, 0)", "(gen_random_uuid(), $1, 1, 500, 0, 0), (gen_random_uuid(), $1, 2, 400, 100, 0)"]) await expect(add(units)).rejects.toThrow();
+    // Before the order too, a quote keeps all its units.
+    await wrong("delete from esim.quote_units where number = 1");
+    await wrong("insert into esim.quote_units select (jsonb_populate_record(u, '{\"number\": 3}')).* from esim.quote_units u where number = 1");
     await order(made.body.id, 10);
     await wrong("update esim.quotes set total_minor = 1");
     await wrong("update esim.quote_units set amount_minor = 1");
+    const copy = (table: string, number: number) => `insert into esim.${table} select (jsonb_populate_record(u, jsonb_build_object('number', ${number}${table === "order_units" ? ", 'id', gen_random_uuid()" : ""}))).* from esim.${table} u where number = 1`;
+    for (const table of ["quote_units", "order_units"]) await wrong(copy(table, 3));
     await wrong("update esim.orders set pay_until = pay_until + interval '1 day'");
-    for (const table of ["orders", "order_units", "quotes"]) await wrong(`delete from esim.${table}`);
+    for (const table of ["orders", "order_units", "quotes", "quote_units"]) await wrong(`delete from esim.${table}`);
     await wrong("update esim.order_units set money_minor = 1");
   });
 

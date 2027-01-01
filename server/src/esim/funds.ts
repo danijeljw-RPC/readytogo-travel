@@ -24,6 +24,8 @@ export const fundSettings = (db: Db, accountId: number, limit = 1): Promise<Fund
   `select id, is_stopped as "isStopped", low_balance as "lowBalance", counts_test_credit as "countsTestCredit", reason, created_by as "createdBy", created_at as "createdAt"
      from esim.fund_settings where account_id = $1 order by id desc limit $2`, [accountId, limit]);
 
+/** As exact as the database keeps money, so that what it adds up to can be compared. */
+const kept = (amount: number): number => Math.round(amount * 1e6) / 1e6;
 const fundsLeft = async (db: Db, accountId: number): Promise<number | null> => (await db.one<{ left: number | null }>("select esim.funds_left($1) as left", [accountId]))!.left;
 const lockAccount = (tx: Db, accountId: number) => tx.one("select id from esim.supplier_accounts where id = $1 for update", [accountId]);
 
@@ -142,7 +144,7 @@ export async function validateSupply({ db, now, esims }: FundServices, quoteId: 
   // Its prices are in the unit of its catalogue, which staff have compared with the rate sheet.
   const costs = answer.isValid ? costsIn(answer, wanted, prices.currency, prices.unit === "Minor" ? 10 ** digitsOf(prices.currency) : 1) : null;
   if (!costs) return refuse("answer_unexpected");
-  const cost = wanted.reduce((sum, { productId, quantity }) => sum + costs.get(productId)! * quantity, 0);
+  const cost = kept(wanted.reduce((sum, { productId, quantity }) => sum + costs.get(productId)! * quantity, 0));
   const problem = await costProblem(db, wanted, costs, prices.currency, quoteId, at);
   if (problem) return refuse(problem, prices.currency, cost);
   return { ok: true, validation: { id: await save(null, prices.currency, cost), accountId, currency: prices.currency, cost, at } };
@@ -172,7 +174,7 @@ export async function holdFunds(tx: Db, orderId: string, { id, accountId, curren
   await lockAccount(tx, accountId);
   const own = await tx.one<{ amount: number }>("select amount from esim.fund_holds where order_id = $1 and outcome is null", [orderId]);
   const left = await fundsLeft(tx, accountId);
-  if (left === null || left + (own?.amount ?? 0) < cost) return false;
+  if (left === null || kept(left + (own?.amount ?? 0)) < cost) return false;
   await tx.run(
     `insert into esim.fund_holds (order_id, account_id, currency, amount, validation_id, created_at) values ($1, $2, $3, $4, $5, $6)
        on conflict (order_id) do update set currency = excluded.currency, amount = excluded.amount, validation_id = excluded.validation_id, outcome = null, ended_at = null`, [orderId, accountId, currency, cost, id, at]);
@@ -215,8 +217,8 @@ export interface Funds {
 }
 export async function fundsNow(db: Db, accountId: number): Promise<Funds> {
   const reading = await db.one<NonNullable<Funds["reading"]>>(
-    `select balance, test_credit as "testCredit", currency, created_at as "createdAt" from esim.balance_readings where account_id = $1 and balance is not null order by id desc limit 1`, [accountId]);
-  const newest = await db.one<{ failure: string | null; createdAt: Date }>(`select failure, created_at as "createdAt" from esim.balance_readings where account_id = $1 order by id desc limit 1`, [accountId]);
+    `select balance, test_credit as "testCredit", currency, created_at as "createdAt" from esim.balance_readings where account_id = $1 and balance is not null order by created_at desc, id desc limit 1`, [accountId]);
+  const newest = await db.one<{ failure: string | null; createdAt: Date }>(`select failure, created_at as "createdAt" from esim.balance_readings where account_id = $1 order by created_at desc, id desc limit 1`, [accountId]);
   const { held } = (await db.one<{ held: number }>("select coalesce(sum(amount), 0) as held from esim.fund_holds where account_id = $1 and outcome is null", [accountId]))!;
   return { reading: reading ?? null, failure: newest?.failure ? { failure: newest.failure, createdAt: newest.createdAt } : null, held, left: await fundsLeft(db, accountId) };
 }
