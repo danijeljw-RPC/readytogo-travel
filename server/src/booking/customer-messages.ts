@@ -206,6 +206,9 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
     return (await currentTerms(db))?.version === version && ((await acceptedTermsOf(db, [customerId])).get(customerId) ?? version) < version
       && await db.one("select 1 from consumer.customers where id = $1 and status = 'Active'", [customerId]) !== undefined;
   }
+  if (template === "payout-paid-v1") {
+    return await db.one("select 1 from rewards.payouts where id = $1 and status = 'Paid'", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
+  }
   if (template === "payout-requested-v1") {
     return await db.one("select 1 from rewards.payouts where id = $1 and ended_at is null", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
   }

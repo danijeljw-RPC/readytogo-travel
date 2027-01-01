@@ -18,6 +18,9 @@ export const cancellationCategory = "Cancellation";
 export const openCancellationCases = (db: Db, componentId: string) => db.query<{ id: string }>(
   "select id from booking.operational_cases where component_booking_id = $1 and category = $2 and resolved_at is null", [componentId, cancellationCategory]);
 
+/** Cases about points that do not fit their booking. They are about the points alone, so they keep none of them waiting. */
+export const pointsCheckCategory = "PointsCheck";
+
 const maximumResults = 50;
 
 export interface ProblemCase {

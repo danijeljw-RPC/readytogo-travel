@@ -42,11 +42,11 @@ A customer who left the programme can still have their points paid out.
 2. **Claim.** Choose **Claim for payment** when you are about to pay. From then on only you can pay it, and the customer cannot close their account.
 3. **Show recipient**, immediately before you pay. If you were away, load the page again first. If the payout is no longer yours, stop. Every look is recorded, and the page hides the recipient again after 2 minutes. Do not keep the name or account anywhere else.
 4. **Pay** exactly the amount shown, once, in the provider's own site or app.
-5. **Record as paid** with the provider's ID, the amount and the date in Sydney. Copy only the ID, exactly as the provider writes it. A reference can be used once for each channel, whatever its spacing or capitals.
+5. **Record as paid** with the provider's ID, the amount and the date in Sydney. A note is optional and stays in the history. Copy only the ID, exactly as the provider writes it. A reference can be used once for each channel, whatever its spacing or capitals.
 
 The same person may approve and pay. Nobody can handle their own payout.
 
-Look at **Approved** and **Paying** every day. Staff get one email when a payout is requested, and nothing reminds them of one that was left. Until it ends, its points are held, and a customer whose payout is **Paying** cannot close their account.
+Look at **Approved** and **Paying** every day. The list shows for how long each payout has been open. Staff get an email when a payout is requested, and a reminder when nobody has taken a step with an open one for 3 days, and every 3 days after that. Looking at the recipient is not a step. Until a payout ends, its points are held, and a customer whose payout is **Paying** cannot close their account.
 
 Never write personal details in a reason. Customers do not see it.
 
@@ -59,7 +59,8 @@ Never write personal details in a reason. Customers do not see it.
 | Too little was paid | Send the rest to the same recipient. Then record it as paid, with the amount of the payout and the reference of the first payment. |
 | Too much was paid | Record it as paid, with the amount of the payout. Ask the customer to send the difference back. Do not take it from their points without asking the person responsible for payouts. |
 | The wrong person was paid | Try to get the money back from the provider. If all of it came back, record the payout as failed. Otherwise mark it as unclear and ask the person responsible for payouts before you pay again. |
-| A payment was recorded on the wrong payout | That payout is final, and its recipient is no longer shown. Do not pay it from memory. Write to its customer that it was not paid after all, and have a rewards manager give its points back under **Points**, **Members**, without a booking. The customer can then ask again. Record the payout that was really paid with the same reference. If that is refused as already used, add `-2` to it. The report now counts one payout too many as paid: write down both payout IDs for the accounts. |
+| A payment was recorded on the wrong payout | Open the payout that was recorded and choose **Correct to not paid**, with the ID of the other payout as the reason. Its points go back, and its customer gets the email that the payout failed and can ask again. Then record the payout that was really paid, with the same reference. |
+| **The customer has closed their account, so the points cannot go back** | Nothing was changed. The customer is still owed the money: ask the person responsible for payouts. |
 | You do not know whether the payment went through | **Mark as unclear**. Do not pay again. Look for it in the provider's activity, then record it as paid or as failed. |
 | The payment was refused, or came back | **Record as failed**, only once you are sure that no money was sent or all of it came back. The points go back, and the customer can ask again. |
 | The person who claimed it is away | Ask them first, if you can reach them. **Take over**, with a reason. **A payment may already have been made**: look in the provider's activity before you pay. The warning stays until the result is recorded. |
@@ -71,7 +72,7 @@ Never write personal details in a reason. Customers do not see it.
 | **The recipient cannot be opened with the present key** | `DATA_KEY` was changed without keeping the old one: see `PREVIOUS_DATA_KEY` in [Cloudflare deployment](../deployment/cloudflare.md). If the old key is gone, record the payout as failed if nothing was paid, so that the customer can ask again. |
 | The same alert about a new payout comes every minute | The mail service answers too slowly to confirm that the alert was sent. Check the mail service. |
 
-A payout that was recorded as paid cannot be changed here. If the money comes back later, correct the points under **Points**, **Members**, without a booking.
+Any payout officer can correct a payout that was recorded as paid, but not their own. Use **Correct to not paid** only when this customer has none of the money, such as when all of it came back later. It is done once and cannot be undone. The history keeps the first record, with its reference and date, and the correction with who, when and why. The report then counts the payout as failed.
 
 ## Report
 

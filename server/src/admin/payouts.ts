@@ -10,7 +10,7 @@ import { type Balance, balanceOf, goingBack } from "../rewards/ledger.ts";
 import type { Recipient } from "../rewards/payout-recipient.ts";
 import { channels } from "../rewards/payout-settings.ts";
 import {
-  addUp, approve, claim, endedStatuses, markUnclear, openStatuses, payoutReport, type PayoutStatus, readReference, recordFailed, recordPaid, reject, type ReportSum, revealRecipient, settlementProblem, type StaffResult, takeOver,
+  addUp, approve, claim, correctPaid, endedStatuses, markUnclear, openStatuses, payoutReport, type PayoutStatus, readReference, recordFailed, recordPaid, reject, type ReportSum, revealRecipient, settlementProblem, type StaffResult, takeOver,
 } from "../rewards/payouts.ts";
 import { textProblem } from "../rewards/settings.ts";
 import {
@@ -31,14 +31,19 @@ const finder = (query = "") => html`<form class="lookup" method="post" action="$
 <label for="query">Payout ID or payment reference</label>
 <div><input id="query" name="query" value="${query}" maxlength="200" autocomplete="off" spellcheck="false"><button class="primary" type="submit">Find</button></div>
 </form>`;
-const payoutTable = (payouts: ListedPayout[], haveEnded: boolean) => table(
-  ["Requested", "Customer's email", "Channel", "Amount", "Status", "Claimed by", ...(haveEnded ? ["Ended"] : [])],
+const ageOf = (since: Date, now: Date): string => {
+  const days = Math.max(0, Math.floor((now.getTime() - since.getTime()) / 86_400_000));
+  return days === 1 ? "1 day" : `${days} days`;
+};
+/** With how long each has been open, unless the list has ended ones. */
+const payoutTable = (payouts: ListedPayout[], haveEnded: boolean, now: Date) => table(
+  ["Requested", "Customer's email", "Channel", "Amount", "Status", "Claimed by", haveEnded ? "Ended" : "Open for"],
   payouts.map(({ id, requestedAt, email, channel, amount, status, claimedBy, endedAt, isUnclear }) => [
-    html`<a href="${area}/${id}">${time(requestedAt)}</a>`, code(email ?? "None"), channel, aud(amount), statusPills(status, isUnclear), claimedBy ?? none, ...(haveEnded ? [endedAt ? time(endedAt) : none] : []),
+    html`<a href="${area}/${id}">${time(requestedAt)}</a>`, code(email ?? "None"), channel, aud(amount), statusPills(status, isUnclear), claimedBy ?? none, !haveEnded ? ageOf(requestedAt, now) : endedAt ? time(endedAt) : none,
   ]));
 
 async function showQueue(c: Ctx) {
-  const { db } = c.get("services");
+  const { db, now } = c.get("services");
   const asked = c.req.query("status") ?? "requested";
   const status = statuses.find((name) => name.toLowerCase() === asked);
   if (!status) throw requestFailed(404);
@@ -50,7 +55,7 @@ async function showQueue(c: Ctx) {
 ${finder()}
 ${views("Open", openStatuses)}
 ${views("Ended", endedStatuses)}
-${payouts.length === 0 ? empty("No payouts.") : payoutTable(payouts.slice(0, pageSize), endedStatuses.includes(status))}
+${payouts.length === 0 ? empty("No payouts.") : payoutTable(payouts.slice(0, pageSize), endedStatuses.includes(status), now())}
 ${pageLinks((number) => `${area}?status=${asked}&page=${number}`, shown, payouts.length > pageSize)}`);
 }
 
@@ -95,14 +100,14 @@ async function findPayout(c: Ctx) {
   return page(c, "Payouts", html`<p><a href="${area}">Payouts</a></p>
 <h1>Payouts</h1>
 ${finder(query)}
-${payouts.length === 0 ? empty("No payout matches.") : payoutTable(payouts, true)}`);
+${payouts.length === 0 ? empty("No payout matches.") : payoutTable(payouts, true, c.get("services").now())}`);
 }
 
-type Step = "approve" | "claim" | "reject" | "paid" | "unclear" | "failed" | "take-over";
+type Step = "approve" | "claim" | "reject" | "paid" | "unclear" | "failed" | "take-over" | "correct";
 const steps: Record<Step, { name: string; from: PayoutStatus[] }> = {
   "approve": { name: "Approve", from: ["Requested"] }, "claim": { name: "Claim for payment", from: ["Approved"] }, "reject": { name: "Reject", from: ["Requested", "Approved"] },
   "paid": { name: "Record as paid", from: ["Paying"] }, "unclear": { name: "Mark as unclear", from: ["Paying"] }, "failed": { name: "Record as failed", from: ["Paying"] },
-  "take-over": { name: "Take over", from: ["Paying"] },
+  "take-over": { name: "Take over", from: ["Paying"] }, "correct": { name: "Correct to not paid", from: ["Paid"] },
 };
 interface Found { payout: StaffPayout; balance: Balance; /** Points of cancelled bookings that are still in the balance. */ going: number }
 const find = async (c: Ctx): Promise<Found> => {
@@ -134,7 +139,7 @@ const pillsOf = ({ status, unclearAt }: StaffPayout) => statusPills(status, stat
 const mayBePaid = ({ status, unclearAt, isTakenOver }: StaffPayout): boolean => status === "Paying" && (unclearAt !== null || isTakenOver);
 const paidWarning = notice(["A payment may already have been made", true]);
 const history = (events: StaffPayoutEvent[]) => html`<section class="thread"><h2>History</h2>
-${events.map(({ action, actor, reason, createdAt }) => html`<article><p class="meta">${words(action)}, ${actor}, ${time(createdAt)}</p>${reason ? html`<p class="body">${reason}</p>` : ""}</article>`)}
+${events.map(({ action, actor, reason, reference, paidOn, createdAt }) => html`<article><p class="meta">${words(action)}, ${actor}, ${time(createdAt)}</p>${reference && paidOn ? facts([["Payment reference", code(reference)], ["Date paid", formatDate(paidOn)]]) : ""}${reason ? html`<p class="body">${reason}</p>` : ""}</article>`)}
 </section>`;
 
 const balanceFacts = ({ balance, going }: Found): Facts => [
@@ -160,11 +165,11 @@ ${table(["Booking", "Booking ID", "Status", "Points taken back", "Points to take
 interface Shown { notice?: Notice | undefined; status?: 200 | 400 | 409; recipient?: Recipient; /** What staff typed and was not saved. */ typed?: Facts }
 /** What a step came to, as the payout is now: somebody else may have gone on since. */
 const outcomeOf = (c: Ctx, payout: StaffPayout): Notice | undefined => {
-  const { status, unclearAt, claimedBy, isTakenOver } = payout;
+  const { status, unclearAt, claimedBy, isTakenOver, isCorrected } = payout;
   const isMine = status === "Paying" && claimedBy === signedIn(c).subject;
   const outcomes: Record<Step, [holds: boolean, text: string]> = {
     "approve": [status === "Approved", "The payout is approved."], "claim": [isMine && !mayBePaid(payout), "The payout is yours to pay."], "take-over": [isMine && isTakenOver, "You took over the payout."],
-    "reject": [status === "Rejected", "The payout is rejected."], "paid": [status === "Paid", "The payout is recorded as paid."], "failed": [status === "Failed", "The payout is recorded as failed."],
+    "reject": [status === "Rejected", "The payout is rejected."], "paid": [status === "Paid", "The payout is recorded as paid."], "failed": [status === "Failed" && !isCorrected, "The payout is recorded as failed."], "correct": [isCorrected, "The payout is corrected to not paid."],
     "unclear": [status === "Paying" && unclearAt !== null, "The payout is marked as unclear."],
   };
   const done = c.req.query("done") ?? "";
@@ -228,9 +233,9 @@ async function showRecipient(c: Ctx) {
 
 /** What is the matter with the payout, and not with what was typed. */
 const stateProblems = new Set([
-  "payout_own", "payout_status_changed", "payout_claimed_by_other", "payout_claimed_by_you", "payout_claimer_changed", "payout_already_unclear", "payout_balance_below_zero", "rewards_request_reused",
+  "payout_own", "payout_status_changed", "payout_claimed_by_other", "payout_claimed_by_you", "payout_claimer_changed", "payout_already_unclear", "payout_balance_below_zero", "payout_account_closed", "rewards_request_reused",
 ]);
-const typedNames: Form = { reference: "Payment reference", amount: "Amount paid (AUD)", paidOn: "Date paid in Sydney", reason: "Reason" };
+const typedNames: Form = { reference: "Payment reference", amount: "Amount paid (AUD)", paidOn: "Date paid in Sydney", note: "Note", reason: "Reason" };
 
 interface StepPages {
   checkTitle: string;
@@ -305,26 +310,34 @@ const stepRoutes: Record<Step, Hono<AppEnv>> = {
     save: (services, me, id, { seen, reason }, ...sent) => reject(services, me, id, { seen: seen === "Approved" ? seen : "Requested", reason: reason! }, ...sent),
   }),
   "paid": stepPages("paid", {
-    checkTitle: "Check the payment", start: { reference: "", amount: "", paidOn: "" },
+    checkTitle: "Check the payment", start: { reference: "", amount: "", paidOn: "", note: "" },
     fields: (form) => html`${inputField(form, "reference", typedNames.reference!, html`maxlength="200" spellcheck="false" required`)}
 ${inputField(form, "amount", typedNames.amount!, html`inputmode="decimal" maxlength="16" required`)}
-${inputField(form, "paidOn", typedNames.paidOn!, html`type="date" required`)}`,
+${inputField(form, "paidOn", typedNames.paidOn!, html`type="date" required`)}
+${inputField(form, "note", "Note (optional, no personal details)", html`maxlength="500"`)}`,
     async problem(c, form, payout) {
       const { db, now } = c.get("services");
+      const noteProblem = form.note!.trim() ? textProblem("reason", form.note!, 500) : null;
+      if (noteProblem) return noteProblem;
       const read = readReference(form.reference!);
       return !read.ok ? read.code : settlementProblem(payout, { amount: amountOf(form.amount!), paidOn: form.paidOn! }, now())
         ?? (await isReferenceUsed(db, payout.channel, read.reference) ? "payout_reference_used" : null);
     },
     facts(form) {
       const read = readReference(form.reference!);
-      return [["Payment reference", code(read.ok ? read.reference : "")], ["Date paid", formatDate(form.paidOn!)]];
+      return [["Payment reference", code(read.ok ? read.reference : "")], ["Date paid", formatDate(form.paidOn!)], ...(form.note!.trim() ? [["Note", lines(form.note!)]] as Facts : [])];
     },
-    save: (services, me, id, { reference, amount, paidOn }, ...sent) => recordPaid(services, me, id, { reference: reference!, amount: amountOf(amount!), paidOn: paidOn! }, ...sent),
+    save: (services, me, id, { reference, amount, paidOn, note }, ...sent) => recordPaid(services, me, id, { reference: reference!, amount: amountOf(amount!), paidOn: paidOn!, note: note! }, ...sent),
   }),
   "unclear": stepPages("unclear", { checkTitle: "Check the mark", ...withReason, facts: reasonFact, save: (services, me, id, { reason }, ...sent) => markUnclear(services, me, id, reason!, ...sent) }),
   "failed": stepPages("failed", {
     checkTitle: "Check the failure", ...withReason, facts: (form, found) => [["Money sent", "None"], ...givenBack(found), ...reasonFact(form)],
     save: (services, me, id, { reason }, ...sent) => recordFailed(services, me, id, reason!, ...sent),
+  }),
+  "correct": stepPages("correct", {
+    checkTitle: "Check the correction", ...withReason,
+    facts: (form, found) => [["Payment reference", code(found.payout.reference!)], ["Date paid", formatDate(found.payout.paidOn!)], ["Money sent to this customer", "None"], ...givenBack(found), ...reasonFact(form)],
+    save: (services, me, id, { reason }, ...sent) => correctPaid(services, me, id, reason!, ...sent),
   }),
   "take-over": stepPages("take-over", {
     checkTitle: "Check the take-over", ...withReason, seen: ({ claimedBy }) => ({ from: claimedBy! }), before: paidWarning,

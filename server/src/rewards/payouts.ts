@@ -175,12 +175,14 @@ export const forgetCodes = async ({ db, now }: Pick<Services, "db" | "now">): Pr
 };
 
 export type PayoutAction =
-  | "Requested" | "Cancelled" | "Approved" | "Rejected" | "Claimed" | "TakenOver" | "MarkedUnclear" | "Paid" | "Failed" | "RecipientViewed" | "RecipientErased";
-interface PayoutEvent { payoutId: string; action: PayoutAction; actorSubject: string | null; reason?: string | null; requestId?: string | null; at: Date }
+  | "Requested" | "Cancelled" | "Approved" | "Rejected" | "Claimed" | "TakenOver" | "MarkedUnclear" | "Paid" | "Failed" | "Corrected" | "RecipientViewed" | "RecipientErased";
+interface PayoutEvent { payoutId: string; action: PayoutAction; actorSubject: string | null; reason?: string | null; requestId?: string | null; /** What a correction took back. */ settled?: Settled | null; at: Date }
+interface Settled { reference: string; paidOn: string }
 /** Returns the event's ID. */
-export const addEvent = async (tx: Db, { payoutId, action, actorSubject, reason = null, requestId = null, at }: PayoutEvent): Promise<number> => (await tx.one<{ id: number }>(
-  "insert into rewards.payout_events (payout_id, action, actor_subject, reason, request_id, created_at) values ($1, $2, $3, $4, $5, $6) returning id",
-  [payoutId, action, actorSubject, reason, requestId, at]))!.id;
+export const addEvent = async (tx: Db, { payoutId, action, actorSubject, reason = null, requestId = null, settled = null, at }: PayoutEvent): Promise<number> => (await tx.one<{ id: number }>(
+  `insert into rewards.payout_events (payout_id, action, actor_subject, reason, request_id, settled_reference, settled_on, created_at)
+   values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+  [payoutId, action, actorSubject, reason, requestId, settled?.reference ?? null, settled?.paidOn ?? null, at]))!.id;
 
 type RequestServices = Switches & Pick<Services, "db" | "now" | "payments">;
 /** Holds the points for a payout. Asking again with the same key and details gets the payout that is there already. */
@@ -217,6 +219,8 @@ export const versionSql = "(select max(e.id) from rewards.payout_events e where 
 interface Held {
   id: string; customerId: string; status: PayoutStatus; points: number; amount: number; recipient: string | null;
   claimedBy: string | null; claimedAt: Date | null; unclearAt: Date | null;
+  /** While it is recorded as paid. */
+  settled: Settled | null;
   /** Of the customer. */
   subject: string; locale: string;
   /** The latest time that is saved for it. */
@@ -226,6 +230,7 @@ interface Held {
 /** Reads a payout and makes other changes to it wait. Lock the member first, in a statement of its own, so that this reads what the one before left. */
 const lockPayout = (tx: Db, where: string, values: unknown[]) => tx.one<Held>(
   `select p.id, p.customer_id as "customerId", p.status, p.points, p.amount, p.recipient, p.claimed_by as "claimedBy", p.claimed_at as "claimedAt", p.unclear_at as "unclearAt",
+          case when p.settled_reference is not null then json_build_object('reference', p.settled_reference, 'paidOn', p.settled_on) end as settled,
           c.subject, c.preferred_locale as locale,
           greatest(p.requested_at, p.claimed_at, p.unclear_at, (select max(e.created_at) from rewards.payout_events e where e.payout_id = p.id)) as "lastAt", ${versionSql} as version
      from rewards.payouts p join consumer.customers c on c.id = p.customer_id where ${where} for no key update of p`, values);
@@ -315,15 +320,15 @@ const earlierWith = (tx: Db, requestId: string) => tx.one<Earlier>(
   `select e.id, e.payout_id as "payoutId", e.action, e.actor_subject as "actorSubject", e.reason,
           exists (select 1 from rewards.payout_events a where a.payout_id = e.payout_id and a.id < e.id and a.action = 'Approved') as "wasApproved",
           (select c.actor_subject from rewards.payout_events c where c.payout_id = e.payout_id and c.id < e.id and c.action in ('Claimed', 'TakenOver') order by c.id desc limit 1) as "claimedBy",
-          p.settled_reference as reference, p.settled_amount as amount, p.settled_on as "paidOn"
-     from rewards.payout_events e join rewards.payouts p on p.id = e.payout_id where e.request_id = $1`, [requestId]);
+          coalesce(p.settled_reference, x.settled_reference) as reference, case when p.settled_amount is not null or x.id is not null then p.amount end as amount, coalesce(p.settled_on, x.settled_on) as "paidOn"
+     from rewards.payout_events e join rewards.payouts p on p.id = e.payout_id left join rewards.payout_events x on x.payout_id = p.id and x.action = 'Corrected' where e.request_id = $1`, [requestId]);
 
 interface Step {
   action: PayoutAction;
   /** The status that staff saw. */
   from: PayoutStatus;
-  /** Typed by staff. Steps without one do not ask for it. */
-  reason?: string;
+  /** Typed by staff. Steps without one do not need it. */
+  reason?: string | undefined;
   /** Only for whoever claimed it. */
   isClaimers?: boolean;
   /** Of the payout that staff saw. Without one, any step since then is let pass that its other checks allow. */
@@ -361,7 +366,9 @@ const take = async ({ db, now }: StaffServices, staffSubject: string, payoutId: 
     const code = await step.problem?.(tx, payout, at);
     if (code) return denied(code);
     await step.change(tx, payout, at);
-    return { ok: true, id: await addEvent(tx, { payoutId: payout.id, action, actorSubject: staffSubject, reason, requestId: earlier ? null : requestId, at }) };
+    return { ok: true, id: await addEvent(tx, {
+      payoutId: payout.id, action, actorSubject: staffSubject, reason, requestId: earlier ? null : requestId, settled: action === "Corrected" ? payout.settled : null, at,
+    }) };
   });
   return attempt().catch((error: unknown) => {
     const { constraint } = causeOf(error);
@@ -430,6 +437,8 @@ export interface Settlement {
   amount: number;
   /** The day in Sydney, such as "2027-01-10". */
   paidOn: string;
+  /** For the history. Empty for none. */
+  note?: string;
 }
 /** A payment reference as it is saved, or what is wrong with it. */
 export const readReference = (typed: string): { ok: true; reference: string } | StaffRefused => {
@@ -440,16 +449,16 @@ export const readReference = (typed: string): { ok: true; reference: string } | 
 };
 const sydneyDay = (at: Date): string => localTime(at, "Australia/Sydney")!.slice(0, 10);
 /** What is wrong with the amount or the date. The staff pages ask the same before a preview. */
-export const settlementProblem = (payout: Pick<Held, "amount" | "claimedAt">, { amount, paidOn }: Omit<Settlement, "reference">, at: Date): string | null =>
+export const settlementProblem = (payout: Pick<Held, "amount" | "claimedAt">, { amount, paidOn }: Pick<Settlement, "amount" | "paidOn">, at: Date): string | null =>
   (amount !== payout.amount ? "payout_amount_wrong" : !isDate(paidOn) ? "payout_date_invalid"
     : paidOn < sydneyDay(payout.claimedAt!) ? "payout_date_before_claim" : paidOn > sydneyDay(at) ? "payout_date_in_future" : null);
 /** Staff saw at the provider that it was paid. Takes the points out for good. */
-export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, ...typed }: Settlement, requestId: string, version?: number): Promise<StaffResult> => {
+export const recordPaid = async (services: StaffServices, staffSubject: string, payoutId: string, { amount, paidOn, note, ...typed }: Settlement, requestId: string, version?: number): Promise<StaffResult> => {
   const read = readReference(typed.reference);
   if (!read.ok) return read;
   const { reference } = read;
   return take(services, staffSubject, payoutId, requestId, {
-    version, action: "Paid", from: "Paying", isClaimers: true,
+    version, action: "Paid", from: "Paying", isClaimers: true, reason: note?.trim() || undefined,
     isSame: (earlier) => earlier.reference === reference && earlier.amount === amount && earlier.paidOn === paidOn,
     problem: (_, payout, at) => settlementProblem(payout, { amount, paidOn }, at),
     change: async (tx, payout, at) => {
@@ -466,6 +475,21 @@ export const recordFailed = (services: StaffServices, staffSubject: string, payo
     version, action: "Failed", from: "Paying", reason, isClaimers: true,
     change: async (tx, payout, at) => {
       await endUnpaid(tx, payout, "Failed", at);
+      await tell(tx, payout, at, "payout-failed-v1");
+    },
+  });
+
+/**
+ * It was recorded as paid, and this customer got nothing: the payment was for another payout, or came back. Keeps what was recorded with the event,
+ * frees the reference, and gives the points back. Any payout officer can do it, because who recorded it may be away.
+ */
+export const correctPaid = (services: StaffServices, staffSubject: string, payoutId: string, reason: string, requestId: string, version?: number): Promise<StaffResult> =>
+  take(services, staffSubject, payoutId, requestId, {
+    // Points given back to a closed account are lost at once, and then the customer would have neither.
+    version, action: "Corrected", from: "Paid", reason, problem: async (tx, { customerId }) => (await isClosed(tx, customerId) ? "payout_account_closed" : null),
+    change: async (tx, payout, at) => {
+      await tx.run("update rewards.payouts set status = 'Failed', settled_reference = null, settled_amount = null, settled_on = null where id = $1", [payout.id]);
+      await addEntry(tx, { customerId: payout.customerId, kind: "Returned", available: payout.points, payoutId: payout.id, dedupeKey: `payout:${payout.id}:returned`, createdAt: at });
       await tell(tx, payout, at, "payout-failed-v1");
     },
   });

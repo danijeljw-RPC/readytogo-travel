@@ -4,6 +4,7 @@ import { findLostOrders } from "./booking/lost-orders.ts";
 import { sweepCheckouts } from "./booking/sweep.ts";
 import { followUpCancellations } from "./booking/unfinished-cancellations.ts";
 import type { Services } from "./lib/api.ts";
+import { checkAwards } from "./rewards/check.ts";
 import { awardPoints, settlePoints } from "./rewards/earn.ts";
 import { forgetCodes } from "./rewards/payouts.ts";
 import { sweepRedemptions } from "./rewards/redemptions.ts";
@@ -24,6 +25,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["unfinished cancellations", followUpCancellations],
   ["points earned", awardPoints],
   ["points settled", settlePoints],
+  ["points checked", checkAwards],
   ["payout codes", forgetCodes],
   ["points terms", tellOfTerms],
   ["customer messages", deliverCustomerMessages],
