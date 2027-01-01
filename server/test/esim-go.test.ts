@@ -57,6 +57,13 @@ describe("a bundle from eSIM Go", () => {
     for (const raw of [null, undefined, "text", 5, []]) expect(readBundle(raw).problems, String(raw)).toEqual(["sku_invalid"]);
   });
 
+  it("is held back when a part of it is missing, and never stops the others", () => {
+    for (const nothing of [null, 5, "text", []]) {
+      for (const change of [{ countries: [{ country: au, networks: [network] }, nothing] }, { countries: [nothing, au] }, { countryNetworks: [nothing] }, { roamingEnabled: [nothing] }, { allowances: [nothing] },
+        { countryNetworks: [{ country: nothing, networks: [] }] }, { countryNetworks: [{ country: au, networks: [nothing] }] }]) expect(readBundle({ ...bundle, ...change }).problems.length, JSON.stringify(change)).toBeGreaterThan(0);
+    }
+  });
+
   it("keeps what only we know", () => {
     const { item } = readBundle(bundle);
     const ours = { family: "Lite", tier: "Gold", activation: "OnFirstUse", highSpeed: { megabytes: 5, per: "Plan" }, throttleKbps: 512, hotspot: true, translations: [{ locale: "de", name: "A", description: null }] } as const;

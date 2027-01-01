@@ -79,7 +79,7 @@ export function readBundle(raw: Json): Read {
   }));
   // One bundle by itself has the networks inside its countries. The list has them next to them.
   const isNested = items(raw, "countries").some((entry) => typeof entry === "object" && entry !== null && "country" in entry);
-  const base = items(raw, "countries").map((entry) => ["Base", isNested ? (entry as { country: Json }).country : entry] as const);
+  const base = items(raw, "countries").map((entry) => ["Base", isNested ? (entry as { country: Json } | null)?.country : entry] as const);
   const roaming = items(raw, "roamingEnabled").map((entry) => ["Roaming", entry] as const);
   const countries = new Map([...base, ...roaming].map(read).map((country) => [`${country.code} ${country.kind}`, country]));
   for (const entry of items(raw, isNested ? "countries" : "countryNetworks")) {

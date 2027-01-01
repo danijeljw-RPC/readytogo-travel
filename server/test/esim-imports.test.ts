@@ -241,8 +241,8 @@ describe("eSIM imports", () => {
 
   it("does not ask twice for the same", async () => {
     await check();
-    const [one, two] = await Promise.all([begin(), begin()]);
-    expect(two).toBe(one);
+    const [one, ...others] = await Promise.all(Array.from({ length: 8 }, () => begin()));
+    expect(new Set([one, ...others]).size).toBe(1);
     calls = [];
     await Promise.all([run(), run(), run()]);
     expect(calls).toEqual(["/organisation", "/catalogue 1", "/catalogue 2"]);
@@ -287,6 +287,17 @@ describe("eSIM imports", () => {
     expect(await approve(id)).toBeNull();
     await run();
     expect((await shop()).get("a")!.validityDays).toBe(30);
+  });
+
+  it("shows it again when only the cost changed after staff looked", async () => {
+    await check();
+    await load();
+    const cheaper = async (price: number) => { stock = [bundle("a", { price })]; return (await read("a")).id; };
+    const [dear, cheap] = [await cheaper(8), await cheaper(0.5)];
+    for (const id of [cheap, dear]) { expect(await approve(id)).toBeNull(); await run(); }
+    // From 0.50 to 8 is further than a price moves by itself.
+    expect(await findImport(database.db, dear)).toMatchObject({ status: "Ready", held: 1, decidedBy: null });
+    expect((await costs()).a).toBe(0.5);
   });
 
   it("can be discarded until it is approved", async () => {

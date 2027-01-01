@@ -77,7 +77,10 @@ export async function startImport({ db, now, esims }: ImportServices, subject: s
     "select id from esim.imports where account_id = $1 and scope = $2 and sku is not distinct from $3 and status = 'Reading' and source = 'SupplierApi'", [accountId, sku === null ? "Catalogue" : "Product", sku]);
   const found = await running();
   if (found) return found;
-  if (sku === null && await db.one("select 1 from esim.imports where account_id = $1 and scope = 'Catalogue' and source = 'SupplierApi' and status <> 'Failed' and created_at > $2", [accountId, new Date(at.getTime() - readAgainMs)])) return "read_recently";
+  if (sku === null && await db.one("select 1 from esim.imports where account_id = $1 and scope = 'Catalogue' and source = 'SupplierApi' and status <> 'Failed' and created_at > $2", [accountId, new Date(at.getTime() - readAgainMs)])) {
+    // Someone else may have asked between the two questions above.
+    return await running() ?? "read_recently";
+  }
   const id = uuidv7(at);
   try {
     await db.run(
@@ -292,7 +295,8 @@ async function apply(services: ImportServices, one: Claimed): Promise<void> {
     const stale = await tx.one(
       `select 1 from esim.import_rows r left join esim.products p on p.account_id = $2 and p.sku = r.sku
          left join lateral (select id from esim.product_versions where product_id = p.id order by number desc limit 1) v on true
-        where r.import_id = $1 and r.problems = '{}' and r.base_version_id is distinct from v.id limit 1`, [one.id, one.accountId]);
+         left join lateral (select amount from esim.wholesale_prices where product_id = p.id and currency = r.currency order by observed_at desc, id desc limit 1) c on true
+        where r.import_id = $1 and r.problems = '{}' and (r.base_version_id is distinct from v.id or r.last_cost is distinct from c.amount) limit 1`, [one.id, one.accountId]);
     if (stale) {
       // What staff saw is out of date, so they have to see it again.
       await tx.run("update esim.import_rows set action = null, base_version_id = null, last_cost = null where import_id = $1 and problems = '{}'", [one.id]);
