@@ -252,14 +252,14 @@ export async function changePoints(services: BookingServices, checkout: Checkout
 /** Holds the accepted price with the supplier and opens the payment page. */
 export async function openPayment(services: BookingServices, checkout: Checkout, request: PaymentRequest, key: string): Promise<CheckoutResult> {
   const { db, now, payments } = services;
-  let party: Party | null = null;
+  let makeParty: (() => ReturnType<typeof createParty>) | null = null;
   if (checkout.status === "ReadyForPayment" && !isPriceHeld(checkout)) {
     if (request.returnTo != null && !Object.hasOwn(payments.returnTargets, request.returnTo)) return failure(400, "return_target_invalid");
     const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
     if (!offer) return failure(400, "checkout_offer_not_found");
-    const created = createParty(checkout, offer, request, now().toISOString().slice(0, 10));
+    makeParty = () => createParty(checkout, offer, request, now().toISOString().slice(0, 10));
+    const created = makeParty();
     if (!created.ok) return failure(400, created.code);
-    party = created.party;
   }
   const pending = { status: 202, value: waitingValue(checkout) };
   const { customerId } = checkout;
@@ -277,7 +277,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
       fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: points === null ? holdLeaseMs : pointsLeaseMs,
     }, async () => {
       try {
-        return await holdAndPay(services, checkout, party, request.returnTo ?? "");
+        return await holdAndPay(services, checkout, makeParty, request.returnTo ?? "");
       } catch (error) {
         if (!(error instanceof StaleCheckout)) throw error;
         // The price, the coupon or the points changed meanwhile, so what was held is not what the customer wants now.
@@ -292,10 +292,11 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
   }));
 }
 
-async function holdAndPay(services: BookingServices, checkout: Checkout, party: Party | null, returnTo: string): Promise<Reply> {
+async function holdAndPay(services: BookingServices, checkout: Checkout, makeParty: (() => ReturnType<typeof createParty>) | null, returnTo: string): Promise<Reply> {
   const { db, now } = services;
   if (isPriceHeld(checkout)) return await resolveOnSale(services, checkout) ? payHeld(services, checkout) : released(503, checkout, "booking_capability_unavailable");
-  if (!party) return completed(409, checkout, "checkout_not_ready_for_payment");
+  if (!makeParty) return completed(409, checkout, "checkout_not_ready_for_payment");
+  let party: Party;
   const accepted = currentRevision(checkout);
   const component = accepted.components[0]!;
   const reprice = async (): Promise<Reply | null> => {
@@ -373,6 +374,14 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   }
   const changed = await reprice();
   if (changed) return changed;
+  // By what the airline asks for now. That may have changed without anything to accept again.
+  const made = makeParty();
+  if (!made.ok) {
+    // The customer has to see what is asked for.
+    await saveCheckout(db, checkout);
+    return released(400, checkout, made.code);
+  }
+  party = made.party;
   if (accepted.points !== null) return payWithPoints();
   if (accepted.couponId === null) return open(null);
   const use = await reserveUse(services, checkout);
@@ -553,6 +562,8 @@ async function bookWithSupplier(
   };
   if (prebook?.orderedAt) return lookUp(prebook);
   if (standing === "NotPaid") return notBooked("Failed", "payment_not_completed");
+  // Nobody has paid for it, so what staff have stopped since is not ordered any more.
+  if (!lastPayment(checkout)!.isCollected && !(await resolveOnSale(services, checkout))) return notBooked("Failed", "booking_capability_unavailable");
   const details = prebook && readDetails(payments.dataKeys, prebook);
   if (standing === "TooLate" || !prebook || !offer || !details?.party || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const supplier = supplierCheckout(suppliers, prebook.provider);

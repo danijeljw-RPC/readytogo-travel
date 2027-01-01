@@ -164,6 +164,28 @@ describe("travel documents at checkout", () => {
     expect((await pay(passport)).status).toBe(200);
   });
 
+  it("follow what the airline says right before payment, without another acceptance", async () => {
+    const maybe = { document: "unknown", nationality: "unknown" };
+    const none = { document: "optional", nationality: "optional" };
+    for (const [first, then, isSent] of [[maybe, none, false], [none, maybe, true]] as const) {
+      const { app, checkout, pay } = await start(first);
+      app.supplier.reply(verify, asking(then));
+      expect((await pay(passport)).status).toBe(200);
+      expect("documentNumber" in app.supplier.last(prebook).body.passengers[0]).toBe(isSent);
+      const { number, components } = (await app.get(checkout)).currentRevision;
+      expect([number, components[0].passengerRules.document]).toEqual([1, isSent ? "Optional" : "NotNeeded"]);
+    }
+  });
+
+  it("are checked by the newest rules, before anything is held", async () => {
+    const { app, checkout, pay } = await start({ document: "optional", nationality: "optional" });
+    app.supplier.reply(verify, asking({ document: "unknown", nationality: "unknown" }));
+    const refused = await pay({ ...passport, expiresOn: "2027-01-01" });
+    expect([refused.status, refused.body.code, app.supplier.count(prebook)]).toEqual([400, "travel_document_expired", 0]);
+    expect(await app.get(checkout)).toMatchObject({ status: "ReadyForPayment", currentRevision: { number: 1, components: [{ passengerRules: { document: "Optional" } }] } });
+    expect((await pay(passport)).status).toBe(200);
+  });
+
   it("belong to the adult or the child that they were entered for", async () => {
     const app = startJourney(database.db);
     app.supplier.reply(verify, asking(required));

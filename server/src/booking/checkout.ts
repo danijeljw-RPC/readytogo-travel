@@ -277,7 +277,17 @@ export function changeDiscount(checkout: Checkout, discount: Discount | null, no
 function revise(checkout: Checkout, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): void {
   const current = currentRevision(checkout);
   const candidate = createRevision(current.number + 1, offers, discount, now);
-  if (essence(candidate) === essence(current)) return;
+  if (essence(candidate) === essence(current)) {
+    // Nothing to accept again. How long it stands and whether a document may be given are taken over all the same.
+    for (const component of current.components) {
+      const { expiresAt, facts } = candidate.components.find(({ offerId }) => offerId === component.offerId)!;
+      component.expiresAt = expiresAt;
+      if (component.facts?.product === "Flight" && facts?.product === "Flight" && facts.passengers) component.facts = { ...component.facts, passengers: facts.passengers };
+    }
+    current.expiresAt = candidate.expiresAt;
+    checkout.expiresAt = candidate.expiresAt;
+    return;
+  }
   checkout.revisions.push(candidate);
   checkout.expiresAt = candidate.expiresAt;
   checkout.acceptance = null;
