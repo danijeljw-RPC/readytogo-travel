@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0045. They only add a schema and change tables in it that are still empty.
+1. Run migrations 0043 to 0046. They only add a schema and change tables in it that are still empty.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -74,6 +74,25 @@ Another program can send the same files to `POST /api/v1/staff/esims/imports` wi
 Plans are found by their headings: each needs a price column and a code column with the same plan in the heading, or standing above both. Sheets with a region and its countries, and with networks, are used to fill in the coverage. Empty cells and `NA` are skipped. A heading or sheet that is not recognised is named on the import, so look there first when a new sheet has a new layout. Never put a supplier's file in GitHub.
 
 The reader was written from the ticket's description and tested with invented sheets only. Compare the first import of each real sheet with the file before publishing it.
+
+## Publishing Prices
+
+Under **eSIMs**, choose **Prices**, then a draft. Looking needs any of the eSIM roles, publishing needs `esim-publisher`.
+
+| How | What comes of it |
+| --- | --- |
+| Replace all prices | Only what the draft has |
+| Change and add | The draft over the current prices. Nothing goes away |
+| Only add | The draft's prices for products and currencies that have none yet |
+| Replace some currencies or regions | The draft in place of everything in these currencies and regions. The rest stays |
+
+- A product is in a region when every country it is sold for is. A price for the whole world is not replaced together with Europe.
+- Look through **Removed** and **Not above cost** before you confirm them. Costs are only compared with prices in the same currency, and the page says how many prices have no such cost. **Left out** has the draft's prices that the chosen way does not use.
+- **Later** takes a time in Sydney. Only one list can be scheduled. Cancel it to publish something else first.
+- To go back, open an older list and choose **Use this list again**. It has the same preview. Orders and quotes keep the price that they were made with.
+- A product without a price in a currency cannot be bought in it. No price is worked out from another currency.
+
+Other programs can read the prices with `GET /api/v1/staff/esims/prices`, for now or for any moment with `at`, and the lists with `GET /api/v1/staff/esims/price-lists`.
 
 ## Held Back
 

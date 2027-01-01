@@ -5,13 +5,14 @@ import {
   accountOf, approveImport, checkPrices, discardImport, findImport, findRow, type Import, type ImportRow, type ImportStatus, lastPriceCheck, listImports, missingFrom, mostBytes, previewKey, type PriceCheck, rowGroups, rowsOf, startImport, startUpload,
 } from "../esim/imports.ts";
 import { families, type Family, type Item } from "../esim/items.ts";
-import { digitsOf, formats, kinds, templates, type UploadFormat, type UploadKind } from "../esim/uploads.ts";
+import { formats, kinds, templates, type UploadFormat, type UploadKind } from "../esim/uploads.ts";
 import { type AppEnv, type Ctx, pathId, readFile, signedIn } from "../lib/api.ts";
 import { csv } from "../lib/csv.ts";
 import { time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
+import { amounts, cost, minor } from "./esim-layout.ts";
 import { readForm, textField } from "./forms.ts";
 import { canEditEsims, canPublishEsims, code, empty, facts, type Html, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 import { none, numberIn, pageLinks, pageSize } from "./rewards.ts";
@@ -23,9 +24,6 @@ const tones: Record<ImportStatus, string> = { Reading: "wait", Comparing: "wait"
 const statusPill = (status: ImportStatus) => pill(status, tones[status]);
 const kindNames: Record<UploadKind, string> = { Items: "Products", Costs: "Our costs", Retail: "Selling prices" };
 const scopeText = ({ source, kind, fileName, scope, sku }: Import) => (source === "Upload" ? `${kindNames[kind]}, ${fileName}` : scope === "Catalogue" ? "Catalogue" : code(sku!));
-const minor = (currency: string | null, amount: number | null) => (amount === null || currency === null ? none : html`<span class="nowrap">${currency} ${(amount / 10 ** digitsOf(currency)).toFixed(digitsOf(currency))}</span>`);
-const amounts = new Intl.NumberFormat("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
-const cost = (currency: string | null, amount: number | null) => (amount === null ? none : html`<span class="nowrap">${currency} ${amounts.format(amount)}</span>`);
 const isSku = (typed: string) => /^[!-~]{1,200}$/.test(typed);
 
 const messages: Record<string, string> = {
@@ -61,7 +59,7 @@ async function showImports(c: Ctx, problem?: string, status: 200 | 400 | 409 = 2
   const imports = await listImports(db, (shown - 1) * pageSize, pageSize + 1);
   const saved = noticeIn(c, notices);
   const canEdit = canEditEsims(c) && esims.client !== null;
-  return page(c, "eSIM imports", html`<div class="title"><h1>eSIM imports</h1>${canEditEsims(c) ? html`<a class="button" href="${area}/upload">Upload a file</a>` : ""}</div>
+  return page(c, "eSIM imports", html`<div class="title"><h1>eSIM imports</h1><div class="actions"><a class="button" href="${area}/prices">Prices</a>${canEditEsims(c) ? html`<a class="button" href="${area}/upload">Upload a file</a>` : ""}</div></div>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
 ${esims.client ? "" : notice([messages.not_connected!, true])}
 ${canEdit && check?.unit ? html`<div class="actions"><form method="post" action="${area}/imports"><button class="primary" type="submit">Read the catalogue</button></form></div>

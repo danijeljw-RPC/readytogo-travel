@@ -12,12 +12,12 @@ export const formatDate = (isoDate: string): string =>
 export const formatDateTime = (iso: string): string => `${formatDate(iso)} ${iso.slice(11, 16)}`;
 
 const sydney = new Intl.DateTimeFormat("en-AU", {
-  timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  timeZone: "Australia/Sydney", day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
 });
-/** A moment as staff read it, in Sydney's time. */
+/** A moment as staff read it, in Sydney's time. With our own names of months, because "Jul" is "July" in some versions of JavaScript. */
 export function time(value: Date | string): string {
   const parts = Object.fromEntries(sydney.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
-  return `${parts.day} ${parts.month} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
+  return `${Number(parts.day)} ${months[Number(parts.month) - 1]} ${parts.year}, ${parts.hour}:${parts.minute} Sydney`;
 }
 
 /** Drops fractions of a second, so a stored time always compares equal to the original. */
@@ -61,3 +61,13 @@ export function withOffset(localTime: string, timeZone: string | null): string |
   const pad = (value: number) => String(Math.trunc(value)).padStart(2, "0");
   return `${localTime}${offset < 0 ? "-" : "+"}${pad(size / 60)}:${pad(size % 60)}`;
 }
+
+const ours = "Australia/Sydney";
+/** A time typed as it is on a clock in Sydney, or null when it is not one, as in the hour that is skipped in spring. */
+export const sydneyTime = (typed: string): Date | null => {
+  const written = /^2\d{3}-\d\d-\d\dT\d\d:\d\d$/.test(typed) ? withOffset(`${typed}:00`, ours) : null;
+  const at = written && new Date(written);
+  return at && localTime(at, ours) === `${typed}:00` ? at : null;
+};
+/** Whether clocks in Sydney show the same time an hour earlier or later, as they do on one night in autumn. */
+export const comesTwice = (at: Date): boolean => [-1, 1].some((hours) => localTime(new Date(at.getTime() + hours * 3_600_000), ours) === localTime(at, ours));

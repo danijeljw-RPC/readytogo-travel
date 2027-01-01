@@ -11,7 +11,7 @@ The schema `esim` in PostgreSQL holds the eSIMs that we can sell. Nothing in it 
 | Where it works | `coverages`, `coverage_countries`, `coverage_networks` | shared by all versions that cover exactly the same |
 | Which version counts | `publications` | staff publish or withdraw a product |
 | What it costs us | `wholesale_prices` | each time the supplier's price is saved, also when it is the same |
-| What we charge | `price_lists`, `price_list_items`, `price_list_activations` | staff publish a price list |
+| What we charge | `price_lists`, `price_list_items`, `price_list_activations`, `price_list_cancellations` | staff publish, schedule or cancel a price list |
 
 ## Rules
 
@@ -25,7 +25,16 @@ The schema `esim` in PostgreSQL holds the eSIMs that we can sell. Nothing in it 
 
 ## Reading
 
-`server/src/esim/catalogue.ts` has the reads. Each takes a moment, so the same read gives what counts now and what counted then. In SQL, use `esim.products_at(moment)` and `esim.price_list_at(moment)`.
+`server/src/esim/catalogue.ts` has the reads. Each takes a moment, so the same read gives what counts now and what counted then. In SQL, use `esim.products_at(moment)`, `esim.price_list_at(moment)` and `esim.prices_at(moment)`. `esim.price_list_periods` has every time that a list counted, with its start and end.
+
+## Publishing Prices
+
+`server/src/esim/prices.ts` makes a whole new list from a draft and the current list, and adds an activation that says from when it counts. Going back adds another activation for the older list, so a list can have several periods.
+
+- Publishing, scheduling, going back and cancelling take turns with a lock on `price_list_activations`. Each happens as a whole or not at all.
+- A publication carries the key of its preview. It is refused when the current list, a cost or a region has changed since and the differences are no longer the same.
+- Only one list can be scheduled, because a second one would be built on a list that may still be cancelled.
+- A new cost never changes a price. It can only make a price show as not above cost.
 
 ## Importing
 
@@ -33,4 +42,4 @@ Every supplier and upload turns its data into the `Item` of `server/src/esim/ite
 
 ## Taking The Migration Back
 
-Migrations only go forward. While nothing has been sold, `server/db/reversals/0043_esim_catalogue.sql` removes the schema again, with everything in it. It stops by itself if a table outside the schema points at the catalogue. Make a backup first, and run it in one transaction.
+Migrations only go forward. While nothing has been sold, `server/db/reversals/0043_esim_catalogue.sql` removes the schema again, with everything in it. Run the later ones in `server/db/reversals/` first, the newest before the others. It stops by itself if a table outside the schema points at the catalogue. Make a backup first, and run it in one transaction.
