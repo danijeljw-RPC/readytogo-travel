@@ -43,6 +43,7 @@ import { esimPricePages } from "./esim-prices.ts";
 import { esimMarginPages, esimPricingPages } from "./esim-pricing.ts";
 import { esimProductPages } from "./esim-products.ts";
 import { esimReportPages } from "./esim-reports.ts";
+import { esimUnmetPages } from "./esim-unmet.ts";
 import { esimPages } from "./esims.ts";
 import { areasFor, canIssueCoupons, canSeeEsims, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
 import { payoutPages } from "./payouts.ts";
@@ -617,6 +618,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff/esims/attention", only(canSeeEsims, esimAttentionPages));
   app.route("/staff/esims/orders", only(canSeeEsims, esimOrderPages));
+  app.route("/staff/esims/unmet", only(canSeeEsims, esimUnmetPages));
   app.route("/staff/esims/reports", only(canSeeEsims, esimReportPages));
   app.route("/staff/esims/funds", only(canSeeEsims, esimFundPages));
   app.route("/staff/esims/payments", only(canSeeEsims, esimPaymentPages));

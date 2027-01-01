@@ -3,9 +3,10 @@ import { digitsOf } from "../lib/currencies.ts";
 import { isDate } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { Problem } from "../lib/problem.ts";
-import { match, mostBundles, mostWork, type Need, type Trip } from "./matching.ts";
+import { match, type Match, mostBundles, mostWork, type Need, type Trip } from "./matching.ts";
 import { listGroups, listPlaces } from "./places.ts";
 import { amountOut, planFrom, planOut, plansIn } from "./shop-plans.ts";
+import { countUnmet, unmetIn } from "./unmet.ts";
 
 // Searches our own catalogue for a trip. What comes out is for customers, so costs and the supplier's names for its products stay out of it.
 
@@ -69,8 +70,10 @@ export async function searchForTrip(db: Db, search: TripSearch, now: Date, local
   }
   const day = (number: number) => number + 1;
   const used = new Set<string>();
+  const matches: Match[] = [];
   const travellers = [...needs.values()].map(({ data, count }) => {
     const found = match(plans, trip, { data, hotspot: search.hotspot, mostInstallations: search.mostInstallations }, mostWork / needs.size);
+    matches.push(found);
     const gapsOut = (gaps: typeof found.gaps) => gaps.map(({ place, firstDay, lastDay, reason }) => ({ place, firstDay: day(firstDay), lastDay: day(lastDay), reason }));
     return {
       count, data: data === "Any" ? null : amountOut(data), isComplete: found.isComplete, gaps: gapsOut(found.gaps), ranking: found.ranking,
@@ -84,6 +87,7 @@ export async function searchForTrip(db: Db, search: TripSearch, now: Date, local
       }),
     };
   });
+  await countUnmet(db, now, unmetIn(places, trip.startsIn !== null, matches));
   const isDateMissing = travellers.some(({ gaps }) => gaps.some(({ reason }) => reason === "dates_needed" || reason === "activation_unknown"));
   return {
     ...answer,

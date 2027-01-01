@@ -65,6 +65,8 @@ The supplier's regions are only labels, so the geography that customers browse i
 - An option that leaves something out has `coversTrip` false and lists each place, the days and the reason.
 - The cheapest and the fewest installations are exact as long as `isComplete` is true. The search stops after a fixed amount of work, or at eight plans for one traveller, and then says so. Value is compared between the options that were found.
 
+A search that no single plan covers is counted by month with its places, for staff (`server/src/esim/unmet.ts`). Nothing else of it is kept. Searches that still need dates are not counted.
+
 `server/test/esim-matching.test.ts` holds the results against trying every combination.
 
 ## Browsing
