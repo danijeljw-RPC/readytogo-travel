@@ -318,6 +318,16 @@ Changing to another fare after the tickets are issued is not possible here. It g
 
 Times are the timetable's. Nothing here is live flight status.
 
+#### Airlines' own pages
+
+Nuitée gives no links for checking in or for managing a booking. `POST /flights/booking-links` finds pages for *buying* a flight, and the sandbox answered it with an empty list. So staff record the links on "Airline links" under "Suppliers", with where they found them and when. `server/src/booking/airline-links.ts`.
+
+- **Which airline.** Checking in leads to the airline that flies (`carrier.operatingCode`). Managing a booking leads to the airline that gave the reference, as its page asks for it. When Nuitée does not say who flies, there is no check-in link.
+- **Which address.** HTTPS, on the airline's own domain, without a port, sign-in part, query, fragment or second address. We cannot rule out that the airline itself sends visitors on later, so staff open the pages before they record them.
+- **Privacy.** The address leads straight to the airline and carries nothing about the traveller. We do not record who opens it.
+- **No link.** The customer gets a button to our own help, with the booking filled in.
+- **Changes.** The links follow the newest version of the booking. They are gone once the flight has left or the booking is cancelled.
+
 ### Cancelling a flight (documentation read on 2027-01-02)
 
 Only a whole booking can be cancelled through the API. Everything else, such as one traveller, another date or a name, is for Nuitée's own desk (#133).

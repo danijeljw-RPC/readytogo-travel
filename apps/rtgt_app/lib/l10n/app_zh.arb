@@ -885,5 +885,8 @@
   "noPrice": "无价格",
   "noDatePrices": "没有邻近日期的价格。",
   "datePricesFor": "{party}的最低总价。价格可能变动。",
-  "searchTheseDates": "搜索这些日期"
+  "searchTheseDates": "搜索这些日期",
+  "checkInFor": "在{airline}办理 {flight} 值机",
+  "manageWith": "在{airline}管理预订",
+  "checkInHelp": "获取 {flight} 值机帮助"
 }

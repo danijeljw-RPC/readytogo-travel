@@ -510,7 +510,10 @@ class Hotel {
   bool get isEmpty => [address, phone, email, checkInFrom, checkOutBy].every((part) => part == null) && overview.isEmpty && notes.isEmpty && facilities.isEmpty;
 }
 
-typedef AirlineReference = ({String airline, String reference, List<String> flights});
+typedef AirlineReference = ({String airline, String reference, List<String> flights, String? name, Uri? page});
+
+/// A flight that has not left, with the page of the airline that flies it. Without one, we help.
+typedef CheckInLink = ({String flight, String? airline, Uri? page});
 typedef FlightChange = ({DateTime seen, List<Segment> before, List<Segment> after});
 
 /// What a traveller takes to the airport. With a surname a reference opens the booking, so it is only ever shown on the booking's own page.
@@ -519,11 +522,23 @@ class Ticket {
       : reference = json['bookingReference'] as String?, issued = _moment(json['ticketedAt']),
         airlines = [
           for (final each in (json['airlineReferences'] as List).cast<Json>())
-            (airline: each['airline'] as String, reference: each['reference'] as String, flights: (each['flights'] as List).cast<String>()),
+            (
+              airline: each['airline'] as String, reference: each['reference'] as String, flights: (each['flights'] as List).cast<String>(),
+              name: each['airlineName'] as String?, page: _airlinePage(each['manageUrl']),
+            ),
+        ],
+        checkIns = [
+          for (final each in (json['checkIns'] as List? ?? const []).cast<Json>()) (flight: each['flight'] as String, airline: each['airlineName'] as String?, page: _airlinePage(each['url'])),
         ],
         changes = [
           for (final each in (json['changes'] as List).cast<Json>()) (seen: _moment(each['observedAt'])!, before: _flights(each['before']), after: _flights(each['after'])),
         ];
+
+  /// Only a page that carries nothing with it is opened.
+  static Uri? _airlinePage(Object? address) {
+    final page = address is String ? Uri.tryParse(address) : null;
+    return page != null && page.isScheme('https') && page.host.contains('.') && page.userInfo.isEmpty && !page.hasQuery && !page.hasFragment ? page : null;
+  }
 
   static List<Segment> _flights(Object? flights) =>
       [for (final flight in (flights! as List).cast<Json>()) Segment.fromJson({...flight, 'marketingCarrier': '', 'flightNumber': flight['flight']})];
@@ -534,6 +549,7 @@ class Ticket {
   /// Null when nobody says, which does not mean that there is no ticket.
   final DateTime? issued;
   final List<AirlineReference> airlines;
+  final List<CheckInLink> checkIns;
 
   /// The latest first, each with only the flights that are not as they were.
   final List<FlightChange> changes;

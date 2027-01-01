@@ -1566,5 +1566,11 @@
   "noDatePrices": "No prices for nearby dates.",
   "datePricesFor": "From, in total for {party}. Prices can change.",
   "@datePricesFor": {"placeholders": {"party": {"type": "String"}}},
-  "searchTheseDates": "Search these dates"
+  "searchTheseDates": "Search these dates",
+  "checkInFor": "Check in for {flight} with {airline}",
+  "@checkInFor": {"placeholders": {"flight": {"type": "String"}, "airline": {"type": "String"}}},
+  "manageWith": "Manage booking with {airline}",
+  "@manageWith": {"placeholders": {"airline": {"type": "String"}}},
+  "checkInHelp": "Get help with {flight} check-in",
+  "@checkInHelp": {"placeholders": {"flight": {"type": "String"}}}
 }

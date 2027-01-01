@@ -3827,6 +3827,37 @@ void main() {
       expect(find.textContaining('Your itinerary is on its way to'), findsOneWidget);
     });
 
+    testWidgets('leads to the airlines\' own pages, or to our help where there is none', (tester) async {
+      Map<String, Object?> checkIn(String flight, String? name, String? url) => {'flight': flight, 'origin': 'SYD', 'destination': 'AVV', 'departure': '2027-02-11T21:45:00+11:00', 'airline': 'QF', 'airlineName': name, 'url': url};
+      final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));
+      api.flightTicket = {
+        ...api.flightTicket,
+        'airlineReferences': [
+          {'airline': 'JQ', 'reference': 'AB12CD', 'flights': ['JQ613'], 'airlineName': 'Jetstar', 'manageUrl': 'https://jetstar.example/manage'},
+          {'airline': 'SQ', 'reference': 'ZZ99YY', 'flights': <String>[], 'airlineName': null, 'manageUrl': null},
+        ],
+        'checkIns': [checkIn('JQ613', 'Qantas', 'https://qantas.example/check-in'), checkIn('JQ7', null, null), checkIn('JQ8', 'Qantas', 'https://qantas.example@evil.example/a'), checkIn('JQ9', 'Qantas', 'https://qantas.example/a?to=b')],
+      };
+      links.clear();
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      final labels = [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].nonNulls.toList();
+      for (final label in ['Check in for JQ613 with Qantas', 'Get help with JQ7 check-in', 'Get help with JQ8 check-in', 'Get help with JQ9 check-in', 'Manage booking with Jetstar']) { expect(labels, contains(label)); }
+      expect(labels.where((label) => label.startsWith('Manage booking with')), hasLength(1));
+      Future<void> tapped(String part) async {
+        final button = find.byWidgetPredicate((widget) => widget is Text && (widget.data ?? '').contains(part));
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+      }
+
+      await tapped('Check in for');
+      await tapped('Manage booking with');
+      // Nothing about the traveller goes along.
+      expect(links.map((link) => '$link'), ['https://qantas.example/check-in', 'https://jetstar.example/manage']);
+      await tapped('JQ7');
+      expect(find.text('New request'), findsWidgets);
+    });
+
     testWidgets('compares the fares of one flight and takes the chosen one', (tester) async {
       Map<String, Object?> other(String id, String name, num price, List<String?> cabins, {bool isRefundable = false, int? left, Map<String, String> perks = const {}}) => {
             'offerId': id, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'}, 'expiresAt': '2027-01-09T00:00:00Z', 'fare': {...FakeApi.fare(isRefundable: isRefundable), 'name': name},

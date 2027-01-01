@@ -885,5 +885,8 @@
   "noPrice": "Nessun prezzo",
   "noDatePrices": "Nessun prezzo per date vicine.",
   "datePricesFor": "Da, in totale per {party}. I prezzi possono cambiare.",
-  "searchTheseDates": "Cerca queste date"
+  "searchTheseDates": "Cerca queste date",
+  "checkInFor": "Check-in per {flight} con {airline}",
+  "manageWith": "Gestisci la prenotazione con {airline}",
+  "checkInHelp": "Assistenza per il check-in di {flight}"
 }

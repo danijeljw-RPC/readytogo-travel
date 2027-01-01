@@ -56,7 +56,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const status = statusOf(text(booking, "status"));
     const found = items(booking, "journey", "segments");
     const zones = await timeZones(client, airports, found);
-    const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
+    const segments = found.flatMap((segment) => {
+      const read = liteApiSegment(segment, zones);
+      return read ? [toBookingSegment(read, text(segment, "carrier", "operatingCode"))] : [];
+    });
     const travellers = items(booking, "passengers").map((passenger) => ({
       givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
     }));
@@ -65,7 +68,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const wasCancelled = text(booking, "status")?.startsWith("CANCELLED") === true;
     return { travellers, cancelIntentAt: instant(booking, "cancelIntentAt") ?? null, ...(wasCancelled ? { cancelled: finalRefundOf(at(booking, "cancellation")) } : {}), ...(amounts ? { amounts } : {}), ...(services ? { services } : {}), ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
-      hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
+      hotel: null, flightSegments: segments, total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
       airlineReferences: airlineReferencesOf(booking), ticketedAt: instant(booking, "ticketData", "ticketedAt")?.toISOString() ?? null,
     }) };
