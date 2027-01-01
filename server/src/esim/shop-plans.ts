@@ -56,10 +56,15 @@ export function planOut(row: PlanRow, currency: string) {
 }
 
 const plansAtOnce = 30;
+/** Whether it has unlimited data in every one of the places asked about where it works. Data for home and for roaming can differ. */
+function isEndless(row: PlanRow, places: string[]): boolean {
+  const { dataAtHome, dataRoaming } = planFrom(row);
+  return places.every((place) => (dataAtHome === "Unlimited" && row.base.includes(place)) || (dataRoaming === "Unlimited" && row.roaming.includes(place)));
+}
 /** What can be bought for one of the places: what covers the most of them first, then the cheapest. */
 export async function browsePlans(db: Db, at: Date, { currency, places, isUnlimited, page }: { currency: string; places: string[]; isUnlimited: boolean | null; page: number }, locale: string) {
-  const found = (await plansIn(db, at, currency, places, locale)).filter(({ amountMinor }) => amountMinor !== null).map((row) => planOut(row, currency))
-    .filter((plan) => plan.places.length > 0 && (isUnlimited === null || isUnlimited === (plan.data?.isUnlimited || (!plan.data && plan.roamingData?.isUnlimited) || false)));
+  const found = (await plansIn(db, at, currency, places, locale)).filter(({ amountMinor }) => amountMinor !== null).map((row) => ({ row, plan: planOut(row, currency) }))
+    .filter(({ row, plan }) => plan.places.length > 0 && (isUnlimited === null || isUnlimited === isEndless(row, plan.places))).map(({ plan }) => plan);
   found.sort((one, other) => other.places.length - one.places.length || one.amount - other.amount || (one.id < other.id ? -1 : 1));
   return { currency, total: found.length, plans: found.slice((page - 1) * plansAtOnce, page * plansAtOnce) };
 }

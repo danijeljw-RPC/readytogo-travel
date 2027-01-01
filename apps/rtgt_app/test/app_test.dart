@@ -5671,6 +5671,20 @@ void main() {
       expect(find.text('2 devices · 1.5 GB'), findsOneWidget);
     });
 
+    testWidgets('keep the form open while it is changed after a search', (tester) async {
+      await open(tester, shop(), at: '/esims');
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      await search(tester);
+      expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.expand_more).hitTestable());
+      await tester.pumpAndSettle();
+      await tick(tester, 'Must allow hotspot');
+      await suggest(tester, place, 'ita', 'Italy');
+      expect(find.byIcon(Icons.expand_less), findsOneWidget);
+      expect(place, findsOneWidget);
+    });
+
     testWidgets('can leave a stopover out, and give each stop its days', (tester) async {
       final api = shop();
       final gap = {'place': 'GB', 'firstDay': 2, 'lastDay': 3, 'reason': 'no_plan'};

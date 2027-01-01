@@ -166,7 +166,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
       Form(
         key: form,
         child: SearchPanel(
-          isBusy: isBusy, error: error, found: found == null ? null : [found], summary: _asked.map(_nameOf).join(', '),
+          isBusy: isBusy, error: error, found: found, summary: _asked.map(_nameOf).join(', '),
           children: [
             Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 8, children: [
               Expanded(
