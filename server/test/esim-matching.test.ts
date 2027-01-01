@@ -1,0 +1,157 @@
+import { describe, expect, it } from "vitest";
+import { type Match, match, type Need, type Plan, type Stop, type Trip } from "../src/esim/matching.ts";
+
+const plan = (productId: string, base: string[], amountMinor: number | null, change: Partial<Plan> = {}): Plan => ({
+  productId, versionId: 1, accountId: 1, profile: null, validityDays: 30, activation: "OnFirstUse", highSpeed: null, hotspot: null, amountMinor, isStopped: false, base, roaming: [], dataAtHome: 10_000, dataRoaming: null, ...change,
+});
+const trip = (days: number, ...stops: (string | [place: string, firstDay: number, lastDay: number])[]): Trip => ({
+  days, startsIn: 10, stops: stops.map((stop): Stop => (typeof stop === "string" ? { places: [stop], firstDay: 0, lastDay: days - 1 } : { places: [stop[0]], firstDay: stop[1], lastDay: stop[2] })),
+});
+const need = (data: Need["data"] = "Any", change: Partial<Need> = {}): Need => ({ data, hotspot: false, mostInstallations: 8, ...change });
+const namesOf = (found: Match, order: keyof Match["ranking"] = "cheapest") => found.ranking[order].map((index) => found.options[index]!.bundles.map(({ productId }) => productId).join("+"));
+
+describe("plans for a trip", () => {
+  it("cover every country, alone or together", () => {
+    const plans = [plan("fr", ["FR"], 300), plan("it", ["IT"], 400), plan("eu", ["FR", "IT"], 900), plan("world", ["FR", "IT", "JP"], 2000)];
+    const found = match(plans, trip(10, "FR", "IT"), need());
+    expect(namesOf(found)).toEqual(["fr+it", "eu", "world"]);
+    expect(namesOf(found, "fewestInstallations")).toEqual(["eu", "world", "fr+it"]);
+    expect(found).toMatchObject({ gaps: [], isComplete: true });
+    expect(found.options[found.ranking.cheapest[0]!]).toMatchObject({ amountMinor: 700, installations: 2, gaps: [], bundles: [{ productId: "fr", firstDay: 0, lastDay: 9, places: ["FR"] }, { productId: "it", places: ["IT"] }] });
+  });
+
+  it("are never called complete when they leave something out", () => {
+    // No plan reaches Japan at all.
+    const found = match([plan("fr", ["FR"], 300), plan("it", ["IT"], 400)], trip(5, ["FR", 0, 2], ["JP", 2, 3], ["IT", 4, 4]), need());
+    const gap = { place: "JP", firstDay: 2, lastDay: 3, reason: "no_plan" };
+    expect(found.gaps).toEqual([gap]);
+    expect(found.options).toMatchObject([{ bundles: [{ productId: "fr" }, { productId: "it" }], gaps: [gap] }]);
+    // Each can be reached, but not both with one installation.
+    const single = match([plan("fr", ["FR"], 300), plan("it", ["IT"], 400)], trip(5, ["FR", 0, 3], ["IT", 4, 4]), need("Any", { mostInstallations: 1 }));
+    expect(single.gaps).toEqual([]);
+    expect(single.ranking.cheapest.map((index) => single.options[index]!.gaps)).toEqual([[{ place: "IT", firstDay: 4, lastDay: 4, reason: "not_in_option" }], [{ place: "FR", firstDay: 0, lastDay: 3, reason: "not_in_option" }]]);
+    expect(match([], trip(5, "FR"), need())).toMatchObject({ options: [], gaps: [{ place: "FR", firstDay: 0, lastDay: 4, reason: "no_plan" }] });
+  });
+
+  it("last for as long as they are needed, and are bought again when they do not", () => {
+    const week = plan("week", ["FR"], 500, { validityDays: 7 });
+    expect(namesOf(match([week], trip(7, "FR"), need()))).toEqual(["week"]);
+    const two = match([week], trip(8, "FR"), need());
+    expect(two.options).toMatchObject([{ amountMinor: 1000, installations: 2, bundles: [{ firstDay: 0, lastDay: 6 }, { firstDay: 7, lastDay: 7 }] }]);
+    // Back in a country after the plan has ended, and before.
+    expect(match([week], trip(20, ["FR", 0, 1], ["IT", 2, 17], ["FR", 18, 19]), need()).options[0]).toMatchObject({ bundles: [{ lastDay: 1 }, { firstDay: 18 }] });
+    expect(match([week], trip(20, ["FR", 0, 1], ["FR", 5, 6]), need()).options).toMatchObject([{ amountMinor: 500, bundles: [{ firstDay: 0, lastDay: 6 }] }]);
+  });
+
+  it("start when their terms say", () => {
+    const reasonFor = (change: Partial<Plan>, days = 7, startsIn: number | null = 10) => { const found = match([plan("a", ["FR"], 500, change)], { ...trip(days, "FR"), startsIn }, need()); return found.gaps[0]?.reason ?? found.options[0]!.bundles.length; };
+    expect(reasonFor({ validityDays: 7 })).toBe(1);
+    // Installed the day before.
+    expect(reasonFor({ validityDays: 7, activation: "OnInstall" })).toBe(2);
+    expect(reasonFor({ validityDays: 8, activation: "OnInstall" })).toBe(1);
+    expect(reasonFor({ validityDays: 1, activation: "OnInstall" })).toBe("too_short");
+    // From today: ten days before the trip, seven of the trip and one to spare.
+    for (const [activation, missing, short] of [["OnAssignment", "dates_needed", "too_short"], [null, "activation_unknown", "activation_unknown"]] as const) {
+      expect(reasonFor({ validityDays: 18, activation })).toBe(1);
+      expect(reasonFor({ validityDays: 17, activation })).toBe(short);
+      expect(reasonFor({ validityDays: 7, activation })).toBe(short);
+      expect(reasonFor({ validityDays: 300, activation }, 7, null)).toBe(missing);
+    }
+    expect(reasonFor({ validityDays: null })).toBe("validity_unknown");
+  });
+
+  it("have enough data, without adding up what nobody says is shared", () => {
+    const plans = (amount: Plan["dataAtHome"], change: Partial<Plan> = {}) => [plan("a", ["FR"], 500, { dataAtHome: amount, ...change })];
+    const reasonFor = (found: Match) => found.gaps[0]?.reason ?? found.options[0]!.bundles.length;
+    expect(reasonFor(match(plans(5000), trip(10, "FR"), need(5000)))).toBe(1);
+    expect(reasonFor(match(plans(4999), trip(10, "FR"), need(5000)))).toBe(2);
+    expect(reasonFor(match(plans(499), trip(10, "FR"), need(5000)))).toBe("data_short");
+    expect(reasonFor(match(plans(null), trip(10, "FR"), need()))).toBe("data_unknown");
+    expect(reasonFor(match(plans(5000), trip(10, "FR"), need("Unlimited")))).toBe("not_unlimited");
+    expect(reasonFor(match(plans("Unlimited"), trip(10, "FR"), need("Unlimited")))).toBe(1);
+    // Slow data does not count towards an amount. Per day and for the whole plan are not the same.
+    expect(reasonFor(match(plans("Unlimited", { highSpeed: { megabytes: 1000, per: "24 hours" } }), trip(10, "FR"), need(10_000)))).toBe(1);
+    expect(reasonFor(match(plans("Unlimited", { highSpeed: { megabytes: 999, per: "24 hours" } }), trip(10, "FR"), need(10_000)))).toBe("data_short");
+    expect(reasonFor(match(plans("Unlimited", { highSpeed: { megabytes: 5000, per: "Plan" } }), trip(10, "FR"), need(10_000)))).toBe(2);
+    // Data for home is not for roaming, and the other way round.
+    const both = (dataRoaming: Plan["dataRoaming"]) => match(plans(2500, { roaming: ["GB"], dataRoaming }), trip(10, ["FR", 0, 4], ["GB", 5, 9]), need(5000));
+    expect(both(2500).options).toMatchObject([{ gaps: [], installations: 1, fastMegabytes: 5000 }]);
+    expect(both(null).gaps).toEqual([{ place: "GB", firstDay: 5, lastDay: 9, reason: "data_unknown" }]);
+    expect(both(2499).options[0]!.bundles.length).toBe(2);
+  });
+
+  it("say why a place cannot be reached, with what is closest to being bought", () => {
+    const reasonFor = (...plans: Plan[]) => match(plans, trip(3, "FR"), need("Any", { hotspot: true })).gaps[0]?.reason ?? null;
+    expect(reasonFor(plan("a", ["FR"], null))).toBe("no_price");
+    expect(reasonFor(plan("a", ["FR"], null, { isStopped: true }), plan("b", ["FR"], null))).toBe("not_for_sale");
+    expect(reasonFor(plan("a", ["FR"], 1))).toBe("hotspot_unconfirmed");
+    expect(reasonFor(plan("a", ["FR"], 1, { hotspot: false }), plan("b", ["FR"], null))).toBe("hotspot_unconfirmed");
+    expect(reasonFor(plan("a", ["FR"], 1, { hotspot: true }))).toBeNull();
+  });
+
+  it("count as one installation only with the same supplier profile", () => {
+    const pair = (one: string | null, other: string | null, account = 1) => match([plan("fr", ["FR"], 300, { profile: one }), plan("it", ["IT"], 400, { profile: other, accountId: account })], trip(4, "FR", "IT"), need()).options[0]!;
+    expect(pair("P1", "P1")).toMatchObject({ installations: 1, bundles: [{}, {}] });
+    for (const different of [pair("P1", "P2"), pair(null, null), pair("P1", null), pair("P1", "P1", 2)]) expect(different.installations).toBe(2);
+  });
+
+  it("are ranked by value at full speed, up to twice of what was asked for", () => {
+    const plans = [plan("small", ["FR"], 500, { dataAtHome: 3000 }), plan("large", ["FR"], 800, { dataAtHome: 6000 }), plan("huge", ["FR"], 2000, { dataAtHome: 100_000 }), plan("open", ["FR"], 700, { dataAtHome: "Unlimited" })];
+    const found = match(plans, trip(5, "FR"), need(3000));
+    expect(namesOf(found)).toEqual(["small", "open", "large", "huge"]);
+    // Nobody says how much of the last is fast, so its value is not known.
+    expect(namesOf(found, "bestValue")).toEqual(["large", "small", "huge", "open"]);
+    // The same price: fewer installations, then more data, then always the same order.
+    const even = match([plan("b", ["FR"], 500), plan("a", ["FR"], 500), plan("c", ["FR"], 500, { dataAtHome: 20_000 })], trip(5, "FR"), need());
+    expect(namesOf(even)).toEqual(["c", "a", "b"]);
+  });
+
+  it("stop comparing in time, and say so", () => {
+    const places = Array.from({ length: 24 }, (_, index) => `P${String(index).padStart(2, "0")}`);
+    // So many pairs that overlap in their own way that nobody can try them all.
+    const plans = places.flatMap((one, index) => places.slice(index + 1).map((other, step) => plan(`${one}${other}`, [one, other], 100 + ((index * 7 + step * 13) % 31), { validityDays: 3 + ((index + step) % 9) })));
+    const started = performance.now();
+    const found = match(plans, trip(30, ...places.slice(0, 14)), need());
+    expect(found.isComplete).toBe(false);
+    expect(performance.now() - started).toBeLessThan(5000);
+    for (const option of found.options) expect(option.gaps).not.toEqual([]);
+  });
+
+  it("are the cheapest and the fewest that there are", () => {
+    let seed = 7;
+    const random = (below: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor((seed / 2_147_483_648) * below); };
+    const all = ["A", "B", "C"];
+    let solved = 0;
+    for (let round = 0; round < 400; round += 1) {
+      const days = 2 + random(5);
+      const stops = Array.from({ length: 1 + random(3) }, (): [string, number, number] => { const first = random(days); return [all[random(3)]!, first, first + random(days - first)]; });
+      const plans = Array.from({ length: 2 + random(4) }, (_, index) => plan(`p${index}`, all.filter(() => random(2) === 0), 100 + random(400), { validityDays: 1 + random(6), profile: random(3) === 0 ? "P" : null })).filter(({ base }) => base.length > 0);
+      const wanted = stops.flatMap(([place, first, last]) => Array.from({ length: last - first + 1 }, (_, index) => `${place}${first + index}`));
+      const covers = (bundles: { plan: Plan; from: number }[]) => wanted.every((cell) => bundles.some((one) => one.plan.base.includes(cell[0]!) && Number(cell.slice(1)) >= one.from && Number(cell.slice(1)) < one.from + one.plan.validityDays!));
+      const uses = plans.flatMap((one) => Array.from({ length: days }, (_, from) => ({ plan: one, from })));
+      let best = { price: Number.POSITIVE_INFINITY, installations: Number.POSITIVE_INFINITY };
+      const tryAll = (chosen: typeof uses, next: number) => {
+        if (covers(chosen)) {
+          const installations = new Set(chosen.map((one, index) => one.plan.profile ?? index)).size;
+          best = { price: Math.min(best.price, chosen.reduce((sum, one) => sum + one.plan.amountMinor!, 0)), installations: Math.min(best.installations, installations) };
+          return;
+        }
+        if (chosen.length < 3) for (let index = next; index < uses.length; index += 1) tryAll([...chosen, uses[index]!], index);
+      };
+      tryAll([], 0);
+      const found = match(plans, trip(days, ...stops), need());
+      const full = found.options.filter(({ gaps }) => gaps.length === 0);
+      for (const option of full) {
+        expect(covers(option.bundles.map(({ productId, firstDay }) => ({ plan: plans.find((one) => one.productId === productId)!, from: firstDay }))), `round ${round}`).toBe(true);
+        expect(option.amountMinor).toBe(option.bundles.reduce((sum, { productId }) => sum + plans.find((one) => one.productId === productId)!.amountMinor!, 0));
+      }
+      if (best.price === Number.POSITIVE_INFINITY) continue;
+      solved += 1;
+      expect(found.isComplete).toBe(true);
+      // More than three plans together can still be cheaper.
+      expect(found.options[found.ranking.cheapest[0]!]!.amountMinor, `round ${round}`).toBeLessThanOrEqual(best.price);
+      expect(found.options[found.ranking.fewestInstallations[0]!]!.installations, `round ${round}`).toBeLessThanOrEqual(best.installations);
+    }
+    expect(solved).toBeGreaterThan(150);
+  });
+});

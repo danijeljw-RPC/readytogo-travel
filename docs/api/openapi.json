@@ -6880,6 +6880,77 @@
           }
         }
       }
+    },
+    "/api/v1/esims/search": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Plans for a trip, alone or together.",
+        "description": "Finds plans that work in each country on every day that it is needed, with enough data. Only what the supplier has confirmed counts. An option with `coversTrip` false leaves out what its `gaps` say.\n\nWithout dates of their own, all stops count on every day of the trip. An amount of data is shared evenly between the days. What a plan offers at reduced speed does not count towards it. Allowances of different plans, or for different countries of a plan, are never added up. A plan that starts when it is installed is installed the day before. One that starts when it is bought, or does not say when it starts, has to last from today.",
+        "operationId": "SearchEsims",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EsimSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`currency_invalid`, `place_unknown`, `dates_invalid`, `dates_past`, `trip_too_long` for more than 365 days, or a request that is not as described.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esims_off`: eSIMs are not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -11260,6 +11331,595 @@
               "$ref": "#/components/schemas/EsimRegion"
             },
             "description": "In the order to show them. A country can be in several. Regions without any plan are left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimDataNeed": {
+        "type": "object",
+        "properties": {
+          "megabytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "For the whole trip.",
+            "minimum": 1,
+            "maximum": 10000000,
+            "format": "int32"
+          },
+          "isUnlimited": {
+            "type": "boolean",
+            "description": "Either this or an amount.",
+            "default": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimSearchRequest": {
+        "required": [
+          "currency",
+          "stops",
+          "travellers"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "Plans without a price in it are left out."
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "place": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "Code of a country in `GET /api/v1/esims/places`."
+                },
+                "region": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "Key of a region there, for all of its countries. Either this or a place."
+                },
+                "from": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "date"
+                },
+                "to": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "The last day.",
+                  "format": "date"
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "They may overlap and repeat.",
+            "minItems": 1,
+            "maxItems": 40
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Not needed when every stop has its own dates.",
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The last day.",
+            "format": "date"
+          },
+          "days": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Instead of dates.",
+            "minimum": 1,
+            "maximum": 365,
+            "format": "int32"
+          },
+          "travellers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20,
+                  "default": 1,
+                  "format": "int32"
+                },
+                "data": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EsimDataNeed"
+                    }
+                  ],
+                  "description": "Without it, any known amount is enough."
+                }
+              },
+              "additionalProperties": false
+            },
+            "description": "One device each.",
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "hotspot": {
+            "type": "boolean",
+            "description": "Only plans that are confirmed to allow it.",
+            "default": false
+          },
+          "mostInstallations": {
+            "type": "integer",
+            "description": "For each traveller.",
+            "minimum": 1,
+            "maximum": 8,
+            "default": 8,
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimData": {
+        "required": [
+          "megabytes",
+          "isUnlimited"
+        ],
+        "type": "object",
+        "properties": {
+          "megabytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "isUnlimited": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimGap": {
+        "required": [
+          "place",
+          "firstDay",
+          "lastDay",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": "string"
+          },
+          "firstDay": {
+            "type": "integer",
+            "description": "Counted from 1.",
+            "format": "int32"
+          },
+          "lastDay": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "What keeps the plan that comes closest from being used. `not_in_option`: another plan works there.",
+            "enum": [
+              "no_plan",
+              "no_price",
+              "not_for_sale",
+              "hotspot_unconfirmed",
+              "data_unknown",
+              "not_unlimited",
+              "data_short",
+              "validity_unknown",
+              "dates_needed",
+              "activation_unknown",
+              "too_short",
+              "not_in_option"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimBundle": {
+        "required": [
+          "planId",
+          "firstDay",
+          "lastDay",
+          "places"
+        ],
+        "type": "object",
+        "properties": {
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "firstDay": {
+            "type": "integer",
+            "description": "Counted from 1.",
+            "format": "int32"
+          },
+          "lastDay": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where this option uses it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimOption": {
+        "required": [
+          "coversTrip",
+          "amount",
+          "totalAmount",
+          "bundleCount",
+          "installationCount",
+          "fastMegabytes",
+          "amountPerGigabyte",
+          "bundles",
+          "gaps"
+        ],
+        "type": "object",
+        "properties": {
+          "coversTrip": {
+            "type": "boolean",
+            "description": "False when something is left out."
+          },
+          "amount": {
+            "type": "number",
+            "description": "For one traveller."
+          },
+          "totalAmount": {
+            "type": "number",
+            "description": "For all travellers with this need."
+          },
+          "bundleCount": {
+            "type": "integer",
+            "description": "Plans that one traveller buys.",
+            "format": "int32"
+          },
+          "installationCount": {
+            "type": "integer",
+            "description": "eSIMs that one traveller installs. Plans can share one.",
+            "format": "int32"
+          },
+          "fastMegabytes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "What one traveller can use at full speed. Null when a plan does not say.",
+            "format": "int32"
+          },
+          "amountPerGigabyte": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "description": "At full speed, counting up to twice of the data that was asked for."
+          },
+          "bundles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimBundle"
+            }
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimGap"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimRanking": {
+        "required": [
+          "cheapest",
+          "fewestInstallations",
+          "bestValue"
+        ],
+        "type": "object",
+        "properties": {
+          "cheapest": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "By price, then installations, plans and data at full speed."
+          },
+          "fewestInstallations": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "By installations, then plans, price and data at full speed."
+          },
+          "bestValue": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "By price for each gigabyte at full speed, then price and installations. Unknown values come last."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Positions in `options`, the best first. Options that leave out fewer days always come before others."
+      },
+      "EsimTravellerMatch": {
+        "required": [
+          "count",
+          "data",
+          "isComplete",
+          "gaps",
+          "options",
+          "ranking"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Travellers with this need.",
+            "format": "int32"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "isComplete": {
+            "type": "boolean",
+            "description": "False when there were too many combinations to compare them all."
+          },
+          "gaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimGap"
+            },
+            "description": "What no plan covers."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimOption"
+            }
+          },
+          "ranking": {
+            "$ref": "#/components/schemas/EsimRanking"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPlan": {
+        "required": [
+          "id",
+          "versionId",
+          "name",
+          "family",
+          "amount",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies",
+          "places",
+          "placeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "validityDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Places of the trip where it works."
+          },
+          "placeCount": {
+            "type": "integer",
+            "description": "All places where it works.",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimSearchResponse": {
+        "required": [
+          "currency",
+          "from",
+          "days",
+          "questions",
+          "travellers",
+          "plans"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "days": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Null as long as nobody has said how long the trip is.",
+            "format": "int32"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "dates",
+                "stop_dates"
+              ]
+            },
+            "description": "What would find more plans, or any: the dates of the trip, or of each stop."
+          },
+          "travellers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimTravellerMatch"
+            },
+            "description": "One entry for each different need."
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimPlan"
+            },
+            "description": "Those in the options."
           }
         },
         "additionalProperties": false
