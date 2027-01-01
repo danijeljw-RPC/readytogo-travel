@@ -686,5 +686,16 @@
   "errorExtraGone": "Isto já não está disponível. Escolha novamente.",
   "errorExtraInvalid": "Não é possível adicionar isto para este viajante. Escolha novamente.",
   "errorExtrasChanging": "Sua última alteração ainda está sendo feita. Tente novamente em um minuto.",
-  "errorExtrasDiscount": "Isto não é possível com cupom ou pontos."
+  "errorExtrasDiscount": "Isto não é possível com cupom ou pontos.",
+  "seatMap": "Mapa de assentos",
+  "seatList": "Lista",
+  "noSeat": "Sem assento",
+  "seatTaken": "Indisponível",
+  "seatWindow": "janela",
+  "seatMiddle": "meio",
+  "seatAisle": "corredor",
+  "exitRow": "Saída de emergência",
+  "extraLegroom": "Mais espaço para as pernas",
+  "standardSeat": "Assento padrão",
+  "free": "Grátis"
 }

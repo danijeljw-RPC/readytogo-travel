@@ -62,7 +62,7 @@ describe("what we sell from suppliers", () => {
     expect((await sellingNow(database.db, { environment: "Production", capabilities: start({ duffel: true }).services.suppliers.capabilities })).capabilities.some(({ enabled }) => enabled)).toBe(false);
     await expect(database.db.run(`insert into booking.supplier_switches (request_id, environment, provider, market, feature, is_on, reason, created_by, created_at) values ($1, 'Production', 'LiteAPI', 'AU', 'Hotels', true, 'x', 'x', now())`, [randomUUID()])).rejects.toThrow("proof_check");
     for (const feature of Object.keys(features) as (keyof typeof features)[]) if (!features[feature].isBuilt) expect(canBeSwitched(feature, "LiteAPI", "Sandbox")).toBe(false);
-    for (const path of ["/sandbox/liteapi/SeatMaps", "/production/duffel/Flights", "/sandbox/duffel/Hotels", "/sandbox/other/Hotels", "/other/liteapi/Hotels", "/sandbox/liteapi/toString"]) {
+    for (const path of ["/sandbox/liteapi/FlexibleDates", "/production/duffel/Flights", "/sandbox/duffel/Hotels", "/sandbox/other/Hotels", "/other/liteapi/Hotels", "/sandbox/liteapi/toString"]) {
       expect((await staff(path)).status, path).toBe(404);
       expect((await staff(path, { to: "on", evidence: "x", verifiedOn: "2027-01-01" })).status, path).toBe(404);
     }

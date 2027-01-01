@@ -6,7 +6,7 @@ import { loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { useDatabase } from "./harness.ts";
-import { schemas } from "./openapi.ts";
+import { described, expectSchema, schemas } from "./openapi.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
 
@@ -24,11 +24,12 @@ const offered = (change: (services: any[]) => void = () => {}) => {
   return reply;
 };
 
-describe("bags of a held flight", () => {
+describe("seats and bags of a held flight", () => {
   const database = useDatabase();
   beforeEach(async () => {
     await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.operational_cases cascade");
     await allow(true);
+    await allow(false, "SeatMaps");
     for (const level of ["warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
     return () => { vi.restoreAllMocks(); };
   });
@@ -87,13 +88,97 @@ describe("bags of a held flight", () => {
       ["bag", "Prepaid", 81.44, "1st additional bag prepaid"], ["bag", "Prepaid", 81.44, "2nd additional bag prepaid"], ["meal", "OnRequest", null, "MEAL SY"],
     ]);
     expect(found.extras[0]).toMatchObject({ segment: 0, most: 1, bag: { type: "Checked", pieces: 1, weightKg: 23, most: 2 }, seat: null });
-    // Nobody may sell seats yet.
+    // Seats have a switch of their own.
     expect(found.extras.some(({ category }: any) => category === "seat")).toBe(false);
     expect(JSON.stringify(found)).not.toMatch(/first-|ecc9394d|pi_test/);
     expect(await app.change([{ travellerId: app.checkout.travellerId, extraId: found.extras[2].id, quantity: 1 }])).toEqual({ status: 409, code: "flight_services_unavailable" });
 
     await app.change(app.wanted);
     expect(await app.extras()).toMatchObject({ isOpen: true, revisionNumber: 2, chosen: expect.arrayContaining(app.wanted) });
+  });
+
+  describe("with seats", () => {
+    beforeEach(() => allow(true, "SeatMaps"));
+    const body = () => offered().data[0];
+    const service = (name: string) => body().servicesAttachable.groups.flatMap((group: any) => group.services).find((each: any) => each.name === name);
+    /** What the supplier answers once these are on the flight, with what was there before. */
+    const attached = (n: number, names: string[], replaced: string[] = []) => {
+      const booked = [...names.map((name) => [name, "pending"]), ...replaced.map((name) => [name, "replaced"])].map(([name, status]) => ({ ...service(name!), serviceId: `sent-${name}`, passengerIndex: 0, quantity: 1, status }));
+      const extra = names.reduce((sum, name) => sum + service(name).pricing.display.amount, 0);
+      const before = body();
+      return { data: [{ ...before, transactionId: `transaction-${n}`, secretKey: `pi_test${n}_secret_test${n}`, price: Math.round((119.36 + extra) * 100) / 100, booking: { ...before.booking, bookedServices: booked, selectedServices: [] } }] };
+    };
+    const bagName = "1st additional bag prepaid";
+    const startSeats = async () => {
+      const app = await start();
+      const { extras } = await app.extras();
+      const pick = (...names: string[]): ChosenExtra[] => names.map((name) => ({ travellerId: app.checkout.travellerId, extraId: extras.find((extra: any) => extra.name === name).id, quantity: 1 }));
+      const booked = async () => (await app.get(app.checkout)).currentRevision.components[0].extras.map(({ seat, name, amount }: any) => [seat ?? name, amount]);
+      const sent = () => app.supplier.last(attach).body.selectedServices.map(({ serviceId }: any) => serviceId);
+      return { ...app, found: extras, pick, booked, sent };
+    };
+
+    it("are listed with their place, and described", async () => {
+      const app = await startSeats();
+      const found = await app.extras();
+      const noSeat = { ...found, chosen: app.pick(bagName) };
+      expect(found.extras.find(({ name }: any) => name === "Seat 3A")).toMatchObject({ category: "seat", kind: "Prepaid", amount: 52.8, segment: 0, most: 1, isAvailable: true, seat: { number: "3A", row: 3, column: "A", type: "ExtraLegroom", position: null }, bag: null });
+      const named = { ...found.extras[0], seat: { number: "1A", row: 1, column: "A", type: "Standard", position: "Window" } };
+      const plain = { ...found.extras.find(({ bag }: any) => bag), bag: { type: "Other", pieces: 1, weightKg: null, most: null } };
+      expectSchema(described("GET", "/checkouts/{checkoutId}/extras").responses["200"]!.content!["application/json"]!.schema, [{ ...noSeat, extras: [...found.extras, named, plain] }], "GET extras");
+      app.supplier.reply(attach, attached(3, ["Seat 3A", bagName]));
+      await app.change(app.pick("Seat 3A", bagName));
+      const { extras } = (await app.get(app.checkout)).currentRevision.components[0];
+      expectSchema(schemas["CheckoutExtra"]!, [...extras, { ...extras[0], origin: null, destination: null }], "extras");
+    });
+
+    it("show the seat in the booking and on the payment page", async () => {
+      const app = await startSeats();
+      app.supplier.reply(attach, attached(3, ["Seat 3A", bagName]));
+      expect(await app.change(app.pick("Seat 3A", bagName))).toEqual({ status: 200, code: null });
+      expect(app.sent()).toEqual(["first-seat-3A", "first-baggage-1st"]);
+      expect(await app.booked()).toEqual([["3A", 52.8], [bagName, 81.44]]);
+      const page = (await app.page(await app.payAgain())).body;
+      for (const text of ["3A · SYD – MEL", `${bagName} · SYD – MEL`]) expect(page).toContain(text);
+    });
+
+    it("go from a paid seat to a free one, and come off without the bag", async () => {
+      const app = await startSeats();
+      app.supplier.reply(attach, attached(3, ["Seat 3A", bagName]));
+      await app.change(app.pick("Seat 3A", bagName));
+      app.supplier.reply(attach, attached(4, ["Seat 16A", bagName], ["Seat 3A", bagName]));
+      expect(await app.change(app.pick("Seat 16A", bagName))).toEqual({ status: 200, code: null });
+      expect(app.sent()).toEqual(["first-seat-16A", "first-baggage-1st"]);
+      expect([(await app.get(app.checkout)).currentRevision.total, await app.booked()]).toEqual([200.8, [["16A", 0], [bagName, 81.44]]]);
+
+      app.supplier.answer("GET /v1/payment_intents/pi_test4", async () => Response.json({ status: "requires_payment_method", currency: "aud", amount: 20080 }));
+      app.supplier.reply(attach, attached(5, [bagName], ["Seat 3A", "Seat 16A", bagName]));
+      expect(await app.change(app.pick(bagName))).toEqual({ status: 200, code: null });
+      expect(app.sent()).toEqual(["first-baggage-1st"]);
+      expect(await app.booked()).toEqual([[bagName, 81.44]]);
+    });
+
+    it("are not sent when somebody else has taken the seat since, or for two at once", async () => {
+      const app = await startSeats();
+      app.offers(offered((services) => { services.find(({ name }) => name === "Seat 3A").metadata.seat.available = false; }));
+      expect(await app.change(app.pick("Seat 3A"))).toEqual({ status: 409, code: "flight_services_unavailable" });
+      expect(await app.change(app.pick("Seat 3B", "Seat 3C"))).toEqual({ status: 400, code: "flight_services_invalid" });
+      expect(app.supplier.count(attach)).toBe(0);
+      // The supplier notices it only when it is asked for.
+      app.supplier.reply(attach, { error: { code: 44007, message: "conflict: service conflict" } }, 409);
+      expect(await app.change(app.pick("Seat 3B"))).toEqual({ status: 409, code: "flight_services_unavailable" });
+    });
+
+    it("are not offered by an airline without a seat map, whose bags still are", async () => {
+      const app = await startSeats();
+      const reply = offered();
+      reply.data[0].servicesAttachable.groups = reply.data[0].servicesAttachable.groups.filter(({ category }: any) => category !== "seat");
+      app.offers(reply);
+      const { isOpen, extras } = await app.extras();
+      expect([isOpen, extras.filter(({ category }: any) => category === "seat").length, extras.filter(({ category }: any) => category === "bag").length]).toEqual([true, 0, 2]);
+      reply.data[0].servicesAttachable = { groups: [], notSupported: ["seat"] };
+      expect(await app.extras()).toMatchObject({ extras: [] });
+    });
   });
 
   it("are not listed or sold while that is switched off, but can be taken off", async () => {

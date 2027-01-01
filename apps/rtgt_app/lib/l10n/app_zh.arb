@@ -686,5 +686,16 @@
   "errorExtraGone": "该项目已不可用，请重新选择。",
   "errorExtraInvalid": "无法为该旅客添加此项目，请重新选择。",
   "errorExtrasChanging": "上一次更改仍在处理中，请一分钟后重试。",
-  "errorExtrasDiscount": "使用优惠券或积分时无法更改。"
+  "errorExtrasDiscount": "使用优惠券或积分时无法更改。",
+  "seatMap": "座位图",
+  "seatList": "列表",
+  "noSeat": "不选座位",
+  "seatTaken": "不可选",
+  "seatWindow": "靠窗",
+  "seatMiddle": "中间",
+  "seatAisle": "靠过道",
+  "exitRow": "紧急出口排",
+  "extraLegroom": "加大腿部空间",
+  "standardSeat": "标准座位",
+  "free": "免费"
 }

@@ -24,7 +24,7 @@ export const features = {
   Perks: { name: "Perks at hotels", providers: [LITEAPI], isBuilt: true },
   Receipts: { name: "Receipts from the supplier for hotel payments", providers: [LITEAPI], isBuilt: true },
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
-  SeatMaps: { name: "Seat maps", providers: [LITEAPI], isBuilt: false },
+  SeatMaps: { name: "Seats on flights", providers: [LITEAPI], isBuilt: true },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: false },
   Extras: { name: "Extra bags on flights", providers: [LITEAPI], isBuilt: true },
   Margin: { name: "Our own margin", providers: [LITEAPI], isBuilt: true },

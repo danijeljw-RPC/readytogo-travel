@@ -5,6 +5,7 @@ import 'booking.dart';
 import 'fields.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/bookings.dart';
+import 'seat_map.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -40,11 +41,25 @@ class ExtraBag {
   final int? most;
 }
 
+class ExtraSeat {
+  ExtraSeat.fromJson(Json json)
+      : number = json['number'] as String, row = json['row'] as int, column = json['column'] as String, type = json['type'] as String, position = json['position'] as String?;
+
+  final String number;
+  final int row;
+  final String column;
+  final String type;
+
+  /// Null when the airline does not say.
+  final String? position;
+}
+
 class OfferedExtra {
   OfferedExtra.fromJson(Json json)
       : id = json['id'] as String, category = json['category'] as String, name = json['name'] as String, amount = (json['amount'] as num?)?.toDouble(),
         isAvailable = json['isAvailable'] as bool, most = json['most'] as int, passengerTypes = (json['passengerTypes'] as List).cast(),
-        isAdultsOnly = json['isAdultsOnly'] as bool, segment = json['segment'] as int, bag = json['bag'] == null ? null : ExtraBag.fromJson(json['bag'] as Json);
+        isAdultsOnly = json['isAdultsOnly'] as bool, segment = json['segment'] as int,
+        seat = json['seat'] == null ? null : ExtraSeat.fromJson(json['seat'] as Json), bag = json['bag'] == null ? null : ExtraBag.fromJson(json['bag'] as Json);
 
   final String id;
   final String category;
@@ -57,6 +72,7 @@ class OfferedExtra {
   final List<String> passengerTypes;
   final bool isAdultsOnly;
   final int segment;
+  final ExtraSeat? seat;
   final ExtraBag? bag;
 
   bool get isSold => amount != null && isAvailable;
@@ -94,7 +110,7 @@ class OfferedExtras {
   final List<OfferedExtra> extras;
 
   /// Whether there is anything to choose.
-  bool get hasChoice => isOpen && extras.any((extra) => extra.bag != null && extra.isSold && travellers.any((traveller) => suits(extra, traveller)));
+  bool get hasChoice => isOpen && extras.any((extra) => extra.isSold && travellers.any((traveller) => suits(extra, traveller)));
   static bool suits(OfferedExtra extra, ExtraTraveller traveller) => extra.passengerTypes.contains(traveller.type) && !(extra.isAdultsOnly && traveller.isMinor);
 }
 
@@ -135,6 +151,9 @@ class ExtrasStep extends StatefulWidget {
 class _ExtrasStepState extends State<ExtrasStep> {
   final _chosen = <({String travellerId, String extraId}), int>{};
 
+  /// By flight.
+  var _seatsOf = <int, List<OfferedExtra>>{};
+
   @override
   void initState() {
     super.initState();
@@ -149,6 +168,10 @@ class _ExtrasStepState extends State<ExtrasStep> {
 
   /// What is on the booking, as far as it is still offered.
   void _fill() {
+    _seatsOf = {};
+    for (final extra in widget.offered.extras) {
+      if (extra.seat != null) (_seatsOf[extra.segment] ??= []).add(extra);
+    }
     final sold = {for (final extra in widget.offered.extras) if (extra.isSold) extra.id};
     _chosen..clear()..addAll({
       for (final (:travellerId, :extraId, :quantity) in widget.offered.chosen) if (sold.contains(extraId)) (travellerId: travellerId, extraId: extraId): quantity,
@@ -163,6 +186,29 @@ class _ExtrasStepState extends State<ExtrasStep> {
         final key = (travellerId: traveller.id, extraId: extra.id);
         quantity == 0 ? _chosen.remove(key) : _chosen[key] = quantity;
       });
+
+  Widget _seats(int segment, List<OfferedExtra> seats) {
+    final travellers = [for (final traveller in widget.offered.travellers) if (seats.any((seat) => OfferedExtras.suits(seat, traveller))) traveller];
+    if (travellers.isEmpty) return const SizedBox();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SeatChooser(
+        seats: seats, travellers: travellers, names: widget.names, currency: widget.offered.currency,
+        chosen: {for (final key in _chosen.keys) for (final seat in seats) if (seat.id == key.extraId) key.travellerId: seat},
+        onChanged: (traveller, seat) => setState(() {
+          _chosen.removeWhere((key, _) => key.travellerId == traveller.id && seats.any((other) => other.id == key.extraId));
+          if (seat != null) _chosen[(travellerId: traveller.id, extraId: seat.id)] = 1;
+        })),
+    );
+  }
+
+  Widget _segmentTitle(ExtraSegment segment) => Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Heading('${segment.origin} – ${segment.destination}', style: context.type.titleLarge),
+          Text('${segment.number} · ${dateText(context, segment.departure)}', style: context.font(16, color: Brand.muted)),
+        ]),
+      );
 
   /// How many more of this bag this traveller may take.
   int _mostOf(ExtraTraveller traveller, OfferedExtra extra) {
@@ -190,16 +236,22 @@ class _ExtrasStepState extends State<ExtrasStep> {
     final texts = context.texts;
     final OfferedExtras(:segments, :travellers, :extras, :currency) = widget.offered;
     final onRequest = {for (final extra in extras) if (extra.amount == null) _nameOf(texts, extra.category)};
+    final seats = extras.where((extra) => extra.seat != null);
     final bags = extras.where((extra) => extra.bag != null && extra.isSold);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 760),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Panel(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Heading(texts.extraBags, style: context.type.headlineSmall),
+            if (seats.any((seat) => seat.isSold)) ...[
+              Heading(texts.seats, style: context.type.headlineSmall),
+              for (final (index, segment) in segments.indexed)
+                if (_seatsOf[index] case final onThis? when onThis.any((seat) => seat.isSold)) ...[_segmentTitle(segment), _seats(index, onThis)],
+              if (bags.isNotEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Divider()),
+            ],
+            if (bags.isNotEmpty) Heading(texts.extraBags, style: context.type.headlineSmall),
             for (final (index, segment) in segments.indexed) if (bags.any((bag) => bag.segment == index)) ...[
-              const SizedBox(height: 18), Heading('${segment.origin} – ${segment.destination}', style: context.type.titleLarge),
-              Text('${segment.number} · ${dateText(context, segment.departure)}', style: context.font(16, color: Brand.muted)),
+              _segmentTitle(segment),
               for (final traveller in travellers) if (bags.any((bag) => bag.segment == index && OfferedExtras.suits(bag, traveller))) ...[
                 const SizedBox(height: 12), Text(widget.names[traveller.id] ?? '', style: context.type.titleMedium),
                 for (final bag in bags) if (bag.segment == index && OfferedExtras.suits(bag, traveller)) _bag(traveller, bag),

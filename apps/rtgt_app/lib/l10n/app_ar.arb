@@ -686,5 +686,16 @@
   "errorExtraGone": "لم يعد هذا متاحًا. اختر مرة أخرى.",
   "errorExtraInvalid": "لا يمكن إضافة هذا لهذا المسافر. اختر مرة أخرى.",
   "errorExtrasChanging": "ما زال تغييرك الأخير قيد التنفيذ. حاول بعد دقيقة.",
-  "errorExtrasDiscount": "هذا غير ممكن مع قسيمة أو نقاط."
+  "errorExtrasDiscount": "هذا غير ممكن مع قسيمة أو نقاط.",
+  "seatMap": "خريطة المقاعد",
+  "seatList": "قائمة",
+  "noSeat": "بدون مقعد",
+  "seatTaken": "غير متاح",
+  "seatWindow": "نافذة",
+  "seatMiddle": "وسط",
+  "seatAisle": "ممر",
+  "exitRow": "صف مخرج الطوارئ",
+  "extraLegroom": "مساحة إضافية للأرجل",
+  "standardSeat": "مقعد عادي",
+  "free": "مجاني"
 }

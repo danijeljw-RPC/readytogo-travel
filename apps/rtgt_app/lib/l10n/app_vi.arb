@@ -686,5 +686,16 @@
   "errorExtraGone": "Mục này không còn nữa. Hãy chọn lại.",
   "errorExtraInvalid": "Không thể thêm mục này cho hành khách này. Hãy chọn lại.",
   "errorExtrasChanging": "Thay đổi trước của bạn vẫn đang được xử lý. Hãy thử lại sau một phút.",
-  "errorExtrasDiscount": "Không thể thực hiện khi dùng mã giảm giá hoặc điểm."
+  "errorExtrasDiscount": "Không thể thực hiện khi dùng mã giảm giá hoặc điểm.",
+  "seatMap": "Sơ đồ chỗ ngồi",
+  "seatList": "Danh sách",
+  "noSeat": "Không chọn chỗ",
+  "seatTaken": "Không còn",
+  "seatWindow": "cửa sổ",
+  "seatMiddle": "giữa",
+  "seatAisle": "lối đi",
+  "exitRow": "Hàng thoát hiểm",
+  "extraLegroom": "Thêm chỗ để chân",
+  "standardSeat": "Chỗ tiêu chuẩn",
+  "free": "Miễn phí"
 }

@@ -197,7 +197,7 @@ Questions for Nuitée:
 
 ### Seats and bags while a flight is held (documentation and sandbox, 2027-01-02)
 
-`POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. Customers reach it at `/api/v1/checkouts/{checkoutId}/extras`, while the switch **Extra bags on flights** is on for Nuitée. It is off until staff turn it on.
+`POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. Customers reach it at `/api/v1/checkouts/{checkoutId}/extras`, while the switch **Seats on flights** or **Extra bags on flights** is on for Nuitée. Each is off until staff turn it on.
 
 - The new total, the selection and the new payment are saved together. The checkout gets a new revision, and the customer has to accept it. The payment page then has a new link, and no second prebook is made.
 - The caller says which revision the customer was looking at. Of two windows, one changes it and the other is told.
@@ -213,6 +213,7 @@ Questions for Nuitée:
 - Nobody gets two seats on one flight, and no seat is given twice. Infants get nothing. Seats next to an emergency exit, and seats with the restriction `no_child`, are only for travellers who are 18 or older. A seat with a restriction that we do not know is not sold.
 - We keep to `maxQuantity` and `maxBagsAllowed` ourselves. Without them, one traveller may have one of each bag.
 - A customer may take things off while the switch is off, but cannot add any.
+- The seat map in the app (`apps/rtgt_app/lib/seat_map.dart`) is drawn only from the seats in the answer, as in Nuitée's [seat map guide](https://docs.nuitee.com/docs/flight-seat-map-implementation-guide): a place without one is shown as not available, and the aisle is between two columns that are beside one. When nothing says where the aisle is, it is drawn in the middle. The same seats can be chosen from a list.
 
 Seen in the sandbox with made-up travellers, on eight flights of seven airlines. Nothing was booked or paid. `test/recordings/flight-extras.json` and `test/recordings/flight-services.json` are shortened from these answers:
 
