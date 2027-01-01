@@ -49,7 +49,7 @@ export interface RetrievedState {
   status: RetrievedStatus;
   customerConfirmation: string | null;
   hotel: {
-    propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string;
+    propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string; /** Names. Null when the supplier does not say, and missing in versions kept before they were read. */ perks?: string[] | null;
   } | null;
   flightSegments: BookingSegment[];
   total: number | null;

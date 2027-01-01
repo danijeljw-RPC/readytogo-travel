@@ -1321,6 +1321,10 @@ export const translations: Record<string, string[]> = {
   "You asked us for this reminder.": ["这是您要求的提醒。", "لقد طلبت منا هذا التذكير.", "Bạn đã yêu cầu lời nhắc này.", "Nos pediste este recordatorio.", "Você nos pediu este lembrete.", "Ci hai chiesto questo promemoria.", "Du hast uns um diese Erinnerung gebeten."],
   "{0} less than the hotel's usual price.": ["比酒店平时价格低 {0}。", "أقل من السعر المعتاد للفندق بمبلغ {0}.", "Thấp hơn {0} so với giá thông thường của khách sạn.", "{0} menos que el precio habitual del hotel.", "{0} a menos que o preço habitual do hotel.", "{0} in meno rispetto al prezzo abituale dell'hotel.", "{0} weniger als der übliche Preis des Hotels."],
   "Savings": ["优惠", "التوفير", "Tiết kiệm", "Ahorro", "Economia", "Risparmio", "Ersparnis"],
+  "Perks from the hotel": ["酒店礼遇", "مزايا من الفندق", "Ưu đãi từ khách sạn", "Ventajas del hotel", "Benefícios do hotel", "Vantaggi dell'hotel", "Extras vom Hotel"],
+  "Not guaranteed": ["不保证提供", "غير مضمون", "Không đảm bảo", "No garantizado", "Não garantido", "Non garantito", "Nicht garantiert"],
+  "Value: {0}": ["价值：{0}", "القيمة: {0}", "Giá trị: {0}", "Valor: {0}", "Valor: {0}", "Valore: {0}", "Wert: {0}"],
+  "Hotel perks: {0}.": ["酒店礼遇：{0}。", "مزايا الفندق: {0}.", "Ưu đãi của khách sạn: {0}.", "Ventajas del hotel: {0}.", "Benefícios do hotel: {0}.", "Vantaggi dell'hotel: {0}.", "Extras vom Hotel: {0}."],
   "Free cancellation until {0} UTC.": [
     "{0} UTC 前可免费取消。",
     "إلغاء مجاني حتى {0} بالتوقيت العالمي المنسق.",

@@ -1,5 +1,6 @@
 import { formatDateTime, localTime } from "../lib/dates.ts";
 import { formatMoney } from "../lib/money.ts";
+import { type Perk, perksSentence } from "./perks.ts";
 
 // Search and the final price check share this wording, so an unchanged offer keeps its hash.
 
@@ -20,9 +21,10 @@ export interface HotelConditions {
   deposit: number;
   /** What the price is less than the hotel's usual one. */
   saved?: number;
+  perks?: readonly Perk[] | undefined;
 }
 
-export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty, deposit, saved = 0 }: HotelConditions, timeZone: string | null, currency: string): string {
+export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty, deposit, saved = 0, perks = [] }: HotelConditions, timeZone: string | null, currency: string): string {
   const money = (amount: number) => `${currency} ${formatMoney(amount)}`;
   return [
     `${board}.`,
@@ -32,6 +34,7 @@ export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty,
     ...(payAtProperty > 0 ? [`${money(payAtProperty)} is payable at the property.`] : []),
     ...(deposit > 0 ? [`A deposit of ${money(deposit)} is payable at the property.`] : []),
     ...(saved > 0 ? [`${money(saved)} less than the hotel's usual price.`] : []),
+    ...(perks.length > 0 ? [perksSentence(perks)] : []),
   ].join(" ");
 }
 

@@ -1,6 +1,7 @@
 import type { Saving } from "./distribution.ts";
 import { day, isoOf, localDetail, type Words } from "../lib/words.ts";
 import type { FlightSegment } from "./flights.ts";
+import { isPerksSentence, type Perk } from "./perks.ts";
 
 /** What was chosen, as separate details. The conditions are the same English ones the customer accepts. */
 export type OfferFacts =
@@ -19,6 +20,8 @@ export interface StayDetails {
   deposits: Charge[];
   /** Missing when nothing was said about one. */
   saving?: Saving | null;
+  /** Missing while perks are not shown. */
+  perks?: Perk[];
   /** House rules, such as the lowest age at check-in. Suppliers may give them only with the final price check. */
   notes: string[];
 }
@@ -95,6 +98,8 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
     const atProperty = rest.filter((sentence) => sentence.endsWith("payable at the property."));
     const saved = rest.filter((sentence) => sentence.endsWith("usual price."));
     const { stay } = facts;
+    const perk = ({ name, isGuaranteed, rooms, value }: Perk) =>
+      [name, ...rooms.map((room) => t`Room ${room}`), ...(isGuaranteed ? [] : [t`Not guaranteed`]), ...(value ? [t`Value: ${money(value.currency, value.amount)}`] : [])].join(" · ");
     const charge = ({ name, amount }: Charge) => `${name ?? t`Other charge`}: ${money(stay!.currency, amount)}`;
     const guests = ({ adults, childAges }: StayDetails["rooms"][number]) => [...(adults > 0 ? [t`Adults: ${adults}`] : []), ...(childAges.length > 0 ? [t`Ages of children: ${childAges.join(", ")}`] : [])];
     const rooms = !stay || stay.rooms.length < 2 ? [{ kind: "room" as const, label: t`Room`, values: [facts.room] }]
@@ -106,9 +111,10 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
         ...rooms, { kind: "time" as const, label: t`Check-in`, values: [date(facts.checkIn)] }, { kind: "time" as const, label: t`Check-out`, values: [date(facts.checkOut)] },
         ...(going.length > 0 ? [{ kind: "time" as const, label: t`Guests`, values: going }] : []),
         { kind: "terms" as const, label: t`Meals`, values: [phrase(words, first!)] },
-        { kind: "terms" as const, label: t`Cancellation`, values: rest.filter((sentence) => !atProperty.includes(sentence) && !saved.includes(sentence)).map((sentence) => phrase(words, sentence)) },
+        { kind: "terms" as const, label: t`Cancellation`, values: rest.filter((sentence) => !atProperty.includes(sentence) && !saved.includes(sentence) && !isPerksSentence(sentence)).map((sentence) => phrase(words, sentence)) },
         ...(atProperty.length > 0 ? [{ kind: "terms" as const, label: t`At the property`, values: [...atProperty.map((sentence) => phrase(words, sentence)), ...(stay?.atProperty ?? []).map(charge)] }] : []),
         ...(saved.length > 0 ? [{ kind: "terms" as const, label: t`Savings`, values: [...saved.map((sentence) => phrase(words, sentence)), ...(stay?.saving?.promotions ?? [])] }] : []),
+        ...(stay?.perks?.length ? [{ kind: "terms" as const, label: t`Perks from the hotel`, values: stay.perks.map(perk) }] : []),
         ...(stay && stay.included.length > 0 ? [{ kind: "terms" as const, label: t`Included taxes and fees`, values: stay.included.map(charge) }] : []),
         ...(stay && stay.notes.length > 0 ? [{ kind: "notes" as const, label: t`Notes from the hotel`, values: stay.notes }] : []),
       ],

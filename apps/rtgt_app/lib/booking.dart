@@ -51,6 +51,7 @@ class StayOffer {
         address = json['address'] as String?, image = json['imageUrl'] as String?, stars = _number(json['starRating']),
         score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!,
         usualPrice = _number(json['usualPrice']), promotions = [...(json['promotions'] as List? ?? const []).cast<String>()],
+        perks = [for (final perk in json['perks'] as List? ?? const []) HotelPerk.fromJson(perk as Json)],
         steps = [
           for (final step in json['cancellationSteps'] as List? ?? const [])
             (from: _moment((step as Json)['from'])!, fromLocal: _moment(step['fromLocal'] == null ? null : '${step['fromLocal']}Z'), amount: _number(step['amount'])!),
@@ -81,11 +82,29 @@ class StayOffer {
   final double? usualPrice;
   final List<String> promotions;
 
+  /// What the hotel gives with it. None of their value is in the price.
+  final List<HotelPerk> perks;
+
   /// From when cancelling costs how much at the most, in the order of time. Empty when nobody says.
   final List<({DateTime from, DateTime? fromLocal, double amount})> steps;
 
   /// What the property collects. A deposit is no part of the price.
   final List<({String? name, double amount, bool isDeposit})> charges;
+}
+
+class HotelPerk {
+  HotelPerk.fromJson(Json json)
+      : name = json['name'] as String, isGuaranteed = json['isGuaranteed'] as bool, rooms = (json['rooms'] as List).cast<int>(),
+        value = switch (json['value']) { final Json value => Money(value['currency'] as String, _number(value['amount'])!), _ => null };
+
+  final String name;
+
+  /// Not when the hotel only does it if it can.
+  final bool isGuaranteed;
+
+  /// Which of several rooms, from 1. Empty for the whole stay.
+  final List<int> rooms;
+  final Money? value;
 }
 
 class Segment {

@@ -2,11 +2,12 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
 import { parseBinding } from "../search/offers.ts";
+import { missingPerks } from "../search/perks.ts";
 import { endOfTrip } from "../rewards/earn.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { applyRetrievedStatus, type Checkout, type Component, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
+import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
@@ -162,6 +163,11 @@ async function check(services: BookingServices, work: Work): Promise<void> {
           scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
         });
       }
+    }
+    // The customer paid for what they were promised, so staff ask the supplier about a perk that the booking does not have.
+    const accepted = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts;
+    if (!previous && state.status === "Confirmed" && accepted?.product === "Hotel" && missingPerks(accepted.stay?.perks ?? [], state.hotel?.perks).length > 0) {
+      await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: "accepted_perks_missing" });
     }
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, tripOf(state));
     if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);

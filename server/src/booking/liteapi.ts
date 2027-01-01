@@ -1,6 +1,7 @@
 import { hasUsualPrice, isPrivatePrice, savingOf, suggestedPrice } from "../search/distribution.ts";
 import { flightCharges, liteApiSegment, timeZones, verifyLiteApiFlight } from "../search/liteapi-flights.ts";
 import { readRates } from "../search/liteapi-hotels.ts";
+import { perksOf } from "../search/perks.ts";
 import type { AirportCache } from "../search/places.ts";
 import { breakdownOf } from "../search/price.ts";
 import { hotelTerms } from "../search/terms.ts";
@@ -128,7 +129,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const currency = text(data, "currency") ?? offer.currency;
         const total = need(number(data, "price"), operation);
         const read = readRates(rates, currency, total, now);
-        const before = offer.facts?.product === "Hotel" ? offer.facts.stay?.saving ?? null : null;
+        const searched = offer.facts?.product === "Hotel" ? offer.facts.stay : undefined;
+        const before = searched?.saving ?? null;
+        // Only when the customer was shown perks. One that is not confirmed here is lost.
+        const perks = searched?.perks && perksOf(rates);
         // The final price check often says nothing about the usual price. For the same price, the saving is then the same.
         const isSamePrice = toCents(total) === toCents(offer.total) && currency === offer.currency;
         const saving = !before ? null : hasUsualPrice(rates) ? savingOf(undefined, rates, total, currency, now) : isSamePrice ? before : null;
@@ -138,7 +142,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
           paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, read.stated),
           charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
-          terms: hotelTerms({ ...read, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving },
+          terms: hotelTerms({ ...read, perks, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving, ...(perks ? { perks } : {}) },
           // When it says nothing about the same price, what the search said still holds.
           ...(suggested === null && !isPackage && isSamePrice ? {} : { isPrivate: isPrivatePrice(total, suggested, isPackage) }),
         };
@@ -269,6 +273,9 @@ function mapHotel(data: Json): Execution {
   const reference = need(text(data, "bookingId"), "hotel booking");
   const status = statusOf(text(data, "status"));
   const rooms = items(data, "bookedRooms");
+  // Only a list says that there are none.
+  const rates = rooms.map((room) => at(room, "rate") ?? room);
+  const perks = rates.length > 0 && rates.every((rate) => Array.isArray(at(rate, "perks"))) ? perksOf(rates).map(({ name }) => name) : null;
   const names = (...path: string[]) => [...new Set(rooms.flatMap((room) => text(room, ...path) ?? []))];
   const day = (name: string) => /^\d{4}-\d\d-\d\d/.exec(text(data, name) ?? "")?.[0];
   const [checkIn, checkOut] = [day("checkin"), day("checkout")];
@@ -278,7 +285,7 @@ function mapHotel(data: Json): Execution {
     hotel: {
       propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
       room: names("roomType", "name").join(" + ") || "Room", inclusions: names("boardName"),
-      cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable",
+      cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable", perks,
     },
     flightSegments: [], total: number(data, "price") ?? number(data, "sellingPrice"), currency: text(data, "currency"), supplierObservedAt: null,
   }) };

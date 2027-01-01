@@ -89,8 +89,8 @@ const roomKey = ({ roomIds, offer }: RoomRate): string => roomIds.length > 0 ? J
 function withoutRepeats(rates: readonly RoomRate[]): RoomRate[] {
   const cheapest = new Map<string, RoomRate>();
   for (const rate of [...rates].sort((a, b) => a.offer.price.minimumTotal - b.offer.price.minimumTotal)) {
-    const { rateName, refundable, freeCancellationUntil } = rate.offer;
-    const key = JSON.stringify([roomKey(rate), rateName.toLowerCase(), refundable, freeCancellationUntil]);
+    const { rateName, refundable, freeCancellationUntil, perks } = rate.offer;
+    const key = JSON.stringify([roomKey(rate), rateName.toLowerCase(), refundable, freeCancellationUntil, perks]);
     if (!cheapest.has(key)) cheapest.set(key, rate);
   }
   return [...cheapest.values()];

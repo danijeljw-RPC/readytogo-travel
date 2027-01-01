@@ -32,6 +32,8 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
     room: state.hotel.room.trim(),
     inclusions: state.hotel.inclusions.map((item) => item.trim()).filter(Boolean).sort(ascending),
     cancellationPolicy: state.hotel.cancellationPolicy.trim(),
+    // Left out when there are none, as in the versions before perks were read.
+    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted(ascending) } : {}),
   },
   flightSegments: state.flightSegments.toSorted((a, b) => ascending(a.identity, b.identity)).map((segment) => ({
     identity: segment.identity.trim(),
@@ -75,7 +77,7 @@ function compare(before: unknown, after: unknown, path: string): Difference[] {
 /** The first match wins. */
 const flags: [pattern: RegExp, flag: string][] = [
   [/scheduled(Departure|Arrival)/, "schedule"], [/^flightSegments$/, "itinerary"], [/origin|destination/, "airport"],
-  [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions/, "inclusion"], [/cancellationPolicy/, "policy"],
+  [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions|perks/, "inclusion"], [/cancellationPolicy/, "policy"],
   [/propertyName/, "relocation"], [/status/, "status"],
 ];
 const flagFor = (path: string): string => flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
