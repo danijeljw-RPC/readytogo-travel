@@ -97,10 +97,10 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
 
     const checkoutSessionId = checkout.id;
     const owned = <T extends object>(items: readonly T[]) => items.map((item) => ({ ...item, checkoutSessionId }));
-    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, couponCode: __, ...revision }) => revision)));
+    await upsert(tx, "checkout_revisions", owned(checkout.revisions.map(({ components: _, couponCode: __, ...revision }) => revision)), "id", ["expires_at"]);
     await upsert(tx, "checkout_revision_components",
       checkout.revisions.flatMap((revision) => revision.components.map((component) => ({ ...component, checkoutRevisionId: revision.id }))),
-      "id", ["breakdown"]);
+      "id", ["breakdown", "expires_at"]);
     if (!version) await upsert(tx, "traveller_snapshots", owned(checkout.travellers));
     if (checkout.acceptance) {
       await upsert(tx, "checkout_acceptances", owned([checkout.acceptance]), "checkout_session_id",

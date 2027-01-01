@@ -146,6 +146,23 @@ describe("a flight that is checked before it is paid for", () => {
     expect([refused.status, refused.body.code, app.supplier.count(prebook)]).toEqual([400, "checkout_offer_expired", 0]);
   });
 
+  it("can be paid for after its first end, for as long as the supplier says now", async () => {
+    const app = startJourney(database.db);
+    const input = await app.prepare(false);
+    app.supplier.reply(verify, now((journey) => { journey.expiration = "2026-12-28T08:10:00Z"; }));
+    const checkout = await app.ok("POST", "/checkouts", app.createBody(input));
+    await app.accept(checkout);
+    app.advance(9);
+    app.supplier.reply(verify, now((journey) => { journey.expiration = "2026-12-28T08:30:00Z"; }));
+    app.supplier.fail(prebook);
+    const pay = () => app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest({ id: checkout.id, travellerId: input.travellerId, componentId: "" }));
+    expect((await quietly(pay)).status).toBe(502);
+    app.advance(5);
+    app.supplier.reply(prebook, recording("flight-prebook"));
+    expect((await pay()).status).toBe(200);
+    expect(await app.ok("GET", `/checkouts/${checkout.id}`)).toMatchObject({ status: "PaymentPending", currentRevision: { number: 1, expiresAt: "2026-12-28T08:30:00.000Z" } });
+  });
+
   it("keeps what was said for whoever asks next", async () => {
     const app = startJourney(database.db);
     const input = await app.prepare(false);
