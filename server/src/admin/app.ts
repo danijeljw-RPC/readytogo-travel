@@ -9,6 +9,7 @@ import type { CostItem, Sum } from "../booking/costs.ts";
 import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
 import { type DeskContact, deskContactsOf, deskTopics } from "../booking/service-desk.ts";
 import { answerFlightRequest, flightAnswers, flightNamed, type FlightRequest, flightRequestKinds, flightRequestsOf, meals } from "../booking/flight-requests.ts";
+import { answerName, type GuestNameChange, nameChangesOf } from "../booking/guest-names.ts";
 import { answerRequest, answers, requestKinds, type StayRequest, stayRequestsOf } from "../booking/stay-requests.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -154,6 +155,11 @@ const requestsTable = (checkoutId: string, requests: readonly StayRequest[]) => 
 <label for="currency-${request.id}">Currency of the charge</label><input id="currency-${request.id}" name="currency" value="${request.chargeCurrency ?? ""}" maxlength="3" autocomplete="off">
 <button class="primary" type="submit">Record the answer</button></form></details>`)}`;
 const requestText = ({ kind, arrivalTime, note }: StayRequest) => [requestKinds[kind], ...(arrivalTime ? [arrivalTime] : [])].join(" ") + (note ? `: ${note}` : "");
+const namesTable = (checkoutId: string, changes: readonly GuestNameChange[]) => html`<h3>Corrected names</h3>${table(["For", "Before", "After", "Status", "On the booking"], changes.map(({ roomNumber, from, to, status, sentAt }) => [
+  roomNumber === null ? "Who booked" : `Room ${roomNumber}`, `${from.givenName} ${from.familyName}`, `${to.givenName} ${to.familyName}`,
+  pill(words(status), status === "Accepted" ? "good" : status === "Declined" ? "bad" : "wait"), sentAt ? time(sentAt) : "Not yet",
+]))}${changes.filter(({ sentAt }) => sentAt).map(({ id, to }) => html`<form class="row" method="post" action="/staff/bookings/${checkoutId}/names/${id}">
+<button type="submit" name="answer" value="Accepted">The hotel has ${to.givenName} ${to.familyName}</button><button type="submit" name="answer" value="Declined">The hotel refused ${to.givenName} ${to.familyName}</button></form>`)}`;
 const deskTable = (contacts: readonly DeskContact[]) => html`<h3>Turned to Nuitée's desk</h3>${table(["About", "How", "When"], contacts.map(({ topic, channel, contactedAt }) => [deskTopics[topic], channel, time(contactedAt)]))}`;
 const flightRequestsTable = ({ checkoutId, travellers }: StaffBooking, requests: readonly FlightRequest[]) => {
   const text = ({ kind, meal, note }: FlightRequest) => flightRequestKinds[kind] + (meal ? `, ${meals[meal]}` : "") + (note ? `: ${note}` : "");
@@ -203,6 +209,14 @@ async function refuseMembership(c: Ctx) {
   const [componentId, travellerId] = [pathId(c, "componentId"), pathId(c, "travellerId")];
   await recordRefusal(c.get("services").db, id, componentId, travellerId);
   console.info(JSON.stringify({ message: "refused loyalty number recorded", subject: signedIn(c).subject, checkoutId: id }));
+  return c.redirect(`/staff/bookings/${id}?done=request-answered`, 303);
+}
+async function answerNameFromForm(c: Ctx) {
+  const id = uuidParam(c);
+  const changeId = c.req.param("changeId")?.toLowerCase() ?? "";
+  const answer = await field(c, "answer");
+  if (!isUuid(changeId) || !["Accepted", "Declined"].includes(answer) || !await answerName(c.get("services"), id, changeId, answer === "Accepted", signedIn(c).subject)) throw requestFailed(404);
+  console.info(JSON.stringify({ message: "answer of a hotel about a name recorded", subject: signedIn(c).subject, checkoutId: id, changeId }));
   return c.redirect(`/staff/bookings/${id}?done=request-answered`, 303);
 }
 async function answerFromForm(c: Ctx) {
@@ -324,6 +338,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
+  const corrected = await nameChangesOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId));
   const turned = await deskContactsOf(c.get("services").db, booking.components.map(({ componentBookingId }) => componentBookingId));
   const memberships = await choicesOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => ({ id: componentBookingId })));
   const [flightRequests, requests, costs, prices, redemptions, hotels] = await Promise.all([flightRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), costsSection(c, booking), bookedPrices(c.get("services").db, booking.checkoutId),
@@ -348,6 +363,7 @@ ${component.flights.length === 0 ? "" : flightsTable(component.flights)}
 ${hotelSection(hotels[index]!)}
 ${((contacts) => (contacts.length === 0 ? "" : deskTable(contacts)))(turned.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : flightRequestsTable(booking, asked)))(flightRequests.filter(({ componentId }) => componentId === component.componentBookingId))}
+${((changes) => (changes.length === 0 ? "" : namesTable(booking.checkoutId, changes)))(corrected.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : requestsTable(booking.checkoutId, asked)))(requests.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((chosen) => (chosen.length === 0 ? "" : membershipsTable(booking, chosen)))(memberships.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${component.cancellation ? html`<h3>Cancellation</h3>${facts(describeCancellation(component.cancellation, booking.currency))}
@@ -614,7 +630,7 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", FlightRequests: "Requests to an airline", AddOnCodes: "eSIM and ride codes", MembershipNumbers: "Loyalty programmes of a booking", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
+  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", GuestNames: "Names on a hotel booking", FlightRequests: "Requests to an airline", AddOnCodes: "eSIM and ride codes", MembershipNumbers: "Loyalty programmes of a booking", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
 const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }
@@ -719,6 +735,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
     .post("/bookings/:id/extras/:saleId/refund", (c) => changeExtraFromForm(c, "refund"))
     .post("/bookings/:id/extras/:saleId/failure", (c) => changeExtraFromForm(c, "failure"))
+    .post("/bookings/:id/names/:changeId", answerNameFromForm)
     .post("/bookings/:id/requests/:requestId", answerFromForm)
     .post("/bookings/:id/flight-requests/:requestId", answerFlightFromForm)
     .post("/bookings/:id/memberships/:componentId/:travellerId", refuseMembership)

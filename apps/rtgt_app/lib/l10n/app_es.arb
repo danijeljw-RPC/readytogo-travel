@@ -864,5 +864,11 @@
   "deskFee": "{name} cobra {amount} por esto, más los cargos de la aerolínea y la diferencia de tarifa si los hay.",
   "callNumber": "Llamar al {number}",
   "writeTo": "Escribir a {address}",
-  "deskContacted": "Contacto abierto el {date}: {topic}"
+  "deskContacted": "Contacto abierto el {date}: {topic}",
+  "whoBooked": "Quién reservó",
+  "namesOnBooking": "Nombres en la reserva",
+  "nameSent": "Se está comunicando al hotel",
+  "errorNameInvalid": "Escriba el nombre con letras, como en el pasaporte.",
+  "errorNameUnchanged": "La reserva ya tiene este nombre.",
+  "errorNameNotChangeable": "Este nombre ya no se puede cambiar aquí."
 }

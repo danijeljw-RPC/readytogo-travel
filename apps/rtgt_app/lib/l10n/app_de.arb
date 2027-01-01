@@ -864,5 +864,11 @@
   "deskFee": "{name} berechnet dafür {amount}, zuzüglich etwaiger Gebühren der Fluggesellschaft und Tarifdifferenz.",
   "callNumber": "{number} anrufen",
   "writeTo": "E-Mail an {address}",
-  "deskContacted": "Kontakt geöffnet am {date}: {topic}"
+  "deskContacted": "Kontakt geöffnet am {date}: {topic}",
+  "whoBooked": "Wer gebucht hat",
+  "namesOnBooking": "Namen in der Buchung",
+  "nameSent": "Wird an das Hotel weitergegeben",
+  "errorNameInvalid": "Geben Sie den Namen in Buchstaben ein, wie im Pass.",
+  "errorNameUnchanged": "Die Buchung hat diesen Namen bereits.",
+  "errorNameNotChangeable": "Dieser Name kann hier nicht mehr geändert werden."
 }

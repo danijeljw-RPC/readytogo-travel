@@ -14,6 +14,7 @@ import { extrasBody } from "./extras.ts";
 import { addOnsBody, offeredAddOns, shownAddOns } from "./hotel-addons.ts";
 import { changeServices, offeredExtras } from "./flight-services.ts";
 import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./stay-requests.ts";
+import { changeName, guestNameBody, shownNames } from "./guest-names.ts";
 import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightRequest } from "./flight-requests.ts";
 import { chooseLater, laterExtrasBody, offeredLater } from "./later-extras.ts";
 import { paymentBody } from "./party.ts";
@@ -209,6 +210,17 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const { checkout, component } = await ownedComponent(c);
     await withdrawFlightRequest(c.get("services"), component, pathId(c, "requestId"));
     return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/names", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await shownNames(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .post("/:checkoutId/components/:componentId/names", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, guestNameBody)];
+    const { checkout, component } = await ownedComponent(c);
+    const refused = await changeName(c.get("services"), checkout, component, body, key);
+    if (refused) throw problem(c, failure(refused === "guest_name_not_changeable" ? 409 : 400, refused));
+    return c.json(await shownNames(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/service-desk", async (c) => {
     const { checkout, component } = await ownedComponent(c);

@@ -5,6 +5,7 @@ import { openCase } from "./cases.ts";
 import { isBooked } from "./customer-messages.ts";
 import { bookingReference } from "./service.ts";
 import { loadCheckouts, saveCheckout } from "./store.ts";
+import { sendNamesAgain } from "./guest-names.ts";
 import { sendRequestsAgain } from "./stay-requests.ts";
 import { supplierCheckout } from "./suppliers.ts";
 
@@ -42,6 +43,7 @@ export async function followReplacement(tx: Db, now: Date, { componentId, from, 
     `insert into booking.stay_moves (id, component_booking_id, kind, from_reference, to_reference, found_at) values ($1, $2, 'Replaced', $3, $4, $5)
      on conflict (component_booking_id, kind, to_reference) do nothing`, [uuidv7(now), componentId, from, to, now]);
   await sendRequestsAgain(tx, componentId);
+  await sendNamesAgain(tx, componentId);
   await openCase(tx, now, { scope: "booking-change", key: [componentId, to], componentId, category: "TravelBlockingChange", reason: "booking_replaced_by_supplier" });
   return true;
 }

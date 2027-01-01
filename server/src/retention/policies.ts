@@ -25,6 +25,7 @@ export const policies = {
   PayoutRecipient: { period: "90 days", action: "DeIdentify", subject: "customer" },
   ArrivalNotes: { period: "7 days", action: "Delete", subject: "componentBooking" },
   StayRequests: { period: "7 days", action: "Delete", subject: "componentBooking" },
+  GuestNames: { period: "90 days", action: "Delete", subject: "componentBooking" },
   AddOnCodes: { period: "30 days", action: "Delete", subject: "componentBooking" },
   FlightRequests: { period: "7 days", action: "Delete", subject: "componentBooking" },
   MembershipNumbers: { period: "90 days", action: "Delete", subject: "componentBooking" },

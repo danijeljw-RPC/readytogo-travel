@@ -2,6 +2,7 @@ import { checkBookings } from "./booking/checks.ts";
 import { deliverCustomerMessages } from "./booking/customer-messages.ts";
 import { findLostOrders } from "./booking/lost-orders.ts";
 import { followUpLaterExtras } from "./booking/later-extras.ts";
+import { sendGuestNames } from "./booking/guest-names.ts";
 import { sendStayRequests } from "./booking/stay-requests.ts";
 import { sweepCheckouts } from "./booking/sweep.ts";
 import { followUpCancellations } from "./booking/unfinished-cancellations.ts";
@@ -43,6 +44,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["booking checks", checkBookings],
   ["seats and bags after ticketing", followUpLaterExtras],
   ["requests to hotels", sendStayRequests],
+  ["names for hotels", sendGuestNames],
   ["unfinished cancellations", followUpCancellations],
   ["points earned", awardPoints],
   ["points settled", settlePoints],

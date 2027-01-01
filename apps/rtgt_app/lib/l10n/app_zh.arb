@@ -864,5 +864,11 @@
   "deskFee": "{name} 对此收取 {amount}，另加航空公司收费及票价差额。",
   "callNumber": "拨打 {number}",
   "writeTo": "发邮件至 {address}",
-  "deskContacted": "已于 {date} 发起联系：{topic}"
+  "deskContacted": "已于 {date} 发起联系：{topic}",
+  "whoBooked": "预订人",
+  "namesOnBooking": "预订上的姓名",
+  "nameSent": "正在转告酒店",
+  "errorNameInvalid": "请按护照填写姓名，只用字母或文字。",
+  "errorNameUnchanged": "预订上已经是这个姓名。",
+  "errorNameNotChangeable": "此处已无法更改该姓名。"
 }

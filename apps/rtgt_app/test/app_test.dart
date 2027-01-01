@@ -3623,6 +3623,31 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('corrects the names that the hotel has, each by itself', (tester) async {
+      final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect(find.text('Names on the booking'), findsNothing);
+      for (final room in [null, 1]) { api.guestNames.add({'roomNumber': room, 'givenName': 'Marlowe', 'familyName': 'Pemberton'}); }
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect([find.text('Who booked').evaluate().length, find.text('Room 1').evaluate().length], [1, 1]);
+      await press(tester, 'Correct a name');
+      await press(tester, 'Save');
+      expect(find.text('The booking already has this name.'), findsOneWidget);
+      await type(tester, {'Given names': 'R2'});
+      await press(tester, 'Save');
+      expect(find.text('Enter the name in letters, as in the passport.'), findsOneWidget);
+      await type(tester, {'Given names': ' Marlow '});
+      await press(tester, 'Save');
+      expect(api.sent['POST v1/checkouts/b1/components/c1/names'], {'roomNumber': 1, 'givenName': 'Marlow', 'familyName': 'Pemberton'});
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].nonNulls.join('\n');
+      expect(shown(), contains('Room 1: Marlowe Pemberton → Marlow Pemberton\nRequested'));
+      api.nameChanges.single['status'] = 'Sent';
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect(shown(), contains('Being passed on to the hotel'));
+    });
+
     testWidgets('leads to the desk that changes flights, with the references alone', (tester) async {
       final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));
       await open(tester, api, at: '/bookings/b1', size: phone);

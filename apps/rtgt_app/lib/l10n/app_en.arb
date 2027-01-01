@@ -1542,5 +1542,11 @@
   "writeTo": "Email {address}",
   "@writeTo": {"placeholders": {"address": {"type": "String"}}},
   "deskContacted": "Contact opened on {date}: {topic}",
-  "@deskContacted": {"placeholders": {"date": {"type": "String"}, "topic": {"type": "String"}}}
+  "@deskContacted": {"placeholders": {"date": {"type": "String"}, "topic": {"type": "String"}}},
+  "whoBooked": "Who booked",
+  "namesOnBooking": "Names on the booking",
+  "nameSent": "Being passed on to the hotel",
+  "errorNameInvalid": "Enter the name in letters, as in the passport.",
+  "errorNameUnchanged": "The booking already has this name.",
+  "errorNameNotChangeable": "This name can no longer be changed here."
 }

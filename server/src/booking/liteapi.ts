@@ -19,10 +19,10 @@ import { liteApiAttached, liteApiBooked, liteApiLater, liteApiOffered, liteApiSa
 import { bookedAddOns, isAddOnRefusal, pricedAddOns, readPackages, toRequest } from "./liteapi-addons.ts";
 import { airlineReferencesOf } from "./tickets.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
+import type { PersonName } from "./names.ts";
 import {
   type BookingRequest, type CancellationQuote, flightPrebook, type Execution, type FinalRefund, executionOf, type HeldPrice, type HeldService, type Hold, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
-  notCancellable, type SupplierCheckout, toBookingSegment,
-} from "./suppliers.ts";
+  notCancellable, type SupplierCheckout, toBookingSegment, type StayNames } from "./suppliers.ts";
 
 const paymentNotCompleted = "payment not completed";
 /** Refusals that Nuitée may give after it has booked. Only the words here, if any, mean that it has made nothing. */
@@ -94,6 +94,19 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       return { number: number(room, "occupancy_number") ?? number(guest, "occupancyNumber") ?? index + 1, remarks: text(guest, "remarks") ?? text(room, "remarks"), name: nameOf(guest ?? room) };
     });
     return { rooms: new Map(rooms.map((room) => [room.number, room.remarks])), names: JSON.stringify([nameOf(at(booking, "holder")), ...rooms.map(({ name }) => name)]) };
+  };
+
+  const stayNames = async (reference: string): Promise<StayNames> => {
+    const booking = await getHotel(reference);
+    const personIn = (person: Json): PersonName | null => {
+      const [givenName, familyName] = [text(person, "firstName")?.trim(), text(person, "lastName")?.trim()];
+      return givenName && familyName ? { givenName, familyName } : null;
+    };
+    return { holder: personIn(at(booking, "holder")), rooms: new Map(items(booking, "bookedRooms").flatMap((room, index) => {
+      const [guest] = items(room, "guests");
+      const person = personIn(guest) ?? personIn(room);
+      return person ? [[number(room, "occupancy_number") ?? number(guest, "occupancyNumber") ?? index + 1, person] as const] : [];
+    })) };
   };
 
   const findHotel = async (clientReference: string): Promise<Execution | null> => {
@@ -264,6 +277,14 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     stayRemarks,
     changeRemarks: async (reference, remarks) => {
       await client.putBooking(`bookings/${encodeURIComponent(reference)}/amend`, "stay requests", { guests: [...remarks].map(([occupancyNumber, text]) => ({ occupancyNumber, remarks: text })) });
+    },
+
+    stayNames,
+    changeNames: async (reference, { holder, rooms }) => {
+      const written = ({ givenName, familyName }: PersonName) => ({ firstName: givenName, lastName: familyName });
+      await client.putBooking(`bookings/${encodeURIComponent(reference)}/amend`, "guest names", {
+        ...(holder ? { holder: written(holder) } : {}), ...(rooms.size > 0 ? { guests: [...rooms].map(([occupancyNumber, person]) => ({ occupancyNumber, ...written(person) })) } : {}),
+      });
     },
 
     retrieve: async (product, reference) => product === "Hotel" ? mapHotel(await getHotel(reference)) : mapFlight(await getFlight(reference)),
