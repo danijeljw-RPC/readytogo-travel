@@ -59,6 +59,7 @@ The supplier's regions are only labels, so the geography that customers browse i
 - Coverage is read from each plan. A region in the request stands for all its countries, and its name proves nothing about a plan.
 - A stop without dates counts on every day, because nobody has said when the traveller is there.
 - An amount of data is shared evenly between the days of the trip, and each plan has to have enough for the days that it is used. Data for home and for roaming, and two allowances of one kind, are never added up. Data at reduced speed does not count towards an amount.
+- When a plan's data ends before its days do, the search tries what to use it for, so that it can be kept for the places that only it covers.
 - A plan that starts on first use counts from the day it is first needed. One that starts when it is installed is installed the day before. One that starts when it is bought has to last from today. Without a word on when it starts, the last of these is assumed.
 - Plans with the same supplier profile in the same account go on one eSIM. All others are an installation each.
 - An option that leaves something out has `coversTrip` false and lists each place, the days and the reason.
