@@ -186,9 +186,15 @@ export const reportShortage = ({ db, now }: Pick<Services, "db" | "now">, accoun
 export const releaseFunds = (tx: Db, orderId: string, at: Date): Promise<number> =>
   tx.run("update esim.fund_holds set outcome = 'Released', ended_at = $2 where order_id = $1 and outcome is null", [orderId, at]);
 
+/** Keeps them while anybody can still pay. The order has to be locked. */
+export const releaseUnpaidFunds = (tx: Db, orderId: string, at: Date): Promise<number> => tx.run(
+  `update esim.fund_holds set outcome = 'Released', ended_at = $2 where order_id = $1 and outcome is null
+     and not exists (select 1 from esim.payments where order_id = $1 and status <> 'Cancelled')`, [orderId, at]);
+
 /**
  * Asks again before money is taken for an order, or before the order goes to the supplier. What customers pay never changes here.
- * One that is not paid lets go of its money when it cannot be delivered. One that is paid keeps it, because we still owe the eSIMs.
+ * One that is not paid lets go of its money when it cannot be delivered. One that is paid keeps it, because we still owe the eSIMs,
+ * and so does one with a payment that may still go through.
  */
 export async function recheckSupply(services: FundServices, orderId: string, purpose: "Payment" | "Procurement"): Promise<SupplyProblem | null> {
   const { db, now } = services;
@@ -204,7 +210,7 @@ export async function recheckSupply(services: FundServices, orderId: string, pur
     const { status } = (await tx.one<{ status: string }>("select status from esim.orders where id = $1 for update", [orderId]))!;
     if (!["AwaitingPayment", "Paid"].includes(status)) return;
     if (validated.ok && !(await holdFunds(tx, orderId, validated.validation))) problem = "funds_short";
-    if (problem && status === "AwaitingPayment") await releaseFunds(tx, orderId, now());
+    if (problem && status === "AwaitingPayment") await releaseUnpaidFunds(tx, orderId, now());
   });
   if (problem === "funds_short" && validated.ok) await reportShortage(services, validated.validation.accountId);
   return problem;

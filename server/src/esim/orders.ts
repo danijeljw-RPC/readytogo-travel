@@ -248,11 +248,14 @@ export async function cancelOrder(services: PaymentServices, customerId: string,
   const { status } = (await find())!;
   return status === "Cancelled" ? null : refused(409, status === "AwaitingPayment" ? "payment_in_progress" : "order_not_cancellable");
 }
-/** Ends the orders that nobody paid for in time. */
-export async function expireOrders(services: PaymentServices): Promise<void> {
-  const late = await services.db.query<{ id: string; customerId: string }>(
-    `select id, customer_id as "customerId" from esim.orders where status = 'AwaitingPayment' and pay_until <= $1 order by pay_until limit 100`, [services.now()]);
+/** Ends the orders that nobody paid for in time. One that still waits for its bank goes to the back, so that it never keeps others from their turn. */
+export async function expireOrders(services: PaymentServices, atOnce = 100): Promise<void> {
+  const { db, now } = services;
+  const late = await db.query<{ id: string; customerId: string }>(
+    `select o.id, o.customer_id as "customerId" from esim.orders o left join esim.order_expiry_tries t on t.order_id = o.id
+      where o.status = 'AwaitingPayment' and o.pay_until <= $1 order by coalesce(t.tried_at, o.pay_until), o.id limit $2`, [now(), atOnce]);
   for (const { id, customerId } of late) {
+    await db.run("insert into esim.order_expiry_tries (order_id, tried_at) values ($1, $2) on conflict (order_id) do update set tried_at = excluded.tried_at", [id, now()]);
     await endOrder(services, id, customerId, "Expired", "not_paid_in_time", "system").catch((error: unknown) =>
       console.error(JSON.stringify({ message: "an eSIM order could not be ended", orderId: id, ...causeOf(error) })));
   }

@@ -173,6 +173,54 @@ describe("paying for eSIMs", () => {
     expect([await look(other.id), stripe.only.status]).toEqual([["Cancelled", false], "canceled"]);
   });
 
+  it("keeps the supplier's money for an order while its payment can still go through", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const held = async (id: string) => (await database.db.one("select 1 from esim.fund_holds where order_id = $1 and outcome is null", [id])) !== undefined;
+    /** Later, when what was known about the supplier has to be asked again. */
+    const balance = (amount: number) => { now = new Date(now.getTime() + 6 * 60_000); supplier.organisationNow.balance = amount; };
+    // Stripe has the money, or is waiting for the bank, and we have not heard yet.
+    for (const [status, expected] of [["succeeded", ["Paid", false]], ["processing", ["AwaitingPayment", true]]] as const) {
+      balance(100);
+      const placed = await order();
+      const { body: { paymentUrl } } = await pay(placed.id);
+      stripe.pay(status);
+      balance(0);
+      expect((await pay(placed.id)).body.paymentUrl, status).toBe(paymentUrl);
+      expect([await look(placed.id), await held(placed.id)], status).toEqual([expected, true]);
+    }
+    // Nobody knows what became of it.
+    balance(100);
+    const placed = await order();
+    await pay(placed.id);
+    balance(0);
+    stripe.failing = [{ path: /cancel/, status: 500 }, { path: /pi_/, status: null }];
+    expect((await pay(placed.id)).body.code).toBe("supply_unavailable");
+    expect([await held(placed.id), stripe.only.status]).toEqual([true, "requires_payment_method"]);
+    // It cannot be paid any more before its money is let go.
+    stripe.failing = [];
+    expect((await pay(placed.id)).body.code).toBe("supply_unavailable");
+    expect([await held(placed.id), stripe.only.status, await look(placed.id)]).toEqual([false, "canceled", ["AwaitingPayment", false]]);
+    balance(100);
+    expect((await pay(placed.id)).status).toBe(200);
+    expect([await held(placed.id), stripe.only.status]).toEqual([true, "requires_payment_method"]);
+  });
+
+  it("gets to every late order, however many still wait for their bank", async () => {
+    const [stuck, other] = [await order(), await order()];
+    await pay(stuck.id);
+    stripe.pay("processing");
+    now = later(31);
+    await expireOrders(services(), 1);
+    now = later(32);
+    await expireOrders(services(), 1);
+    expect([await look(stuck.id), await look(other.id)]).toEqual([["AwaitingPayment", true], ["Expired", false]]);
+    // The one that waits has its turn again.
+    stripe.pay("succeeded");
+    now = later(33);
+    await expireOrders(services(), 1);
+    expect(await look(stuck.id)).toEqual(["Paid", false]);
+  });
+
   it("believes no payment that is not for this order", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const placed = await order();
