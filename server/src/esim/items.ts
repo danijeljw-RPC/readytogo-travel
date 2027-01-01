@@ -59,7 +59,15 @@ export interface Item {
   translations: { locale: string; name: string; description: string | null }[];
 }
 
-const isText = (value: string, longest: number): boolean => value.trim() !== "" && value.length <= longest && !value.includes("\0") && value.isWellFormed();
+/** Postgres cannot hold every text. */
+const canBeKept = (value: string): boolean => !value.includes("\0") && value.isWellFormed();
+const isText = (value: string, longest: number): boolean => value.trim() !== "" && value.length <= longest && canBeKept(value);
+/** What is saved of a product that is held back: nothing when some text in it cannot be. */
+export function keepable(item: Item | null): Item | null {
+  let isKeepable = true;
+  JSON.stringify(item, (_, value: unknown) => { if (typeof value === "string" && !canBeKept(value)) isKeepable = false; return value; });
+  return isKeepable ? item : null;
+}
 const isOptional = (value: string | null, longest: number): boolean => value === null || isText(value, longest);
 const isCount = (value: number | null, least: number, most = 2_147_483_647): boolean => value === null || (Number.isInteger(value) && value >= least && value <= most);
 const areCodes = (values: string[] | null): boolean => values === null || values.every((value) => /^[A-Z0-9+./ -]{1,10}$/.test(value));

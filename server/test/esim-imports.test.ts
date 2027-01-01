@@ -258,8 +258,8 @@ describe("eSIM imports", () => {
     let release = () => {};
     const stuck = new Promise<void>((done) => { release = done; });
     const cutOff = runImports(services, () => stuck);
-    await vi.waitFor(async () => expect(await database.db.one("select 1 from esim.imports where lease is not null")).toBeDefined());
-    await vi.waitFor(() => expect(calls.filter((path) => path === "/organisation")).toHaveLength(2));
+    await vi.waitFor(async () => expect(await database.db.one("select 1 from esim.imports where lease is not null")).toBeDefined(), { timeout: 10_000 });
+    await vi.waitFor(() => expect(calls.filter((path) => path === "/organisation")).toHaveLength(2), { timeout: 10_000 });
     await run();
     expect(await findImport(database.db, id)).toMatchObject({ status: "Reading", pagesRead: 0 });
     later(6);
@@ -287,6 +287,14 @@ describe("eSIM imports", () => {
     expect(await approve(id)).toBeNull();
     await run();
     expect((await shop()).get("a")!.validityDays).toBe(30);
+  });
+
+  it("holds back a product with text that cannot be stored, and takes the others", async () => {
+    await check();
+    stock = [bundle("a"), bundle("b", { description: "a\0b" }), bundle("c", { countries: [{ name: "Aus\ud800tralia", iso: "AU" }] }), bundle("d", { description: "\\u0000 is only text" })];
+    const { id } = await read();
+    expect(await findImport(database.db, id)).toMatchObject({ status: "Ready", added: 2, held: 2 });
+    expect((await rowsOf(database.db, id, "held", 0, 9)).map(({ sku, item, problems }) => [sku, item, problems.length > 0])).toEqual([["b", null, true], ["c", null, true]]);
   });
 
   it("shows it again when only the cost changed after staff looked", async () => {

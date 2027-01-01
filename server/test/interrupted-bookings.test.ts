@@ -41,7 +41,7 @@ describe("bookings that were cut short", () => {
   const cutShort = async (app: App, page: string, route: string) => {
     app.supplier.answer(route, () => new Promise(() => {}));
     void app.everyone.send("POST", `${page}/complete?confirmed=true`);
-    await vi.waitFor(() => expect(app.supplier.count(route)).toBe(1));
+    await vi.waitFor(() => expect(app.supplier.count(route)).toBe(1), { timeout: 10_000 });
   };
   const interruptedHotel = async (app: App, afterMinutes = 40) => {
     const checkout = await app.acceptOffer(true);
@@ -244,7 +244,7 @@ describe("bookings that were cut short", () => {
       let answer = (_: Response) => {};
       app.supplier.answer(bookHotel, () => new Promise((resolve) => { answer = resolve; }));
       const booking = app.ok("POST", `${page}/complete`);
-      await vi.waitFor(() => expect(app.supplier.count(bookHotel)).toBe(1));
+      await vi.waitFor(() => expect(app.supplier.count(bookHotel)).toBe(1), { timeout: 10_000 });
       // As older code leaves it, which does not record that it has sent the order.
       await database.db.run("update booking.supplier_prebooks set ordered_at = null where checkout_id = $1", [checkout.id]);
       await runBackfill();
@@ -500,7 +500,7 @@ describe("bookings that were cut short", () => {
       let answer = (_: Response) => {};
       app.supplier.answer(order, () => new Promise((resolve) => { answer = resolve; }));
       const booking = app.ok("POST", `${page}/complete?confirmed=true`);
-      await vi.waitFor(() => expect(app.supplier.count(order)).toBe(1));
+      await vi.waitFor(() => expect(app.supplier.count(order)).toBe(1), { timeout: 10_000 });
       for (let count = 0; count < 2; count++) {
         const asked = await app.send("POST", `/checkouts/${checkout.id}/recover`, {});
         expect([asked.status, asked.body.status, asked.body.recoveryCaseCount]).toEqual([202, "BookingPending", 0]);

@@ -6,7 +6,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import type { Json } from "../suppliers/json.ts";
 import { accountIdOf, publish, saveCosts, saveItems, type SupplierAccount, type Version, versionsOf } from "./catalogue.ts";
 import { type EsimGoClient, keepingOurs, type Read, readBundle } from "./esim-go.ts";
-import { type Item, itemChecksum, normalised } from "./items.ts";
+import { type Item, itemChecksum, keepable, normalised } from "./items.ts";
 
 // Reads the supplier's catalogue page by page, compares it with ours, and publishes it once staff have seen what would change.
 
@@ -217,7 +217,7 @@ const addRows = (tx: Db, { id, unit, currency }: Claimed, page: number, last: nu
     const cost = price === null ? null : Number((unit === "Minor" ? price / 10 ** digitsOf(currency!) : price).toFixed(6));
     const isCost = cost !== null && cost > 0 && cost < 1e12;
     // A SKU that the table cannot hold is a problem of its own.
-    return { number: last + index + 1, page, sku: sku && /^[!-~]{1,200}$/.test(sku) ? sku : null, checksum, item, cost: isCost ? cost : null, currency, problems: [...problems, ...(isCost ? [] : ["cost_missing"])] };
+    return { number: last + index + 1, page, sku: sku && /^[!-~]{1,200}$/.test(sku) ? sku : null, checksum, item: keepable(item), cost: isCost ? cost : null, currency, problems: [...problems, ...(isCost ? [] : ["cost_missing"])] };
   }))]);
 
 /** Two that are the same are one. Two that differ cannot both be right. Either way the pages moved, so something may have been missed. */

@@ -24,7 +24,8 @@ export function useDatabase() {
   });
   afterAll(async () => {
     await holder.pool.end();
-    await asAdmin(`drop database if exists ${name} with (force)`);
+    // Not by force, which would cut off a connection that is just closing and fail the whole run. Postgres waits for it.
+    await asAdmin(`drop database if exists ${name}`);
   });
   return holder;
 }
