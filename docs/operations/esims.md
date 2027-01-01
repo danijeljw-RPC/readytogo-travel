@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0046. They only add a schema and change tables in it that are still empty.
+1. Run migrations 0043 to 0048. They only add two schemas, and change tables in them that are still empty.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -87,12 +87,39 @@ Under **eSIMs**, choose **Prices**, then a draft. Looking needs any of the eSIM 
 | Replace some currencies or regions | The draft in place of everything in these currencies and regions. The rest stays |
 
 - A product is in a region when every country it is sold for is. A price for the whole world is not replaced together with Europe.
-- Look through **Removed** and **Not above cost** before you confirm them. Costs are only compared with prices in the same currency, and the page says how many prices have no such cost. **Left out** has the draft's prices that the chosen way does not use.
+- Look through **Removed** and **Low margin** before you confirm them. The page says how many prices have no known cost, and how many were compared with exchange rates that are too old. **Left out** has the draft's prices that the chosen way does not use.
 - **Later** takes a time in Sydney. Only one list can be scheduled. Cancel it to publish something else first.
 - To go back, open an older list and choose **Use this list again**. It has the same preview. Orders and quotes keep the price that they were made with.
 - A product without a price in a currency cannot be bought in it. No price is worked out from another currency.
 
 Other programs can read the prices with `GET /api/v1/staff/esims/prices`, for now or for any moment with `at`, and the lists with `GET /api/v1/staff/esims/price-lists`.
+
+## Suggesting Prices
+
+Under **Prices**, **Rules and rates** has one rule for each currency, and one more for each family that needs its own. Editors change them. A rule makes a price out of the cost:
+
+1. The cost in the currency of the price, plus the markup.
+2. At least so much that the least margin is left after the assumed fees and points, and at least the least price.
+3. Rounded up to the next amount with the chosen ending. Steps of `1.00` ending in `0.99` make 22.99 out of 22.40.
+
+Markup and margin are different. A cost of 10 and a price of 14 are a markup of 40% and a margin of 28.57%.
+
+**Make a draft** suggests a price for each published product. Nothing is sold at it until somebody publishes the draft. No price ever changes by itself, whatever costs and rates do. Products without a rule or a known cost are left out, and it refuses exchange rates that are too old.
+
+## Margins
+
+**Margins** works out what the current prices earn, each time it is opened, with the newest costs, rates and rules. A price is too low when it is not above cost, or when less is left than its rule asks for. A publisher can accept one with a reason. It shows up again when the price is another or earns less than what was accepted.
+
+Choose a date and time to see the margins as they were known then. Later costs, rates and rules do not change that.
+
+## Exchange Rates
+
+The rates are only for these reports, suggestions and warnings. Customers pay the published price.
+
+- With `EXCHANGE_RATES_ENABLED` set to `true`, the [reference rates of the European Central Bank](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) are read four times a day. They appear around 16:00 in Frankfurt on working days. **Read the bank's rates** does it at once.
+- A rate is too old after five days, which is longer than the bank ever rests.
+- A rate that moved more than 30% since the last one is left out, with a warning in the log. Check it, then enter it by hand.
+- Enter rates for currencies that the bank does not have, such as KWD, with where they are from. For one day, the rate that was saved last counts.
 
 ## Held Back
 

@@ -73,8 +73,8 @@ describe("eSIM price lists", () => {
     const preview = await look(proposal);
     // Sold at what it costs. The cost in USD says nothing about a price in AUD.
     expect(preview).toMatchObject({ breaches: 1, uncompared: 1, removed: 1, changed: 2 });
-    expect(await priceChanges(database.db, preview.listId, proposal, "breaches", 0, 9)).toMatchObject([{ sku: "au", currency: "AUD", before: 900, after: 950, cost: 9.5 }]);
-    expect(await priceChanges(database.db, preview.listId, proposal, "removed", 0, 9)).toMatchObject([{ sku: "world", before: 3000, after: null }]);
+    expect(await priceChanges(database.db, preview, proposal, "breaches", 0, 9)).toMatchObject([{ sku: "au", currency: "AUD", before: 900, after: 950, cost: 9.5 }]);
+    expect(await priceChanges(database.db, preview, proposal, "removed", 0, 9)).toMatchObject([{ sku: "world", before: 3000, after: null }]);
     expect(await send(proposal, preview, { acceptsRemovals: false })).toBe("removals_not_accepted");
     expect(await send(proposal, preview, { acceptsBreaches: false })).toBe("breaches_not_accepted");
     expect(await send(proposal, preview, { reason: " " })).toBe("reason_invalid");
@@ -183,6 +183,8 @@ describe("eSIM price lists", () => {
     const id = await draft({});
     await database.db.run(`insert into esim.products (id, account_id, sku, created_at) select gen_random_uuid(), (select min(id) from esim.supplier_accounts), 'many' || n, $1 from generate_series(1, 5000) n`, [start]);
     await database.db.run(`insert into esim.price_draft_items (draft_id, product_id, currency, amount_minor) select $1, p.id, c, 500 from esim.products p, unnest(array['AUD','USD','EUR','GBP','JPY','NZD','CAD','SGD','CHF','SEK']) c where p.sku like 'many%'`, [id]);
+    await database.db.run("insert into esim.wholesale_prices (product_id, currency, amount, source, observed_at) select id, 'USD', 1, 'Staff', $1 from esim.products", [start]);
+    await database.db.run("insert into fx.rates (currency, per_eur, source, as_of, created_at) select code, 2, 'ECB', $1::timestamptz::date, $1 from fx.currencies where code in ('AUD','USD','GBP','JPY','NZD','CAD','SGD','CHF','SEK')", [start]);
     await put({ draftId: id, mode: "Merge", currencies: null, regions: null });
     expect(Object.keys(await current(after(1)))).toHaveLength(50_004);
   }, 30_000);

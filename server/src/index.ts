@@ -7,6 +7,7 @@ import { recordBounces } from "./email/bounces.ts";
 import { customerMessageSender } from "./email/bookings.ts";
 import { alertSender, payoutCodeSender, supportSender } from "./email/messages.ts";
 import { emailSender } from "./email/send.ts";
+import { readRates } from "./fx/rates.ts";
 import { createEsimGoClient, ESIM_GO } from "./esim/esim-go.ts";
 import { type JobServices, runJobs } from "./jobs.ts";
 import type { DataKeys, LimitName } from "./lib/api.ts";
@@ -50,6 +51,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
       client: env.ESIM_GO_API_KEY ? createEsimGoClient((url, init) => fetch(url, init), env.ESIM_GO_API_KEY) : null,
       readEveryHours: Number(env.ESIM_READ_EVERY_HOURS) || 0,
     },
+    fx: { fetch: env.EXCHANGE_RATES_ENABLED === "true" ? (url, init) => fetch(url, init) : null },
     webhooks: {
       isLive: false,
       liteApiSecrets: [env.LITEAPI_WEBHOOK_SECRET, env.LITEAPI_WEBHOOK_PREVIOUS_SECRET].filter((secret) => secret !== undefined),
@@ -105,7 +107,11 @@ export default {
     const pool = createPool(env.HYPERDRIVE.connectionString);
     try {
       const services = connect(env, pool);
-      if (controller.cron === ticketLockCron) await lockOldTickets(services);
+      if (controller.cron === ticketLockCron) {
+        // The bank has new rates once a day, in the afternoon.
+        await readRates(services);
+        await lockOldTickets(services);
+      }
       else if (controller.cron !== dailyCron) await runJobs(services);
       else if (env.RETENTION_ENABLED === "true") await sweepRetention(services);
     } finally {

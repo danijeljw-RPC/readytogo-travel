@@ -65,7 +65,7 @@ describe("eSIM prices for staff", () => {
     await saveCosts(database.db, [{ productId: ids[0]!, currency: "AUD", amount: 7 }], { source: "Staff", createdBy: "x", at: now });
     const second = `${await draft([0, "AUD", 650])}&mode=Scope&currencies=aud&regions=Oceania&regions=Europe+%26+UK`;
     const { html } = await site(publisher!).get(second);
-    expect(html).toMatch(/New \(0\)[\s\S]*Changed \(1\)[\s\S]*Removed \(1\)[\s\S]*Not above cost \(1\)[\s\S]*Unchanged \(1\)[\s\S]*AUD 9\.00[\s\S]*AUD 6\.50[\s\S]*AUD 7\.00[\s\S]*Remove 1 price<[\s\S]*Sell at 1 price that is not above cost/);
+    expect(html).toMatch(/New \(0\)[\s\S]*Changed \(1\)[\s\S]*Removed \(1\)[\s\S]*Low margin \(1\)[\s\S]*Unchanged \(1\)[\s\S]*AUD 9\.00[\s\S]*AUD 6\.50[\s\S]*AUD 7\.00[\s\S]*Remove 1 price<[\s\S]*Sell at 1 price with a low margin/);
     expect((await site(publisher!).get(`${second}&show=removed`)).html).toMatch(/<code>b<\/code>[\s\S]*AUD 11\.00/);
     expect(await publish(second, { removals: "" })).toMatchObject({ status: 400, html: expect.stringContaining("Confirm that prices are removed") });
     expect(await publish(second)).toMatchObject({ status: 303 });
