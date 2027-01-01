@@ -159,7 +159,7 @@ async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPaym
     // Nobody but staff sends money back, and the eSIMs may still be on their way.
     if (refunded > before.refunded) await openCase(tx, at, paymentCase(payment, "esim_payment_refunded_at_stripe", [String(refunded)]));
     // It was taken back, and the customer is still without it.
-    if (refunded < before.refunded) await openCase(tx, at, paymentCase(payment, "esim_payment_refund_failed", [String(refunded)]));
+    if (refunded < before.refunded) await openCase(tx, at, paymentCase(payment, "esim_payment_refund_failed"));
     if (isDisputed && !before.isDisputed) await openCase(tx, at, paymentCase(payment, "esim_payment_disputed"));
   });
   return true;
