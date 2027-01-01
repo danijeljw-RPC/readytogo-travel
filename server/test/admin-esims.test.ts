@@ -33,7 +33,7 @@ describe("the staff eSIM pages", () => {
         : pathname.endsWith("/catalogue") ? stock.slice((page - 1) * perPage, page * perPage) : stock.find(({ name }) => pathname.endsWith(`/${name}`));
       return new Response(JSON.stringify(body ?? {}), { status: status !== 200 ? status : body ? 200 : 404 });
     }, "test-key");
-    services = { ...testServices(database.db), now: () => now, esims: { supplier: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" } }, readEveryHours: 0 } };
+    services = { ...testServices(database.db), now: () => now, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0 } };
   });
   const site = (roles: string[] | null) => {
     const app = createAdminApp({ ...services, authenticate: async () => roles && { subject: `staff-${roles[0]}`, email: "staff@example.com", roles, needsTwoStep: false } }, {} as StaffSignIn);
@@ -117,8 +117,47 @@ describe("the staff eSIM pages", () => {
     expect((await site(viewer).get(`${path}/rows/99`)).status).toBe(404);
   });
 
+  const send = async (roles: string[], form: Record<string, string | File>) => {
+    const body = new FormData();
+    for (const [name, value] of Object.entries(form)) body.append(name, value);
+    const app = createAdminApp({ ...services, authenticate: async () => ({ subject: "staff-1", email: "staff@example.com", roles, needsTwoStep: false }) }, {} as StaffSignIn);
+    const response = await app.request(`${origin}${area}/upload`, { method: "POST", body, headers: { origin } });
+    return { status: response.status, location: response.headers.get("location"), html: await response.text() };
+  };
+  it("take files, show the lines that are wrong and give them back", async () => {
+    services.esims.client = null;
+    expect((await site(editor).get(area)).html).toContain("Upload a file");
+    for (const kind of ["Items", "Costs", "Retail"]) expect((await site(editor).get(`${area}/templates/${kind}`)).html).toContain("sku,");
+    const template = (await site(editor).get(`${area}/templates/Items`)).html;
+    const sent = await send(editor, { file: new File([template], "products.csv"), kind: "Items", currency: "", families: "Fixed" });
+    expect(sent.status).toBe(303);
+    await run();
+    expect((await site(publisher).get(sent.location!)).html).toMatch(/Products, products\.csv[\s\S]*Lines[\s\S]*Complete list of[\s\S]*Fixed[\s\S]*New \(1\)/);
+    await site(publisher).post(`${sent.location}/approve`, { reason: "x", key: keyIn((await site(publisher).get(sent.location!)).html)! });
+    await run();
+    const prices = await send(editor, { file: new File(["sku,currency,amount\nexample_1GB_7D,JPY,480\nexample_1GB_7D,AUD,1.005\n=1+1,AUD,1\n"], "prices.CSV"), kind: "Retail" });
+    await run();
+    const { html } = await site(publisher).get(prices.location!);
+    expect(html).toMatch(/Selling prices, prices\.CSV[\s\S]*Make a price draft[\s\S]*JPY 480</);
+    expect((await site(viewer).get(`${prices.location}/problems`)).html).toBe("sheet,line,sku,problems\r\n,3,example_1GB_7D,Amount too precise\r\n,4,'=1+1,Sku unknown\r\n");
+  });
+  it("say why they do not take a file", async () => {
+    const file = new File(["x"], "a.csv");
+    for (const [form, text] of [[{ kind: "Costs" }, "Choose a file"], [{ file, kind: "Other" }, "Choose what the file holds"], [{ file: new File(["x"], "a.pdf"), kind: "Costs" }, "Choose a CSV"], [{ file: new File(["x"], "a.xlsx"), kind: "Items" }, "Enter the currency"],
+      [{ file, kind: "Costs", currency: "USD" }, "An Excel file can only"], [{ file, kind: "Items", families: "Basic" }, "An Excel file can only"]] as const) {
+      expect(await send(editor, form), text).toMatchObject({ status: 400, html: expect.stringContaining(text) });
+    }
+    for (const roles of [viewer, publisher]) {
+      expect((await send(roles!, { file, kind: "Costs" })).status).toBe(403);
+      expect((await site(roles!).get(`${area}/upload`)).status).toBe(403);
+    }
+    const unreadable = await send(editor, { file: new File(["a,b\n"], "a.csv"), kind: "Costs" });
+    await run();
+    expect((await site(viewer).get(unreadable.location!)).html).toContain("columns that the template does not have");
+  });
+
   it("work without a key, for looking only", async () => {
-    services.esims.supplier = null;
+    services.esims.client = null;
     const page = await site(editor).get(area);
     expect(page.html).toContain("eSIM Go is not connected.");
     expect(page.html).not.toContain("<button class=\"primary\"");

@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 and 0044. They only add a schema.
+1. Run migrations 0043 to 0045. They only add a schema and change tables in it that are still empty.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -24,6 +24,57 @@ Check the prices again after eSIM Go changes the account or its currency. An imp
 - If the catalogue changes between looking and publishing, the import goes back to **Ready** and has to be looked at again.
 - "Not at the supplier" is only shown when every page was read and none moved meanwhile.
 
+## Uploading A File
+
+Under **eSIMs**, choose **Upload a file**. It works without a supplier key, and goes through the same steps as reading from the supplier.
+
+| Contents | File | What publishing does |
+| --- | --- | --- |
+| Products | CSV, JSON, or the supplier's Excel rate sheet | Saves the products, and their costs if the file has them |
+| Our costs | CSV or JSON | Saves the costs |
+| Selling prices | CSV or JSON | Makes a price draft. Nobody is charged these prices until a price list is published |
+
+- The page has a CSV template for each. A products file has one `product` line, followed by its `allowance`, `country`, `network` and `translation` lines. What is left empty is unknown. Several values in a cell are separated by `;`.
+- A CSV or JSON product replaces the whole product, so empty cells clear what we had. A rate sheet says less, and leaves the rest as it was.
+- Selling prices need the exact number of decimals of their currency, such as `4.90` AUD or `480` JPY. Nothing is rounded.
+- Bad lines are held back and the others go on. **Download CSV** under **Held back** lists them.
+- Ticking families under **Complete list of these families** shows the products of those families that the file does not have. They are only shown. Other families are not looked at, so a new Standard sheet says nothing about Premium.
+- The same file again opens the import that there is, unless that one failed or was discarded.
+- CSV files may have up to 20 MB, JSON and Excel files 10 MB, and each up to 100,000 products or prices. The file is deleted once it is read.
+
+In JSON, a price is `{"sku": "example_1GB_7D", "currency": "AUD", "amount": "4.90"}`. A product:
+
+```json
+[
+  {
+    "sku": "example_1GB_7D",
+    "name": "Example 1 GB",
+    "family": "Fixed",
+    "profile": "Profile 1",
+    "validityDays": 7,
+    "highSpeed": { "megabytes": 1000, "per": "24 hours" },
+    "allowances": [{ "service": "Data", "usedIn": "Standard", "amount": 1000, "isUnlimited": false }],
+    "countries": [
+      {
+        "code": "AU",
+        "kind": "Base",
+        "name": "Australia",
+        "networks": [{ "name": "Example Mobile", "tadig": "AUSEX", "mccMnc": ["505-01"], "technologies": ["4G", "5G"], "certainty": "Confirmed" }]
+      }
+    ],
+    "cost": { "currency": "USD", "amount": "1.50" }
+  }
+]
+```
+
+Another program can send the same files to `POST /api/v1/staff/esims/imports` with an `esim-editor` session. Publishing is only possible on the staff site.
+
+### Rate Sheets
+
+Plans are found by their headings: each needs a price column and a code column with the same plan in the heading, or standing above both. Sheets with a region and its countries, and with networks, are used to fill in the coverage. Empty cells and `NA` are skipped. A heading or sheet that is not recognised is named on the import, so look there first when a new sheet has a new layout. Never put a supplier's file in GitHub.
+
+The reader was written from the ticket's description and tested with invented sheets only. Compare the first import of each real sheet with the file before publishing it.
+
 ## Held Back
 
 | Problem | Meaning |
@@ -31,7 +82,10 @@ Check the prices again after eSIM Go changes the account or its currency. An imp
 | Cost missing | The supplier gave no price, or zero |
 | Cost far from last | The cost is more than five times higher or lower than before. Check the unit, then the price |
 | Sku repeated | Two different products came with one SKU, or the pages moved while they were read. Read again |
-| Any other | The supplier wrote something that we cannot read without guessing |
+| Sku unknown | We have no product with this SKU. Import the product first |
+| Row without product | The line is not below the `product` line with the same SKU |
+| Country code unknown | The rate sheet names a country or region without its ISO code anywhere |
+| Any other | Something that we cannot read without guessing |
 
 ## When It Stops
 

@@ -41,7 +41,7 @@ export const testServices = (db: Db): Services => ({
   rewardsEnabled: true,
   payoutsEnabled: true,
   pointsAtCheckoutEnabled: true,
-  esims: { supplier: null, readEveryHours: 0 },
+  esims: { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: null, readEveryHours: 0 },
   payments: testPayments,
   support: { linkKeys: ["test-only-link-key"], send: null },
   files: new MemoryFiles(),
