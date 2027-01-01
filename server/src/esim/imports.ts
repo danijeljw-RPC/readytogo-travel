@@ -233,9 +233,10 @@ async function endReading(tx: Db, one: Claimed, at: Date, isWhole: boolean): Pro
   const same = await tx.run(
     `delete from esim.import_rows where import_id = $1 and number = any(array(select number from (
        select number, row_number() over (partition by sku, currency, checksum order by number) as copy from esim.import_rows where import_id = $1 and sku is not null) c where copy > 1))`, [id]);
+  // A price is for one currency, but a product is there once whatever it costs.
   const differing = await tx.run(
     `update esim.import_rows set problems = problems || '{sku_repeated}' where import_id = $1 and number = any(array(select number from (
-       select number, count(*) over (partition by sku, currency) as copies from esim.import_rows where import_id = $1 and sku is not null) c where copies > 1))`, [id]);
+       select number, count(*) over (partition by sku, case when $2 then null else currency end) as copies from esim.import_rows where import_id = $1 and sku is not null) c where copies > 1))`, [id, one.kind === "Items"]);
   // A row without a SKU may be the very product that seems to be missing.
   await tx.run("update esim.imports set read_at = $2, is_complete = $3 and not exists (select 1 from esim.import_rows where import_id = $1 and sku is null) where id = $1", [id, at, isWhole && same === 0 && differing === 0]);
   // At once with the rows, because doing this again after a break would find nothing that is there twice.

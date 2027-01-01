@@ -127,6 +127,8 @@ describe("rate sheets", () => {
     const last = { ...sheet!.item!, name: "Ours", hotspot: true, profile: "Profile 1", family: "Fixed" as const, allowances: [{ service: "Data" as const, usedIn: "Standard" as const, amount: 1000, isUnlimited: false, description: "Data" }],
       countries: [{ ...sheet!.item!.countries[0]!, region: "Oceania" }, { code: "NZ", kind: "Roaming" as const, name: "New Zealand", region: null, networks: null }], hasRoaming: true };
     expect(fillingFrom(sheet!.item!, last)).toEqual(last);
+    const calls = { service: "Voice" as const, usedIn: null, amount: 100, isUnlimited: false, description: null };
+    expect(fillingFrom({ ...sheet!.item!, allowances: [{ ...last.allowances[0]!, amount: 2000 }] }, { ...last, allowances: [...last.allowances, calls] }).allowances).toMatchObject([{ service: "Data", amount: 2000 }, calls]);
     expect(fillingFrom({ ...sheet!.item!, validityDays: 30, allowances: [] }, last)).toEqual({ ...last, validityDays: 30 });
   });
 });
@@ -192,6 +194,13 @@ describe("eSIM uploads", () => {
     expect(done).toMatchObject({ status: "Ready", added: 1, held: 3 });
     const text = await upload("Items", "row,sku,name,country_code,country_kind\nproduct,a\0,A\0,,\ncountry,a\0,Australia\0,AU,Base\n");
     expect(["Ready", "Failed"]).toContain(text.status);
+  });
+
+  it("hold back a product that is there twice, also with costs in two currencies", async () => {
+    const head = "row,sku,name,country_code,country_kind,cost,cost_currency\n";
+    const of = (sku: string, cost: string) => `product,${sku},Plan,,,${cost}\ncountry,${sku},Australia,AU,Base,,\n`;
+    expect(await load("Items", head + of("a", "1,USD") + of("a", "1,EUR") + of("b", "1,USD") + of("b", ",") + of("c", "1,USD"))).toMatchObject({ status: "Published", added: 1, held: 4 });
+    expect([...(await shop()).keys()]).toEqual(["c"]);
   });
 
   it("show costs again when they changed after staff looked", async () => {

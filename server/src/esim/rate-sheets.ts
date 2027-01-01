@@ -171,7 +171,7 @@ export function fillingFrom(item: Item, last: Item): Item {
   return {
     ...item, description: last.description, groups: last.groups, name: last.name, family: item.family ?? last.family, tier: last.tier, profile: item.profile ?? last.profile, validityDays: item.validityDays ?? last.validityDays,
     activation: last.activation, highSpeed: last.highSpeed, throttleKbps: last.throttleKbps, hotspot: last.hotspot, technologies: last.technologies, translations: last.translations,
-    allowances: item.allowances.length === 0 || data(item) === data(last) ? last.allowances : item.allowances,
+    allowances: item.allowances.length === 0 || data(item) === data(last) ? last.allowances : [...item.allowances, ...last.allowances.filter(({ service }) => service !== "Data")],
     countries: [
       ...item.countries.map((country) => { const old = before.get(`${country.code} ${country.kind}`); return { ...country, name: old?.name ?? country.name, region: old?.region ?? country.region, networks: country.networks ?? old?.networks ?? null }; }),
       ...last.countries.filter(({ kind }) => kind === "Roaming"),
