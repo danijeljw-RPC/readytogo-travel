@@ -83,6 +83,8 @@ export interface Services {
   payoutsEnabled: boolean;
   /** Whether members can use points at checkout, while the programme is on too. Points already held for a booking go on without it. */
   pointsAtCheckoutEnabled: boolean;
+  /** Whether customers can see and buy eSIMs. Those already sold go on without it. */
+  esimsEnabled: boolean;
   /** Where the eSIM catalogue comes from. */
   esims: EsimSettings;
   /** Where exchange rates come from. */

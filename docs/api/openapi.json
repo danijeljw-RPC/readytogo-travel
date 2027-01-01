@@ -4224,6 +4224,74 @@
         ]
       }
     },
+    "/api/v1/esims/places": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Where eSIMs can be bought for.",
+        "operationId": "ListEsimPlaces",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimPlacesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`currency_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esims_off`: eSIMs are not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/esims/imports": {
       "post": {
         "tags": [
@@ -8779,7 +8847,8 @@
           "couponsEnabled",
           "rewardsEnabled",
           "payoutsEnabled",
-          "pointsAtCheckoutEnabled"
+          "pointsAtCheckoutEnabled",
+          "esimsEnabled"
         ],
         "type": "object",
         "properties": {
@@ -8811,6 +8880,10 @@
           "pointsAtCheckoutEnabled": {
             "type": "boolean",
             "description": "Whether customers can pay part of a booking with points."
+          },
+          "esimsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can see and buy eSIMs."
           }
         },
         "additionalProperties": false
@@ -11075,6 +11148,121 @@
             "format": "date-time"
           }
         }
+      },
+      "EsimCountry": {
+        "required": [
+          "code",
+          "name",
+          "aliases",
+          "assetKey",
+          "isAvailable",
+          "fromAmount"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "ISO 3166-1, or a code of ours for a territory that is sold apart, such as `NCY` for Northern Cyprus."
+          },
+          "name": {
+            "type": "string",
+            "description": "In the language that was asked for."
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What else people type for it, such as Bali for Indonesia, in any language."
+          },
+          "assetKey": {
+            "type": "string",
+            "description": "The picture that the app has for it. It is never an address. An app that does not know it shows its own picture."
+          },
+          "isAvailable": {
+            "type": "boolean",
+            "description": "Whether a plan that works there can be bought in this currency."
+          },
+          "fromAmount": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "The lowest price of a plan that works there. Null when there is none."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimRegion": {
+        "required": [
+          "key",
+          "kind",
+          "name",
+          "aliases",
+          "assetKey",
+          "countries"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "Region",
+              "Collection"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "assetKey": {
+            "type": "string"
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The codes of its countries, also of those that no plan works in. It never says that one plan covers them all."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPlacesResponse": {
+        "required": [
+          "currency",
+          "countries",
+          "regions"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimCountry"
+            }
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimRegion"
+            },
+            "description": "In the order to show them. A country can be in several. Regions without any plan are left out."
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {

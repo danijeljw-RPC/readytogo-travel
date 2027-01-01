@@ -46,6 +46,12 @@ Exchange rates are in a schema of their own, `fx`, for everything that needs the
 
 `esim.offers_at(moment, currency)` is the only answer to what can be bought: published, with a price in the currency, and not in `sales_stops`. Nothing that sells may look anywhere else. What was sold points at its version and price list, so a stop or a withdrawal never reaches it.
 
+## Places
+
+The supplier's regions are only labels, so the geography that customers browse is ours: `places`, `place_codes` for codes that only a supplier has, `place_groups` for regions and collections, and `place_group_members`. Staff change them, and `place_changes` keeps each change with who made it.
+
+`esim.reach_at(moment, currency)` says where the plans on sale work. It reads coverage alone, never a region. A country for roaming counts only if the supplier says that the plan has data for roaming. `GET /api/v1/esims/places` gives countries and regions in the customer's language. A region lists all its countries, also those without a plan, and never says that one plan covers them all.
+
 ## Importing
 
 Every supplier and upload turns its data into the `Item` of `server/src/esim/items.ts`. `problemsOf` says what is wrong with an item, and `saveItems` saves the right ones. An item with the same content as last time makes no new version, in whatever order its parts come. Saving publishes nothing.

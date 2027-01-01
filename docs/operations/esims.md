@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0049. They only add two schemas, and change tables in them that are still empty.
+1. Run migrations 0043 to 0050. They only add two schemas, and change tables in them that are still empty.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -103,6 +103,14 @@ To change AUD alone: copy the current list for `AUD`, change it, then publish it
 ## Products
 
 **Products** finds eSIMs by SKU, country, region, family, what is missing and what is left after expenses, and shows cost, price and proposed price in one currency. A product's page has all its currencies, drafts, earlier prices, costs and publications. A publisher can publish its newest version or withdraw it there.
+
+## Regions
+
+**Regions** has what customers browse by: regions, collections such as Bali and Singapore, and the countries in them. Editors change names in each language, other names that people type, the order, the picture and the countries, and hide a region or add a collection. A country can be in any number of them. A region in which nothing can be bought is hidden by itself.
+
+Look at **Unknown supplier codes** after each import. A supplier can have codes of its own, for example for Northern Cyprus. Until an editor says which country such a code is, nobody can find a plan by it. It is never taken for a neighbouring country.
+
+`ESIMS_ENABLED` in `server/wrangler.jsonc` decides whether customers see any of this.
 
 ## Stopping Sales
 
