@@ -114,6 +114,10 @@ const sent = (words: Words, ...about: [facts: OfferFacts | null | undefined, det
   return { title, lines: lines.map(({ kind, label, values }) => ({ kind: kind === "notes" ? "terms" : kind, label, values, isLong: kind === "notes" })) };
 };
 
+/** The seats and bags in the price, without the supplier's own IDs. Null for a stay. */
+const extrasOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null
+  : (facts.services ?? []).map(({ serviceId: _, ...service }) => service);
+
 /** The checkout as customers see it, in the language their request asks for. */
 export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, headers: Headers) {
   const words = wordsFor(headers, customerLocale);
@@ -125,7 +129,7 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, extras: extrasOf(facts), minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (

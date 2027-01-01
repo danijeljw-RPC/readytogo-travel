@@ -1,3 +1,4 @@
+import type { Extra, OfferedExtras } from "./extras.ts";
 import type { FlightSegment } from "../search/flights.ts";
 import type { VerifiedFlight } from "../search/liteapi-flights.ts";
 import type { IssuedOffer } from "../search/offers.ts";
@@ -103,8 +104,9 @@ export interface HeldPrice {
   total: number;
   currency: string;
   breakdown: Breakdown | null;
-  /** Null when the supplier does not repeat them. */
-  services: HeldService[] | null;
+  /** What is on the flight. Null when the supplier does not say. */
+  services: { extra: Extra; passengerIndex: number; quantity: number }[] | null;
+  offered: OfferedExtras;
 }
 /** The passenger is counted from 0, in the order in which they were sent. */
 export interface HeldService { passengerIndex: number; serviceId: string; quantity: number }

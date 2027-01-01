@@ -1,0 +1,79 @@
+import { at, items, type Json, number, text } from "../suppliers/json.ts";
+import { type Bag, type Extra, type ExtraCategory, extraId, type ExtraSegment, isSold, type Seat } from "./extras.ts";
+
+// Reads Nuitée's list of what can be added to a held flight. Its categories are only names: that one is listed does not mean that it can be bought.
+
+const categories: Record<string, ExtraCategory> = { seat: "seat", baggage: "bag", meal: "meal", lounge: "lounge", pet: "pet", assistance: "assistance" };
+const positions: Record<string, Seat["position"]> = { window: "Window", middle: "Middle", aisle: "Aisle" };
+
+function seatOf(service: Json, name: string): Seat | null {
+  const meta = at(service, "metadata", "seat");
+  // Nuitée's own guide reads the name of a seat that has no details.
+  const named = /\b(\d{1,3})([A-Z])\b/.exec(text(meta, "seatNumber") ?? name);
+  const row = number(meta, "seatRow") ?? (named ? Number(named[1]) : null);
+  const column = text(meta, "seatColumn") ?? named?.[2] ?? null;
+  if (row === null || column === null) return null;
+  const type = text(meta, "seatType") ?? "";
+  return {
+    number: text(meta, "seatNumber") ?? `${row}${column}`, row, column, type: type === "exit_row" ? "ExitRow" : type === "extra_legroom" ? "ExtraLegroom" : "Standard",
+    // Some airlines give the position as the type of the seat.
+    position: positions[text(meta, "position") ?? type] ?? null,
+  };
+}
+const bagOf = (service: Json): Bag => {
+  const meta = at(service, "metadata", "baggage");
+  const type = text(meta, "bagType");
+  return { type: type === "checked" ? "Checked" : type === "cabin" ? "Cabin" : "Other", pieces: Math.max(1, number(meta, "pieces") ?? 1), weightKg: number(meta, "weightKg"), most: number(meta, "maxBagsAllowed") };
+};
+/** An infant sits on somebody's lap. Nuitée refuses seats and bags for them. */
+const typesOf = (written: string | null): Extra["passengerTypes"] => written === "ALL" ? ["adult", "child"] : written === "ADT" ? ["adult"] : written === "CHD" ? ["child"] : [];
+
+/** One service as we show it, or null for one that cannot be told apart. */
+export function liteApiExtra(service: Json, currency: string): Extra | null {
+  const [serviceId, name, segmentKey] = [text(service, "serviceId"), text(service, "name"), text(service, "segmentKey")];
+  const category = categories[text(service, "category") ?? ""] ?? "other";
+  const seat = category === "seat" && name !== null ? seatOf(service, name) : null;
+  if (serviceId === null || name === null || segmentKey === null || (category === "seat" && !seat)) return null;
+  const price = number(service, "pricing", "display", "amount");
+  const amount = isSold(category) && price !== null && price >= 0 && text(service, "pricing", "display", "currency") === currency ? price : null;
+  const restrictions = at(service, "metadata", "seat", "restrictions");
+  const limits = Array.isArray(restrictions) ? restrictions.map(String) : [];
+  const extra: Omit<Extra, "id"> = {
+    serviceId, category, name, segmentKey, amount, kind: amount === null ? "OnRequest" : amount === 0 ? "Free" : "Prepaid",
+    // A rule that we do not know might be one that the traveller breaks.
+    isAvailable: at(service, "metadata", "seat", "available") !== false && limits.every((limit) => limit === "no_child" || limit === "no_infant"),
+    most: category === "bag" ? Math.max(1, number(service, "metadata", "baggage", "maxQuantity") ?? 1) : 1,
+    passengerTypes: typesOf(text(service, "passengerType")), isAdultsOnly: seat?.type === "ExitRow" || limits.includes("no_child"), seat, bag: category === "bag" ? bagOf(service) : null,
+  };
+  return { id: extraId(extra), ...extra };
+}
+
+export function liteApiOffered(data: Json, currency: string): { segments: ExtraSegment[]; extras: Extra[] } {
+  const segments = items(data, "booking", "journey", "segments").flatMap((segment): ExtraSegment[] => {
+    const [key, origin, destination, departure] = [text(segment, "segmentKey"), text(segment, "originCode"), text(segment, "destinationCode"), text(segment, "departureTime")];
+    return key && origin && destination && departure
+      ? [{ key, origin, destination, departure, number: `${text(segment, "carrier", "marketingCode") ?? ""}${text(segment, "flight", "marketingNumber") ?? ""}` }] : [];
+  });
+  const known = new Set(segments.map(({ key }) => key));
+  const extras = new Map<string, Extra>();
+  for (const service of items(data, "servicesAttachable", "groups").flatMap((group) => items(group, "services"))) {
+    const extra = liteApiExtra(service, currency);
+    if (extra && known.has(extra.segmentKey) && !extras.has(extra.id)) extras.set(extra.id, extra);
+  }
+  return { segments, extras: [...extras.values()] };
+}
+
+/** Nuitée keeps what was there before, and says that it was replaced. */
+const isGone = (service: Json): boolean => ["replaced", "cancelled", "canceled", "removed", "failed"].includes(text(service, "status") ?? "");
+/**
+ * What is on the flight now. Only `bookedServices` says so: in the answer to a change, `selectedServices` is still the selection from before it (sandbox, 2027-01-02).
+ * Null when Nuitée does not say.
+ */
+export function liteApiAttached(data: Json, currency: string): { extra: Extra; passengerIndex: number; quantity: number }[] | null {
+  const booked = at(data, "booking", "bookedServices");
+  if (!Array.isArray(booked)) return null;
+  const read = (booked as Json[]).filter((service) => !isGone(service)).map((service) => ({
+    extra: liteApiExtra(service, currency), passengerIndex: number(service, "passengerIndex"), quantity: number(service, "quantity") ?? 1,
+  }));
+  return read.every((each): each is { extra: Extra; passengerIndex: number; quantity: number } => each.extra !== null && each.passengerIndex !== null) ? read : null;
+}

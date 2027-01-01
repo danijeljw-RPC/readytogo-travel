@@ -672,5 +672,19 @@
   "bringId": "请携带身份证件",
   "contactHotelFirst": "请在到店前联系酒店",
   "tellArrivalTime": "请告知酒店您的到达时间",
-  "receipt": "收据"
+  "receipt": "收据",
+  "extras": "附加服务",
+  "extraBags": "额外行李",
+  "seats": "座位",
+  "meals": "餐食",
+  "airportLounge": "机场贵宾室",
+  "travellingWithPets": "携带宠物",
+  "specialAssistance": "特殊协助",
+  "otherServices": "其他服务",
+  "onRequest": "需申请",
+  "changeExtras": "更改附加服务",
+  "errorExtraGone": "该项目已不可用，请重新选择。",
+  "errorExtraInvalid": "无法为该旅客添加此项目，请重新选择。",
+  "errorExtrasChanging": "上一次更改仍在处理中，请一分钟后重试。",
+  "errorExtrasDiscount": "使用优惠券或积分时无法更改。"
 }

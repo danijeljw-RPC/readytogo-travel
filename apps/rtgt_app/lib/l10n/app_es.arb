@@ -672,5 +672,19 @@
   "bringId": "Lleva un documento de identidad",
   "contactHotelFirst": "Ponte en contacto con el hotel antes de ir",
   "tellArrivalTime": "Di al hotel a qué hora llegarás",
-  "receipt": "Recibo"
+  "receipt": "Recibo",
+  "extras": "Extras",
+  "extraBags": "Equipaje adicional",
+  "seats": "Asientos",
+  "meals": "Comidas",
+  "airportLounge": "Sala VIP",
+  "travellingWithPets": "Viajar con mascotas",
+  "specialAssistance": "Asistencia especial",
+  "otherServices": "Otros servicios",
+  "onRequest": "A petición",
+  "changeExtras": "Cambiar extras",
+  "errorExtraGone": "Ya no está disponible. Elige de nuevo.",
+  "errorExtraInvalid": "No se puede añadir para este viajero. Elige de nuevo.",
+  "errorExtrasChanging": "Tu último cambio aún se está realizando. Inténtalo de nuevo en un minuto.",
+  "errorExtrasDiscount": "No es posible con un cupón o con puntos."
 }

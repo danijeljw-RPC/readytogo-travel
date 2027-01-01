@@ -1,0 +1,224 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'api.dart';
+import 'booking.dart';
+import 'fields.dart';
+import 'l10n/app_localizations.dart';
+import 'screens/bookings.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+typedef ChosenExtra = ({String travellerId, String extraId, int quantity});
+
+/// Something for one traveller on one flight that is part of a booking.
+class BookedExtra {
+  BookedExtra.fromJson(Json json)
+      : travellerId = json['travellerId'] as String, name = json['name'] as String, seat = json['seat'] as String?, quantity = json['quantity'] as int,
+        origin = json['origin'] as String?, destination = json['destination'] as String?;
+
+  final String travellerId;
+
+  /// As the airline calls it.
+  final String name;
+
+  /// Such as 12A. Null for a bag.
+  final String? seat;
+  final int quantity;
+  final String? origin;
+  final String? destination;
+
+  String get text => [seat ?? (quantity > 1 ? '$quantity × $name' : name), if (origin != null && destination != null) '$origin – $destination'].join(' · ');
+}
+
+class ExtraBag {
+  ExtraBag.fromJson(Json json) : type = json['type'] as String, pieces = json['pieces'] as int, most = json['most'] as int?;
+
+  final String type;
+  final int pieces;
+
+  /// For one traveller on one flight, over all bags of this type. Null when the airline does not say.
+  final int? most;
+}
+
+class OfferedExtra {
+  OfferedExtra.fromJson(Json json)
+      : id = json['id'] as String, category = json['category'] as String, name = json['name'] as String, amount = (json['amount'] as num?)?.toDouble(),
+        isAvailable = json['isAvailable'] as bool, most = json['most'] as int, passengerTypes = (json['passengerTypes'] as List).cast(),
+        isAdultsOnly = json['isAdultsOnly'] as bool, segment = json['segment'] as int, bag = json['bag'] == null ? null : ExtraBag.fromJson(json['bag'] as Json);
+
+  final String id;
+  final String category;
+  final String name;
+
+  /// For one. Null when it can only be asked for.
+  final double? amount;
+  final bool isAvailable;
+  final int most;
+  final List<String> passengerTypes;
+  final bool isAdultsOnly;
+  final int segment;
+  final ExtraBag? bag;
+
+  bool get isSold => amount != null && isAvailable;
+}
+
+typedef ExtraSegment = ({String origin, String destination, String number, DateTime departure});
+typedef ExtraTraveller = ({String id, String type, bool isMinor});
+
+/// What can be added to the flight that is held.
+class OfferedExtras {
+  OfferedExtras.fromJson(Json json)
+      : isOpen = json['isOpen'] as bool, currency = json['currency'] as String,
+        chosen = [
+          for (final extra in json['chosen'] as List)
+            (travellerId: (extra as Json)['travellerId'] as String, extraId: extra['extraId'] as String, quantity: extra['quantity'] as int),
+        ],
+        travellers = [
+          for (final traveller in json['travellers'] as List)
+            (id: (traveller as Json)['travellerId'] as String, type: traveller['type'] as String, isMinor: traveller['isMinor'] as bool),
+        ],
+        segments = [
+          for (final segment in json['segments'] as List)
+            (
+              origin: (segment as Json)['origin'] as String, destination: segment['destination'] as String, number: segment['number'] as String,
+              departure: DateTime.parse(segment['departure'] as String),
+            ),
+        ],
+        extras = [for (final extra in json['extras'] as List) OfferedExtra.fromJson(extra as Json)];
+
+  final bool isOpen;
+  final String currency;
+  final List<ChosenExtra> chosen;
+  final List<ExtraTraveller> travellers;
+  final List<ExtraSegment> segments;
+  final List<OfferedExtra> extras;
+
+  /// Whether there is anything to choose.
+  bool get hasChoice => isOpen && extras.any((extra) => extra.bag != null && extra.isSold && travellers.any((traveller) => suits(extra, traveller)));
+  static bool suits(OfferedExtra extra, ExtraTraveller traveller) => extra.passengerTypes.contains(traveller.type) && !(extra.isAdultsOnly && traveller.isMinor);
+}
+
+extension ExtrasApi on Api {
+  Future<OfferedExtras> offeredExtras(String bookingId) async => OfferedExtras.fromJson(await get('v1/checkouts/$bookingId/extras') as Json);
+
+  /// Replaces everything that was added. The new total has to be accepted.
+  Future<Booking> changeExtras(Booking booking, List<ChosenExtra> chosen) async => Booking.fromJson(await putOnce('v1/checkouts/${booking.id}/extras', {
+        'revisionNumber': booking.number,
+        'extras': [for (final (:travellerId, :extraId, :quantity) in chosen) {'travellerId': travellerId, 'extraId': extraId, 'quantity': quantity}],
+      }) as Json);
+}
+
+String _nameOf(Texts texts, String category) => switch (category) {
+      'seat' => texts.seats, 'bag' => texts.extraBags, 'meal' => texts.meals, 'lounge' => texts.airportLounge, 'pet' => texts.travellingWithPets,
+      'assistance' => texts.specialAssistance, _ => texts.otherServices,
+    };
+
+/// Chooses what to add, for each traveller on each flight. Everything can be skipped.
+class ExtrasStep extends StatefulWidget {
+  const ExtrasStep({super.key, required this.offered, required this.names, required this.isBusy, required this.error, required this.onDone, required this.onBack});
+
+  final OfferedExtras offered;
+
+  /// Of the travellers, by their IDs.
+  final Map<String, String> names;
+  final bool isBusy;
+  final String? error;
+
+  /// With whether it is what the booking has already.
+  final void Function(List<ChosenExtra> chosen, bool isSame) onDone;
+  final VoidCallback onBack;
+
+  @override
+  State<ExtrasStep> createState() => _ExtrasStepState();
+}
+
+class _ExtrasStepState extends State<ExtrasStep> {
+  final _chosen = <({String travellerId, String extraId}), int>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _fill();
+  }
+
+  @override
+  void didUpdateWidget(ExtrasStep old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.offered, widget.offered)) _fill();
+  }
+
+  /// What is on the booking, as far as it is still offered.
+  void _fill() {
+    final sold = {for (final extra in widget.offered.extras) if (extra.isSold) extra.id};
+    _chosen..clear()..addAll({
+      for (final (:travellerId, :extraId, :quantity) in widget.offered.chosen) if (sold.contains(extraId)) (travellerId: travellerId, extraId: extraId): quantity,
+    });
+  }
+
+  List<ChosenExtra> get _all => [for (final MapEntry(:key, :value) in _chosen.entries) (travellerId: key.travellerId, extraId: key.extraId, quantity: value)];
+  bool get _isSame => _all.length == widget.offered.chosen.length && _all.toSet().containsAll(widget.offered.chosen);
+  double get _sum => _chosen.entries.fold(0, (sum, entry) => sum + widget.offered.extras.firstWhere((extra) => extra.id == entry.key.extraId).amount! * entry.value);
+
+  void _set(ExtraTraveller traveller, OfferedExtra extra, int quantity) => setState(() {
+        final key = (travellerId: traveller.id, extraId: extra.id);
+        quantity == 0 ? _chosen.remove(key) : _chosen[key] = quantity;
+      });
+
+  /// How many more of this bag this traveller may take.
+  int _mostOf(ExtraTraveller traveller, OfferedExtra extra) {
+    final bag = extra.bag!;
+    if (bag.most == null) return extra.most;
+    final others = widget.offered.extras.where((other) => other.id != extra.id && other.segment == extra.segment && other.bag?.type == bag.type)
+        .fold(0, (sum, other) => sum + (_chosen[(travellerId: traveller.id, extraId: other.id)] ?? 0) * other.bag!.pieces);
+    return ((bag.most! - others) ~/ bag.pieces).clamp(0, extra.most);
+  }
+
+  Widget _bag(ExtraTraveller traveller, OfferedExtra extra) {
+    final label = '${ownDirection(context, extra.name)} · ${moneyText(context, Money(widget.offered.currency, extra.amount!))}';
+    final count = _chosen[(travellerId: traveller.id, extraId: extra.id)] ?? 0;
+    final most = _mostOf(traveller, extra);
+    final key = ValueKey((traveller.id, extra.id));
+    return extra.most == 1
+        ? TickRow(key: key, label: label, value: count > 0, isEnabled: count > 0 || most > 0, onChanged: (value) => _set(traveller, extra, value ? 1 : 0))
+        : Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: CountField(key: key, label: label, value: count, most: most, onChanged: (value) => _set(traveller, extra, value)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final OfferedExtras(:segments, :travellers, :extras, :currency) = widget.offered;
+    final onRequest = {for (final extra in extras) if (extra.amount == null) _nameOf(texts, extra.category)};
+    final bags = extras.where((extra) => extra.bag != null && extra.isSold);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Panel(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Heading(texts.extraBags, style: context.type.headlineSmall),
+            for (final (index, segment) in segments.indexed) if (bags.any((bag) => bag.segment == index)) ...[
+              const SizedBox(height: 18), Heading('${segment.origin} – ${segment.destination}', style: context.type.titleLarge),
+              Text('${segment.number} · ${dateText(context, segment.departure)}', style: context.font(16, color: Brand.muted)),
+              for (final traveller in travellers) if (bags.any((bag) => bag.segment == index && OfferedExtras.suits(bag, traveller))) ...[
+                const SizedBox(height: 12), Text(widget.names[traveller.id] ?? '', style: context.type.titleMedium),
+                for (final bag in bags) if (bag.segment == index && OfferedExtras.suits(bag, traveller)) _bag(traveller, bag),
+              ],
+            ],
+            if (onRequest.isNotEmpty) ...[const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()), Fact(texts.onRequest, [...onRequest])],
+            if (_sum > 0) ...[
+              const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
+              AmountRow(texts.extras, moneyText(context, Money(currency, (_sum * 100).round() / 100)), isLive: true),
+            ],
+          ]),
+        ),
+        const SizedBox(height: 16), ErrorNote(widget.error),
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          SunButton(label: _isSame ? texts.continueToPayment : texts.continueLabel, onPressed: () => widget.onDone(_all, _isSame), isBusy: widget.isBusy),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: widget.isBusy ? null : widget.onBack, child: Text(texts.back)),
+        ]),
+      ]),
+    );
+  }
+}

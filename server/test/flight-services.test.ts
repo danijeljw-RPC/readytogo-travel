@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { changeServices } from "../src/booking/flight-services.ts";
+import type { ChosenExtra } from "../src/booking/extras.ts";
 import { findHeld, listReplaced } from "../src/booking/prebooks.ts";
 import { loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
-import type { SelectedService } from "../src/search/facts.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { useDatabase } from "./harness.ts";
+import { schemas } from "./openapi.ts";
 import { type JourneyCheckout, paymentRequest, startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
 
@@ -15,52 +15,145 @@ const look = "GET /v3.0/flights/prebooks/flight-prebook-1";
 const book = "POST /v3.0/flights/bookings/";
 
 /** What Nuitée answers after the nth change: always another payment, for another total. */
-const held = (n: number, price: number, services?: { passengerIndex: number; serviceId: string; quantity: number }[]) => ({
-  data: [{ prebookId: "flight-prebook-1", transactionId: `transaction-${n}`, secretKey: `pi_test${n}_secret_test${n}`, price, currency: "AUD", ...(services ? { booking: { selectedServices: services } } : {}) }],
+const held = (n: number, price: number, bookedServices?: object[]) => ({
+  data: [{ prebookId: "flight-prebook-1", transactionId: `transaction-${n}`, secretKey: `pi_test${n}_secret_test${n}`, price, currency: "AUD", ...(bookedServices ? { booking: { bookedServices } } : {}) }],
 });
+const offered = (change: (services: any[]) => void = () => {}) => {
+  const reply = JSON.parse(recording("flight-extras"));
+  change(reply.data[0].servicesAttachable.groups.flatMap((group: any) => group.services));
+  return reply;
+};
 
-describe("seats and bags of a held flight", () => {
+describe("bags of a held flight", () => {
   const database = useDatabase();
   beforeEach(async () => {
     await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.operational_cases cascade");
+    await allow(true);
     for (const level of ["warn", "error"] as const) vi.spyOn(console, level).mockImplementation(() => {});
     return () => { vi.restoreAllMocks(); };
   });
+
+  const allow = (isOn: boolean, feature = "Extras") => database.db.run(
+    `insert into booking.supplier_switches (request_id, environment, provider, market, feature, is_on, evidence, verified_on, reason, created_by, created_at)
+     values (gen_random_uuid(), 'Sandbox', 'LiteAPI', 'AU', $2, $1, case when $1 then 'docs/x' end, case when $1 then '2026-12-28'::date end, 'test', 'test', now())`, [isOn, feature]);
 
   /** A flight that is held and waits for its payment. Each payment has its own state at the processor. */
   const start = async () => {
     const app = startJourney(database.db);
     const paid: Record<number, string> = { 2: "requires_payment_method", 3: "requires_payment_method", 4: "requires_payment_method" };
-    const amounts: Record<number, number> = { 2: 11936, 3: 16436, 4: 11936 };
+    const amounts: Record<number, number> = { 2: 11936, 3: 28224, 4: 11936 };
     for (const n of [2, 3, 4]) app.supplier.answer(`GET /v1/payment_intents/pi_test${n}`, async () => Response.json({ status: paid[n], currency: "aud", amount: amounts[n] }));
     app.supplier.reply(attach, recording("flight-services"));
+    // What the supplier says about the hold, until something is sent and after it.
+    let [before, after]: (() => Promise<Response>)[] = [async () => Response.json(offered()), async () => Response.json(offered())];
+    app.supplier.answer(look, () => (app.supplier.count(attach) === 0 ? before!() : after!()));
     const checkout = await app.acceptOffer(false);
     const oldPage = await app.openPayment(checkout);
     const { travellerId } = checkout;
-    const wanted: SelectedService[] = [{ travellerId, serviceId: "seat-12A", quantity: 1 }, { travellerId, serviceId: "bag-20kg", quantity: 1 }];
-    const change = async (services: SelectedService[], { revision, key = randomUUID() as string }: { revision?: number; key?: string } = {}) => {
+    const extras = async () => (await app.ok("GET", `/checkouts/${checkout.id}/extras`));
+    const wanted: ChosenExtra[] = (await extras()).extras.filter(({ category }: any) => category === "bag").map(({ id }: any) => ({ travellerId, extraId: id, quantity: 1 }));
+    const change = async (chosen: ChosenExtra[], { revision, key = randomUUID() as string }: { revision?: number; key?: string } = {}) => {
       const current = (await loadCheckout(database.db, checkout.id))!;
-      const result = await changeServices(app.services, current, revision ?? current.revisions.at(-1)!.number, services, key);
-      return { status: result.status, code: result.errorCode };
+      const { status, body } = await app.send("PUT", `/checkouts/${checkout.id}/extras`, { revisionNumber: revision ?? current.revisions.at(-1)!.number, extras: chosen }, key);
+      return { status, code: body.code ?? null };
     };
     const payAgain = async () => {
       app.advance(1);
       await app.accept(await app.get(checkout));
       return app.openPayment(checkout);
     };
-    return { ...app, checkout, oldPage, wanted, change, payAgain, pays: (n: number) => { paid[n] = "succeeded"; } };
+    return {
+      ...app, checkout, oldPage, wanted, extras, change, payAgain,
+      offers: (reply: object) => { before = async () => Response.json(reply); },
+      shows: (answer: object | string | null) => { after = async () => { if (answer === null) throw new TypeError("connection reset"); return new Response(typeof answer === "string" ? answer : JSON.stringify(answer)); }; },
+      pays: (n: number) => { paid[n] = "succeeded"; },
+    };
   };
   const cases = () => database.db.query<{ reason: string }>("select reason from booking.operational_cases");
   const payments = async (checkout: JourneyCheckout) => (await loadCheckout(database.db, checkout.id))!.payments.map(({ status, amount, failureCode }) => [status, amount, failureCode]);
 
+  it("are listed without the supplier's own IDs, and what is not sold can only be asked for", async () => {
+    const app = await start();
+    const found = await app.extras();
+    const keys = (value: object) => Object.keys(value).sort();
+    for (const [name, sample] of Object.entries({ CheckoutExtrasResponse: found, OfferedExtra: found.extras[0], ExtraBag: found.extras[0].bag, ExtraSegment: found.segments[0], ExtraTraveller: found.travellers[0] })) {
+      expect(keys(sample), name).toEqual(keys(schemas[name]!.properties!));
+    }
+    expect(found).toMatchObject({
+      isOpen: true, revisionNumber: 1, currency: "AUD", chosen: [], travellers: [{ travellerId: app.checkout.travellerId, type: "adult", isMinor: false, mayHave: true }],
+      segments: [{ origin: "SYD", destination: "MEL", number: "VA898", departure: "2027-03-10T21:30:00" }],
+    });
+    expect(found.extras.map(({ category, kind, amount, name }: any) => [category, kind, amount, name]).slice(0, 3)).toEqual([
+      ["bag", "Prepaid", 81.44, "1st additional bag prepaid"], ["bag", "Prepaid", 81.44, "2nd additional bag prepaid"], ["meal", "OnRequest", null, "MEAL SY"],
+    ]);
+    expect(found.extras[0]).toMatchObject({ segment: 0, most: 1, bag: { type: "Checked", pieces: 1, weightKg: 23, most: 2 }, seat: null });
+    // Nobody may sell seats yet.
+    expect(found.extras.some(({ category }: any) => category === "seat")).toBe(false);
+    expect(JSON.stringify(found)).not.toMatch(/first-|ecc9394d|pi_test/);
+    expect(await app.change([{ travellerId: app.checkout.travellerId, extraId: found.extras[2].id, quantity: 1 }])).toEqual({ status: 409, code: "flight_services_unavailable" });
+
+    await app.change(app.wanted);
+    expect(await app.extras()).toMatchObject({ isOpen: true, revisionNumber: 2, chosen: expect.arrayContaining(app.wanted) });
+  });
+
+  it("are not listed or sold while that is switched off, but can be taken off", async () => {
+    const app = await start();
+    await app.change(app.wanted);
+    await app.payAgain();
+    await allow(false);
+    expect(await app.extras()).toMatchObject({ isOpen: false, extras: [] });
+    expect(await app.change(app.wanted.slice(0, 1))).toEqual({ status: 409, code: "flight_services_unavailable" });
+    app.supplier.reply(attach, held(4, 119.36, []));
+    expect(await app.change([])).toEqual({ status: 200, code: null });
+  });
+
+  it("can be skipped", async () => {
+    const app = await start();
+    app.pays(2);
+    expect((await app.send("POST", `${app.oldPage}/complete`)).body.status).toBe("pending");
+    expect([app.supplier.count(attach), app.supplier.last(book).body.payment.transactionId]).toEqual([0, "transaction-2"]);
+  });
+
+  it("cost what the supplier says now, and the customer sees that before anybody can pay", async () => {
+    const app = await start();
+    app.offers(offered((services) => { for (const service of services) service.pricing.display.amount += 10; }));
+    const dearer = JSON.parse(recording("flight-services"));
+    dearer.data[0].price = 302.24;
+    for (const service of dearer.data[0].booking.bookedServices) service.pricing.display.amount = 91.44;
+    app.supplier.reply(attach, dearer);
+    await app.change(app.wanted);
+    const { currentRevision, status } = await app.get(app.checkout);
+    expect([status, currentRevision.total, currentRevision.components[0].extras.map(({ amount }: any) => amount)]).toEqual(["AwaitingAcceptance", 302.24, [91.44, 91.44]]);
+  });
+
+  it.each<[string, (services: any[]) => void]>([
+    ["has gone", (services) => { services.find(({ category }) => category === "baggage").serviceId = null; }],
+    ["has no price any more", (services) => { delete services.find(({ category }) => category === "baggage").pricing; }],
+    ["is in another currency", (services) => { services.find(({ category }) => category === "baggage").pricing.display.currency = "EUR"; }],
+  ])("are not sent when one %s", async (_, change) => {
+    const app = await start();
+    app.offers(offered(change));
+    expect(await app.change(app.wanted)).toEqual({ status: 409, code: "flight_services_unavailable" });
+    expect(app.supplier.count(attach)).toBe(0);
+  });
+
+  it("change nothing while the supplier cannot say what it offers", async () => {
+    const app = await start();
+    app.supplier.fail(look);
+    expect(await app.change(app.wanted)).toEqual({ status: 502, code: "supplier_unavailable" });
+    expect(await app.send("GET", `/checkouts/${app.checkout.id}/extras`)).toMatchObject({ status: 502, body: { code: "supplier_unavailable" } });
+    app.pays(2);
+    expect((await app.send("POST", `${app.oldPage}/complete`)).body.status).toBe("pending");
+  });
+
   it("are sent as one whole set, and replace total, selection and payment together", async () => {
     const app = await start();
     expect(await app.change(app.wanted)).toEqual({ status: 200, code: null });
-    expect(app.supplier.last(attach).body).toEqual({ selectedServices: [{ passengerIndex: 0, serviceId: "seat-12A", quantity: 1 }, { passengerIndex: 0, serviceId: "bag-20kg", quantity: 1 }] });
+    expect(app.supplier.last(attach).body).toEqual({ selectedServices: [{ passengerIndex: 0, serviceId: "first-baggage-1st", quantity: 1 }, { passengerIndex: 0, serviceId: "first-baggage-2nd", quantity: 1 }] });
     const changed = await app.get(app.checkout);
-    expect(changed).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { number: 2, total: 164.36 } });
-    expect(JSON.stringify(changed)).not.toMatch(/seat-12A|pi_test3|transaction-3/);
-    expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ amount: 164.36, supplierTransactionId: "transaction-3", services: app.wanted, askedServices: null });
+    expect(changed).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { number: 2, total: 282.24 } });
+    expect(JSON.stringify(changed)).not.toMatch(/baggage-1st|pi_test3|transaction-3/);
+    expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ amount: 282.24, supplierTransactionId: "transaction-3", services: app.wanted.map((each) => expect.objectContaining(each)), askedServices: null });
     expect(await payments(app.checkout)).toEqual([["Failed", 119.36, "payment_replaced"]]);
 
     // The consent from before is for another total.
@@ -70,7 +163,10 @@ describe("seats and bags of a held flight", () => {
     expect(page).not.toBe(app.oldPage);
     const shown = await app.page(page);
     expect(shown.body).toContain("pi_test3_secret_test3");
-    expect(shown.body).toContain("164.36");
+    expect(shown.body).toContain("282.24");
+    expect(shown.body).toContain("2nd additional bag prepaid · SYD – MEL");
+    expect(changed.currentRevision.components[0].extras).toHaveLength(2);
+    expect(Object.keys(changed.currentRevision.components[0].extras[0]).sort()).toEqual(Object.keys(schemas["CheckoutExtra"]!.properties!).sort());
     expect(app.supplier.count("POST /v3.0/flights/prebooks")).toBe(1);
 
     app.pays(3);
@@ -183,15 +279,15 @@ describe("seats and bags of a held flight", () => {
     it("are looked up, and not sent again when they were attached", async () => {
       const app = await start();
       app.supplier.fail(attach);
-      app.supplier.reply(look, recording("flight-services"));
+      app.shows(recording("flight-services"));
       expect(await app.change(app.wanted)).toEqual({ status: 200, code: null });
-      expect([app.supplier.count(attach), app.supplier.count(look)]).toEqual([1, 1]);
-      expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ amount: 164.36, supplierTransactionId: "transaction-3", services: app.wanted });
+      expect(app.supplier.count(attach)).toBe(1);
+      expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ amount: 282.24, supplierTransactionId: "transaction-3", services: app.wanted.map((each) => expect.objectContaining(each)) });
     });
 
     it("are sent once more when they were not", async () => {
       const app = await start();
-      app.supplier.reply(look, held(2, 119.36));
+      app.shows(held(2, 119.36));
       let attempt = 0;
       app.supplier.answer(attach, async () => {
         if (++attempt === 1) throw new TypeError("connection reset");
@@ -208,7 +304,7 @@ describe("seats and bags of a held flight", () => {
         if (++attempt === 1) throw new TypeError("connection reset");
         return Response.json({ error: { code: 44007, message: "conflict" } }, { status: 409 });
       });
-      app.supplier.fail(look);
+      app.shows(null);
       expect(await app.change(app.wanted)).toEqual({ status: 502, code: "supplier_unavailable" });
       expect((await findHeld(database.db, app.checkout.id))!.askedServices).not.toBeNull();
     });
@@ -217,7 +313,7 @@ describe("seats and bags of a held flight", () => {
     const startInDoubt = async () => {
       const app = await start();
       app.supplier.fail(attach);
-      app.supplier.fail(look);
+      app.shows(null);
       expect(await app.change(app.wanted)).toEqual({ status: 502, code: "supplier_unavailable" });
       return app;
     };
@@ -242,10 +338,10 @@ describe("seats and bags of a held flight", () => {
     it("are taken over once the supplier says that they were attached, and an old payment goes to staff", async () => {
       const app = await startInDoubt();
       app.pays(2);
-      app.supplier.reply(look, recording("flight-services"));
+      app.shows(recording("flight-services"));
       app.advance(5);
       await sweepCheckouts(app.services);
-      expect(await app.get(app.checkout)).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { total: 164.36 } });
+      expect(await app.get(app.checkout)).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { total: 282.24 } });
       expect(app.supplier.count(book)).toBe(0);
       expect(await cases()).toEqual([{ reason: "replaced_payment_taken" }]);
     });
@@ -253,7 +349,7 @@ describe("seats and bags of a held flight", () => {
     it("are forgotten once the supplier says that nothing has changed, and a payment made meanwhile counts", async () => {
       const app = await startInDoubt();
       app.pays(2);
-      app.supplier.reply(look, held(2, 119.36));
+      app.shows(held(2, 119.36));
       app.advance(5);
       expect((await app.send("POST", `${app.oldPage}/complete`)).body.status).toBe("pending");
       expect(app.supplier.last(book).body.payment.transactionId).toBe("transaction-2");
@@ -263,18 +359,19 @@ describe("seats and bags of a held flight", () => {
 
   it("are not taken from an answer without another payment", async () => {
     const app = await start();
-    app.supplier.reply(attach, held(2, 164.36));
-    app.supplier.reply(look, held(2, 164.36));
+    app.supplier.reply(attach, held(2, 282.24));
+    app.shows(held(2, 282.24));
     expect(await app.change(app.wanted)).toEqual({ status: 502, code: "supplier_unavailable" });
     expect((await app.get(app.checkout)).currentRevision).toMatchObject({ number: 1, total: 119.36 });
   });
 
   it("are refused for someone else, twice or in a wrong number", async () => {
     const app = await start();
-    const [seat] = app.wanted as [SelectedService];
-    for (const services of [[{ ...seat, travellerId: randomUUID() }], [seat, seat], [{ ...seat, quantity: 0 }], [{ ...seat, quantity: 1.5 }], [{ ...seat, serviceId: " " }]]) {
-      expect(await app.change(services)).toEqual({ status: 400, code: "flight_services_invalid" });
-    }
+    const [bag] = app.wanted as [ChosenExtra];
+    for (const [extras, code] of [
+      [[{ ...bag, travellerId: randomUUID() }], "flight_services_invalid"], [[{ ...bag, quantity: 2 }], "flight_services_invalid"],
+      [[bag, bag], "request_failed"], [[{ ...bag, quantity: 0 }], "request_failed"], [[{ ...bag, quantity: 1.5 }], "request_failed"], [[{ ...bag, extraId: "" }], "request_failed"],
+    ] as const) expect(await app.change([...extras]), JSON.stringify(extras)).toEqual({ status: 400, code });
     expect(app.supplier.count(attach)).toBe(0);
   });
 
@@ -283,8 +380,8 @@ describe("seats and bags of a held flight", () => {
       const app = startJourney(database.db, { duffel });
       const checkout = await app.acceptOffer(hotel);
       await app.openPayment(checkout, { gender: "M" });
-      const current = (await loadCheckout(database.db, checkout.id))!;
-      expect(await changeServices(app.services, current, current.revisions.at(-1)!.number, [], randomUUID())).toMatchObject({ status: 409, errorCode: "flight_not_held" });
+      expect(await app.send("PUT", `/checkouts/${checkout.id}/extras`, { revisionNumber: 1, extras: [] })).toMatchObject({ status: 409, body: { code: "flight_not_held" } });
+      expect(await app.ok("GET", `/checkouts/${checkout.id}/extras`)).toMatchObject({ isOpen: false, extras: [] });
     }
   });
 
@@ -302,7 +399,7 @@ describe("seats and bags of a held flight", () => {
     await app.change(app.wanted);
     app.advance(31);
     const late = await app.send("POST", `/checkouts/${app.checkout.id}/acceptance`, {
-      revisionNumber: 2, acceptedTotal: 164.36, currency: "AUD", termsHash: (await app.get(app.checkout)).currentRevision.termsHash, policyVersion: "checkout-v1",
+      revisionNumber: 2, acceptedTotal: 282.24, currency: "AUD", termsHash: (await app.get(app.checkout)).currentRevision.termsHash, policyVersion: "checkout-v1",
     });
     expect([late.status, late.body.code]).toEqual([409, "checkout_expired"]);
     expect(await app.change([])).toEqual({ status: 409, code: "flight_not_held" });

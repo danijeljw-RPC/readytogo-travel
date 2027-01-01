@@ -28,8 +28,21 @@ export interface StayDetails {
 /** The name is null when nobody says what it is. */
 export interface Charge { name: string | null; amount: number }
 
-/** A seat or bag for one traveller, by the supplier's own ID, which customers never see. */
-export interface SelectedService { travellerId: string; serviceId: string; quantity: number }
+/** A seat or bag for one traveller. Customers never see the supplier's own ID. */
+export interface SelectedService {
+  travellerId: string;
+  extraId: string;
+  serviceId: string;
+  quantity: number;
+  category: string;
+  name: string;
+  /** Such as 12A. Null for what is not a seat. */
+  seat: string | null;
+  /** For one, in the currency of the price. */
+  amount: number;
+  origin: string | null;
+  destination: string | null;
+}
 
 /** What the airline needs to know about the people who fly. */
 export interface PassengerRules {
@@ -58,6 +71,17 @@ const fareLines = (words: Words, terms: string): Line[] => {
   return [
     { kind: "terms" as const, label: t`Fare`, values: [phrase(words, fare!)] }, { kind: "terms" as const, label: t`Baggage`, values: bags.map((bag) => phrase(words, bag)) },
     { kind: "terms" as const, label: t`Conditions`, values: conditions.map((sentence) => phrase(words, sentence)) },
+  ];
+};
+
+const extraLines = ({ t }: Words, services: readonly SelectedService[]): Line[] => {
+  const line = (label: string, chosen: readonly SelectedService[], name: (service: SelectedService) => string): Line[] => chosen.length === 0 ? [] : [{
+    kind: "terms", label, values: chosen.map((service) => [name(service), ...(service.origin && service.destination ? [`${service.origin} – ${service.destination}`] : [])].join(" · ")),
+  }];
+  const isSeat = ({ seat }: SelectedService) => seat !== null;
+  return [
+    ...line(t`Seats`, services.filter(isSeat), ({ seat }) => seat!),
+    ...line(t`Extra bags`, services.filter((service) => !isSeat(service)), ({ name, quantity }) => (quantity > 1 ? `${quantity} × ${name}` : name)),
   ];
 };
 
@@ -138,6 +162,7 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
         };
       }),
       ...fareLines(words, facts.terms),
+      ...extraLines(words, facts.services ?? []),
     ],
   };
 }

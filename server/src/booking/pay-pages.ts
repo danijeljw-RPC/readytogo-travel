@@ -150,7 +150,7 @@ async function show(c: Ctx) {
       t`The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.`,
       410);
   }
-  const chosen = describe(words, offer?.facts);
+  const chosen = describe(words, offer?.facts?.product === "Flight" ? { ...offer.facts, services: prebook.services } : offer?.facts);
   const total = words.money(prebook.currency, prebook.amount);
   const secret = details.paymentSecret;
   const revision = currentRevision(checkout);
