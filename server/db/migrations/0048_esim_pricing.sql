@@ -27,7 +27,7 @@ create table esim.pricing_rules (
 );
 create index pricing_rules_scope_idx on esim.pricing_rules (currency, id desc);
 
--- Staff accept a price that earns too little, until it is another price or earns even less.
+-- Staff accept a price that earns too little. It counts until another price comes, also when the old one returns, and never while less is left than they saw.
 create table esim.margin_overrides (
   id bigint generated always as identity primary key,
   product_id uuid not null references esim.products (id) on delete restrict,
@@ -80,6 +80,8 @@ create function esim.margin_at(product uuid, in_currency char(3), amount_minor b
   select m.amount, m.currency, m.converted, m.as_of, fx.is_stale(m.as_of, at), round((m.price - m.converted) / m.price * 100, 2), round(m.left_over, 2), m.minimum,
          m.price <= m.converted or m.left_over < m.minimum,
          coalesce((select not o.is_withdrawn and o.amount_minor = $3 and round(m.left_over, 2) >= o.margin_percent
+                       and not exists (select 1 from esim.price_list_periods d left join esim.price_list_items i on i.list_id = d.list_id and i.product_id = product and i.currency = in_currency
+                                        where d.starts_at > o.created_at and d.starts_at <= at and i.amount_minor is distinct from o.amount_minor)
                      from esim.margin_overrides o where o.product_id = product and o.currency = in_currency and o.created_at <= at order by o.id desc limit 1), false)
     from (select c.*, p.price, coalesce(r.minimum_margin_percent, 0) as minimum,
                  100 - (c.converted + coalesce(r.fee_minor, 0) * p.smallest) / p.price * 100 - coalesce(r.fee_percent + r.reward_percent, 0) as left_over
