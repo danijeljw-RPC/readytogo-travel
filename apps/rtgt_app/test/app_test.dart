@@ -5533,6 +5533,8 @@ void main() {
       String text(String name) => entries!.singleWhere((entry) => entry.packages.single == name).paragraphs.map((paragraph) => paragraph.text).join(' ');
       expect(text('Soaring Symbols'), allOf(contains('Copyright (c) 2024 Anh Thang'), contains('trademarks')));
       expect(text('Airline logos'), contains('is a trademark'));
+      expect(text('Country flags'), contains('catamphetamine'));
+      expect(text('Maps of regions'), contains('Natural Earth'));
       expect(text('Gabarito'), contains('SIL OPEN FONT LICENSE'));
       expect(text('Baloo Bhaijaan 2'), contains('SIL OPEN FONT LICENSE'));
       expect(text('Material Icons'), contains('Attribution 4.0 International'));

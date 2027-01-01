@@ -1,0 +1,1376 @@
+{
+  "version": 1,
+  "sources": {
+    "country-flag-icons": {
+      "version": "1.6.22",
+      "licence": "MIT",
+      "url": "https://gitlab.com/catamphetamine/country-flag-icons",
+      "attribution": "Copyright (c) 2020 @catamphetamine"
+    },
+    "natural-earth": {
+      "version": "2.0.2",
+      "licence": "Public domain",
+      "url": "https://www.naturalearthdata.com",
+      "attribution": "Made with Natural Earth"
+    },
+    "own": {
+      "version": "1",
+      "licence": "As this repository",
+      "url": "https://github.com/danijeljw-RPC/readytogo-travel",
+      "attribution": "Ready To Go Travel"
+    }
+  },
+  "retired": {},
+  "assets": {
+    "collection.australia-new-zealand": {
+      "file": "collection/australia-new-zealand.svg",
+      "label": "Map of Australia and New Zealand",
+      "source": "natural-earth"
+    },
+    "collection.bali-singapore": {
+      "file": "collection/bali-singapore.svg",
+      "label": "Map of Indonesia and Singapore",
+      "source": "natural-earth"
+    },
+    "collection.usa-canada": {
+      "file": "collection/usa-canada.svg",
+      "label": "Map of the United States and Canada",
+      "source": "natural-earth"
+    },
+    "cruise.ocean": {
+      "file": "cruise/ocean.svg",
+      "label": "Cruise ship at sea",
+      "source": "own"
+    },
+    "fallback.collection": {
+      "file": "fallback/collection.svg",
+      "label": "Two places on a map",
+      "source": "own"
+    },
+    "fallback.country": {
+      "file": "fallback/country.svg",
+      "label": "Flag without a country",
+      "source": "own"
+    },
+    "fallback.cruise": {
+      "file": "fallback/cruise.svg",
+      "label": "Anchor",
+      "source": "own"
+    },
+    "fallback.region": {
+      "file": "fallback/region.svg",
+      "label": "Globe",
+      "source": "own"
+    },
+    "flag.ad": {
+      "file": "flag/ad.svg",
+      "label": "Flag of Andorra",
+      "source": "country-flag-icons"
+    },
+    "flag.ae": {
+      "file": "flag/ae.svg",
+      "label": "Flag of United Arab Emirates",
+      "source": "country-flag-icons"
+    },
+    "flag.af": {
+      "file": "flag/af.svg",
+      "label": "Flag of Afghanistan",
+      "source": "country-flag-icons"
+    },
+    "flag.ag": {
+      "file": "flag/ag.svg",
+      "label": "Flag of Antigua & Barbuda",
+      "source": "country-flag-icons"
+    },
+    "flag.ai": {
+      "file": "flag/ai.svg",
+      "label": "Flag of Anguilla",
+      "source": "country-flag-icons"
+    },
+    "flag.al": {
+      "file": "flag/al.svg",
+      "label": "Flag of Albania",
+      "source": "country-flag-icons"
+    },
+    "flag.am": {
+      "file": "flag/am.svg",
+      "label": "Flag of Armenia",
+      "source": "country-flag-icons"
+    },
+    "flag.ao": {
+      "file": "flag/ao.svg",
+      "label": "Flag of Angola",
+      "source": "country-flag-icons"
+    },
+    "flag.ar": {
+      "file": "flag/ar.svg",
+      "label": "Flag of Argentina",
+      "source": "country-flag-icons"
+    },
+    "flag.as": {
+      "file": "flag/as.svg",
+      "label": "Flag of American Samoa",
+      "source": "country-flag-icons"
+    },
+    "flag.at": {
+      "file": "flag/at.svg",
+      "label": "Flag of Austria",
+      "source": "country-flag-icons"
+    },
+    "flag.au": {
+      "file": "flag/au.svg",
+      "label": "Flag of Australia",
+      "source": "country-flag-icons"
+    },
+    "flag.aw": {
+      "file": "flag/aw.svg",
+      "label": "Flag of Aruba",
+      "source": "country-flag-icons"
+    },
+    "flag.ax": {
+      "file": "flag/ax.svg",
+      "label": "Flag of Åland Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.az": {
+      "file": "flag/az.svg",
+      "label": "Flag of Azerbaijan",
+      "source": "country-flag-icons"
+    },
+    "flag.ba": {
+      "file": "flag/ba.svg",
+      "label": "Flag of Bosnia & Herzegovina",
+      "source": "country-flag-icons"
+    },
+    "flag.bb": {
+      "file": "flag/bb.svg",
+      "label": "Flag of Barbados",
+      "source": "country-flag-icons"
+    },
+    "flag.bd": {
+      "file": "flag/bd.svg",
+      "label": "Flag of Bangladesh",
+      "source": "country-flag-icons"
+    },
+    "flag.be": {
+      "file": "flag/be.svg",
+      "label": "Flag of Belgium",
+      "source": "country-flag-icons"
+    },
+    "flag.bf": {
+      "file": "flag/bf.svg",
+      "label": "Flag of Burkina Faso",
+      "source": "country-flag-icons"
+    },
+    "flag.bg": {
+      "file": "flag/bg.svg",
+      "label": "Flag of Bulgaria",
+      "source": "country-flag-icons"
+    },
+    "flag.bh": {
+      "file": "flag/bh.svg",
+      "label": "Flag of Bahrain",
+      "source": "country-flag-icons"
+    },
+    "flag.bi": {
+      "file": "flag/bi.svg",
+      "label": "Flag of Burundi",
+      "source": "country-flag-icons"
+    },
+    "flag.bj": {
+      "file": "flag/bj.svg",
+      "label": "Flag of Benin",
+      "source": "country-flag-icons"
+    },
+    "flag.bl": {
+      "file": "flag/bl.svg",
+      "label": "Flag of St. Barthélemy",
+      "source": "country-flag-icons"
+    },
+    "flag.bm": {
+      "file": "flag/bm.svg",
+      "label": "Flag of Bermuda",
+      "source": "country-flag-icons"
+    },
+    "flag.bn": {
+      "file": "flag/bn.svg",
+      "label": "Flag of Brunei",
+      "source": "country-flag-icons"
+    },
+    "flag.bo": {
+      "file": "flag/bo.svg",
+      "label": "Flag of Bolivia",
+      "source": "country-flag-icons"
+    },
+    "flag.bq": {
+      "file": "flag/bq.svg",
+      "label": "Flag of Caribbean Netherlands",
+      "source": "country-flag-icons"
+    },
+    "flag.br": {
+      "file": "flag/br.svg",
+      "label": "Flag of Brazil",
+      "source": "country-flag-icons"
+    },
+    "flag.bs": {
+      "file": "flag/bs.svg",
+      "label": "Flag of Bahamas",
+      "source": "country-flag-icons"
+    },
+    "flag.bt": {
+      "file": "flag/bt.svg",
+      "label": "Flag of Bhutan",
+      "source": "country-flag-icons"
+    },
+    "flag.bw": {
+      "file": "flag/bw.svg",
+      "label": "Flag of Botswana",
+      "source": "country-flag-icons"
+    },
+    "flag.by": {
+      "file": "flag/by.svg",
+      "label": "Flag of Belarus",
+      "source": "country-flag-icons"
+    },
+    "flag.bz": {
+      "file": "flag/bz.svg",
+      "label": "Flag of Belize",
+      "source": "country-flag-icons"
+    },
+    "flag.ca": {
+      "file": "flag/ca.svg",
+      "label": "Flag of Canada",
+      "source": "country-flag-icons"
+    },
+    "flag.cc": {
+      "file": "flag/cc.svg",
+      "label": "Flag of Cocos (Keeling) Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.cd": {
+      "file": "flag/cd.svg",
+      "label": "Flag of Congo - Kinshasa",
+      "source": "country-flag-icons"
+    },
+    "flag.cf": {
+      "file": "flag/cf.svg",
+      "label": "Flag of Central African Republic",
+      "source": "country-flag-icons"
+    },
+    "flag.cg": {
+      "file": "flag/cg.svg",
+      "label": "Flag of Congo - Brazzaville",
+      "source": "country-flag-icons"
+    },
+    "flag.ch": {
+      "file": "flag/ch.svg",
+      "label": "Flag of Switzerland",
+      "source": "country-flag-icons"
+    },
+    "flag.ci": {
+      "file": "flag/ci.svg",
+      "label": "Flag of Côte d’Ivoire",
+      "source": "country-flag-icons"
+    },
+    "flag.ck": {
+      "file": "flag/ck.svg",
+      "label": "Flag of Cook Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.cl": {
+      "file": "flag/cl.svg",
+      "label": "Flag of Chile",
+      "source": "country-flag-icons"
+    },
+    "flag.cm": {
+      "file": "flag/cm.svg",
+      "label": "Flag of Cameroon",
+      "source": "country-flag-icons"
+    },
+    "flag.cn": {
+      "file": "flag/cn.svg",
+      "label": "Flag of China",
+      "source": "country-flag-icons"
+    },
+    "flag.co": {
+      "file": "flag/co.svg",
+      "label": "Flag of Colombia",
+      "source": "country-flag-icons"
+    },
+    "flag.cr": {
+      "file": "flag/cr.svg",
+      "label": "Flag of Costa Rica",
+      "source": "country-flag-icons"
+    },
+    "flag.cu": {
+      "file": "flag/cu.svg",
+      "label": "Flag of Cuba",
+      "source": "country-flag-icons"
+    },
+    "flag.cv": {
+      "file": "flag/cv.svg",
+      "label": "Flag of Cape Verde",
+      "source": "country-flag-icons"
+    },
+    "flag.cw": {
+      "file": "flag/cw.svg",
+      "label": "Flag of Curaçao",
+      "source": "country-flag-icons"
+    },
+    "flag.cx": {
+      "file": "flag/cx.svg",
+      "label": "Flag of Christmas Island",
+      "source": "country-flag-icons"
+    },
+    "flag.cy": {
+      "file": "flag/cy.svg",
+      "label": "Flag of Cyprus",
+      "source": "country-flag-icons"
+    },
+    "flag.cz": {
+      "file": "flag/cz.svg",
+      "label": "Flag of Czechia",
+      "source": "country-flag-icons"
+    },
+    "flag.de": {
+      "file": "flag/de.svg",
+      "label": "Flag of Germany",
+      "source": "country-flag-icons"
+    },
+    "flag.dj": {
+      "file": "flag/dj.svg",
+      "label": "Flag of Djibouti",
+      "source": "country-flag-icons"
+    },
+    "flag.dk": {
+      "file": "flag/dk.svg",
+      "label": "Flag of Denmark",
+      "source": "country-flag-icons"
+    },
+    "flag.dm": {
+      "file": "flag/dm.svg",
+      "label": "Flag of Dominica",
+      "source": "country-flag-icons"
+    },
+    "flag.do": {
+      "file": "flag/do.svg",
+      "label": "Flag of Dominican Republic",
+      "source": "country-flag-icons"
+    },
+    "flag.dz": {
+      "file": "flag/dz.svg",
+      "label": "Flag of Algeria",
+      "source": "country-flag-icons"
+    },
+    "flag.ec": {
+      "file": "flag/ec.svg",
+      "label": "Flag of Ecuador",
+      "source": "country-flag-icons"
+    },
+    "flag.ee": {
+      "file": "flag/ee.svg",
+      "label": "Flag of Estonia",
+      "source": "country-flag-icons"
+    },
+    "flag.eg": {
+      "file": "flag/eg.svg",
+      "label": "Flag of Egypt",
+      "source": "country-flag-icons"
+    },
+    "flag.eh": {
+      "file": "flag/eh.svg",
+      "label": "Flag of Western Sahara",
+      "source": "country-flag-icons"
+    },
+    "flag.er": {
+      "file": "flag/er.svg",
+      "label": "Flag of Eritrea",
+      "source": "country-flag-icons"
+    },
+    "flag.es": {
+      "file": "flag/es.svg",
+      "label": "Flag of Spain",
+      "source": "country-flag-icons"
+    },
+    "flag.et": {
+      "file": "flag/et.svg",
+      "label": "Flag of Ethiopia",
+      "source": "country-flag-icons"
+    },
+    "flag.fi": {
+      "file": "flag/fi.svg",
+      "label": "Flag of Finland",
+      "source": "country-flag-icons"
+    },
+    "flag.fj": {
+      "file": "flag/fj.svg",
+      "label": "Flag of Fiji",
+      "source": "country-flag-icons"
+    },
+    "flag.fk": {
+      "file": "flag/fk.svg",
+      "label": "Flag of Falkland Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.fm": {
+      "file": "flag/fm.svg",
+      "label": "Flag of Micronesia",
+      "source": "country-flag-icons"
+    },
+    "flag.fo": {
+      "file": "flag/fo.svg",
+      "label": "Flag of Faroe Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.fr": {
+      "file": "flag/fr.svg",
+      "label": "Flag of France",
+      "source": "country-flag-icons"
+    },
+    "flag.ga": {
+      "file": "flag/ga.svg",
+      "label": "Flag of Gabon",
+      "source": "country-flag-icons"
+    },
+    "flag.gb": {
+      "file": "flag/gb.svg",
+      "label": "Flag of United Kingdom",
+      "source": "country-flag-icons"
+    },
+    "flag.gd": {
+      "file": "flag/gd.svg",
+      "label": "Flag of Grenada",
+      "source": "country-flag-icons"
+    },
+    "flag.ge": {
+      "file": "flag/ge.svg",
+      "label": "Flag of Georgia",
+      "source": "country-flag-icons"
+    },
+    "flag.gf": {
+      "file": "flag/gf.svg",
+      "label": "Flag of French Guiana",
+      "source": "country-flag-icons"
+    },
+    "flag.gg": {
+      "file": "flag/gg.svg",
+      "label": "Flag of Guernsey",
+      "source": "country-flag-icons"
+    },
+    "flag.gh": {
+      "file": "flag/gh.svg",
+      "label": "Flag of Ghana",
+      "source": "country-flag-icons"
+    },
+    "flag.gi": {
+      "file": "flag/gi.svg",
+      "label": "Flag of Gibraltar",
+      "source": "country-flag-icons"
+    },
+    "flag.gl": {
+      "file": "flag/gl.svg",
+      "label": "Flag of Greenland",
+      "source": "country-flag-icons"
+    },
+    "flag.gm": {
+      "file": "flag/gm.svg",
+      "label": "Flag of Gambia",
+      "source": "country-flag-icons"
+    },
+    "flag.gn": {
+      "file": "flag/gn.svg",
+      "label": "Flag of Guinea",
+      "source": "country-flag-icons"
+    },
+    "flag.gp": {
+      "file": "flag/gp.svg",
+      "label": "Flag of Guadeloupe",
+      "source": "country-flag-icons"
+    },
+    "flag.gq": {
+      "file": "flag/gq.svg",
+      "label": "Flag of Equatorial Guinea",
+      "source": "country-flag-icons"
+    },
+    "flag.gr": {
+      "file": "flag/gr.svg",
+      "label": "Flag of Greece",
+      "source": "country-flag-icons"
+    },
+    "flag.gt": {
+      "file": "flag/gt.svg",
+      "label": "Flag of Guatemala",
+      "source": "country-flag-icons"
+    },
+    "flag.gu": {
+      "file": "flag/gu.svg",
+      "label": "Flag of Guam",
+      "source": "country-flag-icons"
+    },
+    "flag.gw": {
+      "file": "flag/gw.svg",
+      "label": "Flag of Guinea-Bissau",
+      "source": "country-flag-icons"
+    },
+    "flag.gy": {
+      "file": "flag/gy.svg",
+      "label": "Flag of Guyana",
+      "source": "country-flag-icons"
+    },
+    "flag.hk": {
+      "file": "flag/hk.svg",
+      "label": "Flag of Hong Kong SAR China",
+      "source": "country-flag-icons"
+    },
+    "flag.hn": {
+      "file": "flag/hn.svg",
+      "label": "Flag of Honduras",
+      "source": "country-flag-icons"
+    },
+    "flag.hr": {
+      "file": "flag/hr.svg",
+      "label": "Flag of Croatia",
+      "source": "country-flag-icons"
+    },
+    "flag.ht": {
+      "file": "flag/ht.svg",
+      "label": "Flag of Haiti",
+      "source": "country-flag-icons"
+    },
+    "flag.hu": {
+      "file": "flag/hu.svg",
+      "label": "Flag of Hungary",
+      "source": "country-flag-icons"
+    },
+    "flag.id": {
+      "file": "flag/id.svg",
+      "label": "Flag of Indonesia",
+      "source": "country-flag-icons"
+    },
+    "flag.ie": {
+      "file": "flag/ie.svg",
+      "label": "Flag of Ireland",
+      "source": "country-flag-icons"
+    },
+    "flag.il": {
+      "file": "flag/il.svg",
+      "label": "Flag of Israel",
+      "source": "country-flag-icons"
+    },
+    "flag.im": {
+      "file": "flag/im.svg",
+      "label": "Flag of Isle of Man",
+      "source": "country-flag-icons"
+    },
+    "flag.in": {
+      "file": "flag/in.svg",
+      "label": "Flag of India",
+      "source": "country-flag-icons"
+    },
+    "flag.io": {
+      "file": "flag/io.svg",
+      "label": "Flag of British Indian Ocean Territory",
+      "source": "country-flag-icons"
+    },
+    "flag.iq": {
+      "file": "flag/iq.svg",
+      "label": "Flag of Iraq",
+      "source": "country-flag-icons"
+    },
+    "flag.ir": {
+      "file": "flag/ir.svg",
+      "label": "Flag of Iran",
+      "source": "country-flag-icons"
+    },
+    "flag.is": {
+      "file": "flag/is.svg",
+      "label": "Flag of Iceland",
+      "source": "country-flag-icons"
+    },
+    "flag.it": {
+      "file": "flag/it.svg",
+      "label": "Flag of Italy",
+      "source": "country-flag-icons"
+    },
+    "flag.je": {
+      "file": "flag/je.svg",
+      "label": "Flag of Jersey",
+      "source": "country-flag-icons"
+    },
+    "flag.jm": {
+      "file": "flag/jm.svg",
+      "label": "Flag of Jamaica",
+      "source": "country-flag-icons"
+    },
+    "flag.jo": {
+      "file": "flag/jo.svg",
+      "label": "Flag of Jordan",
+      "source": "country-flag-icons"
+    },
+    "flag.jp": {
+      "file": "flag/jp.svg",
+      "label": "Flag of Japan",
+      "source": "country-flag-icons"
+    },
+    "flag.ke": {
+      "file": "flag/ke.svg",
+      "label": "Flag of Kenya",
+      "source": "country-flag-icons"
+    },
+    "flag.kg": {
+      "file": "flag/kg.svg",
+      "label": "Flag of Kyrgyzstan",
+      "source": "country-flag-icons"
+    },
+    "flag.kh": {
+      "file": "flag/kh.svg",
+      "label": "Flag of Cambodia",
+      "source": "country-flag-icons"
+    },
+    "flag.ki": {
+      "file": "flag/ki.svg",
+      "label": "Flag of Kiribati",
+      "source": "country-flag-icons"
+    },
+    "flag.km": {
+      "file": "flag/km.svg",
+      "label": "Flag of Comoros",
+      "source": "country-flag-icons"
+    },
+    "flag.kn": {
+      "file": "flag/kn.svg",
+      "label": "Flag of St. Kitts & Nevis",
+      "source": "country-flag-icons"
+    },
+    "flag.kp": {
+      "file": "flag/kp.svg",
+      "label": "Flag of North Korea",
+      "source": "country-flag-icons"
+    },
+    "flag.kr": {
+      "file": "flag/kr.svg",
+      "label": "Flag of South Korea",
+      "source": "country-flag-icons"
+    },
+    "flag.kw": {
+      "file": "flag/kw.svg",
+      "label": "Flag of Kuwait",
+      "source": "country-flag-icons"
+    },
+    "flag.ky": {
+      "file": "flag/ky.svg",
+      "label": "Flag of Cayman Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.kz": {
+      "file": "flag/kz.svg",
+      "label": "Flag of Kazakhstan",
+      "source": "country-flag-icons"
+    },
+    "flag.la": {
+      "file": "flag/la.svg",
+      "label": "Flag of Laos",
+      "source": "country-flag-icons"
+    },
+    "flag.lb": {
+      "file": "flag/lb.svg",
+      "label": "Flag of Lebanon",
+      "source": "country-flag-icons"
+    },
+    "flag.lc": {
+      "file": "flag/lc.svg",
+      "label": "Flag of St. Lucia",
+      "source": "country-flag-icons"
+    },
+    "flag.li": {
+      "file": "flag/li.svg",
+      "label": "Flag of Liechtenstein",
+      "source": "country-flag-icons"
+    },
+    "flag.lk": {
+      "file": "flag/lk.svg",
+      "label": "Flag of Sri Lanka",
+      "source": "country-flag-icons"
+    },
+    "flag.lr": {
+      "file": "flag/lr.svg",
+      "label": "Flag of Liberia",
+      "source": "country-flag-icons"
+    },
+    "flag.ls": {
+      "file": "flag/ls.svg",
+      "label": "Flag of Lesotho",
+      "source": "country-flag-icons"
+    },
+    "flag.lt": {
+      "file": "flag/lt.svg",
+      "label": "Flag of Lithuania",
+      "source": "country-flag-icons"
+    },
+    "flag.lu": {
+      "file": "flag/lu.svg",
+      "label": "Flag of Luxembourg",
+      "source": "country-flag-icons"
+    },
+    "flag.lv": {
+      "file": "flag/lv.svg",
+      "label": "Flag of Latvia",
+      "source": "country-flag-icons"
+    },
+    "flag.ly": {
+      "file": "flag/ly.svg",
+      "label": "Flag of Libya",
+      "source": "country-flag-icons"
+    },
+    "flag.ma": {
+      "file": "flag/ma.svg",
+      "label": "Flag of Morocco",
+      "source": "country-flag-icons"
+    },
+    "flag.mc": {
+      "file": "flag/mc.svg",
+      "label": "Flag of Monaco",
+      "source": "country-flag-icons"
+    },
+    "flag.md": {
+      "file": "flag/md.svg",
+      "label": "Flag of Moldova",
+      "source": "country-flag-icons"
+    },
+    "flag.me": {
+      "file": "flag/me.svg",
+      "label": "Flag of Montenegro",
+      "source": "country-flag-icons"
+    },
+    "flag.mf": {
+      "file": "flag/mf.svg",
+      "label": "Flag of St. Martin",
+      "source": "country-flag-icons"
+    },
+    "flag.mg": {
+      "file": "flag/mg.svg",
+      "label": "Flag of Madagascar",
+      "source": "country-flag-icons"
+    },
+    "flag.mh": {
+      "file": "flag/mh.svg",
+      "label": "Flag of Marshall Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.mk": {
+      "file": "flag/mk.svg",
+      "label": "Flag of North Macedonia",
+      "source": "country-flag-icons"
+    },
+    "flag.ml": {
+      "file": "flag/ml.svg",
+      "label": "Flag of Mali",
+      "source": "country-flag-icons"
+    },
+    "flag.mm": {
+      "file": "flag/mm.svg",
+      "label": "Flag of Myanmar (Burma)",
+      "source": "country-flag-icons"
+    },
+    "flag.mn": {
+      "file": "flag/mn.svg",
+      "label": "Flag of Mongolia",
+      "source": "country-flag-icons"
+    },
+    "flag.mo": {
+      "file": "flag/mo.svg",
+      "label": "Flag of Macao SAR China",
+      "source": "country-flag-icons"
+    },
+    "flag.mp": {
+      "file": "flag/mp.svg",
+      "label": "Flag of Northern Mariana Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.mq": {
+      "file": "flag/mq.svg",
+      "label": "Flag of Martinique",
+      "source": "country-flag-icons"
+    },
+    "flag.mr": {
+      "file": "flag/mr.svg",
+      "label": "Flag of Mauritania",
+      "source": "country-flag-icons"
+    },
+    "flag.ms": {
+      "file": "flag/ms.svg",
+      "label": "Flag of Montserrat",
+      "source": "country-flag-icons"
+    },
+    "flag.mt": {
+      "file": "flag/mt.svg",
+      "label": "Flag of Malta",
+      "source": "country-flag-icons"
+    },
+    "flag.mu": {
+      "file": "flag/mu.svg",
+      "label": "Flag of Mauritius",
+      "source": "country-flag-icons"
+    },
+    "flag.mv": {
+      "file": "flag/mv.svg",
+      "label": "Flag of Maldives",
+      "source": "country-flag-icons"
+    },
+    "flag.mw": {
+      "file": "flag/mw.svg",
+      "label": "Flag of Malawi",
+      "source": "country-flag-icons"
+    },
+    "flag.mx": {
+      "file": "flag/mx.svg",
+      "label": "Flag of Mexico",
+      "source": "country-flag-icons"
+    },
+    "flag.my": {
+      "file": "flag/my.svg",
+      "label": "Flag of Malaysia",
+      "source": "country-flag-icons"
+    },
+    "flag.mz": {
+      "file": "flag/mz.svg",
+      "label": "Flag of Mozambique",
+      "source": "country-flag-icons"
+    },
+    "flag.na": {
+      "file": "flag/na.svg",
+      "label": "Flag of Namibia",
+      "source": "country-flag-icons"
+    },
+    "flag.nc": {
+      "file": "flag/nc.svg",
+      "label": "Flag of New Caledonia",
+      "source": "country-flag-icons"
+    },
+    "flag.ncy": {
+      "file": "flag/ncy.svg",
+      "label": "Flag of Northern Cyprus",
+      "source": "own"
+    },
+    "flag.ne": {
+      "file": "flag/ne.svg",
+      "label": "Flag of Niger",
+      "source": "country-flag-icons"
+    },
+    "flag.nf": {
+      "file": "flag/nf.svg",
+      "label": "Flag of Norfolk Island",
+      "source": "country-flag-icons"
+    },
+    "flag.ng": {
+      "file": "flag/ng.svg",
+      "label": "Flag of Nigeria",
+      "source": "country-flag-icons"
+    },
+    "flag.ni": {
+      "file": "flag/ni.svg",
+      "label": "Flag of Nicaragua",
+      "source": "country-flag-icons"
+    },
+    "flag.nl": {
+      "file": "flag/nl.svg",
+      "label": "Flag of Netherlands",
+      "source": "country-flag-icons"
+    },
+    "flag.no": {
+      "file": "flag/no.svg",
+      "label": "Flag of Norway",
+      "source": "country-flag-icons"
+    },
+    "flag.np": {
+      "file": "flag/np.svg",
+      "label": "Flag of Nepal",
+      "source": "country-flag-icons"
+    },
+    "flag.nr": {
+      "file": "flag/nr.svg",
+      "label": "Flag of Nauru",
+      "source": "country-flag-icons"
+    },
+    "flag.nu": {
+      "file": "flag/nu.svg",
+      "label": "Flag of Niue",
+      "source": "country-flag-icons"
+    },
+    "flag.nz": {
+      "file": "flag/nz.svg",
+      "label": "Flag of New Zealand",
+      "source": "country-flag-icons"
+    },
+    "flag.om": {
+      "file": "flag/om.svg",
+      "label": "Flag of Oman",
+      "source": "country-flag-icons"
+    },
+    "flag.pa": {
+      "file": "flag/pa.svg",
+      "label": "Flag of Panama",
+      "source": "country-flag-icons"
+    },
+    "flag.pe": {
+      "file": "flag/pe.svg",
+      "label": "Flag of Peru",
+      "source": "country-flag-icons"
+    },
+    "flag.pf": {
+      "file": "flag/pf.svg",
+      "label": "Flag of French Polynesia",
+      "source": "country-flag-icons"
+    },
+    "flag.pg": {
+      "file": "flag/pg.svg",
+      "label": "Flag of Papua New Guinea",
+      "source": "country-flag-icons"
+    },
+    "flag.ph": {
+      "file": "flag/ph.svg",
+      "label": "Flag of Philippines",
+      "source": "country-flag-icons"
+    },
+    "flag.pk": {
+      "file": "flag/pk.svg",
+      "label": "Flag of Pakistan",
+      "source": "country-flag-icons"
+    },
+    "flag.pl": {
+      "file": "flag/pl.svg",
+      "label": "Flag of Poland",
+      "source": "country-flag-icons"
+    },
+    "flag.pm": {
+      "file": "flag/pm.svg",
+      "label": "Flag of St. Pierre & Miquelon",
+      "source": "country-flag-icons"
+    },
+    "flag.pn": {
+      "file": "flag/pn.svg",
+      "label": "Flag of Pitcairn Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.pr": {
+      "file": "flag/pr.svg",
+      "label": "Flag of Puerto Rico",
+      "source": "country-flag-icons"
+    },
+    "flag.ps": {
+      "file": "flag/ps.svg",
+      "label": "Flag of Palestinian Territories",
+      "source": "country-flag-icons"
+    },
+    "flag.pt": {
+      "file": "flag/pt.svg",
+      "label": "Flag of Portugal",
+      "source": "country-flag-icons"
+    },
+    "flag.pw": {
+      "file": "flag/pw.svg",
+      "label": "Flag of Palau",
+      "source": "country-flag-icons"
+    },
+    "flag.py": {
+      "file": "flag/py.svg",
+      "label": "Flag of Paraguay",
+      "source": "country-flag-icons"
+    },
+    "flag.qa": {
+      "file": "flag/qa.svg",
+      "label": "Flag of Qatar",
+      "source": "country-flag-icons"
+    },
+    "flag.re": {
+      "file": "flag/re.svg",
+      "label": "Flag of Réunion",
+      "source": "country-flag-icons"
+    },
+    "flag.ro": {
+      "file": "flag/ro.svg",
+      "label": "Flag of Romania",
+      "source": "country-flag-icons"
+    },
+    "flag.rs": {
+      "file": "flag/rs.svg",
+      "label": "Flag of Serbia",
+      "source": "country-flag-icons"
+    },
+    "flag.ru": {
+      "file": "flag/ru.svg",
+      "label": "Flag of Russia",
+      "source": "country-flag-icons"
+    },
+    "flag.rw": {
+      "file": "flag/rw.svg",
+      "label": "Flag of Rwanda",
+      "source": "country-flag-icons"
+    },
+    "flag.sa": {
+      "file": "flag/sa.svg",
+      "label": "Flag of Saudi Arabia",
+      "source": "country-flag-icons"
+    },
+    "flag.sb": {
+      "file": "flag/sb.svg",
+      "label": "Flag of Solomon Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.sc": {
+      "file": "flag/sc.svg",
+      "label": "Flag of Seychelles",
+      "source": "country-flag-icons"
+    },
+    "flag.sd": {
+      "file": "flag/sd.svg",
+      "label": "Flag of Sudan",
+      "source": "country-flag-icons"
+    },
+    "flag.se": {
+      "file": "flag/se.svg",
+      "label": "Flag of Sweden",
+      "source": "country-flag-icons"
+    },
+    "flag.sg": {
+      "file": "flag/sg.svg",
+      "label": "Flag of Singapore",
+      "source": "country-flag-icons"
+    },
+    "flag.sh": {
+      "file": "flag/sh.svg",
+      "label": "Flag of St. Helena, Ascension & Tristan da Cunha",
+      "source": "country-flag-icons"
+    },
+    "flag.si": {
+      "file": "flag/si.svg",
+      "label": "Flag of Slovenia",
+      "source": "country-flag-icons"
+    },
+    "flag.sj": {
+      "file": "flag/sj.svg",
+      "label": "Flag of Svalbard & Jan Mayen",
+      "source": "country-flag-icons"
+    },
+    "flag.sk": {
+      "file": "flag/sk.svg",
+      "label": "Flag of Slovakia",
+      "source": "country-flag-icons"
+    },
+    "flag.sl": {
+      "file": "flag/sl.svg",
+      "label": "Flag of Sierra Leone",
+      "source": "country-flag-icons"
+    },
+    "flag.sm": {
+      "file": "flag/sm.svg",
+      "label": "Flag of San Marino",
+      "source": "country-flag-icons"
+    },
+    "flag.sn": {
+      "file": "flag/sn.svg",
+      "label": "Flag of Senegal",
+      "source": "country-flag-icons"
+    },
+    "flag.so": {
+      "file": "flag/so.svg",
+      "label": "Flag of Somalia",
+      "source": "country-flag-icons"
+    },
+    "flag.sr": {
+      "file": "flag/sr.svg",
+      "label": "Flag of Suriname",
+      "source": "country-flag-icons"
+    },
+    "flag.ss": {
+      "file": "flag/ss.svg",
+      "label": "Flag of South Sudan",
+      "source": "country-flag-icons"
+    },
+    "flag.st": {
+      "file": "flag/st.svg",
+      "label": "Flag of São Tomé & Príncipe",
+      "source": "country-flag-icons"
+    },
+    "flag.sv": {
+      "file": "flag/sv.svg",
+      "label": "Flag of El Salvador",
+      "source": "country-flag-icons"
+    },
+    "flag.sx": {
+      "file": "flag/sx.svg",
+      "label": "Flag of Sint Maarten",
+      "source": "country-flag-icons"
+    },
+    "flag.sy": {
+      "file": "flag/sy.svg",
+      "label": "Flag of Syria",
+      "source": "country-flag-icons"
+    },
+    "flag.sz": {
+      "file": "flag/sz.svg",
+      "label": "Flag of Eswatini",
+      "source": "country-flag-icons"
+    },
+    "flag.tc": {
+      "file": "flag/tc.svg",
+      "label": "Flag of Turks & Caicos Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.td": {
+      "file": "flag/td.svg",
+      "label": "Flag of Chad",
+      "source": "country-flag-icons"
+    },
+    "flag.tg": {
+      "file": "flag/tg.svg",
+      "label": "Flag of Togo",
+      "source": "country-flag-icons"
+    },
+    "flag.th": {
+      "file": "flag/th.svg",
+      "label": "Flag of Thailand",
+      "source": "country-flag-icons"
+    },
+    "flag.tj": {
+      "file": "flag/tj.svg",
+      "label": "Flag of Tajikistan",
+      "source": "country-flag-icons"
+    },
+    "flag.tk": {
+      "file": "flag/tk.svg",
+      "label": "Flag of Tokelau",
+      "source": "country-flag-icons"
+    },
+    "flag.tl": {
+      "file": "flag/tl.svg",
+      "label": "Flag of Timor-Leste",
+      "source": "country-flag-icons"
+    },
+    "flag.tm": {
+      "file": "flag/tm.svg",
+      "label": "Flag of Turkmenistan",
+      "source": "country-flag-icons"
+    },
+    "flag.tn": {
+      "file": "flag/tn.svg",
+      "label": "Flag of Tunisia",
+      "source": "country-flag-icons"
+    },
+    "flag.to": {
+      "file": "flag/to.svg",
+      "label": "Flag of Tonga",
+      "source": "country-flag-icons"
+    },
+    "flag.tr": {
+      "file": "flag/tr.svg",
+      "label": "Flag of Türkiye",
+      "source": "country-flag-icons"
+    },
+    "flag.tt": {
+      "file": "flag/tt.svg",
+      "label": "Flag of Trinidad & Tobago",
+      "source": "country-flag-icons"
+    },
+    "flag.tv": {
+      "file": "flag/tv.svg",
+      "label": "Flag of Tuvalu",
+      "source": "country-flag-icons"
+    },
+    "flag.tw": {
+      "file": "flag/tw.svg",
+      "label": "Flag of Taiwan",
+      "source": "country-flag-icons"
+    },
+    "flag.tz": {
+      "file": "flag/tz.svg",
+      "label": "Flag of Tanzania",
+      "source": "country-flag-icons"
+    },
+    "flag.ua": {
+      "file": "flag/ua.svg",
+      "label": "Flag of Ukraine",
+      "source": "country-flag-icons"
+    },
+    "flag.ug": {
+      "file": "flag/ug.svg",
+      "label": "Flag of Uganda",
+      "source": "country-flag-icons"
+    },
+    "flag.us": {
+      "file": "flag/us.svg",
+      "label": "Flag of United States",
+      "source": "country-flag-icons"
+    },
+    "flag.uy": {
+      "file": "flag/uy.svg",
+      "label": "Flag of Uruguay",
+      "source": "country-flag-icons"
+    },
+    "flag.uz": {
+      "file": "flag/uz.svg",
+      "label": "Flag of Uzbekistan",
+      "source": "country-flag-icons"
+    },
+    "flag.va": {
+      "file": "flag/va.svg",
+      "label": "Flag of Vatican City",
+      "source": "country-flag-icons"
+    },
+    "flag.vc": {
+      "file": "flag/vc.svg",
+      "label": "Flag of St. Vincent & Grenadines",
+      "source": "country-flag-icons"
+    },
+    "flag.ve": {
+      "file": "flag/ve.svg",
+      "label": "Flag of Venezuela",
+      "source": "country-flag-icons"
+    },
+    "flag.vg": {
+      "file": "flag/vg.svg",
+      "label": "Flag of British Virgin Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.vi": {
+      "file": "flag/vi.svg",
+      "label": "Flag of U.S. Virgin Islands",
+      "source": "country-flag-icons"
+    },
+    "flag.vn": {
+      "file": "flag/vn.svg",
+      "label": "Flag of Vietnam",
+      "source": "country-flag-icons"
+    },
+    "flag.vu": {
+      "file": "flag/vu.svg",
+      "label": "Flag of Vanuatu",
+      "source": "country-flag-icons"
+    },
+    "flag.wf": {
+      "file": "flag/wf.svg",
+      "label": "Flag of Wallis & Futuna",
+      "source": "country-flag-icons"
+    },
+    "flag.ws": {
+      "file": "flag/ws.svg",
+      "label": "Flag of Samoa",
+      "source": "country-flag-icons"
+    },
+    "flag.xk": {
+      "file": "flag/xk.svg",
+      "label": "Flag of Kosovo",
+      "source": "country-flag-icons"
+    },
+    "flag.ye": {
+      "file": "flag/ye.svg",
+      "label": "Flag of Yemen",
+      "source": "country-flag-icons"
+    },
+    "flag.yt": {
+      "file": "flag/yt.svg",
+      "label": "Flag of Mayotte",
+      "source": "country-flag-icons"
+    },
+    "flag.za": {
+      "file": "flag/za.svg",
+      "label": "Flag of South Africa",
+      "source": "country-flag-icons"
+    },
+    "flag.zm": {
+      "file": "flag/zm.svg",
+      "label": "Flag of Zambia",
+      "source": "country-flag-icons"
+    },
+    "flag.zw": {
+      "file": "flag/zw.svg",
+      "label": "Flag of Zimbabwe",
+      "source": "country-flag-icons"
+    },
+    "region.africa": {
+      "file": "region/africa.svg",
+      "label": "Map of Africa",
+      "source": "natural-earth"
+    },
+    "region.asia-pacific": {
+      "file": "region/asia-pacific.svg",
+      "label": "Map of Asia and the Pacific",
+      "source": "natural-earth"
+    },
+    "region.balkans": {
+      "file": "region/balkans.svg",
+      "label": "Map of the Balkans",
+      "source": "natural-earth"
+    },
+    "region.caribbean": {
+      "file": "region/caribbean.svg",
+      "label": "Map of the Caribbean",
+      "source": "natural-earth"
+    },
+    "region.central-america": {
+      "file": "region/central-america.svg",
+      "label": "Map of Central America",
+      "source": "natural-earth"
+    },
+    "region.central-asia": {
+      "file": "region/central-asia.svg",
+      "label": "Map of Central Asia",
+      "source": "natural-earth"
+    },
+    "region.europe": {
+      "file": "region/europe.svg",
+      "label": "Map of Europe",
+      "source": "natural-earth"
+    },
+    "region.europe-uk": {
+      "file": "region/europe-uk.svg",
+      "label": "Map of Europe with the United Kingdom",
+      "source": "natural-earth"
+    },
+    "region.global": {
+      "file": "region/global.svg",
+      "label": "Map of the world",
+      "source": "natural-earth"
+    },
+    "region.gulf": {
+      "file": "region/gulf.svg",
+      "label": "Map of the Gulf states",
+      "source": "natural-earth"
+    },
+    "region.middle-east": {
+      "file": "region/middle-east.svg",
+      "label": "Map of the Middle East",
+      "source": "natural-earth"
+    },
+    "region.nordic": {
+      "file": "region/nordic.svg",
+      "label": "Map of the Nordic countries",
+      "source": "natural-earth"
+    },
+    "region.north-america": {
+      "file": "region/north-america.svg",
+      "label": "Map of North America",
+      "source": "natural-earth"
+    },
+    "region.oceania": {
+      "file": "region/oceania.svg",
+      "label": "Map of Oceania",
+      "source": "natural-earth"
+    },
+    "region.pacific": {
+      "file": "region/pacific.svg",
+      "label": "Map of the Pacific islands",
+      "source": "natural-earth"
+    },
+    "region.south-america": {
+      "file": "region/south-america.svg",
+      "label": "Map of South America",
+      "source": "natural-earth"
+    },
+    "region.south-east-asia": {
+      "file": "region/south-east-asia.svg",
+      "label": "Map of South East Asia",
+      "source": "natural-earth"
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import { html } from "hono/html";
 import { locales } from "../consumer/rules.ts";
 import { findGroup, findPlace, type Group, type GroupKind, groupKinds, listCodes, listGroups, listPlaces, type Names, type Place, type PlaceChange, placeChanges, placeName, placesForSale, plansInGroups, saveCode, saveGroup, savePlace, unknownCodes } from "../esim/places.ts";
+import { artwork } from "../esim/artwork.ts";
 import { isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { time } from "../lib/dates.ts";
@@ -17,7 +18,7 @@ const area = "/staff/esims/places";
 const historyShown = 20;
 const messages: Record<string, string> = {
   place_changed: "Somebody else changed it. Check it, then try again.", name_invalid: "Enter an English name. Names have up to 100 characters.", aliases_invalid: "Enter up to 100 other names, one in each line, of up to 100 characters.",
-  asset_invalid: "Enter a picture key, such as region.europe.", code_invalid: "Enter a code of 2 to 10 capitals, digits or hyphens.", code_used: "This code is already a country or a supplier's code.", place_unknown: "Enter codes of countries that are in the list.",
+  asset_invalid: "Choose a picture from the list.", code_invalid: "Enter a code of 2 to 10 capitals, digits or hyphens.", code_used: "This code is already a country or a supplier's code.", place_unknown: "Enter codes of countries that are in the list.",
   key_invalid: "Enter a key of small letters, digits and single hyphens.", key_used: "This key is already used.", sort_invalid: "Enter a whole number from 0 to 100000 as the order.",
 };
 const notices: Record<string, Notice> = { saved: ["Saved."] };
@@ -30,9 +31,18 @@ const changed = ({ before, after }: PlaceChange): string => after === null ? "Re
 const history = (changes: PlaceChange[]) => (changes.length === 0 ? "" : html`<h2>Changes</h2>${table(["Changed", "When", "Who"], changes.map((change) => [changed(change), time(change.createdAt), change.createdBy]))}`);
 
 const nameFields = (names: Names) => locales.map(({ code: locale, displayName }) => html`<label for="name-${locale}">Name, ${displayName}</label><input id="name-${locale}" name="name-${locale}" value="${names[locale] ?? ""}" maxlength="100" lang="${locale}" dir="auto" autocomplete="off">`);
+// The same files that the app ships, which public/artwork links to.
+const picture = (key: string) => html`<img class="artwork" src="/artwork/${key.replace(".", "/")}.svg" alt="${artwork[key]!}" width="96" height="72" loading="lazy">`;
+const pictureKinds = [["flag", "Flags"], ["region", "Regions"], ["collection", "Collections"], ["cruise", "Cruises"], ["fallback", "Others"]] as const;
+const keysOf = (kind: string) => Object.keys(artwork).filter((key) => key.startsWith(`${kind}.`)).sort((one, other) => artwork[one]!.localeCompare(artwork[other]!, english));
+const showPictures = (c: Ctx) => page(c, "Pictures", html`<p><a href="${area}">Regions and collections</a></p>
+<h1>Pictures</h1>
+${pictureKinds.map(([kind, title]) => html`<h2>${title}</h2><ul class="artworks">${keysOf(kind).map((key) => html`<li>${picture(key)}<br>${artwork[key]!}<br>${code(key)}</li>`)}</ul>`)}`);
 const sharedFields = ({ names, aliases, assetKey }: Pick<Place, "names" | "aliases" | "assetKey">) => html`${nameFields(names)}
 <label for="aliases">Other names, one in each line</label><textarea id="aliases" name="aliases" rows="6" dir="auto">${aliases.join("\n")}</textarea>
-<label for="assetKey">Picture</label><input id="assetKey" name="assetKey" value="${assetKey}" maxlength="100" autocomplete="off" spellcheck="false" required>`;
+<label for="assetKey">Picture</label>${Object.hasOwn(artwork, assetKey) ? picture(assetKey) : ""}<select id="assetKey" name="assetKey" required><option value="">Choose</option>
+${pictureKinds.map(([kind, title]) => html`<optgroup label="${title}">${keysOf(kind).map((key) => html`<option value="${key}"${key === assetKey ? html` selected` : ""}>${artwork[key]!}</option>`)}</optgroup>`)}</select>
+<p><a href="${area}/pictures">See all pictures</a></p>`;
 const readShared = async (c: Ctx): Promise<{ names: Names; aliases: string[]; assetKey: string; seen: number }> => {
   const typed = await readForm(c, locales.map(({ code: locale }) => `name-${locale}`));
   const { aliases, assetKey, seen } = await readForm(c, ["aliases", "assetKey", "seen"] as const);
@@ -140,6 +150,7 @@ const editors = (handler: (c: Ctx) => Promise<Response>) => (c: Context<AppEnv>)
 export const esimPlacePages = new Hono<AppEnv>()
   .get("/", (c) => showAll(c))
   .post("/codes", editors(saveCodeForm))
+  .get("/pictures", (c) => showPictures(c))
   .get("/groups/:key", (c) => showGroup(c))
   .post("/groups/:key", editors(saveGroupForm))
   .get("/countries/:code", (c) => showPlace(c))

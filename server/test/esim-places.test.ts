@@ -106,12 +106,12 @@ describe("where eSIMs can be bought for", () => {
       };
     };
     const [editor, viewer] = [() => site("esim-editor"), () => site("esim-viewer")];
-    const form = { seen: "0", kind: "Collection", sort: "500", shown: "yes", places: "jp, kr", "name-en-AU": "Japan & Korea", "name-de": "Japan und Korea", aliases: "Tokyo and Seoul\n\nFar East", assetKey: "collection.japan-korea" };
+    const form = { seen: "0", kind: "Collection", sort: "500", shown: "yes", places: "jp, kr", "name-en-AU": "Japan & Korea", "name-de": "Japan und Korea", aliases: "Tokyo and Seoul\n\nFar East", assetKey: "fallback.collection" };
 
     it("makes, changes and hides a collection, and keeps who did it", async () => {
       await sell(["KR"]);
       expect(await editor().post("/groups/new", { ...form, key: "japan-korea" })).toMatchObject({ status: 303, location: "/staff/esims/places/groups/japan-korea?done=saved" });
-      expect((await seen()).regions.at(-1)).toEqual({ key: "japan-korea", kind: "Collection", name: "Japan & Korea", aliases: ["Tokyo and Seoul", "Far East"], assetKey: "collection.japan-korea", countries: ["JP", "KR"] });
+      expect((await seen()).regions.at(-1)).toEqual({ key: "japan-korea", kind: "Collection", name: "Japan & Korea", aliases: ["Tokyo and Seoul", "Far East"], assetKey: "fallback.collection", countries: ["JP", "KR"] });
       expect(await editor().post("/groups/japan-korea", { ...form, sort: "1" })).toMatchObject({ status: 409, html: expect.stringContaining("Somebody else changed it") });
       const seenNow = /name="seen" value="(\d+)"/.exec((await editor().get("/groups/japan-korea")).html)![1]!;
       expect((await editor().post("/groups/japan-korea", { ...form, seen: seenNow, shown: "no", places: "KR" })).status).toBe(303);
@@ -121,7 +121,7 @@ describe("where eSIMs can be bought for", () => {
     });
 
     it("refuses what cannot be right, and gives back what was typed", async () => {
-      for (const [change, text] of [[{ key: "Japan" }, "small letters"], [{ key: "new" }, "already used"], [{ key: "europe" }, "already used"], [{ places: "JP ZZ" }, "codes of countries"], [{ places: "" }, "codes of countries"], [{ "name-en-AU": "" }, "English name"], [{ sort: "x" }, "whole number"], [{ assetKey: "https://x.test/a.png" }, "picture key"], [{ assetKey: "../a" }, "picture key"]] as const) {
+      for (const [change, text] of [[{ key: "Japan" }, "small letters"], [{ key: "new" }, "already used"], [{ key: "europe" }, "already used"], [{ places: "JP ZZ" }, "codes of countries"], [{ places: "" }, "codes of countries"], [{ "name-en-AU": "" }, "English name"], [{ sort: "x" }, "whole number"], [{ assetKey: "https://x.test/a.png" }, "Choose a picture"], [{ assetKey: "../a" }, "Choose a picture"], [{ assetKey: "region.atlantis" }, "Choose a picture"], [{ assetKey: "constructor" }, "Choose a picture"]] as const) {
         expect(await editor().post("/groups/new", { ...form, key: "a-b", ...change }), JSON.stringify(change)).toMatchObject({ status: 400, html: expect.stringMatching(new RegExp(`${text}[\\s\\S]*Japan und Korea`)) });
       }
       expect((await viewer().post("/groups/new", { ...form, key: "a-b" })).status).toBe(403);

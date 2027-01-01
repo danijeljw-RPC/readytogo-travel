@@ -4,6 +4,9 @@
 /admin/assets/*
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff
+/artwork/*
+  Cache-Control: public, max-age=3600
+  X-Content-Type-Options: nosniff
 /support/assets/*
   Cache-Control: public, max-age=3600
   X-Content-Type-Options: nosniff
