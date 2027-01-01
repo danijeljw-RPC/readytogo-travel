@@ -126,6 +126,14 @@ describe("the search for a trip", () => {
     await sell("Roaming without data", ["CA"], { roaming: ["US", "MX"] });
     expect((await search({ stops: stops("CA", "US"), days: 3 })).plans).toMatchObject([{ places: ["CA"], placeCount: 1 }]);
     await search({ stops: stops("FR"), from: "2027-03-01", to: "2027-03-05", travellers: [{}] });
-    expectSchema(described("POST", "/esims/search").responses["200"]!.content!["application/json"]!.schema, answers, "search");
+    // When browsing, how long a plan lasts can be unknown. A search leaves such a plan out.
+    await sell("Without end", ["FR"], { validityDays: null });
+    const { plans } = await search({ stops: stops("FR"), from: "2027-03-01", to: "2027-03-05", travellers: [{}] });
+    expect(plans.map(({ name }) => name)).not.toContain("Without end");
+    const browsed = (await testClient(database.db, { now: () => now }).send("GET", "/esims/plans?currency=AUD&place=FR")).body as object;
+    expect((browsed as Answer).plans).toContainEqual(expect.objectContaining({ name: "Without end", validityDays: null }));
+    const schema = (method: string, path: string) => described(method, path).responses["200"]!.content!["application/json"]!.schema;
+    expectSchema(schema("POST", "/esims/search"), answers, "search");
+    expectSchema(schema("GET", "/esims/plans"), [browsed, { ...browsed, plans: (answers as Answer[]).flatMap((answer) => answer.plans) }], "plans");
   });
 });

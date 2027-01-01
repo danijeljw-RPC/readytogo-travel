@@ -8,6 +8,7 @@ import 'booking.dart';
 import 'screens/account.dart';
 import 'screens/bookings.dart';
 import 'screens/checkout.dart';
+import 'screens/esims.dart';
 import 'screens/help.dart';
 import 'screens/payout.dart';
 import 'screens/register.dart';
@@ -131,6 +132,15 @@ GoRouter _createRouter(Session session, String? initialLocation) {
               // While the programme is off this is an address like any that does not exist.
               redirect: (_, _) => session.rewardsEnabled ? null : throw GoException('points are off'),
               pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
+          for (final (path, page) in <(String, Widget Function(GoRouterState))>[
+            for (final section in EsimSection.values) (section.address, (_) => EsimsPage(section)),
+            ('/esims/country/:code', (state) => EsimCountryPage(state.pathParameters['code']!)), ('/esims/region/:key', (state) => EsimRegionPage(state.pathParameters['key']!)),
+            ('/esims/plans/:id', (state) => EsimPlanPage(state.pathParameters['id']!)),
+          ])
+            GoRoute(
+              path: path,
+              redirect: (_, _) => session.esimsEnabled ? null : throw GoException('the eSIM shop is closed'),
+              pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(key: _addressOf(state), page(state)))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), TripPage(id: state.pathParameters['id']!)))),
           for (final (path, isFlight) in [('stays', false), ('flights', true)])
@@ -239,7 +249,7 @@ class AppFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final places = [
-      ('/trips', texts.trips, Icons.luggage_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
+      ('/trips', texts.trips, Icons.luggage_outlined), if (context.session.esimsEnabled) ('/esims', texts.esims, Icons.sim_card_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
       ('/help', texts.help, Icons.help_outline), ('/account', texts.account, Icons.person_outline),
     ];
     final place = path.startsWith('/bookings') ? '/trips' : path.startsWith('/rewards') ? '/account' : path;

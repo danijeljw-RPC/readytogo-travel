@@ -87,6 +87,9 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'too_many_codes' => texts.errorNoMoreCodes,
       'payout_not_cancellable' => texts.errorPayoutNotCancellable,
       'payout_being_paid' => texts.errorPayoutBeingPaid,
+      'place_unknown' || 'plan_unavailable' || 'esims_off' => texts.errorPlanGone,
+      'dates_past' || 'dates_invalid' => texts.errorDates,
+      'trip_too_long' => texts.errorTripTooLong(365),
       'flight_search_already_used' => texts.errorSearchAgain,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
@@ -398,6 +401,25 @@ class LanguageMenu extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One of a few choices next to each other.
+class ChoiceButton extends StatelessWidget {
+  const ChoiceButton(this.label, {super.key, required this.isChosen, required this.onPressed});
+
+  final String label;
+  final bool isChosen;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        selected: isChosen,
+        child: OutlinedButton(
+          onPressed: onPressed,
+          style: OutlinedButton.styleFrom(backgroundColor: isChosen ? Brand.sun : Brand.white, padding: const EdgeInsets.symmetric(horizontal: 14)),
+          child: Text(label),
+        ),
+      );
 }
 
 /// An outlined panel. With [onTap] the whole of it is a button.

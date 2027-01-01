@@ -67,6 +67,12 @@ The supplier's regions are only labels, so the geography that customers browse i
 
 `server/test/esim-matching.test.ts` holds the results against trying every combination.
 
+## Browsing
+
+`GET /api/v1/esims/places` has the countries and regions, `GET /api/v1/esims/plans` the plans for one of them, and `GET /api/v1/esims/plans/{id}` one plan with its countries and networks. `server/src/esim/shop-plans.ts` decides what a customer sees of a plan. What the supplier does not say is null there, and the app shows it as not stated. A hotspot, 5G or a network is never shown as certain unless the supplier confirmed it.
+
+In the app, `lib/screens/esims.dart` is for browsing and `lib/screens/esim_planner.dart` for a trip. Nobody needs a flight or a stay for either. Cruises use the planner with the countries of the ports.
+
 ## Importing
 
 Every supplier and upload turns its data into the `Item` of `server/src/esim/items.ts`. `problemsOf` says what is wrong with an item, and `saveItems` saves the right ones. An item with the same content as last time makes no new version, in whatever order its parts come. Saving publishes nothing.

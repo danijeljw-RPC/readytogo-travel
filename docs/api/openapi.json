@@ -6881,6 +6881,170 @@
         }
       }
     },
+    "/api/v1/esims/plans": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Plans for a country or region.",
+        "description": "Those that cover the most of a region come first, then the cheapest.",
+        "operationId": "ListEsimPlans",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "place",
+            "in": "query",
+            "description": "Code of a country. Either this or a region.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "description": "Key of a region.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "data",
+            "in": "query",
+            "description": "Without it, both.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "fixed",
+                "unlimited"
+              ]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Counted from 1, with 30 plans each.",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimPlansResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`currency_invalid`, or a request that is not as described.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`place_unknown`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/plans/{id}": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "One plan with its countries and networks.",
+        "operationId": "GetEsimPlan",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimPlanDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`currency_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`plan_unavailable` when it cannot be bought in this currency now, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/esims/search": {
       "post": {
         "tags": [
@@ -11311,6 +11475,7 @@
       "EsimPlacesResponse": {
         "required": [
           "currency",
+          "currencies",
           "countries",
           "regions"
         ],
@@ -11318,6 +11483,13 @@
         "properties": {
           "currency": {
             "type": "string"
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "In which something can be bought now."
           },
           "countries": {
             "type": "array",
@@ -11407,7 +11579,7 @@
             },
             "description": "They may overlap and repeat.",
             "minItems": 1,
-            "maxItems": 40
+            "maxItems": 300
           },
           "from": {
             "type": [
@@ -11726,7 +11898,7 @@
         },
         "additionalProperties": false
       },
-      "EsimPlan": {
+      "EsimMatchedPlan": {
         "required": [
           "id",
           "versionId",
@@ -11742,6 +11914,7 @@
           "hotspot",
           "technologies",
           "places",
+          "roamingPlaces",
           "placeCount"
         ],
         "type": "object",
@@ -11857,7 +12030,167 @@
             "items": {
               "type": "string"
             },
-            "description": "Places of the trip where it works."
+            "description": "Places of the trip, or of those asked about, where it works."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
+          },
+          "placeCount": {
+            "type": "integer",
+            "description": "All places where it works.",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPlan": {
+        "required": [
+          "id",
+          "versionId",
+          "name",
+          "family",
+          "amount",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies",
+          "places",
+          "roamingPlaces",
+          "placeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "validityDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Null when the supplier does not say.",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Places of the trip, or of those asked about, where it works."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "placeCount": {
             "type": "integer",
@@ -11917,9 +12250,256 @@
           "plans": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EsimPlan"
+              "$ref": "#/components/schemas/EsimMatchedPlan"
             },
             "description": "Those in the options."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPlansResponse": {
+        "required": [
+          "currency",
+          "total",
+          "plans"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimPlan"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimNetwork": {
+        "required": [
+          "name",
+          "technologies",
+          "certainty"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "certainty": {
+            "type": "string",
+            "description": "A possible one may not be reached, so never promise it.",
+            "enum": [
+              "Confirmed",
+              "Possible"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPlanCountry": {
+        "required": [
+          "place",
+          "isRoaming",
+          "networks"
+        ],
+        "type": "object",
+        "properties": {
+          "place": {
+            "type": "string"
+          },
+          "isRoaming": {
+            "type": "boolean",
+            "description": "Whether it uses the data for roaming."
+          },
+          "networks": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EsimNetwork"
+            },
+            "description": "Null when the supplier does not say."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPlanDetails": {
+        "required": [
+          "currency",
+          "id",
+          "versionId",
+          "name",
+          "family",
+          "amount",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies",
+          "places",
+          "roamingPlaces",
+          "placeCount",
+          "countries"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "validityDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Null when the supplier does not say.",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Places of the trip, or of those asked about, where it works."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
+          },
+          "placeCount": {
+            "type": "integer",
+            "description": "All places where it works.",
+            "format": "int32"
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimPlanCountry"
+            }
           }
         },
         "additionalProperties": false

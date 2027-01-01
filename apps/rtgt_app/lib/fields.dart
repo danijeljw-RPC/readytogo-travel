@@ -8,7 +8,7 @@ import 'widgets.dart';
 class SuggestField<T extends Object> extends StatefulWidget {
   const SuggestField({
     super.key, required this.label, required this.search, required this.show, required this.onChanged, this.detail, this.initial, this.initialText = '',
-    this.acceptsText = false, this.minimum = 2,
+    this.acceptsText = false, this.minimum = 2, this.isForSeveral = false, this.validator,
   });
 
   final String label;
@@ -27,6 +27,12 @@ class SuggestField<T extends Object> extends StatefulWidget {
 
   /// How many letters it takes to start suggesting.
   final int minimum;
+
+  /// Whether the box is emptied after each choice, for the next one.
+  final bool isForSeveral;
+
+  /// In place of asking for a choice.
+  final String? Function()? validator;
 
   @override
   State<SuggestField<T>> createState() => _SuggestFieldState<T>();
@@ -59,9 +65,9 @@ class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
   Widget build(BuildContext context) {
     final texts = context.texts;
     return LayoutBuilder(builder: (context, size) => Autocomplete<T>(
-          displayStringForOption: widget.show, optionsBuilder: _search, initialValue: TextEditingValue(text: _chosen == null ? widget.initialText : widget.show(_chosen!)),
+          displayStringForOption: widget.isForSeveral ? (_) => '' : widget.show, optionsBuilder: _search, initialValue: TextEditingValue(text: _chosen == null ? widget.initialText : widget.show(_chosen!)),
           onSelected: (chosen) {
-            _chosen = chosen;
+            if (widget.isForSeveral) { _latest = ''; } else { _chosen = chosen; }
             widget.onChanged(chosen, widget.show(chosen));
           },
           fieldViewBuilder: (context, controller, focus, submit) => Labelled(
@@ -69,11 +75,11 @@ class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
             child: TextFormField(
               controller: controller, focusNode: focus, autocorrect: false, enableSuggestions: false, onChanged: _changed,
               onFieldSubmitted: (_) => _chosen == null ? submit() : null,
-              validator: (value) => (value ?? '').trim().isEmpty ? texts.errorRequired : _chosen == null && !widget.acceptsText ? texts.errorChoose : null,
+              validator: widget.validator != null ? (_) => widget.validator!() : (value) => (value ?? '').trim().isEmpty ? texts.errorRequired : _chosen == null && !widget.acceptsText ? texts.errorChoose : null,
             ),
           ),
           // The last suggestions are kept, and would show again when coming back to a box that is filled in.
-          optionsViewBuilder: (context, choose, options) => _chosen != null ? const SizedBox.shrink() : Align(
+          optionsViewBuilder: (context, choose, options) => _chosen != null || _latest.isEmpty ? const SizedBox.shrink() : Align(
             alignment: AlignmentDirectional.topStart,
             child: Material(
               color: Brand.white, clipBehavior: Clip.antiAlias, elevation: 0,
