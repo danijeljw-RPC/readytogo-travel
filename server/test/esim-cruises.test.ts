@@ -26,7 +26,7 @@ describe("eSIMs for a cruise", () => {
       `insert into consumer.customers (id, subject, status, preferred_locale, display_currency, adult_confirmed_at, adult_policy_version, created_at, updated_at)
        values ($1, 'ann', 'Active', 'en-AU', 'AUD', $2, 'x', $2, $2)`, [randomUUID(), start]);
   });
-  const client = () => testClient(database.db, { now: () => now, esims: supplier.settings }).as("ann");
+  const client = (change: object = {}) => testClient(database.db, { now: () => now, esims: supplier.settings, ...change }).as("ann");
   const week = { from: "2027-03-01", to: "2027-03-07" };
   const search = async (stops: object[], change: object = {}) => client().send("POST", "/esims/search", { currency: "AUD", stops, ...week, travellers: [{}], ...change });
   const plan = (places: string[], change: Parameters<typeof sell>[3] = {}) => sell(database.db, start, places, { activation: "OnFirstUse", validityDays: 30, ...change });
@@ -150,6 +150,23 @@ describe("eSIMs for a cruise", () => {
     expect((await quote(sold)).body.cruise).toBeNull();
     expectSchema(schemas.EsimCruise!, [made.body.cruise, short.body.cruise], "cruise");
     expect((await quote(sold, { ...week, calls: [{ port: "valletta", from: "2027-03-09", to: "2027-03-09" }] })).status).toBe(400);
+  });
+
+  it("can be off while other eSIMs are sold", async () => {
+    const sold = await plan(["MT"]);
+    const made = await quote(sold, { calls: [{ port: "valletta" }] });
+    expect(made.status).toBe(201);
+    const off = client({ esimCruisesEnabled: false });
+    const no = { status: 404, body: { code: "cruises_off" } };
+    const asked = { currency: "AUD", stops: [{ place: "MT" }], ...week, travellers: [{}] };
+    const wanted = { currency: "AUD", devices: [{ count: 1, plans: [{ planId: sold.productId, versionId: sold.versionId }] }] };
+    const ask = (body: object) => off.send("POST", "/esims/quotes", body, { "idempotency-key": randomUUID() });
+    expect(await off.send("GET", "/esims/ports")).toMatchObject(no);
+    for (const change of [{ stops: [{ port: "valletta" }] }, { ship }]) expect(await off.send("POST", "/esims/search", { ...asked, ...change })).toMatchObject(no);
+    expect(await ask({ ...wanted, cruise: { calls: [{ port: "valletta" }] } })).toMatchObject(no);
+    expect(await off.send("POST", "/esims/orders", { quoteId: made.body.id, total: made.body.total, devicesAreReady: true })).toMatchObject({ status: 409, body: { code: "plan_unavailable" } });
+    expect((await off.send("POST", "/esims/search", asked)).body.plans).toHaveLength(1);
+    expect((await ask(wanted)).status).toBe(201);
   });
 
   it("are looked after by staff who may", async () => {

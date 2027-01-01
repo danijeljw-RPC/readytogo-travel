@@ -4320,7 +4320,7 @@
             }
           },
           "404": {
-            "description": "`esims_off`: eSIMs are not available.",
+            "description": "`esims_off` while the shop is closed, or `cruises_off` while eSIMs for cruises are not offered.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7144,7 +7144,7 @@
             }
           },
           "404": {
-            "description": "`esims_off`: eSIMs are not available.",
+            "description": "`esims_off` while the shop is closed, or `cruises_off` for a port or a ship while eSIMs for cruises are not offered.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7233,7 +7233,7 @@
             }
           },
           "404": {
-            "description": "`checkout_not_found`, `trip_not_found`, `esim_not_found` for a top-up, or `esims_off` while the shop is closed.",
+            "description": "`checkout_not_found`, `trip_not_found`, `esim_not_found` for a top-up, `cruises_off` while eSIMs for cruises are not offered, or `esims_off` while the shop is closed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10927,7 +10927,9 @@
           "rewardsEnabled",
           "payoutsEnabled",
           "pointsAtCheckoutEnabled",
-          "esimsEnabled"
+          "esimsEnabled",
+          "esimCruisesEnabled",
+          "esimTopUpsEnabled"
         ],
         "type": "object",
         "properties": {
@@ -10963,6 +10965,14 @@
           "esimsEnabled": {
             "type": "boolean",
             "description": "Whether customers can see and buy eSIMs."
+          },
+          "esimCruisesEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can look for eSIMs for a cruise."
+          },
+          "esimTopUpsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can put another plan on an eSIM that they have."
           }
         },
         "additionalProperties": false

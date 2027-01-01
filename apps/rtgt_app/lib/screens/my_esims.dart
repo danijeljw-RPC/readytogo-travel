@@ -165,7 +165,7 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
     final MyEsim(:unit, :standing, :claim, :orderId, :orderReference, :alerts, :topUps) = _esim;
     final installation = _installation;
     final isLive = const {EsimState.ready, EsimState.installed, EsimState.active}.contains(standing.state);
-    final canTopUp = context.session.esimsEnabled && (isLive || const {EsimState.used, EsimState.expired}.contains(standing.state));
+    final canTopUp = context.session.esimTopUpsEnabled && (isLive || const {EsimState.used, EsimState.expired}.contains(standing.state));
     final hasLimit = [(unit: unit, standing: standing), ...topUps].any((one) => !hasNoLimit(one.unit.plan, one.standing));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
       BackLink(texts.myEsims, () => context.go(myEsimsPath)),

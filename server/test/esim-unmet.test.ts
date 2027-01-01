@@ -4,6 +4,7 @@ import { createAdminApp } from "../src/admin/app.ts";
 import { publish, saveItems } from "../src/esim/catalogue.ts";
 import type { Item } from "../src/esim/items.ts";
 import { countUnmet, forgetUnmet, unmetIn } from "../src/esim/unmet.ts";
+import { stopSales } from "../src/esim/shop.ts";
 import { clearShop, country, data, sell } from "./esim-shop.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 
@@ -115,6 +116,8 @@ describe("searches that no single plan covers", () => {
     await save({ countries: korea });
     expect(await reasons()).toEqual(["KR no_price"]);
     await database.db.run("insert into esim.price_list_items (list_id, product_id, currency, amount_minor) values ($1, $2, 'AUD', 2500)", [list, id]);
+    expect(await reasons()).toEqual(["KR not_for_sale"]);
+    expect(await stopSales({ db: database.db, now: () => now }, "staff-1", "Custom", false, "Agreed")).toBeNull();
     expect(await reasons()).toEqual(["KR activation_unknown"]);
     await save({ countries: korea, activation: "OnFirstUse" });
     const before = (await counted()).length;

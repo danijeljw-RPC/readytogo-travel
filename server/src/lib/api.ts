@@ -87,6 +87,10 @@ export interface Services {
   pointsAtCheckoutEnabled: boolean;
   /** Whether customers can see and buy eSIMs. Those already sold go on without it. */
   esimsEnabled: boolean;
+  /** Whether customers can say that they go on a cruise, while eSIMs are on sale too. */
+  esimCruisesEnabled: boolean;
+  /** Whether customers can put another plan on an eSIM, while eSIMs are on sale too. What was paid for is delivered without it. */
+  esimTopUpsEnabled: boolean;
   /** Where the eSIM catalogue comes from. */
   esims: EsimSettings;
   /** Our own Stripe account, which takes the money for eSIMs and nothing else. */

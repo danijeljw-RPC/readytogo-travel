@@ -44,7 +44,7 @@ Exchange rates are in a schema of their own, `fx`, for everything that needs the
 
 ## Selling
 
-`esim.offers_at(moment, currency)` is the only answer to what can be bought: published, with a price in the currency, and not in `sales_stops`. Nothing that sells may look anywhere else. What was sold points at its version and price list, so a stop or a withdrawal never reaches it.
+`esim.offers_at(moment, currency)` is the only answer to what can be bought: published, with a price in the currency, and not in `sales_stops`. Bundles that were made for us alone (`products.is_custom`, told by our number in the supplier's name) are stopped until a publisher lets them be sold. Nothing that sells may look anywhere else. What was sold points at its version and price list, so a stop or a withdrawal never reaches it.
 
 ## Places
 
