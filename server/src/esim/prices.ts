@@ -102,6 +102,8 @@ export async function publishPrices({ db, now }: PriceServices, subject: string,
     await tx.run("lock table esim.price_list_activations in share row exclusive mode");
     const earlier = await tx.one<{ id: number; listId: number }>(`select id, list_id as "listId" from esim.price_list_activations where request_id = $1`, [requestId]);
     if (earlier) return earlier;
+    // The draft cannot be changed between the comparison and the end.
+    if ("draftId" in proposal) await tx.one("select 1 from esim.price_drafts where id = $1 for share", [proposal.draftId]);
     if (!await exists(tx, proposal)) return "prices_not_found";
     const clock = await clockOf(tx, now());
     if (startsAt && startsAt <= clock) return "start_passed";

@@ -42,6 +42,10 @@ The sums are SQL functions from migration 0048, so that the draft, the preview, 
 
 Exchange rates are in a schema of their own, `fx`, for everything that needs them. Each is how much of a currency one euro is, with the day it is of, its source and when it was saved. `fx.rate(from, to, moment)` makes any pair. All rates, rules and accepted margins are kept, so an old report stays what it was.
 
+## Selling
+
+`esim.offers_at(moment, currency)` is the only answer to what can be bought: published, with a price in the currency, and not in `sales_stops`. Nothing that sells may look anywhere else. What was sold points at its version and price list, so a stop or a withdrawal never reaches it.
+
 ## Importing
 
 Every supplier and upload turns its data into the `Item` of `server/src/esim/items.ts`. `problemsOf` says what is wrong with an item, and `saveItems` saves the right ones. An item with the same content as last time makes no new version, in whatever order its parts come. Saving publishes nothing.
