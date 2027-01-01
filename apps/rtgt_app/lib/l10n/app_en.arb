@@ -808,5 +808,260 @@
   "errorPointsOnTheirWay": "Points from an earlier payment are still on their way back. Try again in a minute.",
   "errorPointsInUse": "This account can't be closed while points are held for a booking.",
   "errorCouponWithPoints": "A coupon and points can't be used together.",
-  "pointsToBeConfirmed": "To be confirmed"
+  "pointsToBeConfirmed": "To be confirmed",
+  "esims": "eSIMs",
+  "findMyPlan": "Find my plan",
+  "countries": "Countries",
+  "regions": "Regions",
+  "global": "Global",
+  "cruises": "Cruises",
+  "inPortOnly": "In port only, no service at sea",
+  "currency": "Currency",
+  "countryOrRegion": "Country or region",
+  "portCountry": "Country of a port",
+  "findCountry": "Find a country",
+  "noCountry": "We can't find that country",
+  "chooseCountries": "Choose countries",
+  "chooseCount": "Choose {count}",
+  "@chooseCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "allOfThem": "All",
+  "countryCount": "{count, plural, one{1 country} other{{count} countries}}",
+  "@countryCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "worksIn": "{count, plural, one{Works in 1 country} other{Works in {count} countries}}",
+  "@worksIn": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "coversOf": "Covers {covered} of {total} countries",
+  "@coversOf": {
+    "placeholders": {
+      "covered": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "tripLength": "Trip length",
+  "numberOfDays": "Number of days",
+  "wholeTrip": "Whole trip",
+  "optionalStop": "Optional stopover",
+  "withStopovers": "With optional stopovers",
+  "withoutStopovers": "Without them",
+  "devices": "Devices",
+  "deviceCount": "{count, plural, one{1 device} other{{count} devices}}",
+  "@deviceCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addDevice": "Add a device with other needs",
+  "perDevice": "per device",
+  "totalOf": "{amount} in total",
+  "@totalOf": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "data": "Data",
+  "dataRoaming": "Data while roaming",
+  "dataNotStated": "Data amount not stated",
+  "anyAmount": "Any amount of data",
+  "fixedData": "Fixed amount",
+  "unlimited": "Unlimited",
+  "unlimitedData": "Unlimited data",
+  "allPlans": "All plans",
+  "gigabytes": "GB for the trip",
+  "estimate": "Estimate",
+  "estimateTitle": "How much data?",
+  "useEstimate": "Use this amount",
+  "hoursPerDay": "Hours a day",
+  "megabytesPerHour": "MB an hour",
+  "useMaps": "Maps and messages",
+  "useBrowsing": "Web and email",
+  "useSocial": "Social media",
+  "useMusic": "Music",
+  "useCalls": "Video calls",
+  "useVideo": "Video",
+  "needHotspot": "Must allow hotspot",
+  "hotspot": "Hotspot",
+  "hotspotYes": "Allowed",
+  "hotspotNo": "No hotspot",
+  "notConfirmed": "Not confirmed",
+  "speed": "Speed",
+  "fastDaily": "{amount} a day at full speed",
+  "@fastDaily": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "fastDailyThen": "{amount} a day at full speed, then {speed}",
+  "@fastDailyThen": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "fastInAll": "{amount} at full speed for the whole plan",
+  "@fastInAll": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
+  "fastInAllThen": "{amount} at full speed for the whole plan, then {speed}",
+  "@fastInAllThen": {
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      },
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "slowedAfter": "Then {speed}",
+  "@slowedAfter": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "slowedTo": "Can be slowed to {speed}",
+  "@slowedTo": {
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "fastUnknown": "Full-speed amount not stated",
+  "validity": "Lasts",
+  "dayCount": "{count, plural, one{1 day} other{{count} days}}",
+  "@dayCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "validityNotStated": "Length not stated",
+  "start": "Starts",
+  "startsOnFirstUse": "Starts on first use",
+  "startsOnInstall": "Starts when installed",
+  "startsOnPurchase": "Starts when bought",
+  "startNotStated": "Start not stated",
+  "roaming": "Roaming",
+  "networkNotStated": "Network not stated",
+  "possibly": "possibly",
+  "sortFewest": "Fewest eSIMs",
+  "sortValue": "Best value per GB",
+  "installCount": "{count, plural, one{1 eSIM to install} other{{count} eSIMs to install}}",
+  "@installCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "planCount": "{count, plural, one{1 plan} other{{count} plans}}",
+  "@planCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dayNumber": "Day {number}",
+  "@dayNumber": {
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "dayNumbers": "Days {first} to {last}",
+  "@dayNumbers": {
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "andMore": "{names} and {count} more",
+  "@andMore": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "details": "Details",
+  "notAvailable": "Not available",
+  "noPlans": "No plans found",
+  "moreCombinations": "There may be cheaper combinations",
+  "notCovered": "Not covered",
+  "gapNone": "No plan for sale",
+  "gapHotspot": "No plan with confirmed hotspot",
+  "gapUnknown": "Plans don't state enough",
+  "gapUnlimited": "No unlimited plan",
+  "gapData": "No plan with enough data",
+  "gapDates": "Choose travel dates to see these plans",
+  "gapShort": "No plan that lasts long enough",
+  "gapOther": "Not in this option",
+  "errorDays": "Enter 1 to {most} days",
+  "@errorDays": {
+    "placeholders": {
+      "most": {
+        "type": "int"
+      }
+    }
+  },
+  "errorGigabytes": "Enter an amount such as 5 or 1.5",
+  "errorNumber": "Enter a number",
+  "errorPlanGone": "This plan is no longer available.",
+  "errorTripTooLong": "Choose a trip of up to {days} days.",
+  "@errorTripTooLong": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "coversAll": "Covers the whole trip",
+  "coversPart": "Covers part of the trip"
 }

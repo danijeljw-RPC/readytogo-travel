@@ -126,6 +126,10 @@ describe("the search for a trip", () => {
     await sell("Roaming without data", ["CA"], { roaming: ["US", "MX"] });
     expect((await search({ stops: stops("CA", "US"), days: 3 })).plans).toMatchObject([{ places: ["CA"], placeCount: 1 }]);
     await search({ stops: stops("FR"), from: "2027-03-01", to: "2027-03-05", travellers: [{}] });
+    // The same plans as when browsing, where how long one lasts can be unknown.
+    await sell("Without end", ["FR"], { validityDays: null });
+    const browsed = (await testClient(database.db, { now: () => now }).send("GET", "/esims/plans?currency=AUD&place=FR")).body as object;
+    answers.push({ ...(answers.at(-1) as object), plans: (browsed as Answer).plans });
     expectSchema(described("POST", "/esims/search").responses["200"]!.content!["application/json"]!.schema, answers, "search");
   });
 });

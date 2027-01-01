@@ -42,8 +42,8 @@ DateTimeRange? _datesOf(Trip trip) {
 
 /// The search form, with what went wrong below it. On a narrow window it folds into one line once it is sent, whatever it finds.
 /// A tap opens or closes it.
-class _SearchPanel extends StatefulWidget {
-  const _SearchPanel({required this.isBusy, required this.error, required this.found, required this.summary, required this.children});
+class SearchPanel extends StatefulWidget {
+  const SearchPanel({super.key, required this.isBusy, required this.error, required this.found, required this.summary, required this.children});
 
   final bool isBusy;
   final String? error;
@@ -56,15 +56,15 @@ class _SearchPanel extends StatefulWidget {
   final List<Widget> children;
 
   @override
-  State<_SearchPanel> createState() => _SearchPanelState();
+  State<SearchPanel> createState() => _SearchPanelState();
 }
 
-class _SearchPanelState extends State<_SearchPanel> {
+class _SearchPanelState extends State<SearchPanel> {
   bool _isOpen = true;
   final _note = GlobalKey();
 
   @override
-  void didUpdateWidget(_SearchPanel old) {
+  void didUpdateWidget(SearchPanel old) {
     super.didUpdateWidget(old);
     if (widget.error != null && old.error == null) {
       _isOpen = true;
@@ -227,7 +227,7 @@ class _StaySearchState extends State<_StaySearch> with Sending {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
-        child: _SearchPanel(
+        child: SearchPanel(
           isBusy: isBusy, error: error, found: _found,
           summary: [
             ownDirection(context, asked.place),
@@ -414,7 +414,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
-        child: _SearchPanel(
+        child: SearchPanel(
           isBusy: isBusy, error: error, found: _found,
           summary: [
             asWritten(context, asked.route),

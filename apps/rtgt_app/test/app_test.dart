@@ -27,6 +27,7 @@ import 'package:rtgt_app/photos.dart';
 import 'package:rtgt_app/rewards.dart';
 import 'package:rtgt_app/screens/bookings.dart';
 import 'package:rtgt_app/screens/checkout.dart';
+import 'package:rtgt_app/screens/esim_planner.dart';
 import 'package:rtgt_app/screens/help.dart';
 import 'package:rtgt_app/screens/payout.dart';
 import 'package:rtgt_app/screens/register.dart';
@@ -5495,6 +5496,331 @@ void main() {
       starting.hasProfile = true;
       await comeBack(tester);
       expect(find.byType(TripsPage), findsOneWidget);
+    });
+  });
+
+  group('eSIMs', () {
+    FakeApi shop() => FakeApi(isSignedIn: true)..esimsEnabled = true;
+    Map<String, dynamic> asked(FakeApi api) => api.sent['POST v1/esims/search']!;
+    final place = find.byWidgetPredicate((widget) => widget is TextField).first;
+    DateTime inDays(int days) { final now = DateTime.now(); return DateTime(now.year, now.month, now.day + days); }
+
+    Future<void> search(WidgetTester tester) async {
+      await tester.ensureVisible(find.byType(SunButton).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(SunButton).first);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(WidgetTester tester, String label, String option) async {
+      final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label).first, matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+      await tester.ensureVisible(box);
+      await tester.pumpAndSettle();
+      await tester.tap(box);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(option).last);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> planDays(WidgetTester tester, String days) async {
+      await choose(tester, 'Trip length', 'Number of days');
+      await type(tester, {'Number of days': days});
+    }
+
+    testWidgets('are an address like any other that does not exist while the shop is closed', (tester) async {
+      await open(tester, FakeApi(isSignedIn: true), at: '/esims');
+      expect(find.text("We can't find that page"), findsOneWidget);
+      await press(tester, 'Go to your trips');
+      expect(find.text('eSIMs'), findsNothing);
+    });
+
+    testWidgets('are found by country, without a trip', (tester) async {
+      final api = shop();
+      await open(tester, api);
+      await tester.tap(find.text('eSIMs'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Countries');
+      expect(find.text('From AUD 12.50'), findsNWidgets(6));
+      // All pictures come with the app.
+      expect(find.byType(SvgPicture), findsNWidgets(6));
+      expect(find.text('Sweden'), findsNothing);
+      await type(tester, {'Find a country': 'swe'});
+      await tester.pumpAndSettle();
+      expect(find.text('Not available'), findsOneWidget);
+      await type(tester, {'Find a country': 'curacao'});
+      await tester.pumpAndSettle();
+      expect(find.text('Curaçao'), findsOneWidget);
+      await type(tester, {'Find a country': 'zzz'});
+      await tester.pumpAndSettle();
+      expect(find.text("We can't find that country"), findsOneWidget);
+      await type(tester, {'Find a country': 'FR'});
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('France'));
+      await tester.pumpAndSettle();
+      expect(api.asked.last.queryParameters, {'currency': 'AUD', 'place': 'FR', 'page': '1'});
+      expect(find.text('France 5 GB'), findsOneWidget);
+      await press(tester, 'Unlimited');
+      expect(api.asked.last.queryParameters['data'], 'unlimited');
+      expect(find.text('France 5 GB'), findsNothing);
+      expect(find.text('Unlimited data · 30 days'), findsOneWidget);
+      expect(find.text('1 GB a day at full speed, then 512 kbps'), findsOneWidget);
+      await press(tester, 'Details');
+      expect(find.text('Works in 2 countries'), findsOneWidget);
+      expect(find.text('Orange · 4G/5G'), findsOneWidget);
+      expect(find.text('SFR · possibly'), findsOneWidget);
+      expect(find.text('Network not stated'), findsOneWidget);
+      expect(find.text('Roaming'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('Europe endless'), findsOneWidget);
+    });
+
+    testWidgets('promise only what the supplier has confirmed', (tester) async {
+      final api = shop()..esimPlans = [
+        FakeApi.esimPlan(name: 'Silent', megabytes: null, days: null, activation: null),
+        FakeApi.esimPlan(id: 'p2', name: 'Plain', megabytes: 500, hotspot: false, technologies: ['4G'], activation: 'OnInstall'),
+        FakeApi.esimPlan(id: 'p3', name: 'Full', megabytes: null, hotspot: true, technologies: ['4G', '5G'], inAll: 50000, kbps: 2000, activation: 'OnAssignment'),
+      ];
+      await open(tester, api, at: '/esims/country/FR', size: desktop);
+      expect(find.text('Unlimited data · Length not stated'), findsOneWidget);
+      expect(find.text('Full-speed amount not stated'), findsOneWidget);
+      expect(find.text('Start not stated'), findsOneWidget);
+      expect(find.text('500 MB · 30 days'), findsOneWidget);
+      expect(find.text('50 GB at full speed for the whole plan, then 2 Mbps'), findsOneWidget);
+      expect(find.text('Starts when bought'), findsOneWidget);
+      expect(find.widgetWithText(Tag, '5G'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Hotspot'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'No hotspot'), findsOneWidget);
+      await press(tester, 'Details');
+      expect(api.asked.last.path, endsWith('/p3'));
+      expect(find.text('Allowed'), findsOneWidget);
+    });
+
+    testWidgets('are found by region, a page at a time', (tester) async {
+      final api = shop()..esimPlans = [for (var index = 0; index < 31; index++) FakeApi.esimPlan(id: 'p$index', name: 'Plan $index', places: index == 0 ? ['NO', 'SE'] : ['NO'])];
+      await open(tester, api, at: '/esims/regions');
+      expect(find.text('Global'), findsOneWidget, reason: 'only the way in');
+      await tester.tap(find.text('Nordic countries'));
+      await tester.pumpAndSettle();
+      expect(find.text('Covers 2 of 2 countries'), findsOneWidget);
+      expect(find.text('Covers 1 of 2 countries'), findsNWidgets(29));
+      await press(tester, 'Load more');
+      expect(find.text('Plan 30'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+      await press(tester, 'Regions');
+      await press(tester, 'Global');
+      expect(api.asked.last.queryParameters['region'], 'global');
+    });
+
+    testWidgets('are planned for several countries, dates and devices', (tester) async {
+      final api = shop();
+      api.esimMatches = (asked) => {'travellers': [
+        FakeApi.esimMatch(count: 2, [
+          FakeApi.esimOption(count: 2, amount: 12.5, installations: 2, bundles: [{'planId': 'p1', 'firstDay': 1, 'lastDay': 3, 'places': ['FR']}, {'planId': 'p2', 'firstDay': 4, 'lastDay': 7, 'places': ['IT']}]),
+          FakeApi.esimOption(count: 2, amount: 30, bundles: [{'planId': 'p2', 'firstDay': 1, 'lastDay': 7, 'places': ['FR', 'IT']}]),
+        ], data: {'megabytes': 1500, 'isUnlimited': false}, fewest: [1, 0], isComplete: false),
+        FakeApi.esimMatch([], data: {'megabytes': null, 'isUnlimited': true}, gaps: [{'place': 'FR', 'firstDay': 1, 'lastDay': 7, 'reason': 'not_unlimited'}, {'place': 'IT', 'firstDay': 1, 'lastDay': 7, 'reason': 'not_unlimited'}]),
+      ]};
+      await open(tester, api, at: '/esims');
+      await search(tester);
+      expect(find.text('Choose one from the list'), findsOneWidget);
+      expect(find.text('Choose the dates'), findsOneWidget);
+      await suggest(tester, place, 'fra', 'France');
+      // The box is ready for the next one.
+      expect(tester.widget<TextField>(place).controller!.text, isEmpty);
+      await suggest(tester, place, 'ita', 'Italy');
+      await tester.enterText(place, 'ital');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Italy'));
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNWidgets(2));
+      await planDays(tester, '400');
+      await tester.ensureVisible(find.byTooltip('More: Devices'));
+      await tester.tap(find.byTooltip('More: Devices'));
+      await choose(tester, 'Data', 'Fixed amount');
+      await type(tester, {'GB for the trip': '1,5x'});
+      await press(tester, 'Add a device with other needs');
+      await search(tester);
+      expect(find.text('Enter 1 to 365 days'), findsOneWidget);
+      expect(find.text('Enter an amount such as 5 or 1.5'), findsOneWidget);
+      await type(tester, {'Number of days': '7', 'GB for the trip': '1,5'});
+      await tick(tester, 'Must allow hotspot');
+      await search(tester);
+      expect(asked(api), {
+        'currency': 'AUD', 'stops': [{'place': 'FR'}, {'place': 'IT'}], 'days': 7, 'travellers': [{'count': 2, 'data': {'megabytes': 1500}}, {'count': 1}], 'hotspot': true,
+      });
+      expect(find.text('2 devices · 1.5 GB'), findsOneWidget);
+      expect(find.text('AUD 12.50'), findsOneWidget);
+      expect(find.text('AUD 25.00 in total'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'Covers 2 of 2 countries'), findsNWidgets(2));
+      expect(find.widgetWithText(Tag, '2 eSIMs to install'), findsOneWidget);
+      expect(find.text('Days 4 to 7 · Italy'), findsOneWidget);
+      expect(find.text('There may be cheaper combinations'), findsOneWidget);
+      expect(find.text('1 device · Unlimited data'), findsOneWidget);
+      expect(find.text('No plans found'), findsOneWidget);
+      expect(find.text('France, Italy'), findsNWidgets(2));
+      expect(find.text('Days 1 to 7 · No unlimited plan'), findsOneWidget);
+      double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+      expect(top('AUD 12.50'), lessThan(top('AUD 30.00')));
+      await choose(tester, 'Sort by', 'Fewest eSIMs');
+      expect(top('AUD 30.00'), lessThan(top('AUD 12.50')));
+      // A plan opens, and the results are still there after it.
+      await press(tester, 'Details');
+      expect(find.text('Orange · 4G/5G'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('2 devices · 1.5 GB'), findsOneWidget);
+    });
+
+    testWidgets('can leave a stopover out, and give each stop its days', (tester) async {
+      final api = shop();
+      final gap = {'place': 'GB', 'firstDay': 2, 'lastDay': 3, 'reason': 'no_plan'};
+      api.esimMatches = (asked) => {'travellers': [FakeApi.esimMatch([(asked['stops'] as List).length > 1 ? FakeApi.esimOption(amount: 20, gaps: [gap]) : FakeApi.esimOption()])]};
+      await open(tester, api, at: '/esims', size: desktop);
+      await suggest(tester, place, 'france', 'France');
+      await suggest(tester, place, 'uk', 'United Kingdom');
+      Future<void> pickDates(String button, DateTime from, DateTime to) async {
+        await tester.ensureVisible(find.text(button).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(button).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.edit_outlined));
+        await tester.pumpAndSettle();
+        final boxes = find.descendant(of: find.byType(DateRangePickerDialog), matching: find.byType(TextField));
+        String written(DateTime date) => DateFormat.yMd('en_AU').format(date);
+        await tester.enterText(boxes.first, written(from));
+        await tester.enterText(boxes.last, written(to));
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      await pickDates('Choose dates', inDays(10), inDays(16));
+      await tester.tap(find.text('United Kingdom'));
+      await tester.pumpAndSettle();
+      await pickDates('Whole trip', inDays(11), inDays(12));
+      await tick(tester, 'Optional stopover');
+      await press(tester, 'Save');
+      await search(tester);
+      final [all, direct] = api.esimSearches;
+      expect(all['stops'], [{'place': 'FR'}, {'place': 'GB', 'from': dayOf(inDays(11)), 'to': dayOf(inDays(12))}]);
+      expect(direct['stops'], [{'place': 'FR'}]);
+      expect((direct['from'], direct['to']), (dayOf(inDays(10)), dayOf(inDays(16))));
+      final locale = DateFormat('d MMM', 'en_AU');
+      expect(find.widgetWithText(Tag, 'Covers 1 of 2 countries'), findsOneWidget);
+      expect(find.text('${locale.format(inDays(11))} – ${locale.format(inDays(12))} · No plan for sale'), findsOneWidget);
+      await press(tester, 'Without them');
+      expect(find.widgetWithText(Tag, 'Covers the whole trip'), findsOneWidget);
+      // Other dates for the trip, and that stop has none of its own any more.
+      final day = DateFormat('EEE d MMM', 'en_AU');
+      await pickDates('${day.format(inDays(10))} – ${day.format(inDays(16))}', inDays(12), inDays(14));
+      expect(find.text('United Kingdom · Optional stopover'), findsOneWidget);
+    });
+
+    testWidgets('can be for some of the countries of a region', (tester) async {
+      final api = shop();
+      await open(tester, api, at: '/esims/cruises');
+      expect(find.widgetWithText(Tag, 'In port only, no service at sea'), findsOneWidget);
+      await suggest(tester, place, 'eur', 'Europe');
+      await tick(tester, 'Italy');
+      await press(tester, 'Choose 4');
+      expect(find.textContaining('Europe · 4 countries'), findsOneWidget);
+      await tester.tap(find.byTooltip('Choose countries'));
+      await tester.pumpAndSettle();
+      await tick(tester, 'Australia');
+      await press(tester, 'Choose 1');
+      await suggest(tester, place, 'curacao', 'Curaçao');
+      await tester.tap(find.byTooltip('Remove Curaçao').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(InputChip), findsNWidgets(2));
+      await planDays(tester, '7');
+      await search(tester);
+      expect([for (final stop in asked(api)['stops'] as List) (stop as Map)['place']], ['FR', 'NO', 'SE', 'GB', 'AU']);
+    });
+
+    testWidgets('estimate the data from figures that can be changed', (tester) async {
+      await open(tester, shop(), at: '/esims');
+      await choose(tester, 'Data', 'Fixed amount');
+      await press(tester, 'Estimate');
+      expect(find.text('1.54 GB'), findsOneWidget);
+      await type(tester, {'Number of days': '10', 'Hours a day': '2'});
+      await tester.pumpAndSettle();
+      expect(find.text('2.3 GB'), findsOneWidget);
+      await type(tester, {'MB an hour': 'x'});
+      await tester.pumpAndSettle();
+      await press(tester, 'Use this amount');
+      expect(find.text('Enter a number'), findsOneWidget);
+      await type(tester, {'MB an hour': '20'});
+      await tester.pumpAndSettle();
+      await press(tester, 'Use this amount');
+      expect(tester.widget<TextField>(field('GB for the trip')).controller!.text, '2.5');
+    });
+
+    testWidgets('are shown in a currency that there is something in', (tester) async {
+      final api = shop()..esimCurrencies = ['EUR', 'JPY'];
+      await open(tester, api, at: '/esims/countries');
+      expect(find.text('From EUR 12.50'), findsNWidgets(6));
+      await choose(tester, 'Currency', 'JPY');
+      expect(find.text('From JPY 13'), findsNWidgets(6));
+      await press(tester, 'Find my plan');
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      await search(tester);
+      expect(asked(api)['currency'], 'JPY');
+      await choose(tester, 'Currency', 'EUR');
+      expect(asked(api)['currency'], 'EUR');
+      expect(find.text('EUR 12.50'), findsOneWidget);
+    });
+
+    testWidgets('say when there is nothing, and when a plan has gone', (tester) async {
+      await open(tester, shop()..esimCurrencies = [], at: '/esims/countries');
+      expect(find.text('No plans found'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, shop()..esimPlans = [], at: '/esims/country/FR');
+      expect(find.text('No plans found'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, shop(), at: '/esims/plans/gone');
+      expect(find.text('This plan is no longer available.'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.byType(EsimPlanner), findsOneWidget);
+    });
+
+    testWidgets('fit a small phone in every language', (tester) async {
+      for (final language in Language.values) {
+        FakeApi api() => FakeApi(isSignedIn: true, locale: language.code)
+          ..esimsEnabled = true
+          ..esimCurrencies = ['AUD', 'EUR']
+          ..esimPlans = [FakeApi.esimPlan(id: 'p2', name: 'Unlimited Lite, 30 Days, Europe, Unthrottled', megabytes: null, inAll: 50000, kbps: 1250, places: ['FR', 'IT'], hotspot: true, technologies: ['5G']), FakeApi.esimPlan(megabytes: null, days: null, hotspot: false)]
+          ..esimMatches = (_) => {'travellers': [
+            FakeApi.esimMatch(count: 2, [
+              FakeApi.esimOption(count: 2, amount: 1234.5, installations: 2, bundles: [{'planId': 'p1', 'firstDay': 1, 'lastDay': 3, 'places': ['FR']}, {'planId': 'p2', 'firstDay': 4, 'lastDay': 7, 'places': ['IT']}], gaps: [{'place': 'GB', 'firstDay': 2, 'lastDay': 3, 'reason': 'dates_needed'}]),
+              FakeApi.esimOption(),
+            ], data: {'megabytes': null, 'isUnlimited': true}, isComplete: false),
+          ]};
+        for (final path in ['/esims/countries', '/esims/regions', '/esims/global', '/esims/country/FR', '/esims/region/europe', '/esims/plans/p2', '/esims/cruises']) {
+          await open(tester, api(), at: path, language: language, size: const Size(320, 640));
+          expect(tester.takeException(), isNull, reason: '$language $path');
+          expect(find.byType(EmptyScene), findsNothing, reason: '$language $path');
+          if (path == '/esims/cruises') {
+            await suggest(tester, place, 'eur', 'Europe');
+            expect(tester.takeException(), isNull, reason: '$language checklist');
+            await tester.tap(find.byType(SunButton).last);
+            await tester.pumpAndSettle();
+            final planner = tester.element(find.byType(EsimPlanner));
+            await choose(tester, planner.texts.tripLength, planner.texts.numberOfDays);
+            await choose(tester, planner.texts.data, planner.texts.fixedData);
+            await press(tester, planner.texts.estimate);
+            expect(tester.takeException(), isNull, reason: '$language estimator');
+            await tester.ensureVisible(find.byType(SunButton).last);
+            await tester.pumpAndSettle();
+            await tester.tap(find.byType(SunButton).last);
+            await tester.pumpAndSettle();
+            await press(tester, planner.texts.addDevice);
+            await search(tester);
+            expect(find.byType(Tag), findsWidgets, reason: '$language');
+            expect(tester.takeException(), isNull, reason: '$language results');
+          }
+          await tester.pumpWidget(const SizedBox());
+        }
+      }
     });
   });
 

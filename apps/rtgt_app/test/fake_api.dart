@@ -23,6 +23,7 @@ class FakeApi {
   bool couponsEnabled = false;
   bool rewardsEnabled = false;
   bool pointsAtCheckoutEnabled = false;
+  bool esimsEnabled = false;
   bool isOffline = false;
   bool isClosed = false;
   bool isVerified = true;
@@ -54,6 +55,34 @@ class FakeApi {
         'acceptedTermsVersion': isMember ? accepted ?? version : null, 'isOpen': ?isOpen, 'isMember': isMember, 'joinedAt': isMember ? joinedAt : null, 'terms': terms == null ? null : {'version': version, 'body': terms},
         'balance': {'available': available, 'pending': pending, 'reserved': reserved}, 'pointsPerAud': value == null ? null : 100, 'value': value,
       };
+
+  /// What there is something for sale in.
+  List<String> esimCurrencies = ['AUD'];
+  List<Map<String, Object?>> esimPlans = [esimPlan(), esimPlan(id: 'p2', name: 'Europe endless', amount: 30, megabytes: null, places: ['FR', 'IT'], daily: 1000, kbps: 512)];
+
+  final esimSearches = <Map<String, dynamic>>[];
+
+  /// What a search finds. Without one, the first plan covers the whole trip.
+  Map<String, Object?> Function(Map<String, dynamic> asked)? esimMatches;
+
+  /// Without [megabytes] it is unlimited.
+  static Map<String, Object?> esimPlan({
+    String id = 'p1', String name = 'France 5 GB', num amount = 12.5, int? megabytes = 5000, int? days = 30, String? activation = 'OnFirstUse', List<String> places = const ['FR'], int? daily, int? inAll, int? kbps, bool? hotspot,
+    List<String>? technologies,
+  }) => {
+        'id': id, 'versionId': 1, 'name': name, 'family': 'Fixed', 'amount': amount, 'validityDays': days, 'activation': activation, 'data': {'megabytes': megabytes, 'isUnlimited': megabytes == null}, 'roamingData': null,
+        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'placeCount': places.length,
+      };
+  static Map<String, Object?> esimOption({num amount = 12.5, int count = 1, int installations = 1, List<Map<String, Object?>>? bundles, List<Map<String, Object?>> gaps = const [], int days = 7}) => {
+        'coversTrip': gaps.isEmpty, 'amount': amount, 'totalAmount': amount * count, 'bundleCount': bundles?.length ?? 1, 'installationCount': installations, 'fastMegabytes': 5000, 'amountPerGigabyte': 2.5,
+        'bundles': bundles ?? [{'planId': 'p1', 'firstDay': 1, 'lastDay': days, 'places': ['FR']}], 'gaps': gaps,
+      };
+  static Map<String, Object?> esimMatch(List<Map<String, Object?>> options, {int count = 1, Object? data, List<Map<String, Object?>> gaps = const [], bool isComplete = true, List<int>? fewest, List<int>? value}) {
+    final all = [for (var index = 0; index < options.length; index++) index];
+    return {'count': count, 'data': data, 'isComplete': isComplete, 'gaps': gaps, 'ranking': {'cheapest': all, 'fewestInstallations': fewest ?? all, 'bestValue': value ?? all}, 'options': options};
+  }
+
+  static const _esimNames = [('AU', 'Australia', 'flag.au'), ('CW', 'Curaçao', 'flag.cw'), ('FR', 'France', 'flag.fr'), ('GB', 'United Kingdom', 'flag.gb'), ('IT', 'Italy', 'flag.it'), ('NO', 'Norway', 'flag.no'), ('SE', 'Sweden', 'flag.se')];
 
   /// Newest first. The API gives 20 at a time.
   final activity = <Map<String, Object?>>[];
@@ -327,7 +356,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -376,6 +405,30 @@ class FakeApi {
         return (200, contact);
       case 'GET v1/me/coupons':
         return (200, coupons);
+      case _ when call.contains(' v1/esims') && !esimsEnabled:
+        return refused(404, 'esims_off');
+      case 'GET v1/esims/places':
+        final currency = asked.last.queryParameters['currency']!;
+        final isSold = esimCurrencies.contains(currency);
+        return (200, {
+          'currency': currency, 'currencies': esimCurrencies,
+          'countries': [
+            for (final (code, name, assetKey) in _esimNames)
+              {'code': code, 'name': name, 'aliases': [if (code == 'GB') 'UK'], 'assetKey': assetKey, 'isAvailable': isSold && code != 'SE', 'fromAmount': isSold && code != 'SE' ? 12.5 : null},
+          ],
+          'regions': [
+            for (final (key, name, countries) in [('nordic', 'Nordic countries', ['NO', 'SE']), ('europe', 'Europe', ['FR', 'GB', 'IT', 'NO', 'SE']), ('global', 'Global', [for (final (code, _, _) in _esimNames) code])])
+              if (isSold) {'key': key, 'kind': 'Region', 'name': name, 'aliases': const <String>[], 'assetKey': 'region.$key', 'countries': countries},
+          ],
+        });
+      case 'GET v1/esims/plans':
+        final query = asked.last.queryParameters;
+        final found = [for (final plan in esimPlans) if (query['data'] == null || (query['data'] == 'unlimited') == ((plan['data']! as Map)['isUnlimited'] as bool)) plan];
+        return (200, {'currency': query['currency'], 'total': found.length, 'plans': found.skip((int.parse(query['page']!) - 1) * 30).take(30).toList()});
+      case 'POST v1/esims/search':
+        esimSearches.add(body);
+        final found = esimMatches?.call(body) ?? {'travellers': [esimMatch([esimOption()])]};
+        return (200, {'currency': body['currency'], 'from': body['from'], 'days': body['days'] ?? 7, 'questions': const <String>[], 'plans': esimPlans, ...found});
       case _ when call.contains(' v1/me/rewards') && !rewardsEnabled:
         return refused(404, 'rewards_off');
       case 'GET v1/me/rewards':
@@ -418,6 +471,16 @@ class FakeApi {
           _hold(-(payouts[index]['points']! as int));
         }
         return (200, payouts[index]);
+      case ['GET v1', 'esims', 'plans', final id]:
+        final plan = esimPlans.where((plan) => plan['id'] == id).firstOrNull;
+        if (plan == null) return refused(404, 'plan_unavailable');
+        return (200, {
+          'currency': asked.last.queryParameters['currency'], ...plan,
+          'countries': [
+            for (final code in plan['places']! as List)
+              {'place': code, 'isRoaming': code == 'IT', 'networks': code == 'FR' ? [{'name': 'Orange', 'technologies': ['4G', '5G'], 'certainty': 'Confirmed'}, {'name': 'SFR', 'technologies': null, 'certainty': 'Possible'}] : null},
+          ],
+        });
       case ['GET v1', 'search', 'destinations']:
         return (200, [{'destinationId': 'd1', 'name': 'Hobart', 'region': 'Tasmania, Australia'}]);
       case ['GET v1', 'search', 'airports']:
