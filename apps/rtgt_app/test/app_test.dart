@@ -2717,7 +2717,7 @@ void main() {
       ((booking['components']! as List).first as Map)['deadline'] = {'freeUntil': '2099-01-05T00:00:00Z', 'remindAt': '2099-01-04T00:00:00Z', 'isOn': false};
       final chosen = ((booking['currentRevision']! as Map)['components'] as List).first as Map;
       chosen['payAtProperty'] = 44;
-      (chosen['lines'] as List).add({'kind': 'notes', 'label': 'Notes from the hotel', 'values': ['Minimum check-in age 21.', 'Two.', 'Three.', 'Four.', 'Five.']});
+      (chosen['lines'] as List).add({'kind': 'terms', 'isLong': true, 'label': 'Notes from the hotel', 'values': ['Minimum check-in age 21.', 'Two.', 'Three.', 'Four.', 'Five.']});
       final api = signedIn()..bookings.add(booking);
       await open(tester, api, at: '/bookings/b1');
       for (final text in ['Notes from the hotel', 'Minimum check-in age 21.', 'Paid at the property', 'AUD 44.00', 'Total for the stay', 'AUD 494.50']) { expect(find.text(text), findsOneWidget, reason: text); }
