@@ -130,6 +130,12 @@ describe("rate sheets", () => {
     expect(await codeOf(readRateSheets(excel({ A: [["Country", "1GB"], ["Malta", 1]] }), "USD"))).toBe("file_no_prices");
   });
 
+  it("refuse more products than a file may have", async () => {
+    const plans = Array.from({ length: 101 }, (_, plan) => [`${plan + 1}GB Price`, `${plan + 1}GB Code`]).flat();
+    const lines = Array.from({ length: 1000 }, (_, line) => ["Australia", "AU", ...Array.from({ length: 101 }, (__, plan) => [1, `p_${line}_${plan}`]).flat()]);
+    expect(await codeOf(readRateSheets(excel({ A: [["Country", "ISO", ...plans], ...lines] }), "USD"))).toBe("file_too_many_rows");
+  }, 30_000);
+
   it("leave what they do not say as it was", async () => {
     const [sheet] = (await readRateSheets(excel(standard), "USD")).rows;
     const last = { ...sheet!.item!, name: "Ours", hotspot: true, profile: "Profile 1", family: "Fixed" as const, allowances: [{ service: "Data" as const, usedIn: "Standard" as const, amount: 1000, isUnlimited: false, description: "Data" }],

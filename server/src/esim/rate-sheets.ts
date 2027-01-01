@@ -1,7 +1,7 @@
 import { sha256Hex } from "../lib/ids.ts";
 import { excelSheets, type Sheet, SheetError, type SheetRow } from "../lib/sheets.ts";
 import type { Allowance, CoveredCountry, Family, Item, Network } from "./items.ts";
-import { itemWithCost, type Staged } from "./uploads.ts";
+import { itemWithCost, mostRows, type Staged } from "./uploads.ts";
 
 // Reads the supplier's rate sheets: wide tables with one line for each country or region, and a pair of columns, price and code, for each plan.
 // Nothing is found by its place in the sheet, only by its heading, because the sheets differ from month to month.
@@ -150,6 +150,7 @@ export async function readRateSheets(file: Uint8Array, currency: string): Promis
           for (const problem of problems) same.found.add(problem);
           continue;
         }
+        if (rows.size >= mostRows) throw new SheetError("file_too_many_rows");
         const title = `${name} ${plan}`.trim().slice(0, 300);
         rows.set(key, { sheet, line, price: isNothing(amount) ? "" : typed, currency, found: problems, item: {
           sku: isNothing(code) ? "" : code, name: title || code, description: null, groups: [], family: familyIn(plan, sheet), tier: null, profile, validityDays: daysIn(plan), activation: null, highSpeed: null, throttleKbps: null,
