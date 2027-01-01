@@ -13,7 +13,7 @@ import { addEntry, balanceOf } from "../src/rewards/ledger.ts";
 import { join } from "../src/rewards/members.ts";
 import { maskRecipient } from "../src/rewards/payout-recipient.ts";
 import type { Channel } from "../src/rewards/payout-settings.ts";
-import { addEvent, approve, claim, markUnclear, recordFailed, recordPaid, reject, sealRecipient, takeOver } from "../src/rewards/payouts.ts";
+import { addEvent, approve, claim, correctPaid, markUnclear, recordFailed, recordPaid, reject, sealRecipient, takeOver } from "../src/rewards/payouts.ts";
 import { publishRule, publishTerms, publishValue, setRunning } from "../src/rewards/settings.ts";
 import { testClient, testPayments, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
@@ -144,10 +144,11 @@ describe("the staff payout pages", () => {
       await inSituation("Paying", { email: "one@example.com" });
       later(1);
       const second = await inSituation("Unclear", { email: "two@example.com", channel: "Wise", points: 200_000 });
+      later(24 * 60 - 1);
       const { html, rows: listed } = await list("paying");
       expect(listed).toEqual([
-        { "Requested": "10 Jan 2027, 11:00 Sydney", "Customer's email": "one@example.com", "Channel": "PayPal", "Amount": "AUD 11.34", "Status": "Paying", "Claimed by": "Ana <Staff>" },
-        { "Requested": "10 Jan 2027, 11:01 Sydney", "Customer's email": "two@example.com", "Channel": "Wise", "Amount": "AUD 1,999.00", "Status": "Paying Unclear", "Claimed by": "Ana <Staff>" },
+        { "Requested": "10 Jan 2027, 11:00 Sydney", "Customer's email": "one@example.com", "Channel": "PayPal", "Amount": "AUD 11.34", "Status": "Paying", "Claimed by": "Ana <Staff>", "Open for": "1 day" },
+        { "Requested": "10 Jan 2027, 11:01 Sydney", "Customer's email": "two@example.com", "Channel": "Wise", "Amount": "AUD 1,999.00", "Status": "Paying Unclear", "Claimed by": "Ana <Staff>", "Open for": "0 days" },
       ]);
       expect(html).toContain(`<a href="${area}/${second.id}">`);
       expect(html).not.toMatch(secret);
@@ -325,6 +326,16 @@ describe("the staff payout pages", () => {
       expect(fact(html, "Claimed by")).toBe("Ana <Staff>");
     });
 
+    it("keeps the reference in the history when it was corrected, and is found by it", async () => {
+      const { id } = await inSituation("Paid", {}, "Ref-1");
+      expect(await correctPaid(services, ben, id, "Another payout", randomUUID())).toMatchObject({ ok: true });
+      const { html } = await site().get(`${area}/${id}`);
+      const last = [...html.slice(html.indexOf("History")).matchAll(/<article>(.*?)<\/article>/gs)].map(([, article]) => text(article!)).at(-1);
+      expect(last).toBe("Corrected, Ben, 10 Jan 2027, 11:00 Sydney Payment reference Ref-1 Date paid 10 Jan 2027 Another payout");
+      expect(offered(html, id)).toEqual([]);
+      expect((await site().post(`${area}/find`, { query: "ref-1" })).location).toBe(`${area}/${id}`);
+    });
+
     it("is not found under an unknown ID", async () => {
       for (const id of [randomUUID(), "nonsense"]) {
         expect((await site().get(`${area}/${id}`)).status).toBe(404);
@@ -335,7 +346,7 @@ describe("the staff payout pages", () => {
     it.each([
       ["Requested", ["approve", "reject"], ["approve", "reject"]], ["Approved", ["claim", "reject"], ["claim", "reject"]],
       ["Paying", ["paid", "unclear", "failed", "show"], ["take-over"]], ["Unclear", ["paid", "failed", "show"], ["take-over"]],
-      ["Paid", [], []], ["Rejected", [], []], ["Failed", [], []],
+      ["Paid", ["correct"], ["correct"]], ["Rejected", [], []], ["Failed", [], []],
     ] as [Situation, string[], string[]][])("offers only what is possible now for this person: %s", async (situation, forAna, forBen) => {
       const { id, customer } = await inSituation(situation);
       const seen = async (subject: string) => offered((await site(subject).get(`${area}/${id}`)).html, id);
@@ -476,18 +487,19 @@ describe("the staff payout pages", () => {
     });
   });
 
-  type Step = "approve" | "claim" | "reject" | "paid" | "unclear" | "failed" | "take-over";
+  type Step = "approve" | "claim" | "reject" | "paid" | "unclear" | "failed" | "take-over" | "correct";
   const why = "Why <b>\nThen";
-  const settled = { reference: "# 9AB 777", amount: "11.34", paidOn: "2027-01-10" };
+  const settled = { reference: "# 9AB 777", amount: "11.34", paidOn: "2027-01-10", note: "By <b>Ana" };
   /** From where each step is taken and by whom, what is typed, and what comes of it. */
   const steps: Record<Step, { from: Situation; by: string; typed: Record<string, string>; facts: Record<string, string>; status: string; event: string; done: string }> = {
     "approve": { from: "Requested", by: ben, typed: {}, facts: { "Available": "3,766" }, status: "Approved", event: "Approved", done: "The payout is approved." },
     "claim": { from: "Approved", by: ana, typed: {}, facts: { "Available": "3,766" }, status: "Paying", event: "Claimed", done: "The payout is yours to pay." },
     "reject": { from: "Approved", by: ben, typed: { reason: why }, facts: { "Points given back": "1,234", "Reason": "Why <b> Then" }, status: "Rejected", event: "Rejected", done: "The payout is rejected." },
-    "paid": { from: "Unclear", by: ana, typed: settled, facts: { "Amount": "AUD 11.34", "Payment reference": "9AB777", "Date paid": "10 Jan 2027" }, status: "Paid", event: "Paid", done: "The payout is recorded as paid." },
+    "paid": { from: "Unclear", by: ana, typed: settled, facts: { "Amount": "AUD 11.34", "Payment reference": "9AB777", "Date paid": "10 Jan 2027", "Note": "By <b>Ana" }, status: "Paid", event: "Paid", done: "The payout is recorded as paid." },
     "unclear": { from: "Paying", by: ana, typed: { reason: why }, facts: { "Reason": "Why <b> Then" }, status: "Paying", event: "MarkedUnclear", done: "The payout is marked as unclear." },
     "failed": { from: "Unclear", by: ana, typed: { reason: why }, facts: { "Money sent": "None", "Points given back": "1,234", "Reason": "Why <b> Then" }, status: "Failed", event: "Failed", done: "The payout is recorded as failed." },
     "take-over": { from: "Unclear", by: ben, typed: { reason: why }, facts: { "Claimed by": "Ana <Staff>", "Reason": "Why <b> Then" }, status: "Paying", event: "TakenOver", done: "You took over the payout." },
+    "correct": { from: "Paid", by: ben, typed: { reason: why }, facts: { "Payment reference": "Ref-1", "Date paid": "10 Jan 2027", "Money sent to this customer": "None", "Points given back": "1,234", "Reason": "Why <b> Then" }, status: "Failed", event: "Corrected", done: "The payout is corrected to not paid." },
   };
   const each = Object.keys(steps) as Step[];
   const withText = each.filter((step) => Object.keys(steps[step].typed).length > 0);
@@ -504,7 +516,7 @@ describe("the staff payout pages", () => {
   describe("a step", () => {
     it.each(each)("is shown in full, confirmed and saved once: %s", async (step) => {
       const { from, by, typed, facts, status: after, event, done } = steps[step];
-      const { id } = await inSituation(from, { email: "one@example.com" });
+      const { id } = await inSituation(from, { email: "one@example.com" }, "Ref-1");
       const path = `${area}/${id}/${step}`;
       const before = await saved();
       const first = await site(by).get(path);
@@ -554,11 +566,11 @@ describe("the staff payout pages", () => {
       "approve": (id) => reject(services, ana, id, { seen: "Requested", reason: "Test" }, randomUUID()), "claim": (id) => claim(services, ben, id, randomUUID()),
       "reject": (id) => claim(services, ana, id, randomUUID()), "paid": (id) => takeOver(services, ben, id, { from: ana, reason: "On leave" }, randomUUID()),
       "unclear": (id) => markUnclear(services, ana, id, "First", randomUUID()), "failed": (id) => takeOver(services, ben, id, { from: ana, reason: "On leave" }, randomUUID()),
-      "take-over": (id) => takeOver(services, "gone", id, { from: ana, reason: "On leave" }, randomUUID()),
+      "take-over": (id) => takeOver(services, "gone", id, { from: ana, reason: "On leave" }, randomUUID()), "correct": (id) => correctPaid(services, ana, id, "First", randomUUID()),
     };
     const answers: Record<Step, string> = {
       "approve": "The payout has changed. Check it before you go on.", "claim": "The payout has changed. Check it before you go on.", "reject": "The payout has changed. Check it before you go on.",
-      "paid": "Somebody else is paying this payout.", "unclear": "This payout is already marked as unclear.", "failed": "Somebody else is paying this payout.", "take-over": "Somebody else took over this payout.",
+      "paid": "Somebody else is paying this payout.", "unclear": "This payout is already marked as unclear.", "failed": "Somebody else is paying this payout.", "take-over": "Somebody else took over this payout.", "correct": "The payout has changed. Check it before you go on.",
     };
     it.each(each)("changes nothing when the payout changed since the form was opened, and shows how it is now: %s", async (step) => {
       const { from, by, typed } = steps[step];
@@ -571,7 +583,7 @@ describe("the staff payout pages", () => {
         expect([answered, alert(html), html.includes("<h2>History</h2>")], path).toEqual([409, answers[step], true]);
         // What they typed may be the only note of a payment.
         expect(html.includes("<h2>Not saved</h2>")).toBe(withText.includes(step));
-        if (step === "paid") expect(["Payment reference", "Amount paid (AUD)", "Date paid in Sydney"].map((name) => fact(html, name))).toEqual(Object.values(settled));
+        if (step === "paid") expect(["Payment reference", "Amount paid (AUD)", "Date paid in Sydney", "Note"].map((name) => fact(html, name))).toEqual(Object.values(settled));
         if (typed.reason) expect([fact(html, "Reason"), html.includes("<b>")]).toEqual(["Why <b> Then", false]);
       }
       expect(await saved()).toEqual(before);
@@ -656,6 +668,11 @@ describe("the staff payout pages", () => {
         ["Paying", () => inSituation("Paying"), ["claim"], []], ["Unclear", () => inSituation("Unclear"), ["unclear"], ["unclear"]],
         ["taken over", () => taken(ben), [], ["take-over"]], ["taken over and back", () => taken(ben, ana), ["take-over"], []],
         ["Paid", () => inSituation("Paid"), ["paid"], ["paid"]], ["Rejected", () => inSituation("Rejected"), ["reject"], ["reject"]], ["Failed", () => inSituation("Failed"), ["failed"], ["failed"]],
+        ["corrected", async () => {
+          const payout = await inSituation("Paid");
+          expect(await correctPaid(services, ben, payout.id, "Another payout", randomUUID())).toMatchObject({ ok: true });
+          return payout;
+        }, ["correct"], ["correct"]],
       ] as Case[])("%s", async (_, make, forAna, forBen) => {
         const { id } = await make();
         for (const [subject, isTrue] of [[ana, forAna], [ben, forBen]] as const) {
@@ -769,7 +786,7 @@ describe("the staff payout pages", () => {
     });
   });
 
-  it.each(["reject", "unclear", "failed", "take-over"] as const)("needs a reason of at most 500 characters: %s", async (step) => {
+  it.each(["reject", "unclear", "failed", "take-over", "correct"] as const)("needs a reason of at most 500 characters: %s", async (step) => {
     const { from, by } = steps[step];
     const { id } = await inSituation(from);
     for (const [reason, message] of [[" ", "Enter the reason."], ["x".repeat(501), "Shorten the reason to 500 characters."]] as const) {

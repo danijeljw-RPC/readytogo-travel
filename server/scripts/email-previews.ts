@@ -113,6 +113,7 @@ export const samples: Sample[] = [
       requests: [{ category: "TravelWithin24Hours", isUrgent: true, count: 1 }, { category: "General", isUrgent: false, count: 2 }],
       problems: [{ reason: "refund_required", count: 1 }],
       payouts: 2,
+      waitingPayouts: 1,
     }, "https://admin.readytogo.travel"),
   }),
   ...group("Support", {

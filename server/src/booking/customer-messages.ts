@@ -181,6 +181,9 @@ const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
   "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload }: Item): Promise<boolean> {
+  if (template === "payout-paid-v1") {
+    return await db.one("select 1 from rewards.payouts where id = $1 and status = 'Paid'", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
+  }
   if (template === "payout-requested-v1") {
     return await db.one("select 1 from rewards.payouts where id = $1 and ended_at is null", [(JSON.parse(payload) as PayoutPayload).payoutId]) !== undefined;
   }

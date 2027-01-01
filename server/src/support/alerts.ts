@@ -8,8 +8,13 @@ export interface StaffAlert {
   problems: { reason: string; count: number }[];
   /** Payouts that customers asked for and that have not ended. */
   payouts: number;
+  /** Open payouts that nobody has gone on with for days. */
+  waitingPayouts: number;
 }
 export type SendStaffAlert = (alert: StaffAlert) => Promise<SendResult>;
+
+/** How long nobody takes a step with a payout before staff are reminded, and again after that. */
+const remindAfterMs = 3 * 24 * 60 * 60_000;
 
 /** The marked rows stay locked until the email is sent, so it may not take for ever. */
 const sendWithinMs = 10_000;
@@ -36,12 +41,18 @@ export async function alertStaff({ db, now, sendAlert }: Pick<Services, "db" | "
     const payouts = await tx.run(
       `update rewards.payouts set alerted_at = $1 where id = any(array(
          select id from rewards.payouts where alerted_at is null and ended_at is null for no key update skip locked))`, [now()]);
-    if (tickets.length + cases.length + payouts === 0) return;
+    const at = now();
+    const waitingPayouts = await tx.run(
+      `update rewards.payouts set reminded_at = $1 where id = any(array(
+         select p.id from rewards.payouts p where p.ended_at is null and p.alerted_at <= $2 and coalesce(p.reminded_at, p.alerted_at) <= $2
+           and not exists (select 1 from rewards.payout_events e where e.payout_id = p.id and e.action <> 'RecipientViewed' and e.created_at > $2)
+         for no key update skip locked))`, [at, new Date(at.getTime() - remindAfterMs)]);
+    if (tickets.length + cases.length + payouts + waitingPayouts === 0) return;
     const result = await inTime(sendAlert({
       requests: countOf(tickets.map(({ category }) => category)).map(([category, count]) => ({ category, isUrgent: isUrgent(category), count }))
         .sort((a, b) => Number(b.isUrgent) - Number(a.isUrgent)),
       problems: countOf(cases.map(({ reason }) => reason)).map(([reason, count]) => ({ reason, count })),
-      payouts,
+      payouts, waitingPayouts,
     }));
     // Undoes the marks, so the next run tries again. While the mail service is too slow to confirm, staff can get it every minute, which is better than never.
     if (!result.sent) throw new Error(`Staff alert not sent: ${result.errorCode}`);
