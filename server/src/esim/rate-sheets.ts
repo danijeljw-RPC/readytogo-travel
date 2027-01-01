@@ -33,7 +33,12 @@ function tableIn({ name, rows }: Sheet, isHeader: (found: (Column | null)[]) => 
     const above = index > 0 ? rows[index - 1]!.cells : [];
     let plan = "";
     const headings = cells.map((cell, column) => {
-      plan = above[column]?.trim() || plan;
+      const over = above[column]?.trim() ?? "";
+      const kind = columnOf(over);
+      const isPlace = kind !== null && kind !== "price" && kind !== "code";
+      // Cells that are joined over both rows have their text in the upper one.
+      if (isPlace) return cell.trim() || over;
+      plan = over || plan;
       const found = columnOf(cell);
       return (found === "price" || found === "code") && planOf(cell) === "" && plan ? `${plan} ${cell}` : cell.trim();
     });
@@ -164,14 +169,24 @@ export async function readRateSheets(file: Uint8Array, currency: string): Promis
   };
 }
 
+/** The sheet has one amount of data. It is the one at home, unless the product only has data for roaming. Everything else of `last` stays. */
+function allowancesFrom(given: Allowance[], last: Allowance[]): Allowance[] {
+  const data = last.filter(({ service }) => service === "Data");
+  const atHome = data.filter(({ usedIn }) => usedIn !== "Roaming");
+  const old = atHome.length > 0 ? atHome : data;
+  const textOf = (some: Allowance[]) => some.map(({ amount, isUnlimited }) => `${amount} ${isUnlimited ?? false}`).join();
+  if (given.length === 0 || textOf(given) === textOf(old)) return last;
+  const usedIn = new Set(old.map((one) => one.usedIn)).size === 1 ? old[0]!.usedIn : null;
+  return [...given.map((one) => ({ ...one, usedIn })), ...last.filter((one) => !old.includes(one))];
+}
+
 /** A rate sheet leaves out most of what the supplier's system says. What it does not say stays as it was. */
 export function fillingFrom(item: Item, last: Item): Item {
-  const data = (one: Item) => one.allowances.filter(({ service }) => service === "Data").map(({ amount, isUnlimited }) => `${amount} ${isUnlimited ?? false}`).join();
   const before = new Map(last.countries.map((country) => [`${country.code} ${country.kind}`, country]));
   return {
     ...item, description: last.description, groups: last.groups, name: last.name, family: item.family ?? last.family, tier: last.tier, profile: item.profile ?? last.profile, validityDays: item.validityDays ?? last.validityDays,
     activation: last.activation, highSpeed: last.highSpeed, throttleKbps: last.throttleKbps, hotspot: last.hotspot, technologies: last.technologies, translations: last.translations,
-    allowances: item.allowances.length === 0 || data(item) === data(last) ? last.allowances : [...item.allowances, ...last.allowances.filter(({ service }) => service !== "Data")],
+    allowances: allowancesFrom(item.allowances, last.allowances),
     countries: [
       ...item.countries.map((country) => { const old = before.get(`${country.code} ${country.kind}`); return { ...country, name: old?.name ?? country.name, region: old?.region ?? country.region, networks: country.networks ?? old?.networks ?? null }; }),
       ...last.countries.filter(({ kind }) => kind === "Roaming"),

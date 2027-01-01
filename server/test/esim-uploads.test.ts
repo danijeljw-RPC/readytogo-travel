@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { costsAt, pricesAt, publishedAt, versionsOf } from "../src/esim/catalogue.ts";
 import { approveImport, discardImport, findImport, missingFrom, previewKey, rowsOf, runImports, startUpload, type Upload } from "../src/esim/imports.ts";
+import type { Item } from "../src/esim/items.ts";
 import { fillingFrom, readRateSheets } from "../src/esim/rate-sheets.ts";
 import { exactUnits, readUpload, type Staged, templates, type UploadKind } from "../src/esim/uploads.ts";
 import type { Services } from "../src/lib/api.ts";
@@ -100,6 +101,13 @@ describe("rate sheets", () => {
       ["p_1", "Premium", 7, ["JP", "KR"], []], ["p_10", "Premium", 30, ["JP", "KR"], []], ["p_eu", "Premium", 7, [], ["country_code_unknown"]]]);
   });
 
+  it("read the headings of places from the row above, as cells joined over two rows give them", async () => {
+    const of = async (...header: unknown[][]) => (await readRateSheets(excel({ A: [...header, ["Australia", "AU", 1, "a", 2, "b"]] as never }), "USD")).rows.map(({ sku, problems, item }) => [sku, problems, item!.name, item!.countries.map(({ code }) => code)]);
+    expect(await of(["Country", "ISO", "1GB 7 Days", null, "3GB 30 Days", null], [null, null, "Price", "Code", "Price", "Code"])).toEqual([["a", [], "Australia 1gb 7 days", ["AU"]], ["b", [], "Australia 3gb 30 days", ["AU"]]]);
+    // A place is never taken for a plan.
+    expect((await of(["Country", "ISO"], [null, null, "Price", "Code"])).slice(0, 1)).toEqual([["a", [], "Australia", ["AU"]]]);
+  });
+
   it("join the lines of one plan, and keep two prices for it apart", async () => {
     const { rows } = await readRateSheets(excel({ A: [["Country", "ISO", "Price", "Code"], ["Australia", "AU", 1, "both"], ["Japan", "JP", 1, "both"], ["Malta", "MT", 1, "two"], ["Malta", "MT", 2, "two"]] }), "USD");
     expect(rows.map(({ sku, cost, item }) => [sku, cost, item!.countries.map(({ code }) => code)])).toEqual([["both", 1, ["AU", "JP"]], ["two", 1, ["MT"]], ["two", 2, ["MT"]]]);
@@ -129,6 +137,12 @@ describe("rate sheets", () => {
     expect(fillingFrom(sheet!.item!, last)).toEqual(last);
     const calls = { service: "Voice" as const, usedIn: null, amount: 100, isUnlimited: false, description: null };
     expect(fillingFrom({ ...sheet!.item!, allowances: [{ ...last.allowances[0]!, amount: 2000 }] }, { ...last, allowances: [...last.allowances, calls] }).allowances).toMatchObject([{ service: "Data", amount: 2000 }, calls]);
+    const [home, abroad] = [last.allowances[0]!, { ...last.allowances[0]!, usedIn: "Roaming" as const, amount: 100 }];
+    const more = { ...sheet!.item!, allowances: [{ service: "Data" as const, usedIn: null, amount: 2000, isUnlimited: false, description: null }] };
+    const merged = (allowances: Item["allowances"]) => fillingFrom(more, { ...last, allowances }).allowances.map(({ service, usedIn, amount }) => [service, usedIn, amount]);
+    expect(merged([home, abroad, calls])).toEqual([["Data", "Standard", 2000], ["Data", "Roaming", 100], ["Voice", null, 100]]);
+    expect([merged([abroad]), merged([]), merged([{ ...home, usedIn: null }, abroad])]).toEqual([[["Data", "Roaming", 2000]], [["Data", null, 2000]], [["Data", null, 2000], ["Data", "Roaming", 100]]]);
+    expect(fillingFrom(sheet!.item!, { ...last, allowances: [home, abroad] }).allowances).toEqual([home, abroad]);
     expect(fillingFrom({ ...sheet!.item!, validityDays: 30, allowances: [] }, last)).toEqual({ ...last, validityDays: 30 });
   });
 });
