@@ -685,6 +685,65 @@ void main() {
       expect(find.text('Cabin'), findsOneWidget);
     });
 
+    testWidgets('folds the search on phones as soon as it starts, with the spinner in sight', (tester) async {
+      for (final (kind, call, summary) in [
+        ('flights', 'POST v1/search/flights', RegExp(r'^SYD – HBA · ')), ('stays', 'POST v1/search/hotels', RegExp(r'^Hobart · ')),
+      ]) {
+        final api = signedIn();
+        await open(tester, api, at: '/trips/a/$kind');
+        if (kind == 'flights') {
+          await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+          await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+        }
+        Future<Completer<void>> start() async {
+          final answer = api.waits[call] = Completer<void>();
+          final button = find.widgetWithText(SunButton, 'Search');
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          await tester.tap(button);
+          for (var frame = 0; frame < 5; frame++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          return answer;
+        }
+
+        var answer = await start();
+        expect(find.textContaining(summary), findsOneWidget, reason: kind);
+        expect(find.byType(CountField), findsNothing, reason: kind);
+        final spinner = tester.getRect(find.byType(CircularProgressIndicator));
+        expect(spinner.top, greaterThanOrEqualTo(0), reason: kind);
+        expect(spinner.bottom, lessThanOrEqualTo(phone.height), reason: kind);
+
+        // A search that fails opens again, to be changed or sent once more, with the reason in sight.
+        api.refusals[call] = (503, {'code': 'search_unavailable'});
+        answer.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(CountField), findsWidgets, reason: kind);
+        final note = tester.getRect(find.byType(ErrorNote));
+        expect(note.height, greaterThan(0), reason: kind);
+        expect(note.top, greaterThanOrEqualTo(0), reason: kind);
+        expect(note.bottom, lessThanOrEqualTo(phone.height), reason: kind);
+
+        answer = await start();
+        answer.complete();
+        await tester.pumpAndSettle();
+        expect(find.byType(CountField), findsNothing, reason: kind);
+        expect(find.textContaining(summary), findsOneWidget, reason: kind);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('keeps the whole search on a wide window while it runs', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      final answer = api.waits['POST v1/search/hotels'] = Completer<void>();
+      await tester.tap(find.widgetWithText(SunButton, 'Search'));
+      await tester.pump();
+      expect(find.byType(CountField), findsWidgets);
+      answer.complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('keeps short fields whole on every width of phone', (tester) async {
       for (final kind in ['flights', 'stays']) {
         await open(tester, signedIn(), at: '/trips/a/$kind', size: const Size(320, 740));

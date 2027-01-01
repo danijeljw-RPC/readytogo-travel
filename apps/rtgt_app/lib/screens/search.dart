@@ -40,14 +40,18 @@ DateTimeRange? _datesOf(Trip trip) {
   return (today, today.add(const Duration(days: 330)));
 }
 
-/// The search form. On a narrow window it folds into one line once it finds something, and a tap opens or closes it.
+/// The search form, with what went wrong below it. On a narrow window it folds into one line while it searches and once it finds something.
+/// A tap opens or closes it.
 class _SearchPanel extends StatefulWidget {
-  const _SearchPanel({required this.found, required this.summary, required this.children});
+  const _SearchPanel({required this.isBusy, required this.error, required this.found, required this.summary, required this.children});
+
+  final bool isBusy;
+  final String? error;
 
   /// The latest results. Null before the first search.
   final List<Object>? found;
 
-  /// What those results are for.
+  /// What those results, or the ones on their way, are for.
   final String summary;
   final List<Widget> children;
 
@@ -57,24 +61,34 @@ class _SearchPanel extends StatefulWidget {
 
 class _SearchPanelState extends State<_SearchPanel> {
   bool _isOpen = true;
+  final _note = GlobalKey();
 
   @override
   void didUpdateWidget(_SearchPanel old) {
     super.didUpdateWidget(old);
-    if (identical(widget.found, old.found)) return;
-    _isOpen = widget.found?.isEmpty ?? true;
-    // The search button is at the bottom of the form, so the results would otherwise start out of sight.
-    if (!_isOpen && !context.isWide) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
-      });
+    if (widget.error != null && old.error == null) {
+      _isOpen = true;
+      return _show(() => _note.currentContext, ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
     }
+    final hasStarted = widget.isBusy && !old.isBusy;
+    if (!hasStarted && identical(widget.found, old.found)) return;
+    _isOpen = !hasStarted && (widget.found?.isEmpty ?? true);
+    if (!_isOpen) _show(() => context, ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+  }
+
+  /// The search button is at the bottom of the form, so what comes of it would otherwise start out of sight on a phone.
+  void _show(BuildContext? Function() part, ScrollPositionAlignmentPolicy policy) {
+    if (context.isWide) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (part() case final shown?) Scrollable.ensureVisible(shown, alignmentPolicy: policy);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final canFold = !context.isWide && (widget.found?.isNotEmpty ?? false);
-    return Panel(
+    final canFold = !context.isWide && (widget.isBusy || (widget.found?.isNotEmpty ?? false));
+    final panel = Panel(
       color: Brand.skyPale, padding: EdgeInsets.zero,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (canFold)
@@ -99,6 +113,7 @@ class _SearchPanelState extends State<_SearchPanel> {
         ),
       ]),
     );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [panel, const SizedBox(height: 24), ErrorNote(widget.error, key: _note)]);
   }
 }
 
@@ -162,6 +177,8 @@ enum DayPart {
   bool holds(DateTime time) => time.hour >= from && time.hour < until;
 }
 
+typedef _StayDetails = ({String place, DateTimeRange? dates, int adults, int children, int rooms});
+
 class _StaySearch extends StatefulWidget {
   const _StaySearch(this.trip, {required this.isBoth});
 
@@ -185,10 +202,14 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   List<StayOffer>? _found;
 
   /// What the results are for, whatever has been changed in the form since.
-  ({String place, DateTimeRange? dates, int adults, int children, int rooms}) _asked = (place: '', dates: null, adults: 1, children: 0, rooms: 1);
+  _StayDetails _asked = (place: '', dates: null, adults: 1, children: 0, rooms: 1);
+
+  /// What is being searched for now.
+  late _StayDetails _asking;
 
   Future<void> _search() => send(() async {
         final asked = (place: _destination.trim(), dates: _dates, adults: _adults, children: _ages.length, rooms: _rooms);
+        setState(() => _asking = asked);
         final found = await context.session.api.searchStays(
           destination: _destination.trim(), placeId: _place?.id, from: _dates!.start, to: _dates!.end, adults: _adults, childAges: [..._ages], rooms: _rooms);
         if (mounted) setState(() { _found = found; _asked = asked; });
@@ -200,17 +221,18 @@ class _StaySearchState extends State<_StaySearch> with Sending {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final api = context.session.api;
+    final asked = isBusy ? _asking : _asked;
     final matches = (_found ?? const <StayOffer>[]).where((offer) => (!_isFreeOnly || offer.freeUntil != null) && (!_hasBreakfastOnly || offer.hasBreakfast));
     final shown = sortStays(cheapestOfEach(matches), _sort);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Form(
         key: form,
         child: _SearchPanel(
-          found: _found,
+          isBusy: isBusy, error: error, found: _found,
           summary: [
-            ownDirection(context, _asked.place),
-            if (_asked.dates case final dates?) '${shortDate(context, dates.start)} – ${shortDate(context, dates.end)}',
-            [texts.adultCount(_asked.adults), if (_asked.children > 0) texts.childCount(_asked.children), if (_asked.rooms > 1) texts.roomCount(_asked.rooms)].join(', '),
+            ownDirection(context, asked.place),
+            if (asked.dates case final dates?) '${shortDate(context, dates.start)} – ${shortDate(context, dates.end)}',
+            [texts.adultCount(asked.adults), if (asked.children > 0) texts.childCount(asked.children), if (asked.rooms > 1) texts.roomCount(asked.rooms)].join(', '),
           ].join(' · '),
           children: [
             FieldRow([
@@ -240,7 +262,6 @@ class _StaySearchState extends State<_StaySearch> with Sending {
           ],
         ),
       ),
-      const SizedBox(height: 24), ErrorNote(error),
       _Results(isBusy: isBusy, count: _found?.length, children: [
         FieldRow([
           ChoiceField<StaySort>(
@@ -299,6 +320,8 @@ class _StayCard extends StatelessWidget {
   }
 }
 
+typedef _FlightDetails = ({String route, DateTime? leaves, DateTime? returns, int adults, int children, int infants});
+
 class _FlightSearch extends StatefulWidget {
   const _FlightSearch(this.trip, {required this.isBoth});
 
@@ -330,14 +353,17 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   List<FlightOffer>? _found;
 
   /// What the results are for, whatever has been changed in the form since.
-  ({String route, DateTime? leaves, DateTime? returns, int adults, int children, int infants}) _asked =
-      (route: '', leaves: null, returns: null, adults: 1, children: 0, infants: 0);
+  _FlightDetails _asked = (route: '', leaves: null, returns: null, adults: 1, children: 0, infants: 0);
+
+  /// What is being searched for now.
+  late _FlightDetails _asking;
 
   Future<void> _search() async {
     if (_from != null && _from?.code == _to?.code) return setState(() => error = context.texts.errorSameAirport);
     await send(() async {
       final asked = (
         route: '${_from!.code} – ${_to!.code}', leaves: _leaves, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants);
+      setState(() => _asking = asked);
       final found = await context.session.api.searchFlights(
         from: _from!.code, to: _to!.code, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin);
       if (!mounted) return;
@@ -361,6 +387,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   Widget build(BuildContext context) {
     final texts = context.texts;
     final api = context.session.api;
+    final asked = isBusy ? _asking : _asked;
     final found = _found ?? const [];
     final airlines = {for (final offer in found) offer.carrier}.toList()..sort();
     final shown = sortFlights(found.where((offer) => (!_isDirectOnly || offer.stops == 0) && (!_hasCheckedBagOnly || offer.hasCheckedBag) &&
@@ -388,12 +415,12 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
       Form(
         key: form,
         child: _SearchPanel(
-          found: _found,
+          isBusy: isBusy, error: error, found: _found,
           summary: [
-            asWritten(context, _asked.route),
-            [for (final day in [_asked.leaves, _asked.returns]) if (day != null) shortDate(context, day)].join(' – '),
+            asWritten(context, asked.route),
+            [for (final day in [asked.leaves, asked.returns]) if (day != null) shortDate(context, day)].join(' – '),
             [
-              texts.adultCount(_asked.adults), if (_asked.children > 0) texts.childCount(_asked.children), if (_asked.infants > 0) texts.infantCount(_asked.infants),
+              texts.adultCount(asked.adults), if (asked.children > 0) texts.childCount(asked.children), if (asked.infants > 0) texts.infantCount(asked.infants),
             ].join(', '),
           ].join(' · '),
           children: [
@@ -408,7 +435,6 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
           ],
         ),
       ),
-      const SizedBox(height: 24), ErrorNote(error),
       _Results(isBusy: isBusy, count: _found?.length, children: [
         FieldRow([
           ChoiceField<FlightSort>(
