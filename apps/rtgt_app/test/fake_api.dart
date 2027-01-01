@@ -71,7 +71,7 @@ class FakeApi {
     List<String>? technologies,
   }) => {
         'id': id, 'versionId': 1, 'name': name, 'family': 'Fixed', 'amount': amount, 'validityDays': days, 'activation': activation, 'data': {'megabytes': megabytes, 'isUnlimited': megabytes == null}, 'roamingData': null,
-        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'placeCount': places.length,
+        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'roamingPlaces': <String>[], 'placeCount': places.length,
       };
   static Map<String, Object?> esimOption({num amount = 12.5, int count = 1, int installations = 1, List<Map<String, Object?>>? bundles, List<Map<String, Object?>> gaps = const [], int days = 7}) => {
         'coversTrip': gaps.isEmpty, 'amount': amount, 'totalAmount': amount * count, 'bundleCount': bundles?.length ?? 1, 'installationCount': installations, 'fastMegabytes': 5000, 'amountPerGigabyte': 2.5,
