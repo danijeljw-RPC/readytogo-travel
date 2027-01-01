@@ -34,7 +34,13 @@ The schema `esim` in PostgreSQL holds the eSIMs that we can sell. Nothing in it 
 - Publishing, scheduling, going back and cancelling take turns with a lock on `price_list_activations`. Each happens as a whole or not at all.
 - A publication carries the key of its preview. It is refused when the current list, a cost or a region has changed since and the differences are no longer the same.
 - Only one list can be scheduled, because a second one would be built on a list that may still be cancelled.
-- A new cost never changes a price. It can only make a price show as not above cost.
+- A new cost, exchange rate or pricing rule never changes a price. It can only make a margin show as too low.
+
+## Suggestions And Margins
+
+The sums are SQL functions from migration 0048, so that the draft, the preview, the publication and the report cannot differ: `esim.suggested_price`, `esim.cost_in`, `esim.rule_at` and `esim.margin_at`. Each but the first takes a moment.
+
+Exchange rates are in a schema of their own, `fx`, for everything that needs them. Each is how much of a currency one euro is, with the day it is of, its source and when it was saved. `fx.rate(from, to, moment)` makes any pair. All rates, rules and accepted margins are kept, so an old report stays what it was.
 
 ## Importing
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { digitsOf, isCurrency } from "../lib/currencies.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { csvRows, SheetError, type SheetRow } from "../lib/sheets.ts";
 import { type Allowance, activations, type CoveredCountry, families, type Item, type Network, normalised, problemsOf } from "./items.ts";
@@ -16,11 +17,6 @@ export interface Staged {
   sheet: string | null; line: number; sku: string | null; item: Item | null;
   cost: number | null; amountMinor: number | null; currency: string | null; checksum: string; problems: string[];
 }
-
-const currencies = new Set(Intl.supportedValuesOf("currency"));
-export const isCurrency = (code: string): boolean => currencies.has(code);
-/** How many decimals the currency has: 2 for dollars, 0 for yen, 3 for Kuwaiti dinars. */
-export const digitsOf = (currency: string): number => new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits!;
 
 /** An amount as it was typed, in units of ten to the minus `digits`. Exact, and null when it is no such amount. */
 export function exactUnits(typed: string, digits: number): number | null {

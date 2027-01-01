@@ -1,6 +1,6 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
-import { digitsOf, isCurrency } from "./uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 
 // What we charge. A price list is always whole and never changes. Publishing makes a new one and says from when it counts, and going back only says that an older one counts again.
 
@@ -20,10 +20,9 @@ export const proposalProblem = (proposal: Proposal): string | null => {
   return currencies?.length === 0 || regions?.length === 0 || currencies?.some((currency) => !isCurrency(currency)) ? "scope_invalid" : null;
 };
 
-const digits = JSON.stringify(Object.fromEntries(Intl.supportedValuesOf("currency").map((currency) => [currency, digitsOf(currency)])));
 /**
  * Every price of the two lists side by side. A product is in a region when all that it is sold for is, so that a price for the world does not go with the one for Europe.
- * Costs are only compared in the same currency.
+ * A price is a breach when it earns less than its rule asks for, or nothing, and nobody has accepted that.
  */
 const changesSql = `with drafted as (
     select product_id, currency, amount_minor from esim.price_draft_items where draft_id = $2::uuid
@@ -40,24 +39,23 @@ const changesSql = `with drafted as (
   ), resulting as (
     select *, case when not is_inside then before when $4 = 'Merge' then coalesce(drafted, before) when $4 = 'InsertOnly' then coalesce(before, drafted) else drafted end as after from paired
   ), changes as (
-    select r.product_id, r.currency, r.before, r.after, r.drafted, c.amount as cost,
+    select r.product_id, r.currency, r.before, r.after, r.drafted, m.cost, m.cost_currency, m.converted, m.left_percent, coalesce(m.is_stale, false) as is_stale,
            case when r.after is null and r.before is null then 'Outside' when r.before is null then 'Added' when r.after is null then 'Removed' when r.before <> r.after then 'Changed' else 'Same' end as action,
            r.drafted is not null and r.drafted is distinct from r.after as is_left_out,
-           r.after is not null and c.amount is not null and r.after / power(10::numeric, ($7::jsonb ->> r.currency)::integer) <= c.amount as is_breach
-      from resulting r
-      left join lateral (select amount from esim.wholesale_prices where product_id = r.product_id and currency = r.currency order by observed_at desc, id desc limit 1) c on true
+           coalesce(m.is_low and not m.is_accepted, false) as is_breach
+      from resulting r left join lateral esim.margin_at(r.product_id, r.currency, r.after, $7::timestamptz) m on r.after is not null
   )`;
-const changesParameters = (baseId: number | null, proposal: Proposal): unknown[] => ("listId" in proposal
-  ? [baseId, null, proposal.listId, "Replace", null, null, digits]
-  : [baseId, proposal.draftId, null, proposal.mode, proposal.currencies, proposal.regions, digits]);
+const changesParameters = (baseId: number | null, proposal: Proposal, at: Date): unknown[] => ("listId" in proposal
+  ? [baseId, null, proposal.listId, "Replace", null, null, at]
+  : [baseId, proposal.draftId, null, proposal.mode, proposal.currencies, proposal.regions, at]);
 
 /** What the tabs of the preview show. */
 export const changeGroups = {
   added: "action = 'Added'", changed: "action = 'Changed'", removed: "action = 'Removed'", breaches: "is_breach", leftOut: "is_left_out", unchanged: "action = 'Same'",
 } as const;
 export type ChangeGroup = keyof typeof changeGroups;
-export type PriceCounts = Record<ChangeGroup, number> & { /** In the list that would come of it. */ total: number; /** Without a cost in the same currency. */ uncompared: number };
-export interface PricePreview extends PriceCounts { /** Of everything that the preview shows. */ key: string; listId: number | null }
+export type PriceCounts = Record<ChangeGroup, number> & { /** In the list that would come of it. */ total: number; /** Without a cost that can be worked out in their currency. */ uncompared: number; /** Compared with exchange rates that are too old. */ stale: number };
+export interface PricePreview extends PriceCounts { /** Of everything that the preview shows. */ key: string; listId: number | null; at: Date }
 
 interface Current { id: number; listId: number; startsAt: Date }
 const activationSql = `select id, list_id as "listId", starts_at as "startsAt" from esim.price_list_periods where starts_at`;
@@ -73,25 +71,26 @@ const exists = async (db: Db, proposal: Proposal): Promise<boolean> => await ("l
   ? db.one("select 1 from esim.price_lists where id = $1", [proposal.listId])
   : db.one("select 1 from esim.price_drafts where id = $1", [proposal.draftId])) !== undefined;
 
-async function previewOn(db: Db, current: Current | undefined, proposal: Proposal): Promise<PricePreview> {
+async function previewOn(db: Db, current: Current | undefined, proposal: Proposal, at: Date): Promise<PricePreview> {
   const counts = Object.entries(changeGroups).map(([name, condition]) => `count(*) filter (where ${condition}) as "${name}"`).join(", ");
   const { rows, ...found } = (await db.one<PriceCounts & { rows: string | null }>(
-    `${changesSql} select ${counts}, count(after) as total, count(*) filter (where after is not null and cost is null) as uncompared,
-       md5(string_agg(concat_ws('|', product_id, currency, coalesce(before, 0), coalesce(after, 0), coalesce(drafted, 0), coalesce(cost::text, 'none'), is_breach), ',' order by product_id, currency)) as rows from changes`,
-    changesParameters(current?.listId ?? null, proposal)))!;
-  return { ...found, listId: current?.listId ?? null, key: `${current?.id ?? 0}-${rows ?? "none"}` };
+    `${changesSql} select ${counts}, count(after) as total, count(*) filter (where after is not null and converted is null) as uncompared, count(*) filter (where is_stale) as stale,
+       md5(string_agg(concat_ws('|', product_id, currency, coalesce(before, 0), coalesce(after, 0), coalesce(drafted, 0), coalesce(cost::text, 'none'), coalesce(converted::text, 'none'), coalesce(left_percent::text, 'none'), is_stale, is_breach), ',' order by product_id, currency)) as rows from changes`,
+    changesParameters(current?.listId ?? null, proposal, at)))!;
+  return { ...found, at, listId: current?.listId ?? null, key: `${current?.id ?? 0}-${rows ?? "none"}` };
 }
 export async function previewPrices({ db, now }: PriceServices, proposal: Proposal): Promise<PricePreview | string> {
   const problem = proposalProblem(proposal);
   if (problem) return problem;
   if (!await exists(db, proposal)) return "prices_not_found";
-  return previewOn(db, await currentAt(db, await clockOf(db, now())), proposal);
+  const at = await clockOf(db, now());
+  return previewOn(db, await currentAt(db, at), proposal, at);
 }
 
-export interface PriceChange { productId: string; sku: string; currency: string; before: number | null; after: number | null; drafted: number | null; cost: number | null }
-export const priceChanges = (db: Db, listId: number | null, proposal: Proposal, group: ChangeGroup, offset: number, limit: number): Promise<PriceChange[]> => db.query(
-  `${changesSql} select c.product_id as "productId", p.sku, c.currency, c.before, c.after, c.drafted, c.cost from changes c join esim.products p on p.id = c.product_id
-    where ${changeGroups[group]} order by p.sku, c.currency offset $8 limit $9`, [...changesParameters(listId, proposal), offset, limit]);
+export interface PriceChange { productId: string; sku: string; currency: string; before: number | null; after: number | null; drafted: number | null; cost: number | null; costCurrency: string | null; /** What is left after the assumed expenses, in percent. */ leftPercent: number | null }
+export const priceChanges = (db: Db, { listId, at }: Pick<PricePreview, "listId" | "at">, proposal: Proposal, group: ChangeGroup, offset: number, limit: number): Promise<PriceChange[]> => db.query(
+  `${changesSql} select c.product_id as "productId", p.sku, c.currency, c.before, c.after, c.drafted, c.cost, c.cost_currency as "costCurrency", c.left_percent as "leftPercent" from changes c join esim.products p on p.id = c.product_id
+    where ${changeGroups[group]} order by p.sku, c.currency offset $8 limit $9`, [...changesParameters(listId, proposal, at), offset, limit]);
 
 export interface Publishing { requestId: string; key: string; /** Null for at once. */ startsAt: Date | null; reason: string; acceptsRemovals: boolean; acceptsBreaches: boolean }
 /** One at a time, and all or nothing. */
@@ -112,7 +111,7 @@ export async function publishPrices({ db, now }: PriceServices, subject: string,
     const current = await currentAt(tx, clock);
     // Not in the instant that a scheduled list started, which would leave it open which of them counts.
     const at = new Date(Math.max(clock.getTime(), current ? current.startsAt.getTime() + 1 : 0));
-    const preview = await previewOn(tx, current, proposal);
+    const preview = await previewOn(tx, current, proposal, at);
     if (preview.key !== key) return "prices_changed";
     if (preview.total === 0) return "prices_none";
     if (preview.added + preview.changed + preview.removed === 0) return "prices_same";
@@ -125,8 +124,8 @@ export async function publishPrices({ db, now }: PriceServices, subject: string,
       listId = (await tx.one<{ id: number }>(
         "insert into esim.price_lists (request_id, based_on_id, mode, draft_id, currencies, regions, reason, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id",
         [requestId, preview.listId, mode, draftId, currencies, regions, reason.trim(), subject, at]))!.id;
-      await tx.run(`${changesSql} insert into esim.price_list_items (list_id, product_id, currency, amount_minor) select $8, product_id, currency, after from changes where after is not null`,
-        [...changesParameters(preview.listId, proposal), listId]);
+      await tx.run(`${changesSql} insert into esim.price_list_items (list_id, product_id, currency, amount_minor) select $8, product_id, currency, after from resulting where after is not null and $7::timestamptz is not null`,
+        [...changesParameters(preview.listId, proposal, at), listId]);
     }
     return (await tx.one<{ id: number; listId: number }>(
       `insert into esim.price_list_activations (request_id, list_id, starts_at, removed, breaches, reason, created_by, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id, list_id as "listId"`,

@@ -3,12 +3,12 @@ import { html } from "hono/html";
 import {
   cancelPrices, type ChangeGroup, changeGroups, listDrafts, listPeriods, listRegions, type Mode, modes, type Period, previewPrices, priceChanges, priceListAt, pricesIn, type Proposal, publishPrices,
 } from "../esim/prices.ts";
-import { isCurrency } from "../esim/uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { comesTwice, sydneyTime, time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { requestFailed } from "../lib/problem.ts";
-import { cost, minor } from "./esim-layout.ts";
+import { cost, minor, percent } from "./esim-layout.ts";
 import { readForm, requestIdFor } from "./forms.ts";
 import { canPublishEsims, code, empty, facts, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 import { none, numberIn, pageLinks, pageSize } from "./rewards.ts";
@@ -20,12 +20,12 @@ const modeNames: Record<Mode, string> = { Replace: "Replace all prices", Merge: 
 const messages: Record<string, string> = {
   scope_required: "Choose a currency or a region to replace.", scope_not_needed: "Currencies and regions are only for replacing some of the prices.", scope_invalid: "Enter currency codes, such as AUD, separated by commas.",
   prices_changed: "The prices, costs or products have changed. Check the differences again.", prices_scheduled: "Another price list is scheduled. Cancel it first.", prices_none: "This would leave no prices.", prices_same: "Nothing would change.",
-  removals_not_accepted: "Confirm that prices are removed.", breaches_not_accepted: "Confirm the prices that are not above cost.", reason_invalid: "Enter a reason of up to 500 characters.",
+  removals_not_accepted: "Confirm that prices are removed.", breaches_not_accepted: "Confirm the prices with a low margin.", reason_invalid: "Enter a reason of up to 500 characters.",
   start_passed: "Choose a time that is still to come.", start_invalid: "Enter a date and time that exist in Sydney.", start_twice: "Clocks in Sydney show this time twice that night. Choose another.", start_required: "Choose when the prices start.", start_not_needed: "Leave the time empty, or choose Later.",
   prices_not_scheduled: "The list has started or was cancelled.",
 };
 const notices: Record<string, Notice> = { published: ["The prices are published."], scheduled: ["The prices are scheduled."], cancelled: ["The scheduled prices are cancelled."] };
-const groupNames: Record<ChangeGroup, string> = { added: "New", changed: "Changed", removed: "Removed", breaches: "Not above cost", leftOut: "Left out", unchanged: "Unchanged" };
+const groupNames: Record<ChangeGroup, string> = { added: "New", changed: "Changed", removed: "Removed", breaches: "Low margin", leftOut: "Left out", unchanged: "Unchanged" };
 
 const statusOf = ({ isCancelled, startsAt, endsAt }: Period, now: Date) =>
   (isCancelled ? pill("Cancelled", "plain") : startsAt > now ? pill("Scheduled", "wait") : endsAt === null || endsAt > now ? pill("Current", "good") : pill("Ended", "plain"));
@@ -41,7 +41,7 @@ async function showPrices(c: Ctx, problem?: string, status: 200 | 409 = 200) {
   const scheduled = newest.find(({ isCancelled, startsAt }) => !isCancelled && startsAt > at);
   const saved = noticeIn(c, notices);
   return page(c, "eSIM prices", html`<p><a href="/staff/esims">eSIM imports</a></p>
-<h1>eSIM prices</h1>
+<div class="title"><h1>eSIM prices</h1><div class="actions"><a class="button" href="/staff/esims/margins">Margins</a><a class="button" href="/staff/esims/pricing">Rules and rates</a></div></div>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
 ${scheduled && canPublishEsims(c) ? html`<form class="panel" method="post" action="${area}/scheduled/${scheduled.id}/cancel"><h2>Scheduled for ${time(scheduled.startsAt)}</h2>
 <label for="cancel-reason">Reason</label><input id="cancel-reason" name="reason" maxlength="500" autocomplete="off" required><button type="submit">Cancel</button></form>` : ""}
@@ -106,18 +106,18 @@ ${regions.length > 0 ? html`<fieldset><legend>Regions</legend>${regions.map((reg
 ${problem ? notice([messages[problem] ?? words(problem), true]) : ""}`;
   if (typeof found === "string") return page(c, "Preview", html`${top}${problem ? "" : notice([messages[found] ?? words(found), true])}${chooser}`, 400);
   const group = Object.hasOwn(changeGroups, asked) ? asked : (Object.keys(changeGroups) as ChangeGroup[]).find((name) => found[name] > 0) ?? "added";
-  const rows = await priceChanges(services.db, found.listId, proposal, group, (shown - 1) * pageSize, pageSize + 1);
+  const rows = await priceChanges(services.db, found, proposal, group, (shown - 1) * pageSize, pageSize + 1);
   return page(c, "Preview", html`${top}${chooser}
-<section class="panel">${facts([["Prices", String(found.total)], ["Without a cost in the same currency", String(found.uncompared)]])}</section>
+<section class="panel">${facts([["Prices", String(found.total)], ["Without a known cost", String(found.uncompared)], ...(found.stale > 0 ? [["Compared with old exchange rates", String(found.stale)]] as [string, string][] : [])])}</section>
 <nav class="views" aria-label="Differences">${(Object.keys(changeGroups) as ChangeGroup[]).map((name) => html`<a href="${area}/preview?${address}&show=${name}"${name === group ? html` aria-current="page"` : ""}>${groupNames[name]} (${found[name]})</a>`)}</nav>
-${rows.length === 0 ? empty("No prices here.") : table(["SKU", "Price now", group === "leftOut" ? "In the draft" : "New price", "Cost"], rows.slice(0, pageSize).map((row) => [
-    code(row.sku), minor(row.currency, row.before), minor(row.currency, group === "leftOut" ? row.drafted : row.after), cost(row.currency, row.cost)]))}
+${rows.length === 0 ? empty("No prices here.") : table(["SKU", "Price now", group === "leftOut" ? "In the draft" : "New price", "Cost", "Left after expenses"], rows.slice(0, pageSize).map((row) => [
+    code(row.sku), minor(row.currency, row.before), minor(row.currency, group === "leftOut" ? row.drafted : row.after), cost(row.costCurrency, row.cost), percent(row.leftPercent)]))}
 ${pageLinks((next) => `${area}/preview?${address}&show=${group}&page=${next}`, shown, rows.length > pageSize)}
 ${canPublishEsims(c) ? html`<form class="panel" method="post" action="${area}/publish"><h2>Publish</h2>
 ${fields.map((name) => html`<input type="hidden" name="${name}" value="${choice[name]}">`)}${choice.regions.map((region) => html`<input type="hidden" name="regions" value="${region}">`)}
 <input type="hidden" name="key" value="${found.key}"><input type="hidden" name="form" value="${uuidv7(services.now())}">
 ${found.removed > 0 ? html`<label class="choice"><input type="checkbox" name="removals" value="yes" required> Remove ${found.removed} ${found.removed === 1 ? "price" : "prices"}</label>` : ""}
-${found.breaches > 0 ? html`<label class="choice"><input type="checkbox" name="breaches" value="yes" required> Sell at ${found.breaches} ${found.breaches === 1 ? "price that is" : "prices that are"} not above cost</label>` : ""}
+${found.breaches > 0 ? html`<label class="choice"><input type="checkbox" name="breaches" value="yes" required> Sell at ${found.breaches} ${found.breaches === 1 ? "price" : "prices"} with a low margin</label>` : ""}
 <fieldset><legend>Starts</legend><label class="choice"><input type="radio" name="start" value="now" checked> At once</label><label class="choice"><input type="radio" name="start" value="later"> Later</label></fieldset>
 <label for="startsAt">Date and time in Sydney</label><input id="startsAt" name="startsAt" type="datetime-local">
 <label for="reason">Reason</label><input id="reason" name="reason" maxlength="500" autocomplete="off" required>

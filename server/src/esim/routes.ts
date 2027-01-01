@@ -4,7 +4,8 @@ import { Problem, requestFailed } from "../lib/problem.ts";
 import { findImport, type Import, mostBytes, rowsOf, startUpload } from "./imports.ts";
 import { families, type Family } from "./items.ts";
 import { listPeriods, priceListAt, pricesIn } from "./prices.ts";
-import { formats, isCurrency, kinds, type UploadFormat, type UploadKind } from "./uploads.ts";
+import { formats, kinds, type UploadFormat, type UploadKind } from "./uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 
 // For staff who send files from another program. What comes of them is published on the staff site, by somebody who has looked at it.
 
