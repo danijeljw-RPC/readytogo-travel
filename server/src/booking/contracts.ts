@@ -108,6 +108,12 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
 }
 export type CheckoutSnapshot = ReturnType<typeof toResponse>;
 
+/** House rules can be long. They are marked instead of being a kind of their own, which apps from before would leave out. */
+const sent = (words: Words, ...about: [facts: OfferFacts | null | undefined, detail?: string]) => {
+  const { title, lines } = describe(words, ...about);
+  return { title, lines: lines.map(({ kind, label, values }) => ({ kind: kind === "notes" ? "terms" : kind, label, values, isLong: kind === "notes" })) };
+};
+
 /** The checkout as customers see it, in the language their request asks for. */
 export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, headers: Headers) {
   const words = wordsFor(headers, customerLocale);
@@ -119,12 +125,12 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...describe(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (
       // An answer that was kept before cancellations were part of it has none.
-      { ...component, cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...describe(words, itinerary), flight: flightOf(itinerary) }) })),
+      { ...component, cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...sent(words, itinerary), flight: flightOf(itinerary) }) })),
   };
 }
 export type CheckoutResponse = ReturnType<typeof worded>;

@@ -9795,7 +9795,8 @@
                       "required": [
                         "kind",
                         "label",
-                        "values"
+                        "values",
+                        "isLong"
                       ],
                       "properties": {
                         "kind": {
@@ -9803,8 +9804,7 @@
                           "enum": [
                             "room",
                             "time",
-                            "terms",
-                            "notes"
+                            "terms"
                           ],
                           "description": "Which details belong together."
                         },
@@ -9816,6 +9816,10 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "isLong": {
+                          "type": "boolean",
+                          "description": "The house rules of a hotel can be long, so an app may fold them away. They still have to be reachable."
                         }
                       },
                       "additionalProperties": false
@@ -10178,7 +10182,8 @@
               "required": [
                 "kind",
                 "label",
-                "values"
+                "values",
+                "isLong"
               ],
               "properties": {
                 "kind": {
@@ -10186,8 +10191,7 @@
                   "enum": [
                     "room",
                     "time",
-                    "terms",
-                    "notes"
+                    "terms"
                   ],
                   "description": "Which details belong together."
                 },
@@ -10199,6 +10203,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "isLong": {
+                  "type": "boolean",
+                  "description": "The house rules of a hotel can be long, so an app may fold them away. They still have to be reachable."
                 }
               },
               "additionalProperties": false

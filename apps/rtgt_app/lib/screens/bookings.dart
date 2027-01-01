@@ -71,7 +71,7 @@ class BookingDetails extends StatelessWidget {
     }
     if (title == null) return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [Text(booking.detail), people]);
     Widget group(String kind) => FactGrid(minimumWidth: booking.isFlight ? 220 : 120, [
-          for (final line in lines) if (line.kind == kind) Fact(line.label, line.values),
+          for (final line in lines) if (line.kind == kind && !line.isLong) Fact(line.label, line.values),
           if (kind == 'time') ...byRoom,
         ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
@@ -80,7 +80,7 @@ class BookingDetails extends StatelessWidget {
         for (final line in lines) if (line.kind == 'room') Text(ownDirection(context, line.values.join(', ')), style: context.font(17)),
       ]),
       group('time'), group('terms'),
-      for (final line in lines) if (line.kind == 'notes') Folded(line.label, [for (final note in line.values) Text(ownDirection(context, note))]),
+      for (final line in lines) if (line.isLong) Folded(line.label, [for (final note in line.values) Text(ownDirection(context, note))]),
     ]);
   }
 }
