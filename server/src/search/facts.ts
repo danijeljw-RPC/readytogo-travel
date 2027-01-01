@@ -31,6 +31,8 @@ export interface Charge { name: string | null; amount: number }
 /** A seat or bag for one traveller. Customers never see the supplier's own ID. */
 export interface SelectedService {
   travellerId: string;
+  /** Where the supplier has this traveller, counted from 0. Known once it is part of a price. */
+  passengerIndex?: number;
   extraId: string;
   serviceId: string;
   quantity: number;

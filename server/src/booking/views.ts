@@ -4,6 +4,7 @@ import { parseBinding } from "../search/offers.ts";
 import type { CancellationRequest } from "./cancellations.ts";
 import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
 import { listProblemCases } from "./cases.ts";
+import { extraSalesOf } from "./extra-sales.ts";
 import { refundResponse } from "./contracts.ts";
 import { stayRecords } from "./hotel-events.ts";
 import { loadCheckout, loadCheckouts } from "./store.ts";
@@ -72,13 +73,13 @@ export async function getBooking(db: Db, checkoutId: string) {
   return {
     checkoutId, customerId: checkout.customerId, tripId: checkout.tripId, status: checkout.status, total: revision.total,
     currency: revision.transactionCurrency, createdAt: checkout.createdAt, updatedAt: checkout.updatedAt,
-    travellers: [...travellers.values()].map(({ givenName, familyName, isMinor, roomNumber, isLead }) => ({ name: `${givenName} ${familyName}`, isMinor, roomNumber, isLead })),
+    travellers: [...travellers.values()].map(({ travellerId, givenName, familyName, isMinor, roomNumber, isLead }) => ({ travellerId, name: `${givenName} ${familyName}`, isMinor, roomNumber, isLead })),
     components: checkout.components.map((component) => ({
       componentBookingId: component.id, product: component.product,
       detail: revision.components.find((item) => item.offerId === component.offerId)?.productDetail ?? "",
       status: component.status, supplier: parseBinding(component.providerBinding)?.provider ?? "",
       supplierReference: component.providerBookingReference, failureCode: component.failureCode, lastCheckedAt: component.lastReconciledAt,
-      refund: refundResponse(refundOf(checkout, component.id)),
+      refund: refundResponse(refundOf(checkout, component.id)), extras: extraSalesOf(checkout, component.id),
       /** Null for a flight. */
       stay: stays.has(component.id) ? { hotelConfirmation: checkout.trips.find(({ componentId }) => componentId === component.id)?.latest?.hotelConfirmation ?? null, ...stays.get(component.id)! } : null,
       /** What the supplier has accepted and not finished. */

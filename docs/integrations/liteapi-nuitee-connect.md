@@ -233,6 +233,23 @@ To confirm with Nuitée:
 - On a journey with a connection, one airline listed its bags only for the first flight. Do they cover the whole way?
 - Can the "second bag" be bought without the first?
 
+### Seats and bags after payment (documentation only)
+
+A confirmed flight says nothing about its seats and bags. Nuitée gives each a status of its own in `bookedServices`. `server/src/booking/extra-sales.ts` keeps them apart from the booking, in `booking.extra_sales` (the request and its state), `booking.extra_sale_events` (its history) and `booking.extra_refunds`. Each names the payment that it belongs to.
+
+| Nuitée's status | Ours | What happens |
+| --- | --- | --- |
+| `confirmed` | Confirmed | Nothing more. A refund that was owed and not paid is withdrawn, and staff get a case. |
+| `failed`, `dropped`, `cancelled` | Failed | The price is owed back once, staff get a case, and the customer gets an email. After it was confirmed, the amount is unknown until staff find out. |
+| `pending`, `requested`, anything unknown, or not listed | Waiting | The booking is checked more often. After 24 hours, staff get a case, once. |
+| `replaced`, `included` | Ignored | |
+
+- We do not know whether Nuitée returns the money for a failed seat or bag by itself. Nothing is ever sent from here: staff see to the refund with Nuitée, and then record it on the booking's page.
+- Staff can record a waiting one as not delivered, after they have asked Nuitée.
+- All refunds of a booking together never come to more than what was charged for it. A quote for cancelling leaves out what is refunded for single seats and bags.
+- A seat or bag that was confirmed has no refund of its own. What comes back for it when the booking is cancelled is part of the supplier's quote.
+- Not seen in the sandbox, because its flights are never confirmed: which statuses a real booking lists, and whether names and passenger numbers stay the same as while the flight was held. If they do not, the seat or bag stays Waiting, and staff get a case.
+
 ### Who is charged (documentation read on 2027-01-02)
 
 | Topic | Documentation | For us |

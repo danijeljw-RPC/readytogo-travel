@@ -301,6 +301,7 @@ class Booking {
         names = {
           for (final person in json['travellers'] as List) (person as Json)['travellerId'] as String: '${person['givenName']} ${person['familyName']}',
         },
+        _sold = [for (final extra in _part(json)['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)],
         state = _stateOf(json);
 
   static Json _part(Json json) => (json['components'] as List).first as Json;
@@ -345,8 +346,10 @@ class Booking {
 
   Json get _chosen => (revision['components'] as List).first as Json;
 
-  /// Seats and bags in the price.
-  List<BookedExtra> get extras => [for (final extra in _chosen['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)];
+  final List<BookedExtra> _sold;
+
+  /// Seats and bags in the price, and what became of each once it was paid for.
+  List<BookedExtra> get extras => _sold.isNotEmpty ? _sold : [for (final extra in _chosen['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)];
 
   /// Which travel documents the airline takes. Null when it needs none.
   ({bool isRequired, List<String> types})? get documents => switch (_chosen['passengerRules']) {

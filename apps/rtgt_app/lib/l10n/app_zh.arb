@@ -699,5 +699,6 @@
   "standardSeat": "标准座位",
   "free": "免费",
   "includedBags": "已含行李",
-  "mostBags": "每位旅客最多 {count} 件"
+  "mostBags": "每位旅客最多 {count} 件",
+  "notAdded": "未添加"
 }

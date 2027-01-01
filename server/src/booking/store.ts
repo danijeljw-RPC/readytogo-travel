@@ -6,6 +6,7 @@ import { followWithPoints, knownRefund, type SavedState } from "../rewards/redem
 import { changeCase, openCancellationCases } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, type Product, usesPoints } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
+import { sellExtras } from "./extra-sales.ts";
 import { oweRefunds } from "./refunds.ts";
 import { StaleCheckout } from "./stale.ts";
 
@@ -52,6 +53,11 @@ const loadSql = `
       "booking.booking_recovery_cases", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'refunds', ${rows("id componentBookingId amount fee currency isEstimate createdAt paidAmount paidBy paidAt",
       "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),
+    'extraSales', ${rows("id componentBookingId requestKey paymentReference travellerId passengerIndex extraId category name seat origin destination quantity amount currency status createdAt updatedAt",
+      "booking.extra_sales", "x.created_at, x.id")} where x.checkout_session_id = s.id),
+    'extraRefunds', ${rows("id extraSaleId amount currency createdAt withdrawnAt paidAmount paidBy paidAt",
+      "booking.extra_refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),
+    'extraEvents', '[]'::json,
     'trips', (select coalesce(json_agg(json_build_object('componentId', c.id, 'first', ${trip("")}, 'latest', ${trip("desc")},
         'isMoved', exists (select 1 from booking.stay_moves m where m.component_booking_id = c.id and m.kind = 'BookOut'))), '[]')
       from booking.component_bookings c where c.checkout_session_id = s.id
@@ -115,9 +121,15 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
     await upsert(tx, "payment_attempts", owned(checkout.payments), "id",
       ["status", "provider_return_reference", "failure_code", "updated_at"]);
     await upsert(tx, "booking_recovery_cases", owned(checkout.recoveryCases));
-    if (last) await oweRefunds(tx, checkout, last.statuses);
+    if (last) {
+      sellExtras(checkout, new Date(checkout.updatedAt));
+      await oweRefunds(tx, checkout, last.statuses);
+    }
     await upsert(tx, "refunds", owned(checkout.refunds), "id",
       ["amount", "fee", "currency", "is_estimate", "paid_amount", "paid_by", "paid_at"]);
+    await upsert(tx, "extra_sales", owned(checkout.extraSales), "id", ["status", "updated_at"]);
+    await upsert(tx, "extra_sale_events", checkout.extraEvents);
+    await upsert(tx, "extra_refunds", owned(checkout.extraRefunds), "id", ["amount", "withdrawn_at", "paid_amount", "paid_by", "paid_at"]);
     await followBooking(tx, checkout);
     if (usesPoints(checkout)) await followWithPoints(tx, checkout, last);
     if (last) {
@@ -125,6 +137,7 @@ export async function saveCheckout(db: Db, checkout: Checkout): Promise<void> {
       await closeCancellations(tx, checkout, last.statuses);
     }
   });
+  checkout.extraEvents = [];
   remember(checkout);
 }
 

@@ -5,7 +5,7 @@ import { currentRevision, isNeverSent, priceOf } from "../booking/checkout.ts";
 import { resolveCase } from "../booking/checks.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
-import { payRefund } from "../booking/refunds.ts";
+import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
 import { describeCancellation } from "../booking/unfinished-cancellations.ts";
@@ -118,10 +118,30 @@ const refundForm = (checkoutId: string, componentId: string, { amount, currency,
   : html`<details><summary>Record the refund as paid</summary><form method="post" action="/staff/bookings/${checkoutId}/refunds/${componentId}">
 <label for="refund-${componentId}">Amount paid (${currency})</label><input id="refund-${componentId}" name="amount" value="${amount === null ? "" : formatMoney(amount)}" inputmode="decimal" autocomplete="off" required>
 <button class="primary" type="submit">Record as paid</button></form></details>`);
-const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], ...cancellationNotices };
+type StaffExtra = StaffBooking["components"][number]["extras"][number];
+/** A seat or bag that is not delivered has a refund apart from the booking's. */
+const extrasTable = (c: Ctx, { checkoutId, travellers }: StaffBooking, extras: readonly StaffExtra[]) => {
+  const canChange = (extra: StaffExtra) => extra.status === "Waiting" || (extra.refund !== null && !extra.refund.paidAt);
+  const path = (extra: StaffExtra) => `/staff/bookings/${checkoutId}/extras/${extra.id}`;
+  return html`<h3>Seats and bags</h3>${table(["What", "Flight", "Traveller", "Price", "Status", "Refund"], extras.map((extra) => [
+    extra.seat ?? (extra.quantity > 1 ? `${extra.quantity} × ${extra.name}` : extra.name), extra.origin && extra.destination ? `${extra.origin} – ${extra.destination}` : none,
+    travellers.find(({ travellerId }) => travellerId === extra.travellerId)?.name ?? none, displayMoney(extra.currency, extra.amount),
+    pill(words(extra.status), extra.status === "Confirmed" ? "good" : extra.status === "Failed" ? "bad" : "wait"),
+    !extra.refund ? none : extra.refund.paidAt ? `${displayMoney(extra.currency, extra.refund.paidAmount!)} paid, ${time(extra.refund.paidAt)}` : extra.refund.amount === null ? "Owed, amount not known" : `${displayMoney(extra.currency, extra.refund.amount)} owed`,
+  ]))}${extras.filter(canChange).map((extra) => {
+    const name = [extra.seat ?? extra.name, extra.origin, extra.destination].filter(Boolean).join(" ");
+    return extra.status === "Waiting"
+      ? html`<details><summary>Record ${name} as not delivered</summary><form method="post" action="${path(extra)}/failure"><button class="primary" type="submit">Record as not delivered</button></form></details>`
+      : html`<details><summary>Record the refund for ${name} as paid</summary><form method="post" action="${path(extra)}/refund">
+<label for="extra-${extra.id}">Amount paid (${extra.currency})</label><input id="extra-${extra.id}" name="amount" value="${extra.refund!.amount === null ? "" : formatMoney(extra.refund!.amount)}" inputmode="decimal" autocomplete="off" required>
+<button class="primary" type="submit">Record as paid</button></form></details>`;
+  })}`;
+};
+const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
+  extra_not_waiting: "The supplier or a colleague has already decided this one.",
 };
 
 async function payRefundFromForm(c: Ctx) {
@@ -129,12 +149,26 @@ async function payRefundFromForm(c: Ctx) {
   const componentId = c.req.param("componentId")?.toLowerCase() ?? "";
   const booking = await getBooking(c.get("services").db, id);
   if (!booking?.components.some((component) => component.componentBookingId === componentId)) throw requestFailed(404);
-  const typed = await field(c, "amount");
-  const amount = /^\d{1,13}(\.\d{1,2})?$/.test(typed) ? Number(typed) : Number.NaN;
+  const amount = await typedAmount(c);
   const refused = await payRefund(c.get("services"), id, componentId, amount, signedIn(c).subject);
   if (refused) return showBooking(c, [refundRefusals[refused] ?? words(refused), true], refused === "refund_amount_invalid" ? 400 : 409);
   console.info(JSON.stringify({ message: "refund recorded as paid", subject: signedIn(c).subject, checkoutId: id, componentId }));
   return c.redirect(`/staff/bookings/${id}?done=refund-paid`, 303);
+}
+
+const typedAmount = async (c: Ctx): Promise<number> => {
+  const typed = await field(c, "amount");
+  return /^\d{1,13}(\.\d{1,2})?$/.test(typed) ? Number(typed) : Number.NaN;
+};
+async function changeExtraFromForm(c: Ctx, kind: "refund" | "failure") {
+  const id = uuidParam(c);
+  const saleId = c.req.param("saleId")?.toLowerCase() ?? "";
+  const [services, { subject }] = [c.get("services"), signedIn(c)];
+  const refused = kind === "refund" ? await payExtraRefund(services, id, saleId, await typedAmount(c), subject) : await failExtra(services, id, saleId, subject);
+  if (refused === "extra_not_found") throw requestFailed(404);
+  if (refused) return showBooking(c, [refundRefusals[refused] ?? words(refused), true], refused === "refund_amount_invalid" ? 400 : 409);
+  console.info(JSON.stringify({ message: kind === "refund" ? "refund of an extra recorded as paid" : "extra recorded as not delivered", subject, checkoutId: id, saleId }));
+  return c.redirect(`/staff/bookings/${id}?done=${kind === "refund" ? "refund-paid" : "extra-failed"}`, 303);
 }
 
 type StaffComponent = StaffBooking["components"][number];
@@ -229,6 +263,7 @@ ${hotelSection(hotels[index]!)}
 ${component.cancellation ? html`<h3>Cancellation</h3>${facts(describeCancellation(component.cancellation, booking.currency))}
 <p><a class="button" href="${declinePath(booking.checkoutId, component.componentBookingId)}">Supplier declined to cancel</a></p>` : ""}
 ${component.refund ? refundForm(booking.checkoutId, component.componentBookingId, component.refund) : ""}
+${component.extras.length === 0 ? "" : extrasTable(c, booking, component.extras)}
 ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
 </section>`)}
@@ -592,6 +627,8 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .get("/bookings", showBookings)
     .get("/bookings/:id", (c) => showBooking(c))
     .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
+    .post("/bookings/:id/extras/:saleId/refund", (c) => changeExtraFromForm(c, "refund"))
+    .post("/bookings/:id/extras/:saleId/failure", (c) => changeExtraFromForm(c, "failure"))
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))

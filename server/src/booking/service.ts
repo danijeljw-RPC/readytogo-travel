@@ -13,7 +13,7 @@ import { findOffer, isOnSale, type IssuedOffer, type OfferParty, offerRevision, 
 import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
-  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, type Checkout, type CheckoutOffer, type Component,
+  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, chargedWithoutExtraRefunds, type Checkout, type CheckoutOffer, type Component,
   confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isPriceHeld, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, priceOf, recordBooking,
   dropPayment, isDropped, type Payment, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
@@ -730,7 +730,14 @@ function lessDiscount(checkout: Checkout, component: Component, quote: Cancellat
 /** What a supplier gives back to us is not the customer's when they were never charged. */
 const forCustomer = (checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote =>
   quote.canCancel && lastPayment(checkout)?.isCollected === false
-    ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessDiscount(checkout, component, quote);
+    ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessExtras(checkout, component, lessDiscount(checkout, component, quote));
+
+/** A seat or bag that was not delivered is refunded by itself, so it cannot be refunded again with the booking. */
+function lessExtras(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
+  const most = chargedWithoutExtraRefunds(checkout, component.id);
+  if (!quote.canCancel || quote.refundAmount === null || checkout.extraRefunds.length === 0 || quote.refundAmount <= most || (quote.currency !== null && quote.currency !== currentRevision(checkout).transactionCurrency)) return quote;
+  return { ...quote, refundAmount: most, cancellationFee: quote.cancellationFee === null ? null : 0 };
+}
 
 /** No points are promised that will not come: they went back already, or staff have settled them. */
 const withPoints = async ({ db }: BookingServices, checkout: Checkout, quote: CancellationQuote): Promise<CancellationQuote> =>

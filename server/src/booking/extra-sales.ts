@@ -1,0 +1,141 @@
+import type { Db } from "../lib/db.ts";
+import { uuidv7 } from "../lib/ids.ts";
+import { fromCents, toCents } from "../lib/money.ts";
+import { openCase } from "./cases.ts";
+import { type Checkout, type Component, currentRevision, type ExtraRefund, type ExtraSale, type ExtraStatus, hasPaid, lastPayment, refundableLeft } from "./checkout.ts";
+
+// Seats and bags that were paid for. A confirmed flight says nothing about them, so each has a state and a refund of its own.
+// We never send money back from here: a refund is what staff have to see to, once.
+
+/** One seat or bag as a booking at the supplier has it. */
+export interface BookedService {
+  passengerIndex: number; category: string; name: string; seat: string | null; origin: string | null; destination: string | null; quantity: number;
+  status: ExtraStatus;
+  /** In the supplier's words. */
+  supplierStatus: string;
+}
+
+/** How long the supplier may take before staff ask it. */
+const waitMs = 24 * 60 * 60_000;
+const casesCategory = "Extras";
+
+const began = (status: Component["status"]): boolean => ["BookingPending", "Confirmed", "Completed", "RequiresSupport"].includes(status);
+
+/** Called with every save of a checkout: writes down what was sold as soon as the booking is sent to the supplier with its payment. */
+export function sellExtras(checkout: Checkout, now: Date): void {
+  const payment = lastPayment(checkout);
+  if (!payment?.isCollected || !hasPaid(payment)) return;
+  for (const component of checkout.components) {
+    const facts = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)?.facts;
+    if (!began(component.status) || facts?.product !== "Flight") continue;
+    for (const service of facts.services ?? []) {
+      const requestKey = `${component.id}:${service.travellerId}:${service.extraId}`;
+      if (service.passengerIndex === undefined || checkout.extraSales.some((sale) => sale.requestKey === requestKey)) continue;
+      const { travellerId, passengerIndex, extraId, category, name, seat, origin, destination, quantity } = service;
+      const id = uuidv7(now);
+      checkout.extraSales.push({
+        id, componentBookingId: component.id, requestKey, paymentReference: payment.providerPaymentReference, travellerId, passengerIndex, extraId, category, name, seat, origin, destination, quantity,
+        amount: fromCents(toCents(service.amount) * quantity), currency: payment.currency, status: "Waiting", createdAt: now.toISOString(), updatedAt: now.toISOString(),
+      });
+      addEvent(checkout, id, "Waiting", null, "customer", now);
+    }
+  }
+}
+
+const addEvent = (checkout: Checkout, extraSaleId: string, status: ExtraStatus, supplierStatus: string | null, actor: string, now: Date) =>
+  checkout.extraEvents.push({ id: uuidv7(now), extraSaleId, status, supplierStatus, actor, createdAt: now.toISOString() });
+
+const isSame = (sale: ExtraSale, service: BookedService): boolean => sale.passengerIndex === service.passengerIndex && sale.category === service.category
+  && (sale.seat === null ? sale.name === service.name : sale.seat === service.seat) && sale.origin === service.origin && sale.destination === service.destination;
+
+/** How one stands among everything that the supplier lists. It can be there more than once, such as after a second attempt. */
+function stateOf(sale: ExtraSale, services: readonly BookedService[]): { status: ExtraStatus; supplierStatus: string | null } {
+  const own = services.filter((service) => isSame(sale, service));
+  const of = (status: ExtraStatus) => own.filter((service) => service.status === status);
+  const confirmed = of("Confirmed");
+  if (confirmed.reduce((sum, { quantity }) => sum + quantity, 0) >= sale.quantity) return { status: "Confirmed", supplierStatus: confirmed[0]!.supplierStatus };
+  // With only some of them there, staff find out what is owed.
+  if (own.length > 0 && of("Failed").length === own.length) return { status: "Failed", supplierStatus: own.at(-1)!.supplierStatus };
+  return { status: "Waiting", supplierStatus: confirmed.length > 0 ? "partly confirmed" : of("Waiting")[0]?.supplierStatus ?? null };
+}
+
+export interface ExtraNews { failed: ExtraSale[]; recovered: ExtraSale[]; late: ExtraSale[] }
+
+/** Takes over what the supplier says about the seats and bags of a booking that stands. Null when it says nothing. */
+export function applyExtras(checkout: Checkout, componentId: string, services: readonly BookedService[] | null, now: Date): ExtraNews {
+  const news: ExtraNews = { failed: [], recovered: [], late: [] };
+  for (const sale of checkout.extraSales) {
+    if (sale.componentBookingId !== componentId) continue;
+    const { status, supplierStatus } = services ? stateOf(sale, services) : { status: sale.status, supplierStatus: null };
+    // Silence takes nothing back: not what was confirmed, nor what staff or the supplier said had failed.
+    if (status !== sale.status && status !== "Waiting") change(checkout, sale, status, supplierStatus, "supplier", now, news);
+    if (sale.status === "Waiting" && now.getTime() - Date.parse(sale.createdAt) >= waitMs) news.late.push(sale);
+  }
+  return news;
+}
+
+function change(checkout: Checkout, sale: ExtraSale, status: ExtraStatus, supplierStatus: string | null, actor: string, now: Date, news: ExtraNews): void {
+  const before = sale.status;
+  sale.status = status;
+  sale.updatedAt = now.toISOString();
+  addEvent(checkout, sale.id, status, supplierStatus, actor, now);
+  const known = checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === sale.id);
+  if (status === "Confirmed") {
+    if (before !== "Failed") return;
+    if (known && !known.paidAt) known.withdrawnAt = now.toISOString();
+    news.recovered.push(sale);
+    return;
+  }
+  news.failed.push(sale);
+  if (sale.amount === 0 || known?.paidAt) return;
+  // Of one that the airline had confirmed, nobody knows yet what it gives back.
+  const amount = before === "Confirmed" ? null : sale.amount;
+  if (known) Object.assign(known, { amount, withdrawnAt: null });
+  else checkout.extraRefunds.push({ id: uuidv7(now), extraSaleId: sale.id, amount, currency: sale.currency, createdAt: now.toISOString(), withdrawnAt: null, paidAmount: null, paidBy: null, paidAt: null });
+}
+
+/** Opens what staff have to see to, once for each time that it happens. */
+export async function openExtraCases(tx: Db, now: Date, componentId: string, { failed, recovered, late }: ExtraNews): Promise<void> {
+  const open = (sale: ExtraSale, reason: string) => openCase(tx, now, { scope: "extra", key: [sale.id], componentId, category: casesCategory, reason });
+  for (const sale of failed) await open(sale, "extra_not_delivered");
+  for (const sale of recovered) await open(sale, "extra_confirmed_after_it_failed");
+  for (const sale of late) {
+    // Staff hear of it once, however often it is checked again.
+    if (!(await tx.one("select 1 from booking.extra_sale_events where extra_sale_id = $1 and actor = 'reminder'", [sale.id]))) {
+      await open(sale, "extra_not_confirmed");
+      await tx.run("insert into booking.extra_sale_events (id, extra_sale_id, status, actor, created_at) values ($1, $2, 'Waiting', 'reminder', $3)", [uuidv7(now), sale.id, now]);
+    }
+  }
+}
+
+export const isWaitingForExtras = (checkout: Checkout, componentId: string): boolean => checkout.extraSales.some((sale) => sale.componentBookingId === componentId && sale.status === "Waiting");
+
+/** Staff have learned that it was not delivered. Returns the code of what stopped it, or null. */
+export function recordExtraFailed(checkout: Checkout, saleId: string, staffSubject: string, now: Date): string | null {
+  const sale = checkout.extraSales.find(({ id }) => id === saleId);
+  if (!sale || sale.status !== "Waiting") return "extra_not_waiting";
+  change(checkout, sale, "Failed", null, staffSubject, now, { failed: [], recovered: [], late: [] });
+  return null;
+}
+
+/** Records money that was already sent back for one of them. It never moves any. */
+export function recordExtraRefundPaid(checkout: Checkout, saleId: string, amount: number, paidBy: string, now: Date): string | null {
+  const sale = checkout.extraSales.find(({ id }) => id === saleId);
+  const refund = sale && checkout.extraRefunds.find((each) => each.extraSaleId === sale.id);
+  if (!refund || refund.withdrawnAt) return "refund_not_owed";
+  if (refund.paidAt) return "refund_already_paid";
+  // Nothing may have come back of something that the airline had confirmed.
+  const isEnough = amount > 0 || (amount === 0 && refund.amount === null);
+  const most = Math.min(toCents(sale.amount), toCents(refundableLeft(checkout, sale.componentBookingId)));
+  if (!isEnough || fromCents(toCents(amount)) !== amount || toCents(amount) > most) return "refund_amount_invalid";
+  Object.assign(refund, { paidAmount: amount, paidBy, paidAt: now.toISOString() });
+  return null;
+}
+
+/** As customers and staff see them. A refund that is withdrawn is none. */
+export const extraSalesOf = (checkout: Checkout, componentId: string) => checkout.extraSales.filter((sale) => sale.componentBookingId === componentId)
+  .map(({ id, travellerId, category, name, seat, origin, destination, quantity, amount, currency, status }) => ({
+    id, travellerId, category, name, seat, origin, destination, quantity, amount, currency, status, refund: refundOfExtra(checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)),
+  }));
+const refundOfExtra = (refund: ExtraRefund | undefined) => !refund || refund.withdrawnAt ? null
+  : { amount: refund.amount, currency: refund.currency, createdAt: refund.createdAt, paidAmount: refund.paidAmount, paidAt: refund.paidAt };

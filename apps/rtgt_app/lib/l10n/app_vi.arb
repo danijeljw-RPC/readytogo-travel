@@ -699,5 +699,6 @@
   "standardSeat": "Chỗ tiêu chuẩn",
   "free": "Miễn phí",
   "includedBags": "Hành lý đã bao gồm",
-  "mostBags": "Tối đa {count} cho mỗi hành khách"
+  "mostBags": "Tối đa {count} cho mỗi hành khách",
+  "notAdded": "Chưa được thêm"
 }

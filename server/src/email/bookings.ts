@@ -1,10 +1,11 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import { type AccountClosedPayload, type CheckedPayment, type Deadline, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type UsagePayload } from "../booking/customer-messages.ts";
+import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
+import { fromCents, toCents } from "../lib/money.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
 import { isForfeited, payoutOf } from "../rewards/payouts.ts";
@@ -264,6 +265,20 @@ export function refundPaidEmail(to: string, booked: Booked, { amount, currency }
   };
 }
 
+export function extrasFailedEmail(to: string, booked: Booked, { extras, currency }: FailedExtras, words = english): Email {
+  const { t, money } = words;
+  const refunds = extras.map(({ refund }) => refund);
+  const isKnown = refunds.every((refund) => refund !== null);
+  const sum = refunds.reduce<number>((total, refund) => total + toCents(refund ?? 0), 0);
+  return {
+    to, words, subject: t`The airline could not add your extras`,
+    paragraphs: [t`Your flight is booked, but the airline did not add these extras.`, ...(!isKnown ? [t`We are checking what you get back for them.`] : sum > 0 ? [t`We will refund what you paid for them.`] : [])],
+    facts: [...referenceOf(words, booked), chosen(words, booked), { label: t`Not added`, value: extras.map(({ name, flight }) => [name, flight].filter(Boolean).join(" · ")) },
+      ...(isKnown && sum > 0 ? [{ label: t`Refund`, value: money(currency, fromCents(sum)) }] : [])],
+    closing: [seeBooking(words)],
+  };
+}
+
 export function refundNoneEmail(to: string, booked: Booked, { arePointsKept }: NoRefund, words = english): Email {
   const { t } = words;
   return {
@@ -317,6 +332,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "cancellation-deadline-v1": return deadlineEmail(to, booked, words);
     case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
+    case "extras-failed-v1": return extrasFailedEmail(to, booked, payload as FailedExtras, words);
     case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);
     case "stay-news-v1": return stayNewsEmail(to, booked, payload as StayNews, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);

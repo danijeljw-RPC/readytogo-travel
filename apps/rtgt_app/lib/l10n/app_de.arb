@@ -699,5 +699,6 @@
   "standardSeat": "Standardsitz",
   "free": "Kostenlos",
   "includedBags": "Inklusivgepäck",
-  "mostBags": "Bis zu {count} pro Reisenden"
+  "mostBags": "Bis zu {count} pro Reisenden",
+  "notAdded": "Nicht hinzugefügt"
 }

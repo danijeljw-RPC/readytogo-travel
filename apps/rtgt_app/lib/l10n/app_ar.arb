@@ -699,5 +699,6 @@
   "standardSeat": "مقعد عادي",
   "free": "مجاني",
   "includedBags": "الأمتعة المشمولة",
-  "mostBags": "حتى {count} لكل مسافر"
+  "mostBags": "حتى {count} لكل مسافر",
+  "notAdded": "لم تُضف"
 }

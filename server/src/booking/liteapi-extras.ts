@@ -1,4 +1,6 @@
 import { at, items, type Json, number, text } from "../suppliers/json.ts";
+import type { ExtraStatus } from "./checkout.ts";
+import type { BookedService } from "./extra-sales.ts";
 import { type Bag, type Extra, type ExtraCategory, extraId, type ExtraSegment, isSold, type Seat } from "./extras.ts";
 
 // Reads Nuitée's list of what can be added to a held flight. Its categories are only names: that one is listed does not mean that it can be bought.
@@ -64,7 +66,7 @@ export function liteApiOffered(data: Json, currency: string): { segments: ExtraS
 }
 
 /** Nuitée keeps what was there before, and says that it was replaced. */
-const isGone = (service: Json): boolean => ["replaced", "cancelled", "canceled", "removed", "failed"].includes(text(service, "status") ?? "");
+const isGone = (service: Json): boolean => ["replaced", "cancelled", "canceled", "removed", "failed", "dropped"].includes(text(service, "status") ?? "");
 /**
  * What is on the flight now. Only `bookedServices` says so: in the answer to a change, `selectedServices` is still the selection from before it (sandbox, 2027-01-02).
  * Null when Nuitée does not say.
@@ -76,4 +78,24 @@ export function liteApiAttached(data: Json, currency: string): { extra: Extra; p
     extra: liteApiExtra(service, currency), passengerIndex: number(service, "passengerIndex"), quantity: number(service, "quantity") ?? 1,
   }));
   return read.every((each): each is { extra: Extra; passengerIndex: number; quantity: number } => each.extra !== null && each.passengerIndex !== null) ? read : null;
+}
+
+/** Statuses as documented for `bookedServices`. An included bag was not sold by us, and a replaced service is no longer meant. */
+const bookedAs: Record<string, ExtraStatus | null> = { confirmed: "Confirmed", failed: "Failed", dropped: "Failed", cancelled: "Failed", canceled: "Failed", replaced: null, included: null };
+/** The seats and bags of a booking that was made. Undefined when Nuitée does not list any. A status that we do not know counts as not decided. */
+export function liteApiBooked(booking: Json): BookedService[] | undefined {
+  const booked = at(booking, "bookedServices");
+  if (!Array.isArray(booked)) return undefined;
+  const segments = items(booking, "journey", "segments");
+  return (booked as Json[]).flatMap((service): BookedService[] => {
+    const [name, written, passengerIndex] = [text(service, "name"), text(service, "status")?.toLowerCase() ?? "", number(service, "passengerIndex")];
+    const status = Object.hasOwn(bookedAs, written) ? bookedAs[written] ?? null : "Waiting";
+    if (name === null || passengerIndex === null || status === null) return [];
+    const category = categories[text(service, "category") ?? ""] ?? "other";
+    const segment = segments.find((each) => text(each, "segmentKey") === text(service, "segmentKey"));
+    return [{
+      passengerIndex, category, name, seat: category === "seat" ? seatOf(service, name)?.number ?? null : null, origin: text(segment, "originCode"), destination: text(segment, "destinationCode"),
+      quantity: number(service, "quantity") ?? 1, status, supplierStatus: written.slice(0, 50),
+    }];
+  });
 }

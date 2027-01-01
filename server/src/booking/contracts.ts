@@ -4,6 +4,7 @@ import { type Checkout, type Component, currentRevision, isOpenToChange, priceOf
 import { deadlineOf, remindAt } from "./deadline-reminders.ts";
 import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
+import { extraSalesOf } from "./extra-sales.ts";
 import { lastAccepted } from "./cancellations.ts";
 import { isUnfinished } from "./unfinished-cancellations.ts";
 import { describe, type OfferFacts } from "../search/facts.ts";
@@ -94,7 +95,7 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel, roomNumber, isLead }) =>
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel, roomNumber, isLead })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode, remindsOfDeadline }) => ({
-      id, product, offerId, status, failureCode, refund: customerRefund(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
+      id, product, offerId, status, failureCode, refund: customerRefund(refundOf(checkout, id)), extras: extraSalesOf(checkout, id), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
       cancellation: cancellationOf(checkout, { id, status }), deadline: reminderOf(checkout, { id, offerId, status, remindsOfDeadline }),
       itinerary: changedFacts(checkout, id, revision.components.find((component) => component.offerId === offerId)?.facts),
     })),
@@ -116,7 +117,7 @@ const sent = (words: Words, ...about: [facts: OfferFacts | null | undefined, det
 
 /** The seats and bags in the price, without the supplier's own IDs. Null for a stay. */
 const extrasOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Flight" ? null
-  : (facts.services ?? []).map(({ serviceId: _, ...service }) => service);
+  : (facts.services ?? []).map(({ serviceId: _, passengerIndex: __, ...service }) => service);
 
 /** The checkout as customers see it, in the language their request asks for. */
 export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, headers: Headers) {
@@ -134,7 +135,7 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
     },
     components: checkout.components.map(({ itinerary, ...component }) => (
       // An answer that was kept before cancellations were part of it has none.
-      { ...component, cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...sent(words, itinerary), flight: flightOf(itinerary) }) })),
+      { ...component, extras: component.extras ?? [], cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...sent(words, itinerary), flight: flightOf(itinerary) }) })),
   };
 }
 export type CheckoutResponse = ReturnType<typeof worded>;

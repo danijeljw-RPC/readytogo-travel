@@ -699,5 +699,6 @@
   "standardSeat": "Posto standard",
   "free": "Gratis",
   "includedBags": "Bagaglio incluso",
-  "mostBags": "Fino a {count} per viaggiatore"
+  "mostBags": "Fino a {count} per viaggiatore",
+  "notAdded": "Non aggiunto"
 }

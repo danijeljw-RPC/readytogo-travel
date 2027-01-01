@@ -9,7 +9,8 @@ import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
-import { enqueueBookingChange, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
+import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
@@ -130,7 +131,12 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     const isNeverMade = endsUnconfirmed(component, state.status, isCharged);
     if (isOwnCancellation) recordCancellation(checkout, component, now);
     else applyRetrievedStatus(checkout, component, state.status, now, { fate, isCharged });
+    const extras = isBooked(component.status) && state.status === "Confirmed" ? applyExtras(checkout, componentId, found.services ?? null, now) : null;
     await saveCheckout(tx, checkout);
+    if (extras) {
+      await openExtraCases(tx, now, componentId, extras);
+      if (extras.failed.length > 0) await enqueueExtrasFailed(tx, now, checkout, componentId, extras.failed);
+    }
     const payment = lastPayment(checkout);
     if (payment && component.status !== "BookingPending" && payment.status !== "OutcomeUnknown") await forgetDetails(tx, payment.providerPaymentReference);
 
@@ -192,7 +198,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, trip);
     if (trip.confirmation) await releaseConfirmation(tx, componentId, now);
-    const next = nextCheck(component, work.created_at, now);
+    const usual = nextCheck(component, work.created_at, now);
+    // A bag may be confirmed after its flight.
+    const next = usual && isBooked(component.status) && isWaitingForExtras(checkout, componentId)
+      ? new Date(Math.min(usual.getTime(), now.getTime() + pendingInterval(now.getTime() - work.created_at.getTime()))) : usual;
     const isNeverConfirmed = component.status === "BookingPending" && (next === null || (component.product === "Hotel" && hasLongEnded("Hotel", state.hotel?.checkOut ?? endOfTrip(checkout, componentId), now)));
     await finish(tx, "Succeeded", null, isNeverConfirmed ? null : next);
     // Staff are told once, however often a customer or the supplier has it checked again.

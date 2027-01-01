@@ -13,7 +13,7 @@ import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { readHotelEvents } from "./hotel-events.ts";
-import { liteApiAttached, liteApiOffered } from "./liteapi-extras.ts";
+import { liteApiAttached, liteApiBooked, liteApiOffered } from "./liteapi-extras.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
   type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, foundNow, incomplete, logSupplierFailure, notBooked,
@@ -57,7 +57,8 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
     }));
     const amounts = readFlightAmounts(booking);
-    return { travellers, ...(amounts ? { amounts } : {}), ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
+    const services = liteApiBooked(booking);
+    return { travellers, ...(amounts ? { amounts } : {}), ...(services ? { services } : {}), ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
