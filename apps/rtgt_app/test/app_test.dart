@@ -5917,6 +5917,13 @@ void main() {
       expect(api.calls.length, asked);
     });
 
+    testWidgets('keep the data for roaming apart when no destination was chosen', (tester) async {
+      await open(tester, shop()..esimPlans = [{...FakeApi.esimPlan(megabytes: 10000), 'roamingData': {'megabytes': 1000, 'isUnlimited': false}}], at: '/esims/plans/p1');
+      await press(tester, 'Buy');
+      expect(find.text('10 GB · 30 days'), findsOneWidget);
+      expect(find.text('Data while roaming: 1 GB'), findsOneWidget);
+    });
+
     testWidgets('are paid with points, in part or in full', (tester) async {
       opened.clear();
       final api = shop()..pointsAtCheckoutEnabled = true..esimBalance = 5000;

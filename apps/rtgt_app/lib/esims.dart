@@ -96,8 +96,11 @@ class EsimPlan {
   /// What there is in the places that were asked about. Data for home when it works in any of them.
   EsimData? get dataHere => places.isNotEmpty && places.every(roamingPlaces.contains) ? roamingData : data ?? roamingData;
 
-  /// Data that only some of those places have to do with.
-  EsimData? get dataElsewhere => places.any(roamingPlaces.contains) && !places.every(roamingPlaces.contains) ? roamingData : null;
+  /// Data that only some of those places have to do with. When none was asked about, that is the data for roaming of a plan that has both.
+  EsimData? get dataElsewhere {
+    final isOnlyForSome = places.isEmpty ? data != null : places.any(roamingPlaces.contains) && !places.every(roamingPlaces.contains);
+    return isOnlyForSome ? roamingData : null;
+  }
 
   /// What comes at full speed, each day or in all. Null when the supplier does not say.
   final int? highSpeedMegabytes;
