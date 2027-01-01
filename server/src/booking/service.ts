@@ -516,6 +516,8 @@ async function bookWithSupplier(
   };
   if (prebook?.orderedAt) return lookUp(prebook);
   if (standing === "NotPaid") return notBooked("Failed", "payment_not_completed");
+  // Nobody has paid for it, so what staff have stopped since is not ordered any more.
+  if (!lastPayment(checkout)!.isCollected && !(await resolveOnSale(services, checkout))) return notBooked("Failed", "booking_capability_unavailable");
   const details = prebook && readDetails(payments.dataKeys, prebook);
   if (standing === "TooLate" || !prebook || !offer || !details?.party || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const supplier = supplierCheckout(suppliers, prebook.provider);

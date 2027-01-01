@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
+import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { canBeSwitched, features, sellingNow, setSwitch } from "../src/search/selling.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { paymentRequest, startJourney } from "./journey.ts";
@@ -119,6 +120,33 @@ describe("what we sell from suppliers", () => {
     expect((await app.page(page)).status).toBe(410);
     expect((await staff("/sandbox/resume", { seen: await seenOn("") })).status).toBe(303);
     expect((await app.ok("POST", `${page}/complete?confirmed=true`)).status).toBe("confirmed");
+  });
+
+  it.each(["the customer", "the sweep"])("sends no order without a charge that was confirmed before the stop (%s)", async (who) => {
+    const app = start({ duffel: true });
+    const checkout = await app.acceptOffer(false);
+    const page = await app.openPayment(checkout, { gender: "M" });
+    await app.ok("POST", `/checkouts/${checkout.id}/payment-return`, { completionReference: page.split("/").at(-1) });
+    await staff("/sandbox/stop", {});
+    if (who === "the customer") await app.send("POST", `/checkouts/${checkout.id}/book`, {});
+    else {
+      app.advance(5);
+      await sweepCheckouts(app.services);
+    }
+    expect(app.supplier.count("POST /air/orders")).toBe(0);
+    expect(await app.get(checkout)).toMatchObject({ status: "Failed", payments: [{ status: "Failed" }], components: [{ status: "Failed", failureCode: "booking_capability_unavailable" }] });
+  });
+
+  it("still finds an order without a charge that was sent before the stop", async () => {
+    const app = start({ duffel: true });
+    const checkout = await app.acceptOffer(false);
+    const page = await app.openPayment(checkout, { gender: "M" });
+    await app.ok("POST", `/checkouts/${checkout.id}/payment-return`, { completionReference: page.split("/").at(-1) });
+    await database.db.run("update booking.supplier_prebooks set ordered_at = created_at");
+    await staff("/sandbox/stop", {});
+    await app.send("POST", `/checkouts/${checkout.id}/book`, {});
+    expect(app.supplier.count("POST /air/orders")).toBe(0);
+    expect((await app.get(checkout)).status).toBe("RequiresSupport");
   });
 
   it("leaves out airlines and hotels that are not sold", async () => {
