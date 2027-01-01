@@ -122,6 +122,9 @@ describe("the search for a trip", () => {
     await search({ stops: [{ place: "FR" }, { place: "GB" }], from: "2027-03-01", to: "2027-03-05", travellers: [{}, { data: { megabytes: 400 } }] });
     await sell("Roams without end", ["NZ"], { roaming: ["AU"], allowances: [data, { ...data, usedIn: "Roaming", amount: null, isUnlimited: true }] });
     await search({ stops: stops("AU"), days: 3 });
+    // A country counts only with data for it.
+    await sell("Roaming without data", ["CA"], { roaming: ["US", "MX"] });
+    expect((await search({ stops: stops("CA", "US"), days: 3 })).plans).toMatchObject([{ places: ["CA"], placeCount: 1 }]);
     await search({ stops: stops("FR"), from: "2027-03-01", to: "2027-03-05", travellers: [{}] });
     expectSchema(described("POST", "/esims/search").responses["200"]!.content!["application/json"]!.schema, answers, "search");
   });
