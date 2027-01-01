@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'api.dart';
+import 'costs.dart';
 import 'extras.dart';
 
 typedef Json = Map<String, dynamic>;
@@ -302,6 +303,7 @@ class Booking {
           for (final person in json['travellers'] as List) (person as Json)['travellerId'] as String: '${person['givenName']} ${person['familyName']}',
         },
         _sold = [for (final extra in _part(json)['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)],
+        costs = json['costs'] == null ? null : Costs.fromJson(json['costs'] as Json),
         state = _stateOf(json);
 
   static Json _part(Json json) => (json['components'] as List).first as Json;
@@ -371,6 +373,9 @@ class Booking {
   String get detail => _chosen['productDetail'] as String;
   int get number => revision['number'] as int;
 
+  /// Null in answers from before the API said so.
+  final Costs? costs;
+
   /// Another one means other conditions.
   String get termsHash => revision['termsHash'] as String;
   Money _money(dynamic amount) => Money(revision['currency'] as String, _number(amount)!);
@@ -395,14 +400,10 @@ extension RefusedBooking on ApiFailure {
   Booking? get booking => switch (details['checkout']) { final Json json => Booking.fromJson(json), _ => null };
 }
 
-/// What these bookings come to, in each currency they were priced in.
-List<Money> totalOf(Iterable<Booking> bookings) {
-  final sums = <String, double>{};
-  for (final Booking(:total) in bookings) {
-    sums[total.currency] = (sums[total.currency] ?? 0) + total.amount;
-  }
-  return [for (final MapEntry(:key, :value) in sums.entries) Money(key, value)];
-}
+/// What these bookings come to with what was bought later, in each currency they were priced in.
+List<Money> totalOf(Iterable<Booking> bookings) => sumOf([
+      for (final Booking(:total, :costs) in bookings) ...[total, for (final (item: _, :amount) in costs?.later ?? const <CostItem>[]) amount],
+    ]);
 
 /// What a hotel says about itself. Any part may be missing. Times are on a 24-hour clock at the hotel.
 class Hotel {

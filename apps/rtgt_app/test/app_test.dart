@@ -2821,6 +2821,54 @@ void main() {
       links.clear();
     });
 
+    group('what it costs', () {
+      Map<String, Object?> sum(num amount, [String currency = 'AUD']) => {'currency': currency, 'amount': amount};
+      String amountOf(WidgetTester tester, String label) => tester.widget<AmountRow>(find.byWidgetPredicate((widget) => widget is AmountRow && widget.label == label)).amount;
+      bool has(WidgetTester tester, String label) => find.byWidgetPredicate((widget) => widget is AmountRow && widget.label == label).evaluate().isNotEmpty;
+
+      testWidgets('is listed part by part, with what was bought later apart from the total', (tester) async {
+        final api = signedIn()
+          ..bookings.add(FakeApi.withCosts(FakeApi.booking(status: 'Completed', product: 'Flight', total: 480.5), {
+            'price': 440.5, 'base': 380.25, 'taxes': 50.25, 'fees': 10, 'extras': [FakeApi.costItem('Seat 12A', 15, category: 'seat', seat: '12A'), FakeApi.costItem('Checked bag', 25)],
+            'later': [FakeApi.costItem('Second bag', 30, currency: 'EUR')], 'paid': [sum(480.5), sum(30, 'EUR')],
+          }));
+        await open(tester, api, at: '/bookings/b1');
+        expect({for (final label in ['Base price', 'Taxes', 'Fees', '12A · SYD – HBA', 'Checked bag · SYD – HBA', 'Total']) label: amountOf(tester, label)},
+            {'Base price': 'AUD 380.25', 'Taxes': 'AUD 50.25', 'Fees': 'AUD 10.00', '12A · SYD – HBA': 'AUD 15.00', 'Checked bag · SYD – HBA': 'AUD 25.00', 'Total': 'AUD 480.50'});
+        expect(amountOf(tester, 'Second bag · SYD – HBA'), 'EUR 30.00');
+        expect([for (final row in tester.widgetList<AmountRow>(find.byType(AmountRow))) if (row.label == 'Paid') row.amount], ['AUD 480.50', 'EUR 30.00']);
+        expect([has(tester, 'Due now'), has(tester, 'Price')], [false, false]);
+      });
+
+      testWidgets('shows the price when the supplier does not split it, and what is still to be paid', (tester) async {
+        final api = signedIn()
+          ..bookings.add(FakeApi.withCosts(FakeApi.booking(status: 'PaymentPending', payment: 'ActionRequired', total: 430.5, discount: 20, coupon: 'TEST'), {'dueNow': 430.5}));
+        await open(tester, api, at: '/bookings/b1');
+        expect([amountOf(tester, 'Price'), amountOf(tester, 'Discount'), amountOf(tester, 'Total'), amountOf(tester, 'Due now')], ['AUD 450.50', '−AUD 20.00', 'AUD 430.50', 'AUD 430.50']);
+        expect([has(tester, 'Base price'), has(tester, 'Paid')], [false, false]);
+      });
+
+      testWidgets('tells what came back in part, and what is still owed', (tester) async {
+        final api = signedIn()
+          ..bookings.add(FakeApi.withCosts(FakeApi.booking(status: 'Completed'), {'paid': [sum(450.5)], 'refunded': [sum(30)], 'refundOwed': [sum(6)], 'isRefundUnknown': true}));
+        await open(tester, api, at: '/bookings/b1');
+        expect(amountOf(tester, 'Refund paid'), 'AUD 30.00');
+        expect([for (final row in tester.widgetList<AmountRow>(find.byType(AmountRow))) if (row.label == 'Refund owed') row.amount], ['AUD 6.00', 'Amount to be confirmed']);
+      });
+
+      testWidgets('adds up over a trip in each currency', (tester) async {
+        final stay = FakeApi.withCosts(FakeApi.booking(status: 'Completed'), {'paid': [sum(450.5)], 'refunded': [sum(30)]});
+        (((stay['currentRevision']! as Map)['components'] as List).first as Map)['payAtProperty'] = 12.5;
+        final api = signedIn()
+          ..bookings.addAll([stay, FakeApi.withCosts(FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight', total: 0.1), {'later': [FakeApi.costItem('Bag', 0.2, currency: 'AUD'), FakeApi.costItem('Bag', 30, currency: 'EUR')]})]);
+        await open(tester, api, at: '/trips/a');
+        final shown = find.byType(TripTotal);
+        for (final text in ['Trip total', 'AUD 450.80', 'EUR 30.00', 'Refund paid', 'AUD 30.00', 'Paid at the property', 'AUD 12.50']) {
+          expect(find.descendant(of: shown, matching: find.text(text)), findsOneWidget, reason: text);
+        }
+      });
+    });
+
     group('an eSIM and rides with a stay', () {
       Future<void> choose(WidgetTester tester, String label, String option) async {
         final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));

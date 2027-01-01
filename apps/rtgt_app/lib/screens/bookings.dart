@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../booking.dart';
+import '../costs.dart';
+import '../extras.dart';
 import '../flight_view.dart';
 import '../hotel_addons.dart';
 import '../hotel_view.dart';
@@ -141,20 +143,33 @@ class BookingAmounts extends StatelessWidget {
   /// Of the total.
   final FocusNode? focus;
 
+  static String _name(BuildContext context, BookedExtra item) => const {'esim', 'ride'}.contains(item.category) ? addOnName(context, item.category) : item.text;
+
   @override
   Widget build(BuildContext context) {
+    final texts = context.texts;
+    final costs = booking.costs;
     final total = AmountRow(totalLabel, moneyText(context, booking.total), isMain: true, isLive: isLive);
+    final isListed = booking.discount != null || (costs?.extras.isNotEmpty ?? false);
     return Column(spacing: 4, children: [
-        if (booking.discount case final discount?) ...[
-          AmountRow(context.texts.price, moneyText(context, booking.price)),
+        if (costs case Costs(:final base?, :final taxes?, :final fees?)) ...[
+          AmountRow(texts.basePrice, moneyText(context, base)), AmountRow(texts.taxes, moneyText(context, taxes)), if (fees.amount > 0) AmountRow(texts.fees, moneyText(context, fees)),
+        ] else if (isListed)
+          AmountRow(texts.price, moneyText(context, costs?.price ?? booking.price)),
+        for (final (:item, :amount) in costs?.extras ?? const <CostItem>[]) AmountRow(_name(context, item), moneyText(context, amount)),
+        if (booking.discount case final discount?)
           AmountRow(
-            booking.points == null ? context.texts.discount : context.texts.pointsUsed, asWritten(context, '−${moneyText(context, discount)}'),
+            booking.points == null ? texts.discount : texts.pointsUsed, asWritten(context, '−${moneyText(context, discount)}'),
             detail: switch (booking.points) { final points? when !isLive => pointsText(context, points), _ => null }),
-        ],
         if (focus case final focus?) Landing(focus, child: total) else total,
         if (booking.atProperty case final arrival?) ...[
-          AmountRow(context.texts.paidAtProperty, moneyText(context, arrival)),
-          AmountRow(context.texts.stayTotal, moneyText(context, Money(arrival.currency, ((booking.total.amount + arrival.amount) * 100).round() / 100))),
+          AmountRow(texts.paidAtProperty, moneyText(context, arrival)),
+          AmountRow(texts.stayTotal, moneyText(context, Money(arrival.currency, ((booking.total.amount + arrival.amount) * 100).round() / 100))),
+        ],
+        if (costs != null && !isLive) ...[
+          for (final (:item, :amount) in costs.later) AmountRow(_name(context, item), moneyText(context, amount), detail: texts.boughtLater),
+          for (final paid in costs.paid) AmountRow(texts.paidAmount, moneyText(context, paid)),
+          if (costs.dueNow case final due? when due.amount > 0) AmountRow(texts.dueNow, moneyText(context, due)),
         ],
     ]);
   }
@@ -166,6 +181,13 @@ Widget? _moneyBack(BuildContext context, Booking booking) {
   final refund = booking.refund;
   if (booking.agreedRefund case (:final amount, :final currency, :final isEstimate, points: _)) {
     return AmountRow(isEstimate ? texts.refundEstimated : texts.refundAgreed, amount == null ? texts.amountUnknown : moneyText(context, Money(currency, amount)));
+  }
+  if (booking.costs case Costs(:final refunded, :final refundOwed, :final isRefundUnknown) when refunded.isNotEmpty || refundOwed.isNotEmpty || isRefundUnknown) {
+    return Column(spacing: 4, children: [
+      for (final amount in refunded) AmountRow(texts.refundPaid, moneyText(context, amount)),
+      for (final amount in refundOwed) AmountRow(texts.refundOwed, moneyText(context, amount)),
+      if (isRefundUnknown) AmountRow(texts.refundOwed, texts.amountUnknown),
+    ]);
   }
   if (refund == null) return booking.state == BookingState.failed ? Text(texts.notCharged) : null;
   final Refund(:paid, :amount, :currency) = refund;
@@ -204,7 +226,10 @@ class TripTotal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final booked = totalOf(bookings.where((booking) => const {BookingState.booked, BookingState.cancelling, BookingState.confirming, BookingState.checking}.contains(booking.state)));
+    final standing = bookings.where((booking) => const {BookingState.booked, BookingState.cancelling, BookingState.confirming, BookingState.checking}.contains(booking.state));
+    final booked = totalOf(standing);
+    final atProperty = sumOf([for (final booking in standing) ?booking.atProperty]);
+    final refunded = sumOf([for (final booking in standing) ...?booking.costs?.refunded]);
     final unpaid = totalOf(bookings.where((booking) => booking.state == BookingState.unpaid));
     if (booked.isEmpty && unpaid.isEmpty) return const SizedBox.shrink();
     Widget row(String label, List<Money> amounts, TextStyle? style) => MergeSemantics(
@@ -220,6 +245,8 @@ class TripTotal extends StatelessWidget {
       color: Brand.skyPale,
       child: Column(spacing: 8, children: [
         if (booked.isNotEmpty) row(texts.tripTotal, booked, context.type.headlineSmall),
+        if (refunded.isNotEmpty) row(texts.refundPaid, refunded, context.type.titleMedium),
+        if (atProperty.isNotEmpty) row(texts.paidAtProperty, atProperty, context.type.titleMedium),
         if (unpaid.isNotEmpty) row(texts.statusUnpaid, unpaid, context.type.titleMedium),
       ]),
     );
@@ -494,7 +521,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
             BookingDetails(booking),
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             BookingAmounts(booking, totalLabel: texts.total),
-            if (booking.refund != null || booking.agreedRefund != null) ?_moneyBack(context, booking),
+            if (booking.refund != null || booking.agreedRefund != null || state != BookingState.failed) ?_moneyBack(context, booking),
             ?_pointsBack(context, booking),
             if (booking.deadline case (:final remindAt, :final isOn) when state == BookingState.booked && remindAt.isAfter(DateTime.now()))
               Padding(

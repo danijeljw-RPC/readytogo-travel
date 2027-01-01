@@ -1,5 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
+import { type CostItem, type Costs, costsOf } from "../booking/costs.ts";
+import { loadCheckout } from "../booking/store.ts";
 import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
@@ -29,6 +31,8 @@ export interface Booked {
   trip: Trip | null;
   /** The hotel has written to its guest. What it wrote is only shown after signing in. */
   hasArrivalNotes: boolean;
+  /** What the amount is made of. Only needed where it is listed. */
+  costs?: Costs;
 }
 export interface SupplierChange { flags: string[]; diff: Difference[]; before?: Trip | null; after?: Trip | null }
 
@@ -55,6 +59,23 @@ const tripFacts = (words: Words, { hotel, flights, ...trip }: Trip): Fact[] => [
   ...(flights.length > 0 ? [{ label: flights.length > 1 ? words.t`Flights` : words.t`Flight`, value: flights.map(flightLine(words)) }] : []),
 ];
 const paid = ({ t, money }: Words, { currency, amount, isCollected }: Booked): Fact => ({ label: isCollected ? t`Total paid` : t`Total`, value: money(currency, amount) });
+const itemLabel = ({ t }: Words, { category, name, seat, origin, destination, quantity }: CostItem): string => [
+  category === "esim" ? t`eSIM` : category === "ride" ? t`Uber voucher` : seat ? t`Seat ${seat}` : quantity > 1 ? `${quantity} × ${name}` : name, ...(origin && destination ? [`${origin} – ${destination}`] : []),
+].join(", ");
+/** What the total is made of, as on the booking's page, and the total. */
+const costFacts = (words: Words, booked: Booked): Fact[] => {
+  const { t, money, number } = words;
+  if (!booked.costs) return [paid(words, booked)];
+  const { currency, price, base, taxes, fees, extras, discount, points, atProperty } = booked.costs;
+  const fact = (label: string, amount: number): Fact => ({ label, value: money(currency, amount) });
+  const isListed = extras.length > 0 || discount > 0;
+  return [
+    ...(base === null ? isListed ? [fact(t`Price`, price)] : [] : [fact(t`Base price`, base), fact(t`Taxes`, taxes!), ...(fees! > 0 ? [fact(t`Fees`, fees!)] : [])]),
+    ...extras.map((item) => fact(itemLabel(words, item), item.amount)),
+    ...(discount === 0 ? [] : [points === null ? { label: t`Discount`, value: `−${money(currency, discount)}` } : { label: t`Points used`, value: `${number(points)} (−${money(currency, discount)})` }]),
+    paid(words, booked), ...(atProperty > 0 ? [fact(t`To pay at the property`, atProperty)] : []),
+  ];
+};
 const referenceOf = (words: Words, { trip }: Booked): Fact[] => (trip ? numberOf(words, trip) : []);
 const people = ({ t }: Words, { product, travellers }: Booked): Fact => ({ label: choose(product, t`Guests`, t`Travellers`), value: travellers });
 /** The conditions follow the date, or the date and time, in what the customer chose. */
@@ -83,7 +104,7 @@ export function bookingConfirmedEmail(to: string, booked: Booked, words = englis
     to, words, subject: t`Your booking is confirmed`,
     paragraphs: [choose(product, t`The hotel has confirmed your booking.`, t`The airline has confirmed your booking.`)],
     facts: [
-      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), paid(words, booked),
+      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), ...costFacts(words, booked),
       ...(conditions ? [{ label: t`Conditions`, value: localDetail(words, conditions) }] : []),
     ],
     closing: [t`Check that these details are right.`, ...arrivalLine(words, booked), ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
@@ -299,8 +320,8 @@ export const accountClosedEmail = (to: string, { pointsLost }: AccountClosedPayl
 };
 
 async function findBooked(db: Db, componentId: string): Promise<Booked | undefined> {
-  const found = await db.one<Omit<Booked, "trip"> & { metadata: string | null }>(
-    `select c.product, r.product_detail as detail, r.minimum_total - v.discount as amount, v.transaction_currency as currency,
+  const found = await db.one<Omit<Booked, "trip" | "costs"> & { metadata: string | null; checkoutId: string }>(
+    `select c.checkout_session_id as "checkoutId", c.product, r.product_detail as detail, r.minimum_total - v.discount as amount, v.transaction_currency as currency,
             coalesce((select p.status from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), '') as "paymentStatus",
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
@@ -316,8 +337,9 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
        join booking.checkout_revision_components r on r.checkout_revision_id = v.id and r.offer_id = c.offer_id
       where c.id = $1 order by v.number desc limit 1`, [componentId]);
   if (!found) return undefined;
-  const { metadata, ...booked } = found;
-  return { ...booked, trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
+  const { metadata, checkoutId, ...booked } = found;
+  const checkout = await loadCheckout(db, checkoutId);
+  return { ...booked, ...(checkout ? { costs: costsOf(checkout) } : {}), trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
 function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate>, payload: unknown, booked: Booked, words: Words): Email {

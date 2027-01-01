@@ -1412,5 +1412,11 @@
   "uberVoucher": "Uber voucher",
   "noAddOn": "None",
   "openVoucher": "Open voucher",
-  "addOnsLost": "Extras no longer available"
+  "addOnsLost": "Extras no longer available",
+  "basePrice": "Base price",
+  "taxes": "Taxes",
+  "fees": "Fees",
+  "boughtLater": "Bought later",
+  "paidAmount": "Paid",
+  "dueNow": "Due now"
 }

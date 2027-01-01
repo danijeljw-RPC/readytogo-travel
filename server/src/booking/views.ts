@@ -3,6 +3,7 @@ import { isUuid } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
 import type { CancellationRequest } from "./cancellations.ts";
 import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
+import { costsOf, pricesOf } from "./costs.ts";
 import { listProblemCases } from "./cases.ts";
 import { extraSalesOf } from "./extra-sales.ts";
 import { refundResponse } from "./contracts.ts";
@@ -72,7 +73,7 @@ export async function getBooking(db: Db, checkoutId: string) {
   const travellers = new Map(checkout.travellers.map((traveller) => [traveller.travellerId, traveller]));
   return {
     checkoutId, customerId: checkout.customerId, tripId: checkout.tripId, status: checkout.status, total: revision.total,
-    currency: revision.transactionCurrency, createdAt: checkout.createdAt, updatedAt: checkout.updatedAt,
+    currency: revision.transactionCurrency, costs: costsOf(checkout), prices: pricesOf(checkout), createdAt: checkout.createdAt, updatedAt: checkout.updatedAt,
     travellers: [...travellers.values()].map(({ travellerId, givenName, familyName, isMinor, roomNumber, isLead }) => ({ travellerId, name: `${givenName} ${familyName}`, isMinor, roomNumber, isLead })),
     components: checkout.components.map((component) => ({
       componentBookingId: component.id, product: component.product,

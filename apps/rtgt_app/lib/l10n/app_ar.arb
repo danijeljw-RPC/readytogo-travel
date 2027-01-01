@@ -753,5 +753,11 @@
   "uberVoucher": "قسيمة أوبر",
   "noAddOn": "بدون",
   "openVoucher": "فتح القسيمة",
-  "addOnsLost": "الخدمات الإضافية لم تعد متاحة"
+  "addOnsLost": "الخدمات الإضافية لم تعد متاحة",
+  "basePrice": "السعر الأساسي",
+  "taxes": "الضرائب",
+  "fees": "الرسوم",
+  "boughtLater": "اشتُري لاحقًا",
+  "paidAmount": "المدفوع",
+  "dueNow": "المستحق الآن"
 }

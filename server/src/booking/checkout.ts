@@ -26,7 +26,7 @@ export interface CheckoutOffer {
   productDetail: string;
   facts?: OfferFacts | null;
   minimumTotal: number;
-  /** The supplier's own, of the minimum total. The customer never sees it, so a change to it alone needs no new acceptance. */
+  /** The supplier's own, of the minimum total. The customer accepts the total, so a change to this alone needs no new acceptance. */
   breakdown?: Breakdown | null;
   currency: string;
   termsHash: string;

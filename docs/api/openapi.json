@@ -11454,7 +11454,8 @@
           "recoveryCaseCount",
           "createdAt",
           "updatedAt",
-          "expiresAt"
+          "expiresAt",
+          "costs"
         ],
         "type": "object",
         "properties": {
@@ -11532,6 +11533,16 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "costs": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/BookingCosts"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -13257,7 +13268,9 @@
           "travellers",
           "components",
           "payments",
-          "problemCases"
+          "problemCases",
+          "costs",
+          "prices"
         ],
         "type": "object",
         "properties": {
@@ -13314,6 +13327,16 @@
             "items": {
               "$ref": "#/components/schemas/StaffProblemCase"
             }
+          },
+          "costs": {
+            "$ref": "#/components/schemas/BookingCosts"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffBookingPrice"
+            },
+            "description": "Every price that the booking has had, newest first."
           }
         },
         "additionalProperties": false
@@ -19818,6 +19841,298 @@
             "type": "number",
             "format": "double",
             "description": "Its part of the total, in the currency of the checkout."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MoneySum": {
+        "type": "object",
+        "required": [
+          "currency",
+          "amount"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CostItem": {
+        "type": "object",
+        "required": [
+          "category",
+          "name",
+          "seat",
+          "origin",
+          "destination",
+          "quantity",
+          "amount"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Such as seat or bag, and esim or ride with a stay."
+          },
+          "name": {
+            "type": "string"
+          },
+          "seat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "origin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "destination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "For all of them together."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LaterCostItem": {
+        "type": "object",
+        "required": [
+          "category",
+          "name",
+          "seat",
+          "origin",
+          "destination",
+          "quantity",
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Such as seat or bag, and esim or ride with a stay."
+          },
+          "name": {
+            "type": "string"
+          },
+          "seat": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "origin": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "destination": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "For all of them together."
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookingCosts": {
+        "type": "object",
+        "required": [
+          "currency",
+          "price",
+          "base",
+          "taxes",
+          "fees",
+          "extras",
+          "discount",
+          "points",
+          "total",
+          "atProperty",
+          "later",
+          "dueNow",
+          "paid",
+          "refunded",
+          "refundOwed",
+          "isRefundUnknown"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "Of every amount that has none of its own."
+          },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "description": "The fare or the stay, without extras and before any discount."
+          },
+          "base": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "The price without taxes and fees. Null when the supplier does not say."
+          },
+          "taxes": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "Those in the price."
+          },
+          "fees": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "Those in the price."
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostItem"
+            },
+            "description": "What is in the total beside the price."
+          },
+          "discount": {
+            "type": "number",
+            "format": "double",
+            "description": "What a coupon or points take off."
+          },
+          "points": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "The points used for the discount. Null for a coupon, or without a discount."
+          },
+          "total": {
+            "type": "number",
+            "format": "double",
+            "description": "The price and the extras, less the discount."
+          },
+          "atProperty": {
+            "type": "number",
+            "format": "double",
+            "description": "What the property collects on arrival, on top of the total."
+          },
+          "later": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LaterCostItem"
+            },
+            "description": "Bought after the booking, each in a payment of its own and not in the total."
+          },
+          "dueNow": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "What is still to be paid. Null while it is not known whether a payment was taken."
+          },
+          "paid": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneySum"
+            },
+            "description": "What was paid, in each currency."
+          },
+          "refunded": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneySum"
+            },
+            "description": "What has been sent back."
+          },
+          "refundOwed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneySum"
+            },
+            "description": "What is still to be sent back, as far as it is known."
+          },
+          "isRefundUnknown": {
+            "type": "boolean",
+            "description": "Whether something more may come back, and nobody knows how much yet."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StaffBookingPrice": {
+        "type": "object",
+        "required": [
+          "number",
+          "price",
+          "discount",
+          "total",
+          "currency",
+          "quotedAt",
+          "acceptedAt"
+        ],
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "description": "Before any discount."
+          },
+          "discount": {
+            "type": "number",
+            "format": "double"
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "quotedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acceptedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false

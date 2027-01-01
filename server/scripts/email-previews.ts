@@ -30,13 +30,22 @@ const flight: Booked = {
   product: "Flight", detail: "ZZ437 SYD to MEL, 11 Feb 2027 14:00. Economy Saver fare. 1 checked bag. Refundable, fees may apply. Changes allowed, fees may apply.",
   amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Marlowe Pemberton", "Robin Pemberton"], refundPaid: null, hasArrivalNotes: false,
   trip: { confirmation: "RZPNX8", hotel: null, flights: [out, back] },
+  costs: {
+    currency: "AUD", price: 1214.6, base: 1002.35, taxes: 187.25, fees: 25, discount: 0, points: null, total: 1284.6, atProperty: 0, later: [], dueNow: 0, paid: [{ currency: "AUD", amount: 1284.6 }], refunded: [], refundOwed: [], isRefundUnknown: false,
+    extras: [
+      { category: "seat", name: "Seat 12A", seat: "12A", origin: "SYD", destination: "MEL", quantity: 1, amount: 25 },
+      { category: "bag", name: "Checked bag 23 kg", seat: null, origin: "MEL", destination: "SYD", quantity: 1, amount: 45 },
+    ],
+  },
 };
 const hotel = {
   propertyName: "Harbour View Hotel Melbourne", checkIn: "2027-02-11", checkOut: "2027-02-13", room: "Queen Room", inclusions: ["Breakfast included"],
   cancellationPolicy: "Refundable under policy",
 };
 const stay: Booked = {
-  ...flight, product: "Hotel", amount: 734.81, trip: { confirmation: "HV-204518", hotel, flights: [] },
+  ...flight, product: "Hotel", amount: 734.81,
+  costs: { ...flight.costs!, price: 754.81, base: 689.32, taxes: 65.49, fees: 0, extras: [], discount: 20, total: 734.81, atProperty: 12.5, paid: [{ currency: "AUD", amount: 734.81 }] },
+  trip: { confirmation: "HV-204518", hotel, flights: [] },
   detail: "Harbour View Hotel Melbourne, Queen Room, 11 Feb 2027 to 13 Feb 2027. Breakfast included. Free cancellation until 10 Feb 2027 00:00 local time at the hotel.",
 };
 const request: CancellationRequest = {

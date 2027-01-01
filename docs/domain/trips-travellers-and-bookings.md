@@ -46,6 +46,19 @@ At checkout, every traveller of a stay gets a room, and every room gets one adul
 
 The allocation is kept with the checkout's traveller snapshots and is shown on the booking to the customer and to staff. The hotel gets the lead guest of each room, by room number, apart from the person who books and pays, who need not travel.
 
+### What a booking costs
+
+`server/src/booking/costs.ts` works it out once. The checkout, the customer's booking and trip, the staff page and the confirmation email all show that result.
+
+- **Price.** The fare or the stay, without extras. It is split into base price, taxes and fees only when the supplier states them and they add up to this very price. Nothing is estimated.
+- **Extras.** Seats, bags, eSIMs and ride vouchers in the total, each once. What is included in a fare is not listed.
+- **Discount and total.** The total is always the price and the extras, less the discount.
+- **At the property.** What the hotel collects itself. It is not part of the total.
+- **Bought later.** Each in a payment and currency of its own, apart from the total.
+- **Paid, due now, refunded and still to refund.** One sum for each currency. Nothing is converted. What is due is unknown while a payment is in doubt, and a refund is unknown until the supplier states it.
+
+Staff also see every earlier price of the booking. Our margin and commission are only on the staff pages "Margin" and "Commission". Paying a part later is not offered, so no such amount is shown.
+
 ## Manual Items
 
 Manually entered flights, hotels, activities, rail, restaurants, notes and documents must be clearly distinguished from supplier-managed bookings because the platform cannot necessarily reconcile, cancel or service them.

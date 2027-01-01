@@ -753,5 +753,11 @@
   "uberVoucher": "Voucher da Uber",
   "noAddOn": "Nenhum",
   "openVoucher": "Abrir voucher",
-  "addOnsLost": "Extras não estão mais disponíveis"
+  "addOnsLost": "Extras não estão mais disponíveis",
+  "basePrice": "Preço base",
+  "taxes": "Impostos",
+  "fees": "Taxas",
+  "boughtLater": "Comprado depois",
+  "paidAmount": "Pago",
+  "dueNow": "A pagar agora"
 }

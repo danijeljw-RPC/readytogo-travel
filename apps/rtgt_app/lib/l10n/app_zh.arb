@@ -753,5 +753,11 @@
   "uberVoucher": "Uber 代金券",
   "noAddOn": "无",
   "openVoucher": "打开代金券",
-  "addOnsLost": "附加服务已不可用"
+  "addOnsLost": "附加服务已不可用",
+  "basePrice": "基本价格",
+  "taxes": "税",
+  "fees": "费用",
+  "boughtLater": "后续购买",
+  "paidAmount": "已付",
+  "dueNow": "现在应付"
 }
