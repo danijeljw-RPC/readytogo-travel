@@ -46,7 +46,8 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     pointsAtCheckoutEnabled: env.POINTS_AT_CHECKOUT_ENABLED === "true",
     // The key is for a test account until the approvals in ADR-0018 are recorded.
     esims: {
-      supplier: env.ESIM_GO_API_KEY ? { client: createEsimGoClient((url, init) => fetch(url, init), env.ESIM_GO_API_KEY), account: { issuer: ESIM_GO, account: "main", environment: "Test" } } : null,
+      account: { issuer: ESIM_GO, account: "main", environment: "Test" },
+      client: env.ESIM_GO_API_KEY ? createEsimGoClient((url, init) => fetch(url, init), env.ESIM_GO_API_KEY) : null,
       readEveryHours: Number(env.ESIM_READ_EVERY_HOURS) || 0,
     },
     webhooks: {
