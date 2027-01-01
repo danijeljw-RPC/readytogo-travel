@@ -5797,6 +5797,34 @@ void main() {
       expect(find.text('EUR 12.50'), findsOneWidget);
     });
 
+    testWidgets('follow a currency that is chosen during a search', (tester) async {
+      final api = shop()..esimCurrencies = ['EUR', 'JPY'];
+      await open(tester, api, at: '/esims');
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      const call = 'POST v1/esims/search';
+      final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == 'Currency').first, matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+      for (final (currency, price) in [('JPY', 'JPY 13'), ('EUR', 'EUR 12.50')]) {
+        final wait = api.waits[call] = Completer<void>();
+        // The form folds after the first search.
+        final more = find.byIcon(Icons.expand_more).hitTestable();
+        if (more.evaluate().isNotEmpty) await tester.tap(more);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byType(SunButton).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(SunButton).first);
+        await tester.pump();
+        (tester.widget(box) as dynamic).onChanged(currency);
+        await tester.pump();
+        api.waits.remove(call);
+        wait.complete();
+        await tester.pumpAndSettle();
+        expect(asked(api)['currency'], currency);
+        expect(find.text(price), findsOneWidget);
+        expect(api.esimSearches, hasLength(currency == 'JPY' ? 2 : 4), reason: 'asked once more, and no more');
+      }
+    });
+
     testWidgets('say when there is nothing, and when a plan has gone', (tester) async {
       await open(tester, shop()..esimCurrencies = [], at: '/esims/countries');
       expect(find.text('No plans found'), findsOneWidget);

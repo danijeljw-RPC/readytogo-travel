@@ -65,6 +65,9 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   final _groups = [_Group()];
   bool _hotspot = false;
   _Found? _found;
+
+  /// The language or currency has changed since the search that is under way was sent.
+  bool _isOutdated = false;
   List<EsimStop> _asked = const [];
   bool _isWithout = false;
   EsimSort _sort = EsimSort.cheapest;
@@ -87,7 +90,8 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   /// The plans are named in the customer's language, and priced in the currency that they chose.
   @override
   void readAgain() {
-    if (_found == null) return;
+    _isOutdated = true;
+    if (_found == null || isBusy) return;
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_search()); });
   }
 
@@ -96,11 +100,16 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
 
   Future<void> _search() => send(() async {
         final (stops, api) = ([..._stops], context.session.api);
+        final (dates, days, needs, hotspot) = (_hasDates ? _dates : null, _typedDays, [for (final group in _groups) group.need], _hotspot);
         setState(() => _asked = stops);
-        Future<EsimResults> search(List<EsimStop> stops) => api.searchEsims(
-              currency: widget.places.currency, stops: stops, dates: _hasDates ? _dates : null, days: _typedDays, needs: [for (final group in _groups) group.need], hotspot: _hotspot);
+        Future<EsimResults> search(List<EsimStop> stops) => api.searchEsims(currency: widget.places.currency, stops: stops, dates: dates, days: days, needs: needs, hotspot: hotspot);
         final needed = [...stops.where((stop) => !stop.isOptional)];
-        final [all, ...others] = await Future.wait([search(stops), if (needed.isNotEmpty && needed.length < stops.length) search(needed)]);
+        late List<EsimResults> results;
+        do {
+          _isOutdated = false;
+          results = await Future.wait([search(stops), if (needed.isNotEmpty && needed.length < stops.length) search(needed)]);
+        } while (mounted && _isOutdated);
+        final [all, ...others] = results;
         if (mounted) setState(() { _found = _Found(stops, all, others.firstOrNull); _isWithout = _isWithout && others.isNotEmpty; });
       });
 
