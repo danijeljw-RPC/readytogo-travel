@@ -1,7 +1,7 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import type { Family } from "./items.ts";
-import { isCurrency } from "./uploads.ts";
+import { isCurrency } from "../lib/currencies.ts";
 
 // Drafts that staff copy and change before they publish them. A draft that a list was made from stays as it was, so that the list can be explained.
 

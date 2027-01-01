@@ -9,7 +9,8 @@ import { accountIdOf, publish, saveCosts, saveItems, type SupplierAccount, type 
 import { type EsimGoClient, keepingOurs, type Read, readBundle } from "./esim-go.ts";
 import { type Family, type Item, itemChecksum, keepable, normalised } from "./items.ts";
 import { fillingFrom, readRateSheets } from "./rate-sheets.ts";
-import { digitsOf, isCurrency, readUpload, type Staged, type UploadFormat, type UploadKind } from "./uploads.ts";
+import { readUpload, type Staged, type UploadFormat, type UploadKind } from "./uploads.ts";
+import { digitsOf, isCurrency } from "../lib/currencies.ts";
 
 // Reads the supplier's catalogue page by page, compares it with ours, and publishes it once staff have seen what would change.
 
