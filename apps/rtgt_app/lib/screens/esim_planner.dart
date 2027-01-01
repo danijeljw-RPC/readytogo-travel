@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_artwork/rtgt_artwork.dart';
 
+import '../api.dart';
 import '../esims.dart';
 import '../fields.dart';
 import '../hotel_view.dart';
@@ -95,7 +96,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_search()); });
   }
 
-  int? get _tripDays => _hasDates ? (_dates == null ? null : _dates!.end.difference(_dates!.start).inHours ~/ 24 + 1) : _typedDays;
+  int? get _tripDays => _hasDates ? (_dates == null ? null : daysBetween(_dates!.start, _dates!.end) + 1) : _typedDays;
   int? get _typedDays => switch (int.tryParse(_days.text.trim())) { final days? when days >= 1 && days <= mostTripDays => days, _ => null };
 
   Future<void> _search() => send(() async {

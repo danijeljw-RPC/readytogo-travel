@@ -358,6 +358,14 @@ void main() {
     }
   });
 
+  test('counts days by the calendar, also where the clocks change', () {
+    // Only tells more than UTC would on a computer whose clocks do change.
+    for (var day = 1; day <= 365; day++) {
+      expect(daysBetween(DateTime(2027, 1, day), DateTime(2027, 1, day + 2)), 2);
+      expect(daysBetween(DateTime(2027, 1, day, 23, 30), DateTime(2027, 1, day + 1, 0, 10)), 1);
+    }
+  });
+
   test('drops the first zero of a phone number, except where it belongs to the number', () {
     String typed(String dialCode, String phone) => Contact.typed(givenName: '', familyName: '', dialCode: dialCode, phone: phone).phone;
     expect(typed('+61', '0400 000 000'), '400000000');
