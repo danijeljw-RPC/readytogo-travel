@@ -64,7 +64,7 @@ async function processEvent(services: PaymentServices, item: Item): Promise<void
       `update esim.payment_events set status = $3, error_code = $4, next_attempt_at = $5, completed_at = $6, lease_owner = null, lease_expires_at = null
         where id = $1 and status = 'Processing' and attempts = $2`,
       [item.id, item.attempts, mayRetry ? "Retrying" : outcome === "unanswered" ? "Failed" : "Completed", outcome === "saved" ? null : outcome, mayRetry ? retryAt(item.attempts, at) : null, mayRetry ? null : at]) > 0;
-    if (isOurClaim && outcome === "unanswered" && !mayRetry) await openCase(tx, at, paymentCase(payment!.id, "esim_payment_not_checked"));
+    if (isOurClaim && outcome === "unanswered" && !mayRetry) await openCase(tx, at, paymentCase(payment!, "esim_payment_not_checked"));
   });
 }
 

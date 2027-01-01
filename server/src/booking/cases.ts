@@ -3,12 +3,12 @@ import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 
 /** Opens a problem case for staff. The scope and key identify the problem, so it is only opened once until staff resolve it. Returns its ID when it is new. */
 export const openCase = async (
-  db: Db, now: Date, problem: { scope: string; key: string[]; componentId: string | null; category: string; reason: string },
+  db: Db, now: Date, problem: { scope: string; key: string[]; componentId: string | null; category: string; reason: string; /** The order of eSIMs that it is about. */ esimOrderId?: string },
 ): Promise<string | undefined> => (await db.one<{ id: string }>(
-  `insert into booking.operational_cases (id, component_booking_id, dedupe_key, category, reason, created_at)
-   values ($1, $2, $3, $4, $5, $6) on conflict (dedupe_key) where resolved_at is null do nothing returning id`,
+  `insert into booking.operational_cases (id, component_booking_id, dedupe_key, category, reason, created_at, esim_order_id)
+   values ($1, $2, $3, $4, $5, $6, $7) on conflict (dedupe_key) where resolved_at is null do nothing returning id`,
   [uuidv7(now), problem.componentId, `${problem.scope}:${sha256Hex([...problem.key, problem.reason].join("\u001f")).toUpperCase()}`,
-    problem.category, problem.reason, now]))?.id;
+    problem.category, problem.reason, now, problem.esimOrderId ?? null]))?.id;
 
 /** Cases that end the checks of a booking with its supplier. */
 export const gaveUpCategory = "Reconciliation";
@@ -25,19 +25,21 @@ const maximumResults = 50;
 
 export interface ProblemCase {
   id: string; category: string; reason: string; checkoutId: string | null; componentBookingId: string | null; createdAt: Date;
+  /** The number of the eSIM order that it is about. */
+  esimOrder: string | null;
   /** The name of whoever is dealing with it, or their account ID when the account is gone. */
   assignedTo: string | null;
   resolvedAt: Date | null;
 }
 const casesSql = `
-  select k.id, k.category, k.reason, k.checkout_id as "checkoutId", k.component_booking_id as "componentBookingId", k.created_at as "createdAt",
+  select k.id, k.category, k.reason, k.checkout_id as "checkoutId", k.component_booking_id as "componentBookingId", k.created_at as "createdAt", e.reference as "esimOrder",
          coalesce(u.name, k.assigned_to) as "assignedTo", k.resolved_at as "resolvedAt"
-    from (select id, 'Checkout' as category, reason, checkout_session_id as checkout_id, component_booking_id, created_at, assigned_to, resolved_at
+    from (select id, 'Checkout' as category, reason, checkout_session_id as checkout_id, component_booking_id, created_at, assigned_to, resolved_at, null::uuid as esim_order_id
             from booking.booking_recovery_cases
           union all
-          select o.id, o.category, o.reason, c.checkout_session_id, o.component_booking_id, o.created_at, o.assigned_to, o.resolved_at
+          select o.id, o.category, o.reason, c.checkout_session_id, o.component_booking_id, o.created_at, o.assigned_to, o.resolved_at, o.esim_order_id
             from booking.operational_cases o left join booking.component_bookings c on c.id = o.component_booking_id) k
-    left join auth."user" u on u.id = k.assigned_to`;
+    left join auth."user" u on u.id = k.assigned_to left join esim.orders e on e.id = k.esim_order_id`;
 
 /** Checkout problems and later supplier-check problems: the open ones newest first, or the ones resolved last. */
 export const listProblemCases = (

@@ -10416,7 +10416,8 @@
           "componentBookingId",
           "createdAt",
           "assignedTo",
-          "resolvedAt"
+          "resolvedAt",
+          "esimOrder"
         ],
         "type": "object",
         "properties": {
@@ -10460,6 +10461,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "esimOrder": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The number of the eSIM order that it is about."
           }
         },
         "additionalProperties": false

@@ -170,6 +170,27 @@ describe("what Stripe tells us about eSIMs", () => {
     expect((await events()).at(-1)).toMatchObject({ status: "Completed", error_code: "wrong_answer" });
   });
 
+  it("does not let an answer that took long undo a newer one", async () => {
+    const { intent } = await opened();
+    stripe.pay();
+    await send(event(intent));
+    // While the first answer is on its way, the customer gets money back, and that is read.
+    stripe.after = async () => {
+      stripe.after = async () => {};
+      intent.latest_charge = { amount_refunded: 1000, disputed: false };
+      await send(event(intent, "refund.created"));
+      await work();
+    };
+    await work();
+    expect(await database.db.query("select status, provider_refunded from esim.payments")).toEqual([{ status: "Succeeded", provider_refunded: 1000 }]);
+    expect(await cases()).toEqual(["esim_payment_refunded_at_stripe"]);
+    // A refund that fails afterwards still counts.
+    intent.latest_charge = { amount_refunded: 0, disputed: false };
+    await send(event(intent, "refund.failed"));
+    await work();
+    expect((await cases()).sort()).toEqual(["esim_payment_refund_failed", "esim_payment_refunded_at_stripe"]);
+  });
+
   it("reads Stripe's own list for events that never arrived", async () => {
     const { id, intent } = await opened();
     const read = () => readPaymentEvents(services());
@@ -206,6 +227,20 @@ describe("what Stripe tells us about eSIMs", () => {
       const answer = await app.request(origin + path, method === "GET" ? {} : { method, body: new URLSearchParams(form), headers: { origin } });
       return { status: answer.status, text: await answer.text() };
     };
+    it("says which order a problem is about", async () => {
+      const { reference, intent } = await opened();
+      stripe.pay();
+      intent.latest_charge = { amount_refunded: 1000, disputed: false };
+      await send(event(intent));
+      await work();
+      const { id } = (await database.db.one<{ id: string }>("select id from booking.operational_cases"))!;
+      for (const path of ["/staff/problem-cases", `/staff/problem-cases/${id}`]) {
+        const { text } = await staff("GET", path, {}, "support-agent");
+        expect(text, path).toContain(`eSIM order ${reference}`);
+        expect(text).not.toMatch(/Not linked|\/staff\/esims\/payments/);
+      }
+    });
+
     it("shows payments, and lets publishers have them looked at again", async () => {
       vi.spyOn(console, "error").mockImplementation(() => {});
       const { id, reference, intent } = await opened();
