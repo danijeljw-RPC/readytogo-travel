@@ -46,9 +46,10 @@ import { esimProductPages } from "./esim-products.ts";
 import { esimReportPages } from "./esim-reports.ts";
 import { esimUnmetPages } from "./esim-unmet.ts";
 import { esimPages } from "./esims.ts";
-import { areasFor, canIssueCoupons, canSeeEsims, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
+import { areasFor, canIssueCoupons, canSeeEsims, code, empty, facts, type Html, isAgent, isOfficer, isPayoutOfficer, isRewardsManager, isSupplierManager, type Notice, notice, noticeIn, page, pill, pills, table, words } from "./layout.ts";
 import { payoutPages } from "./payouts.ts";
 import { reportPages } from "./points-report.ts";
+import { supplierPages } from "./suppliers.ts";
 import { none, pageSize, pointsText, redemptionTable, rewardsPages } from "./rewards.ts";
 
 // The staff site. Pages are plain HTML and forms, so nothing runs in the browser.
@@ -632,6 +633,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   app.route("/staff/esims/pricing", only(canSeeEsims, esimPricingPages));
   app.route("/staff/esims/margins", only(canSeeEsims, esimMarginPages));
   app.route("/staff/esims", only(canSeeEsims, esimPages));
+  app.route("/staff/suppliers", only(isSupplierManager, supplierPages));
   app.route("/staff", agents);
   return app;
 };

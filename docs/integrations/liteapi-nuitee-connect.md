@@ -4,7 +4,7 @@
 
 ## Status
 
-A sandbox adapter is built for hotels and flights and is off unless a sandbox key is configured. Production stays off. Documentation evidence was reviewed on 2026-07-27. Production account enablement, production access, commercial terms and market suitability remain unconfirmed.
+A sandbox adapter is built for hotels and flights and is off unless a sandbox key is configured. Production stays off. Staff switch each product on with its evidence, as [What We Sell From Hotel and Flight Suppliers](../operations/suppliers.md) describes. Documentation evidence was reviewed on 2026-07-27. Production account enablement, production access, commercial terms and market suitability remain unconfirmed.
 
 ## Documented Capabilities
 

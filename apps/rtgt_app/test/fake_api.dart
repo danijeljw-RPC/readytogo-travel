@@ -26,6 +26,8 @@ class FakeApi {
   bool esimsEnabled = false;
   bool esimCruisesEnabled = true;
   bool esimTopUpsEnabled = true;
+  bool hotelsEnabled = true;
+  bool flightsEnabled = true;
   bool isOffline = false;
   bool isClosed = false;
   bool isVerified = true;
@@ -501,7 +503,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !call.contains('/esims/claims/') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled, 'esimCruisesEnabled': esimsEnabled && esimCruisesEnabled, 'esimTopUpsEnabled': esimsEnabled && esimTopUpsEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled, 'esimCruisesEnabled': esimsEnabled && esimCruisesEnabled, 'esimTopUpsEnabled': esimsEnabled && esimTopUpsEnabled, 'hotelsEnabled': hotelsEnabled, 'flightsEnabled': flightsEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':

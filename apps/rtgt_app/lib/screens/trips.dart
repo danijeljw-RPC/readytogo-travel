@@ -176,16 +176,17 @@ class TripPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final api = context.session.api;
+    final session = context.session;
+    final api = session.api;
     final texts = context.texts;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.trips, () => context.go('/trips')),
       const SizedBox(height: 12),
-      Loaded(load: () => (api.trip(id), api.bookings(id), tripOrders(context.session, id)).wait.onError<ParallelWaitError<dynamic, (AsyncError?, AsyncError?, AsyncError?)>>(
+      Loaded(load: () => (api.trip(id), api.bookings(id), tripOrders(session, id)).wait.onError<ParallelWaitError<dynamic, (AsyncError?, AsyncError?, AsyncError?)>>(
           (error, _) => throw (error.errors.$1 ?? error.errors.$2 ?? error.errors.$3)!.error), builder: (context, found, reload) {
         final (trip, all, orders) = found;
         final isOver = trip.end?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false;
-        final canBuyEsims = context.session.esimsEnabled && !trip.isArchived && !isOver;
+        final canBuyEsims = session.esimsEnabled && !trip.isArchived && !isOver;
         final bookings = all.where((booking) => booking.state != BookingState.unfinished && booking.state != BookingState.expired);
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Panel(
@@ -203,10 +204,10 @@ class TripPage extends StatelessWidget {
         if (!trip.isArchived) ...[
           const SizedBox(height: 24),
           Wrap(spacing: 12, runSpacing: 12, children: [
-            if (!bookings.any((booking) => booking.state.isStanding))
+            if (session.hotelsEnabled && session.flightsEnabled && !bookings.any((booking) => booking.state.isStanding))
               SunButton(label: texts.stayAndFlight, icon: Icons.luggage_outlined, onPressed: () => context.go('/trips/$id/stays?$bothParameter')),
-            SunButton(label: texts.findStay, icon: Icons.hotel_outlined, onPressed: () => context.go('/trips/$id/stays')),
-            SunButton(label: texts.findFlight, icon: Icons.flight, onPressed: () => context.go('/trips/$id/flights')),
+            if (session.hotelsEnabled) SunButton(label: texts.findStay, icon: Icons.hotel_outlined, onPressed: () => context.go('/trips/$id/stays')),
+            if (session.flightsEnabled) SunButton(label: texts.findFlight, icon: Icons.flight, onPressed: () => context.go('/trips/$id/flights')),
           ]),
         ],
         if (bookings.isNotEmpty) ...[

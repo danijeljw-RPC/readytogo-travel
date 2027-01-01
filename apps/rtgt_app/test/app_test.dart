@@ -978,6 +978,37 @@ void main() {
       expect(find.text('Stay and flight'), findsNothing);
     });
 
+    testWidgets('offers only what is sold, and opens nothing else', (tester) async {
+      final api = signedIn()..flightsEnabled = false;
+      await open(tester, api, at: '/trips/a', size: desktop);
+      expect(find.text('Find a stay'), findsOneWidget);
+      for (final text in ['Stay and flight', 'Find a flight']) { expect(find.text(text), findsNothing, reason: text); }
+      for (final address in ['/trips/a/flights', '/trips/a/flights?both']) {
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: address, size: desktop);
+        expect(find.text('Find a stay'), findsOneWidget, reason: address);
+      }
+      // An address from before has no second step any more.
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/trips/a/stays?both', size: desktop);
+      expect(find.text('Search'), findsOneWidget);
+      expect(find.textContaining('Step 1 of 2'), findsNothing);
+
+      // What is booked stays, without an offer of what is not sold.
+      api.bookings..clear()..add(FakeApi.booking(status: 'Completed'));
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: desktop);
+      expect(find.text('Booked'), findsOneWidget);
+      expect(find.text('Find a flight'), findsNothing);
+
+      api.hotelsEnabled = false;
+      for (final address in ['/trips/a/stays', '/trips/a/stays/offer-1']) {
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: address, size: desktop);
+        for (final text in ['Find a stay', 'Find a flight', 'Search']) { expect(find.text(text), findsNothing, reason: address); }
+      }
+    });
+
     testWidgets('opens the other booking of a trip in place of this one', (tester) async {
       final api = signedIn()..bookings.addAll([FakeApi.booking(status: 'Completed'), FakeApi.booking(id: 'b2', status: 'Completed', product: 'Flight')]);
       await open(tester, api, at: '/bookings/b1', size: desktop);

@@ -87,7 +87,7 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 Public sign-up is closed on the live site. Create an account with:
 
 ```bash
-RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer,rewards-manager,payout-officer,esim-viewer,esim-editor,esim-publisher]
+RTGT_ACCOUNT_PASSWORD=... node db/create-account.ts EMAIL NAME [support-agent,legal-hold-officer,rewards-manager,payout-officer,esim-viewer,esim-editor,esim-publisher,supplier-manager]
 ```
 
 Staff set up two-step sign-in the first time they sign in. If someone loses both their phone and their backup codes, check that it is really them, then run:

@@ -7,6 +7,8 @@ export const isAgent = (c: Ctx): boolean => c.get("principal")?.roles.includes("
 export const isOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("legal-hold-officer") ?? false;
 export const isRewardsManager = (c: Ctx): boolean => c.get("principal")?.roles.includes("rewards-manager") ?? false;
 export const isPayoutOfficer = (c: Ctx): boolean => c.get("principal")?.roles.includes("payout-officer") ?? false;
+/** Says what we sell from hotel and flight suppliers, and stops it. */
+export const isSupplierManager = (c: Ctx): boolean => hasRole(c, "supplier-manager");
 const hasRole = (c: Ctx, role: string): boolean => c.get("principal")?.roles.includes(role) ?? false;
 /** Reads what we pay for eSIMs, changes what is not published yet, and publishes. Each is a role of its own, and the last two can read too. */
 export const canEditEsims = (c: Ctx): boolean => hasRole(c, "esim-editor");
@@ -21,6 +23,7 @@ export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isRewardsManager(c) ? [["/staff/rewards", "Points"], ["/staff/coupons", "Coupons"]] as const : []),
   ...(isPayoutOfficer(c) ? [["/staff/payouts", "Payouts"]] as const : []),
   ...(canSeeEsims(c) ? [["/staff/esims", "eSIMs"]] as const : []),
+  ...(isSupplierManager(c) ? [["/staff/suppliers", "Suppliers"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 

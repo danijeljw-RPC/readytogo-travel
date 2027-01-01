@@ -356,7 +356,8 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
     if (trip == null || trip.isArchived || _isOver) return null;
     final Booking(:isFlight, :state) = widget.booking;
     final wanted = switch (state) { BookingState.booked => !isFlight, BookingState.failed => isFlight, _ => null };
-    return wanted == null || _isStanding(isFlight: wanted) ? null : (isFlight: wanted);
+    final isSold = wanted != null && (wanted ? context.session.flightsEnabled : context.session.hotelsEnabled);
+    return !isSold || _isStanding(isFlight: wanted) ? null : (isFlight: wanted);
   }
 
   /// Leaves out tries that came to nothing, once a later one stands.

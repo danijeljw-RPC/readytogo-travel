@@ -5,7 +5,8 @@ import { Problem } from "../lib/problem.ts";
 import { localDetail, type Words, wordsFor, wordsIn } from "../lib/words.ts";
 import { describe } from "../search/facts.ts";
 import type { FlightSegment } from "../search/flights.ts";
-import { findOffer } from "../search/offers.ts";
+import { findOffer, isOnSale } from "../search/offers.ts";
+import { sellingNow } from "../search/selling.ts";
 import { type Checkout, currentRevision, isDropped, lastPayment, priceOf } from "./checkout.ts";
 import { paymentFormEnvironment } from "./payment.ts";
 import { findPrebookByToken, type Prebook, readDetails } from "./prebooks.ts";
@@ -137,12 +138,13 @@ async function show(c: Ctx) {
   if (isCurrent && outcome !== "unpaid") return message(c, words, ...outcomeIn(words, outcome, lastPayment(checkout)!.isCollected));
 
   const details = readDetails(payments.dataKeys, prebook);
-  if (!isCurrent || isDropped(checkout) || !details || prebook.expiresAt <= now()) {
+  const offer = await findOffer(db, prebook.offerId);
+  // Staff may have stopped selling it since. Whoever has paid already still gets the booking.
+  if (!isCurrent || isDropped(checkout) || !details || prebook.expiresAt <= now() || (offer && !isOnSale(await sellingNow(db, suppliers), offer))) {
     return message(c, words, t`This payment has expired`,
       t`The price was only held for a short time. If you have already paid, your booking will still be confirmed. Otherwise, search again to get a new price.`,
       410);
   }
-  const offer = await findOffer(db, prebook.offerId);
   const chosen = describe(words, offer?.facts);
   const total = words.money(prebook.currency, prebook.amount);
   const secret = details.paymentSecret;

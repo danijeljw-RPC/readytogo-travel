@@ -6,7 +6,7 @@ import { wordsIn } from "../lib/words.ts";
 import { Problem } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
-import type { LiteApiClient } from "../suppliers/liteapi.ts";
+import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { type Capability, canSearch } from "./capabilities.ts";
 import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
@@ -14,6 +14,7 @@ import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { readHotelPage } from "./hotel-page.ts";
 import { searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
+import { isBlocked, sellingNow } from "./selling.ts";
 import { findAirports, findDestinations } from "./places.ts";
 import type { OfferPrice } from "./price.ts";
 import { checkFlightSearch, checkHotelSearch, flightSearchBody, hotelSearchBody, isCountry } from "./requests.ts";
@@ -60,12 +61,13 @@ async function publish<T extends { price: OfferPrice }>(
 }
 
 export const searchRoutes = new Hono<AppEnv>()
-  .get("/capabilities", (c) => {
+  .get("/capabilities", async (c) => {
     const pointOfSale = c.req.query("pointOfSale") ?? "AU";
     if (!isCountry(pointOfSale)) {
       throw new Problem(400, "invalid_point_of_sale", "Point of sale must be a two-letter uppercase country code.");
     }
-    const { capabilities, environment } = c.get("services").suppliers;
+    const { db, suppliers } = c.get("services");
+    const { capabilities, environment } = await sellingNow(db, suppliers);
     return c.json(capabilities
       .filter((capability) => capability.environment === environment && capability.pointOfSale === pointOfSale)
       .map((capability: Capability) => ({
@@ -79,22 +81,24 @@ export const searchRoutes = new Hono<AppEnv>()
 
   .post("/hotels", async (c) => {
     const search = checkHotelSearch(await readBody(c, hotelSearchBody));
-    const { suppliers, now } = c.get("services");
-    const { liteApi, environment, capabilities } = suppliers;
-    if (!liteApi || !canSearch(capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
+    const { db, suppliers, now } = c.get("services");
+    const { liteApi, environment } = suppliers;
+    const selling = await sellingNow(db, suppliers);
+    if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
     const context = { environment, searchedAt: now() };
-    return publish(c, "hs", context, await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context)));
+    return publish(c, "hs", context, (await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context))).filter(({ issued }) => !isBlocked(selling, issued)));
   })
 
   // The hotel behind an offer from the search above, with every room it has for the same dates and people.
   .get("/hotels/:offerId", async (c) => {
     const { db, suppliers, now } = c.get("services");
-    const { liteApi, environment, capabilities } = suppliers;
+    const { liteApi, environment } = suppliers;
+    const selling = await sellingNow(db, suppliers);
     const offer = await findOffer(db, c.req.param("offerId"));
     if (!offer?.hotelId || offer.facts?.product !== "Hotel" || offer.environment !== environment) {
       throw new Problem(404, "checkout_offer_not_found", "Search again to see this hotel.");
     }
-    if (!liteApi || !canSearch(capabilities, environment, offer.pointOfSale, "HotelSearch")) throw unavailable();
+    if (!liteApi || !canSearch(selling.capabilities, environment, offer.pointOfSale, "HotelSearch") || isBlocked(selling, offer)) throw unavailable();
     const locale = locales.find(({ code }) => code === c.req.query("locale"))?.code ?? "en-AU";
     const { hotelId, facts } = offer;
     const { page, issued } = await askSupplier(c, () =>
@@ -105,13 +109,16 @@ export const searchRoutes = new Hono<AppEnv>()
 
   .post("/flights", async (c) => {
     const search = checkFlightSearch(await readBody(c, flightSearchBody));
-    const { suppliers, now } = c.get("services");
-    const { liteApi, duffel, airports, environment, capabilities } = suppliers;
+    const { db, suppliers, now } = c.get("services");
+    const { liteApi, duffel, airports, environment } = suppliers;
+    const selling = await sellingNow(db, suppliers);
+    const capabilities = selling.capabilities;
+    const sells = (provider: string) => capabilities.some((capability) => capability.enabled && capability.provider === provider && capability.operation === "FlightSearch" && capability.pointOfSale === search.pointOfSale);
     if (!canSearch(capabilities, environment, search.pointOfSale, "FlightSearch")) throw unavailable();
     const context = { environment, searchedAt: now() };
     const results = await Promise.allSettled([
-      ...(liteApi ? [searchLiteApiFlights(liteApi, airports, search, context)] : []),
-      ...(duffel && capabilities.some((capability) => capability.provider === DUFFEL) ? [searchDuffelFlights(duffel, search, context)] : []),
+      ...(liteApi && sells(LITEAPI) ? [searchLiteApiFlights(liteApi, airports, search, context)] : []),
+      ...(duffel && sells(DUFFEL) ? [searchDuffelFlights(duffel, search, context)] : []),
     ]);
     // One supplier failing never hides the others.
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));
@@ -121,6 +128,6 @@ export const searchRoutes = new Hono<AppEnv>()
     failures.forEach((error) => logFailure(c, error as SupplierError));
     const found = results
       .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
-      .filter(({ offer }) => canSearch(capabilities, environment, search.pointOfSale, "FlightSearch", offer.marketingCarrier));
+      .filter(({ offer, issued }) => canSearch(capabilities, environment, search.pointOfSale, "FlightSearch", offer.marketingCarrier) && !isBlocked(selling, issued));
     return publish(c, "fs", context, found);
   });
