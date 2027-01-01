@@ -408,16 +408,16 @@ class _EntryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final PointsEntry(:kind, :points, :at, :booking) = entry;
+    final PointsEntry(:kind, :points, :at, :booking, :esim) = entry;
     final (label, isChange) = switch (kind) {
       'Pending' => (texts.pointsPending, true),
       // These were pending before, so a plus sign would count them twice.
       'Available' => (texts.activityAvailable, false),
       'Reversed' => (texts.activityReversed, true),
       'Adjusted' => (texts.activityAdjusted, true),
-      'Reserved' => (booking == null ? texts.activityHeld : texts.activityHeldBooking, true),
+      'Reserved' => (esim != null ? texts.activityHeldEsim : booking == null ? texts.activityHeld : texts.activityHeldBooking, true),
       'Released' => (entry.isFromCancelledBooking ? texts.activityReturned : texts.activityGivenBack, true),
-      'Redeemed' => (booking == null ? texts.activityPaidOut : texts.pointsUsed, false),
+      'Redeemed' => (booking == null && esim == null ? texts.activityPaidOut : texts.pointsUsed, false),
       _ => (texts.activityOther, true),
     };
     // Points that were paid out or used had left the balance when they were held.
@@ -425,6 +425,7 @@ class _EntryView extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (focus case final focus?) Landing(focus, child: change) else change,
       Text(dateText(context, at.toLocal()), style: context.font(16, color: Brand.muted)),
+      if (esim != null) Text(ownDirection(context, esim)),
       if (booking != null)
         TextButton(
           style: TextButton.styleFrom(padding: EdgeInsets.zero, alignment: AlignmentDirectional.centerStart),

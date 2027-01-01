@@ -4,6 +4,7 @@ import { findLostOrders } from "./booking/lost-orders.ts";
 import { sweepCheckouts } from "./booking/sweep.ts";
 import { followUpCancellations } from "./booking/unfinished-cancellations.ts";
 import { runImports } from "./esim/imports.ts";
+import { expireOrders } from "./esim/orders.ts";
 import type { Services } from "./lib/api.ts";
 import { checkAwards } from "./rewards/check.ts";
 import { awardPoints, settlePoints } from "./rewards/earn.ts";
@@ -33,6 +34,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["support messages", deliverSupportMessages],
   ["staff alerts", alertStaff],
   ["eSIM imports", runImports],
+  ["eSIM orders", expireOrders],
 ];
 
 export async function runJobs(services: JobServices): Promise<void> {

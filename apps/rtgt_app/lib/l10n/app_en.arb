@@ -1063,5 +1063,6 @@
     }
   },
   "coversAll": "Covers the whole trip",
-  "coversPart": "Covers part of the trip"
+  "coversPart": "Covers part of the trip",
+  "activityHeldEsim": "Held for an eSIM"
 }

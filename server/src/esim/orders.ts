@@ -3,16 +3,23 @@ import { z } from "zod";
 import { codeAlphabet } from "../coupons/coupons.ts";
 import type { Services } from "../lib/api.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
-import { type Db, isUniqueViolation } from "../lib/db.ts";
 import { isDate } from "../lib/dates.ts";
+import { causeOf, type Db, isUniqueViolation } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
-import { isEnough, isPayable } from "./payable.ts";
+import { toCents } from "../lib/money.ts";
+import { arePointsUsable } from "../rewards/checkout-points.ts";
+import { lockMember } from "../rewards/members.ts";
+import { lockActive } from "../rewards/payouts.ts";
+import { audFor } from "../rewards/points.ts";
+import { valueAt } from "../rewards/settings.ts";
+import { isPayable, smallestCharge } from "./payable.ts";
+import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
 import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
 import { offersAt } from "./shop.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
 
-type OrderServices = Pick<Services, "db" | "now">;
+type OrderServices = PointsServices;
 /** How long a quote stands. A new price list does not change it meanwhile. */
 export const quoteLastsMs = 15 * 60_000;
 /** How long an order waits for its payment. */
@@ -32,7 +39,10 @@ export const quoteBody = z.strictObject({
   /** The trip that it is for. It changes nothing about the order. */
   checkoutId: z.guid().toLowerCase().optional(),
 }).refine(({ devices }) => devices.reduce((sum, { count, plans }) => sum + count * plans.length, 0) <= mostUnits);
-export const orderBody = z.strictObject({ quoteId: z.guid().toLowerCase(), /** What the customer saw. */ total: z.number().positive(), /** They say that the devices can use eSIMs and are not locked to a provider. */ devicesAreReady: z.literal(true) });
+export const orderBody = z.strictObject({ quoteId: z.guid().toLowerCase(), /** What the customer saw. */ total: z.number().positive(),
+  points: z.int().min(0).default(0), /** What is left to pay with money. It has to be there when points are used. */ toPay: z.number().min(0).optional(),
+  /** They say that the devices can use eSIMs and are not locked to a provider. */ devicesAreReady: z.literal(true),
+}).refine(({ points, toPay }) => points === 0 || toPay !== undefined);
 export type QuoteRequest = z.output<typeof quoteBody>;
 
 export type Refusal = { ok: false; status: 400 | 404 | 409; code: string };
@@ -40,7 +50,8 @@ const refused = (status: Refusal["status"], code: string): Refusal => ({ ok: fal
 type Made = { ok: true; id: string; isNew: boolean } | Refusal;
 
 /** Offers what was asked for at today's prices. The same key gives the same quote. */
-export async function makeQuote({ db, now }: OrderServices, customerId: string, request: QuoteRequest, key: string): Promise<Made> {
+export async function makeQuote(services: OrderServices, customerId: string, request: QuoteRequest, key: string): Promise<Made> {
+  const { db, now } = services;
   const { currency, devices, checkoutId = null } = request;
   const hash = sha256Hex(JSON.stringify(request));
   const answerBefore = async (): Promise<Made | null> => {
@@ -73,14 +84,15 @@ export async function makeQuote({ db, now }: OrderServices, customerId: string, 
     });
   }).flat()).map((unit, index) => ({ number: index + 1, ...unit }));
   const total = units.reduce((sum, { amountMinor }) => sum + amountMinor, 0);
-  if (!Number.isSafeInteger(total) || !isEnough(currency, total, Number(rate.rate))) return refused(409, "amount_not_payable");
+  if (!Number.isSafeInteger(total) || total < smallestCharge(currency, rate.rate)) return refused(409, "amount_not_payable");
+  const pointsPerAud = arePointsUsable(services) ? await valueAt(db, at) : null;
   const id = uuidv7(at);
   try {
     await db.transaction(async (tx) => {
       await tx.run(
-        `insert into esim.quotes (id, customer_id, request_key, request_hash, currency, total_minor, aud_rate, aud_rate_as_of, total_aud, checkout_session_id, created_at, expires_at)
-         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, round($6::bigint * power(10::numeric, -$9::integer) * $7::numeric, 2), $10, $11, $12)`,
-        [id, customerId, key, hash, currency, total, rate.rate, rate.asOf, digitsOf(currency), checkoutId, at, new Date(at.getTime() + quoteLastsMs)]);
+        `insert into esim.quotes (id, customer_id, request_key, request_hash, currency, total_minor, aud_rate, aud_rate_as_of, total_aud, checkout_session_id, created_at, expires_at, points_per_aud)
+         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, round($6::bigint * power(10::numeric, -$9::integer) * $7::numeric, 2), $10, $11, $12, $13)`,
+        [id, customerId, key, hash, currency, total, rate.rate, rate.asOf, digitsOf(currency), checkoutId, at, new Date(at.getTime() + quoteLastsMs), pointsPerAud]);
       await tx.run(
         `insert into esim.quote_units (quote_id, number, device, product_id, version_id, list_id, amount_minor, cost, cost_currency, cost_converted, cost_as_of, places, starts_on, ends_on)
          select $1, u.number, u.device, u."productId", u."versionId", u."listId", u."amountMinor", c.amount, c.currency, c.converted, c.as_of, array(select jsonb_array_elements_text(u.places)), u."from", u."to"
@@ -115,36 +127,112 @@ export async function findQuote(db: Db, customerId: string, id: string, locale: 
   return { ...quote, total: totalMinor / 10 ** digitsOf(row.currency), units: (await unitsOf(db, [row], locale)).get(id)! };
 }
 
-const newReference = (): string => `RTGE-${Array.from(randomBytes(8), (byte) => codeAlphabet[byte % codeAlphabet.length]).join("")}`;
-/** Makes the one order of a quote, for the price that the customer saw. */
-export async function placeOrder({ db, now }: OrderServices, customerId: string, { quoteId, total }: z.output<typeof orderBody>, locale: string): Promise<Made> {
-  const quote = await db.one<QuoteRow>(`select ${quoteColumns}, o.id as "orderId" from esim.quotes q left join esim.orders o on o.quote_id = q.id where q.id = $1 and q.customer_id = $2`, [quoteId, customerId]);
-  if (!quote) return refused(404, "quote_not_found");
-  if (total !== quote.totalMinor / 10 ** digitsOf(quote.currency)) return refused(409, "total_mismatch");
-  if (quote.orderId) return { ok: true, id: quote.orderId, isNew: false };
-  const at = now();
-  if (at >= quote.expiresAt) return refused(409, "quote_expired");
-  const units = await db.query<{ number: number; productId: string; versionId: number; amountMinor: number }>(
-    `select number, product_id as "productId", version_id as "versionId", amount_minor as "amountMinor" from esim.quote_units where quote_id = $1 order by number`, [quoteId]);
-  // The price stands until the quote ends. A plan that was withdrawn, stopped or changed meanwhile is not sold.
-  const versions = new Map((await offersAt(db, at, quote.currency, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
-  if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
-  if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
-  const id = uuidv7(at);
-  const isMade = await db.transaction(async (tx) => {
-    const made = await tx.run(
-      `insert into esim.orders (id, reference, quote_id, customer_id, locale, status, created_at, pay_until) values ($1, $2, $3, $4, $5, 'AwaitingPayment', $6, $7) on conflict (quote_id) do nothing`,
-      [id, newReference(), quoteId, customerId, locale, at, new Date(at.getTime() + orderWaitsMs)]);
-    if (made === 0) return false;
-    await tx.run(
-      `insert into esim.order_units (id, order_id, number, money_minor, points_minor, points) select u.id, $1, u.number, u."amountMinor", 0, 0 from jsonb_to_recordset($2::jsonb) as u (id uuid, number integer, "amountMinor" bigint)`,
-      [id, JSON.stringify(units.map(({ number, amountMinor }) => ({ id: uuidv7(at), number, amountMinor })))]);
-    return true;
-  });
-  return isMade ? { ok: true, id, isNew: true } : { ok: true, id: (await db.one<{ id: string }>("select id from esim.orders where quote_id = $1", [quoteId]))!.id, isNew: false };
+const ownQuote = (db: Db, customerId: string, id: string) => db.one<PricedQuote & { id: string; expiresAt: Date; orderId: string | null }>(
+  `select q.id, q.currency, q.total_minor as "totalMinor", q.aud_rate::text as "audRate", q.points_per_aud as "pointsPerAud", q.expires_at as "expiresAt", o.id as "orderId"
+     from esim.quotes q left join esim.orders o on o.quote_id = q.id where q.id = $1 and q.customer_id = $2`, [id, customerId]);
+
+/** What the customer's points can do for a quote, and what these many would. Null when this customer has no such quote. */
+export async function pointsForQuote(services: OrderServices, customerId: string, quoteId: string, points: number | null) {
+  const quote = await ownQuote(services.db, customerId, quoteId);
+  if (!quote) return null;
+  const scale = 10 ** digitsOf(quote.currency);
+  const found = await pointsLimits(services, customerId, quote);
+  const { balance } = found.ok ? found.limits : found;
+  const choice = () => {
+    if (!found.ok || points === null) return null;
+    const reasonCode = pointsProblem(found.limits, points);
+    const value = reasonCode ? 0 : worthOfPoints(quote, points);
+    return { points, reasonCode, value: value / scale, toPay: (quote.totalMinor - value) / scale };
+  };
+  return {
+    currency: quote.currency, total: quote.totalMinor / scale, balance, pointsPerAud: quote.pointsPerAud, reasonCode: found.ok ? null : found.code,
+    smallest: found.ok ? found.limits.smallest : null, largestWithPayment: found.ok ? found.limits.largestWithPayment : null, all: found.ok ? found.limits.all : null, choice: choice(),
+  };
 }
 
-interface OrderRow { id: string; reference: string; quoteId: string; status: "AwaitingPayment"; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null }
+const newReference = (): string => `RTGE-${Array.from(randomBytes(8), (byte) => codeAlphabet[byte % codeAlphabet.length]).join("")}`;
+type EventReason = "placed" | "paid_with_points" | "customer_cancelled" | "not_paid_in_time";
+const addEvent = (tx: Db, orderId: string, status: OrderStatus, reason: EventReason, by: string, at: Date) => tx.run(
+  "insert into esim.order_events (order_id, status, reason, created_by, created_at) values ($1, $2, $3, $4, $5)", [orderId, status, reason, by, at]);
+
+/** Makes the one order of a quote, for the price that the customer saw, and holds the points that they chose. */
+export async function placeOrder(services: OrderServices, customerId: string, { quoteId, total, points, toPay }: z.output<typeof orderBody>, locale: string): Promise<Made> {
+  const { db, now } = services;
+  const quote = await ownQuote(db, customerId, quoteId);
+  if (!quote) return refused(404, "quote_not_found");
+  const scale = 10 ** digitsOf(quote.currency);
+  if (total !== quote.totalMinor / scale) return refused(409, "total_mismatch");
+  const at = now();
+  return db.transaction<Made>(async (tx) => {
+    // The customer before the member, as everywhere. An account that is being closed orders nothing.
+    if (!(await lockActive(tx, customerId))) return refused(409, "profile_required");
+    if (points > 0) await lockMember(tx, customerId);
+    const placed = await tx.one<{ id: string; points: number }>(
+      "select o.id, (select sum(points) from esim.order_units where order_id = o.id) as points from esim.orders o where o.quote_id = $1", [quoteId]);
+    if (placed) return placed.points === points ? { ok: true, id: placed.id, isNew: false } : refused(409, "order_already_placed");
+    if (at >= quote.expiresAt) return refused(409, "quote_expired");
+    const units = await tx.query<{ number: number; productId: string; versionId: number; amountMinor: number }>(
+      `select number, product_id as "productId", version_id as "versionId", amount_minor as "amountMinor" from esim.quote_units where quote_id = $1 order by number`, [quoteId]);
+    // The price stands until the quote ends. A plan that was withdrawn, stopped or changed meanwhile is not sold.
+    const versions = new Map((await offersAt(tx, at, quote.currency, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
+    if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
+    if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
+    let worth = 0;
+    if (points > 0) {
+      const found = await pointsLimits({ ...services, db: tx }, customerId, quote);
+      const problem = found.ok ? pointsProblem(found.limits, points) : found.code;
+      if (problem) return refused(409, problem);
+      worth = worthOfPoints(quote, points);
+    }
+    if (toPay !== undefined && toPay !== (quote.totalMinor - worth) / scale) return refused(409, "total_mismatch");
+    const amounts = units.map(({ amountMinor }) => amountMinor);
+    const [values, shares] = [share(worth, amounts), share(points, amounts)];
+    const inAud = share(points === 0 ? 0 : toCents(audFor(points, quote.pointsPerAud!)), shares);
+    const rows = units.map(({ number, amountMinor }, index) => ({ id: uuidv7(at), number, money: amountMinor - values[index]!, worth: values[index]!, points: shares[index]!, cents: inAud[index]! }));
+    const id = uuidv7(at);
+    // Nothing is left to pay: no payment is asked for, and the eSIMs can be delivered.
+    const status = worth === quote.totalMinor ? "Paid" : "AwaitingPayment";
+    await tx.run("insert into esim.orders (id, reference, quote_id, customer_id, locale, status, created_at, pay_until) values ($1, $2, $3, $4, $5, $6, $7, $8)",
+      [id, newReference(), quoteId, customerId, locale, status, at, new Date(at.getTime() + orderWaitsMs)]);
+    await tx.run(
+      `insert into esim.order_units (id, order_id, number, money_minor, points_minor, points, points_aud) select u.id, $1, u.number, u.money, u.worth, u.points, u.cents / 100.0
+         from jsonb_to_recordset($2::jsonb) as u (id uuid, number integer, money bigint, worth bigint, points bigint, cents bigint)`, [id, JSON.stringify(rows)]);
+    await addEvent(tx, id, status, status === "Paid" ? "paid_with_points" : "placed", "customer", at);
+    await holdForUnits(tx, customerId, rows.map((row) => ({ unitId: row.id, points: row.points })), at);
+    return { ok: true, id, isNew: true };
+  });
+}
+
+/** Ends an order that still waits for its payment, and gives its points back. False when it does not wait any more. */
+async function endOrder({ db, now }: Pick<Services, "db" | "now">, orderId: string, customerId: string, status: "Cancelled" | "Expired", reason: EventReason, by: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await lockMember(tx, customerId);
+    if (await tx.run("update esim.orders set status = $2 where id = $1 and status = 'AwaitingPayment'", [orderId, status]) === 0) return false;
+    const at = now();
+    await addEvent(tx, orderId, status, reason, by, at);
+    await releaseUnits(tx, customerId, await tx.query(`select id as "unitId", points from esim.order_units where order_id = $1 order by number`, [orderId]), at);
+    return true;
+  });
+}
+/** Null when it is cancelled now. */
+export async function cancelOrder(services: OrderServices, customerId: string, id: string): Promise<Refusal | null> {
+  const find = () => services.db.one<{ status: OrderStatus }>("select status from esim.orders where id = $1 and customer_id = $2", [id, customerId]);
+  if (!(await find())) return refused(404, "order_not_found");
+  await endOrder(services, id, customerId, "Cancelled", "customer_cancelled", "customer");
+  return (await find())!.status === "Cancelled" ? null : refused(409, "order_not_cancellable");
+}
+/** Ends the orders that nobody paid for in time. */
+export async function expireOrders(services: Pick<Services, "db" | "now">): Promise<void> {
+  const late = await services.db.query<{ id: string; customerId: string }>(
+    `select id, customer_id as "customerId" from esim.orders where status = 'AwaitingPayment' and pay_until <= $1 order by pay_until limit 100`, [services.now()]);
+  for (const { id, customerId } of late) {
+    await endOrder(services, id, customerId, "Expired", "not_paid_in_time", "system").catch((error: unknown) =>
+      console.error(JSON.stringify({ message: "an eSIM order could not be ended", orderId: id, ...causeOf(error) })));
+  }
+}
+
+export type OrderStatus = "AwaitingPayment" | "Paid" | "Cancelled" | "Expired";
+interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null }
 const ordersAtOnce = 50;
 /** A customer's orders, newest first, or the one that is asked for. */
 export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null) {
@@ -156,10 +244,12 @@ export async function findOrders(db: Db, customerId: string, locale: string, id:
   const units = await unitsOf(db, rows.map(({ quoteId, currency }) => ({ id: quoteId, currency })), locale);
   return rows.map(({ quoteId, totalMinor, ...order }) => {
     const scale = 10 ** digitsOf(order.currency);
+    const own = paid.filter(({ orderId }) => orderId === order.id);
+    const sum = (part: "moneyMinor" | "points") => own.reduce((total, unit) => total + unit[part], 0);
     return {
-      ...order, total: totalMinor / scale,
+      ...order, total: totalMinor / scale, toPay: sum("moneyMinor") / scale, points: sum("points"),
       units: units.get(quoteId)!.map((unit) => {
-        const { id: unitId, moneyMinor, pointsMinor, points } = paid.find(({ orderId, number }) => orderId === order.id && number === unit.number)!;
+        const { id: unitId, moneyMinor, pointsMinor, points } = own.find(({ number }) => number === unit.number)!;
         return { ...unit, id: unitId, money: moneyMinor / scale, pointsValue: pointsMinor / scale, points };
       }),
     };

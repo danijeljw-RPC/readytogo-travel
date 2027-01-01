@@ -2395,7 +2395,7 @@ describe("asking for a payout", () => {
       await person.request();
       expectSchema(answerOf("GET", "/me/rewards/payouts", "200"), [(await person.send("GET", "")).body], "payouts");
       expectSchema(answerOf("GET", "/me/rewards/activity", "200"),
-        [(await testClient(database.db, base()).as(person.subject).send("GET", "/me/rewards/activity")).body, { items: [{ id: 1, kind: "Redeemed", points: 0, exactPoints: 0, isFromCancelledBooking: false, createdAt: start.toISOString(), booking: { checkoutId: "x", title: "x" } }], next: 1 }], "activity");
+        [(await testClient(database.db, base()).as(person.subject).send("GET", "/me/rewards/activity")).body, { items: [{ id: 1, kind: "Redeemed", points: 0, exactPoints: 0, isFromCancelledBooking: false, createdAt: start.toISOString(), booking: { checkoutId: "x", title: "x" }, esim: { orderId: "x", name: "x" } }], next: 1 }], "activity");
     });
 
     it("describes closing an account, and what its points come to", async () => {

@@ -874,7 +874,7 @@ describe("points programme members", () => {
       const id = randomUUID();
       const result = await change(customer.toUpperCase(), { reason: " Goodwill " }, id.toUpperCase());
       expect(await entries(customer)).toEqual([{
-        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, payout_id: null, redemption_id: null, component_booking_id: null,
+        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, payout_id: null, redemption_id: null, esim_unit_id: null, component_booking_id: null,
         number: 1, reason: "Goodwill", actor_subject: "staff-1", dedupe_key: `adjustment:${id}`, created_at: after(1000),
       }]);
       expect(result.ok).toBe(true);
@@ -1014,7 +1014,7 @@ describe("points programme members", () => {
       await add(customer, { kind: "Adjusted", pending: -30, available: -20, reason: "Secret", actorSubject: "staff-1" });
       const first = await activityOf(database.db, customer, null, 3);
       expect(first.items).toEqual([["Adjusted", -50], ["Reversed", -30], ["Reversed", -200]].map(([kind, points], index) =>
-        ({ id: 5 - index, kind, points, exactPoints: points, isFromCancelledBooking: false, createdAt: start, booking: null })));
+        ({ id: 5 - index, kind, points, exactPoints: points, isFromCancelledBooking: false, createdAt: start, booking: null, esim: null })));
       expect(first.next).toBe(first.items[2]!.id);
       const second = await activityOf(database.db, customer, first.next, 2);
       expect(second.items.map(({ kind, points }) => [kind, points])).toEqual([["Available", 200], ["Pending", 200]]);
@@ -1197,7 +1197,7 @@ describe("points programme members", () => {
       for (let index = 1; index <= 21; index++) await adjust(services(), "staff-name", { customerId: id, points: index, reason: "Private", componentBookingId: null }, randomUUID());
       const first = await api.send("GET", "/me/rewards/activity");
       expect(first.body.items.map((item: { points: number }) => item.points)).toEqual(Array.from({ length: 20 }, (_, index) => 21 - index));
-      expect(first.body.items[0]).toEqual({ id: 21, kind: "Adjusted", points: 21, exactPoints: 21, isFromCancelledBooking: false, createdAt: start.toISOString(), booking: null });
+      expect(first.body.items[0]).toEqual({ id: 21, kind: "Adjusted", points: 21, exactPoints: 21, isFromCancelledBooking: false, createdAt: start.toISOString(), booking: null, esim: null });
       expect((await api.send("GET", `/me/rewards/activity?before=${first.body.next}`)).body).toMatchObject({ items: [{ points: 1 }], next: null });
       for (const before of ["", "x", "-1", "0", "1.5", "1e3", "99999999999999999999"]) expect((await api.send("GET", `/me/rewards/activity?before=${before}`)).status, before).toBe(400);
     });
@@ -1469,7 +1469,9 @@ describe("points programme members", () => {
         expectSchema(answer("GET", "/me/rewards"), [member, await body("GET", "/me/rewards")], "rewards");
         expect(answer("POST", "/me/rewards/membership")).toEqual(answer("GET", "/me/rewards"));
         expect(sorted(Object.keys(joinedNow))).toEqual(sorted(Object.keys(member)));
-        expectSchema(answer("GET", "/me/rewards/activity"), pages, "activity");
+        // Points used for an eSIM are in esim-points.test.ts.
+        const ofEsim = { ...pages[0].items[0], esim: { orderId: componentId, name: "x" } };
+        expectSchema(answer("GET", "/me/rewards/activity"), [...pages, { items: [ofEsim], next: null }], "activity");
       });
 
       it("answers with the statuses it names", async () => {

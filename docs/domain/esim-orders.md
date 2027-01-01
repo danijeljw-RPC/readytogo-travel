@@ -9,6 +9,7 @@ An eSIM order is a contract of its own between a customer and us, as [ADR-0018](
 | What was offered, and until when | `quotes`, `quote_units` | never. One without an order is deleted after 30 days |
 | What the customer agreed to | `orders` | only its status |
 | How each unit is paid for | `order_units` | never |
+| Every status that an order had, why and by whom | `order_events` | never |
 
 ## Quotes
 
@@ -27,6 +28,19 @@ An eSIM order is a contract of its own between a customer and us, as [ADR-0018](
 - A plan that was stopped, withdrawn or given another version since is refused, and the customer needs a new quote. A price is never raised without one.
 - An order waits 30 minutes for its payment.
 - PostgreSQL checks as it commits that a quote adds up, and that an order pays for exactly the units of its own customer's quote.
+
+## Points
+
+Members can pay for a part, or for everything, with points from our own ledger. `server/src/esim/points.ts` has the rules. No supplier takes part, and no voucher is made.
+
+- The quote fixes how many points make AUD 1, next to its exchange rate. What points are worth is rounded down to the currency's smallest unit.
+- At least the smallest charge has to be left for money, or nothing at all. A number of points that does not fit is refused, and never changed to one that does.
+- The customer confirms the number of points and what is left to pay.
+- The value and the points are shared out over the units by their price. What is left over goes to the largest remainders, and among equals to the first unit. The same order always gives the same shares.
+- Each unit has its own entries in the ledger: `Reserved` with the order, then `Redeemed` once it is delivered or `Released` once the order is over. What a refund gives back is `Returned`, and never more than the unit's points.
+- Holding locks the customer and then the member, as payouts and hotel bookings do, so the same points are never used twice.
+- With nothing left to pay, an order is `Paid` at once and Stripe is never asked. Its event says `paid_with_points`.
+- An order that the customer gives up is `Cancelled`. A job ends those that nobody paid for in time as `Expired`. Both give the points back in the same transaction.
 
 ## Currencies
 

@@ -5,6 +5,7 @@ import { wordsFor } from "../lib/words.ts";
 import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import { isUnfinished } from "../booking/unfinished-cancellations.ts";
+import { versionsOf } from "../esim/shop-plans.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
@@ -29,9 +30,10 @@ export interface Entry {
   available?: number;
   reserved?: number;
   awardId?: number;
-  /** Every entry about held points names the payout or the redemption they were held for, and no other entry does. */
+  /** Every entry about held points names the payout, the redemption or the eSIM they were held for, and no other entry does. */
   payoutId?: string;
   redemptionId?: string;
+  esimUnitId?: string;
   componentBookingId?: string | null;
   reason?: string;
   actorSubject?: string;
@@ -50,6 +52,8 @@ export interface Activity {
   isFromCancelledBooking: boolean;
   createdAt: Date;
   booking: { checkoutId: string; title: string } | null;
+  /** The eSIM that the points were for. */
+  esim: { orderId: string; name: string } | null;
 }
 export interface Adjustment {
   customerId: string; points: number; reason: string; componentBookingId: string | null;
@@ -85,11 +89,11 @@ const heldKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed", "Re
  * is for the caller to say. Held points never go below zero.
  */
 export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => {
-  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, redemptionId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
+  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, redemptionId = null, esimUnitId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
   const parts = [pending, available, reserved];
   if (parts.map(exactPoints).every((part) => part === 0)) throw new RangeError("not a change in points");
-  const isHeld = payoutId !== null || redemptionId !== null;
-  if (heldKinds.includes(kind) !== isHeld) throw new Error(`a ${kind} entry ${isHeld ? "is not for" : "needs"} a payout or redemption`);
+  const isHeld = payoutId !== null || redemptionId !== null || esimUnitId !== null;
+  if (heldKinds.includes(kind) !== isHeld) throw new Error(`a ${kind} entry ${isHeld ? "is not for" : "needs"} a payout, redemption or eSIM`);
   if (!(await lockMember(tx, customerId))) throw new Error(`customer ${customerId} never joined the points programme`);
   if (reserved < 0 && addPoints((await balanceOf(tx, customerId)).reserved, reserved) < 0) {
     if (await tx.one("select 1 from rewards.entries where dedupe_key = $1", [dedupeKey])) return null;
@@ -97,9 +101,9 @@ export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => 
   }
   // The lock makes entries of one customer take turns, so no two get the same number.
   return (await tx.one<{ id: number }>(
-    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, redemption_id, component_booking_id, reason, actor_subject, dedupe_key, created_at)
-     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (dedupe_key) do nothing returning id`,
-    [customerId, kind, pending, available, reserved, awardId, payoutId, redemptionId, componentBookingId, reason, actorSubject, dedupeKey, createdAt]))?.id ?? null;
+    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, redemption_id, component_booking_id, reason, actor_subject, dedupe_key, created_at, esim_unit_id)
+     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (dedupe_key) do nothing returning id`,
+    [customerId, kind, pending, available, reserved, awardId, payoutId, redemptionId, componentBookingId, reason, actorSubject, dedupeKey, createdAt, esimUnitId]))?.id ?? null;
 };
 
 /**
@@ -122,19 +126,24 @@ export const forfeit = async (tx: Db, at: Date, customerId: string, confirmed: n
 
 /** A customer's entries as they may see them, newest first. `next` is where the following page starts, or null. */
 export const activityOf = async (db: Db, customerId: string, before: number | null, limit: number, headers?: Headers): Promise<{ items: Activity[]; next: number | null }> => {
-  const rows = await db.query<Omit<Activity, "booking"> & { componentId: string | null; checkoutId: string | null }>(
+  const rows = await db.query<Omit<Activity, "booking" | "esim"> & { componentId: string | null; checkoutId: string | null; orderId: string | null; versionId: number | null }>(
     `select e.number as id, case e.kind when 'Returned' then 'Released' else e.kind end as kind, trunc(change) as points, change as "exactPoints", e.kind = 'Returned' and e.redemption_id is not null as "isFromCancelledBooking",
-            e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId"
+            e.created_at as "createdAt", s.id as "checkoutId", e.component_booking_id as "componentId", o.id as "orderId", q.version_id as "versionId"
        from rewards.entries e
        cross join lateral (select case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as change) changed
        left join booking.component_bookings c on c.id = e.component_booking_id
        left join booking.checkout_sessions s on s.id = c.checkout_session_id and s.customer_id = e.customer_id
+       left join esim.order_units n on n.id = e.esim_unit_id left join esim.orders o on o.id = n.order_id left join esim.quote_units q on q.quote_id = o.quote_id and q.number = n.number
       where e.customer_id = $1 and ($2::bigint is null or e.number < $2) order by e.number desc limit $3`, [customerId, before, limit + 1]);
   const page = rows.slice(0, limit);
   const checkouts = await loadCheckouts(db, "where s.id = any($1::uuid[])", [page.flatMap(({ checkoutId }) => checkoutId ?? [])]);
-  const items = page.map(({ componentId, checkoutId, ...entry }) => {
+  const versions = await versionsOf(db, page.flatMap(({ versionId }) => versionId ?? []), wordsFor(headers).locale);
+  const items = page.map(({ componentId, checkoutId, orderId, versionId, ...entry }) => {
     const checkout = checkouts.find(({ id }) => id === checkoutId);
-    return { ...entry, booking: checkout ? { checkoutId: checkout.id, title: titleOf(checkout, componentId!, wordsFor(headers, checkout.customerLocale)) } : null };
+    return {
+      ...entry, booking: checkout ? { checkoutId: checkout.id, title: titleOf(checkout, componentId!, wordsFor(headers, checkout.customerLocale)) } : null,
+      esim: orderId === null ? null : { orderId, name: versions.find((version) => version.versionId === versionId)!.name },
+    };
   });
   return { items, next: rows.length > limit ? items.at(-1)!.id : null };
 };
@@ -244,9 +253,9 @@ export interface Exposure {
   pointsPerAud: number | null;
 }
 
-/** What the reserved points of entries `e` are worth: an entry holds or lets go of all points of its payout `p` or redemption `d`. */
-const heldAudSql = "coalesce(sum(sign(e.reserved) * coalesce(p.amount + p.fee, d.amount)), 0)";
-const heldForSql = "left join rewards.payouts p on p.id = e.payout_id left join rewards.redemptions d on d.id = e.redemption_id";
+/** What the reserved points of entries `e` are worth: an entry holds or lets go of all points of its payout `p`, redemption `d` or eSIM `n`. */
+const heldAudSql = "coalesce(sum(sign(e.reserved) * coalesce(p.amount + p.fee, d.amount, n.points_aud)), 0)";
+const heldForSql = "left join rewards.payouts p on p.id = e.payout_id left join rewards.redemptions d on d.id = e.redemption_id left join esim.order_units n on n.id = e.esim_unit_id";
 /** What a customer's reserved points are worth in AUD. */
 export const reservedAudOf = async (db: Db, customerId: string): Promise<number> => (await db.one<{ aud: number }>(
   `select ${heldAudSql} as aud from rewards.entries e ${heldForSql} where e.customer_id = $1`, [customerId]))!.aud;

@@ -519,5 +519,6 @@
   "errorPlanGone": "Este plan ya no está disponible.",
   "errorTripTooLong": "Elige un viaje de {days} días como máximo.",
   "coversAll": "Cubre todo el viaje",
-  "coversPart": "Cubre parte del viaje"
+  "coversPart": "Cubre parte del viaje",
+  "activityHeldEsim": "Retenidos para una eSIM"
 }

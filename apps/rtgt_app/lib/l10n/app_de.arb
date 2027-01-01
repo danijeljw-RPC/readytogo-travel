@@ -519,5 +519,6 @@
   "errorPlanGone": "Dieser Tarif ist nicht mehr verfügbar.",
   "errorTripTooLong": "Wähle eine Reise von höchstens {days} Tagen.",
   "coversAll": "Deckt die ganze Reise ab",
-  "coversPart": "Deckt einen Teil der Reise ab"
+  "coversPart": "Deckt einen Teil der Reise ab",
+  "activityHeldEsim": "Für eine eSIM reserviert"
 }

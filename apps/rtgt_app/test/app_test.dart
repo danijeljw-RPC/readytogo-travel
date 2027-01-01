@@ -3615,10 +3615,11 @@ void main() {
         FakeApi.entry(6, kind: 'Released', points: 1163.525, title: 'Harbour Hotel')..['isFromCancelledBooking'] = true, FakeApi.entry(5, kind: 'Redeemed', points: 0, title: 'Harbour Hotel'),
         FakeApi.entry(4, kind: 'Reserved', points: -2327, title: 'Harbour Hotel'), FakeApi.entry(3, kind: 'Redeemed', points: 0), FakeApi.entry(2, kind: 'Reserved', points: -6000),
         FakeApi.entry(1, kind: 'Exchanged', points: 12.5, title: 'Harbour Hotel'),
+        FakeApi.entry(8, kind: 'Redeemed', points: 0, esim: 'Europe 5 GB'), FakeApi.entry(7, kind: 'Reserved', points: -50, esim: 'Europe 5 GB'),
       ]);
       await open(tester, api, at: '/rewards');
       for (final (text, times) in [
-        ('Back from a cancelled booking', 1), ('+1,163.525 points', 1), ('Points used', 1), ('Held for a booking', 1), ('−2,327 points', 1),
+        ('Back from a cancelled booking', 1), ('+1,163.525 points', 1), ('Points used', 2), ('Held for an eSIM', 1), ('Europe 5 GB', 2), ('Held for a booking', 1), ('−2,327 points', 1),
         ('Paid out', 1), ('Held for a payout', 1), ('Updated', 1), ('+12.5 points', 1), ('Harbour Hotel', 4),
       ]) {
         expect(find.text(text), findsNWidgets(times), reason: text);
