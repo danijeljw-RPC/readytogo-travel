@@ -482,6 +482,7 @@ class _OrderState extends State<_Order> with Sending {
       ),
       const SizedBox(height: 24), ErrorNote(error),
       Wrap(spacing: 12, runSpacing: 12, children: [
+        if (state == EsimOrderState.paid) SunButton(label: texts.myEsims, onPressed: () => context.go(myEsimsPath)),
         if (state == EsimOrderState.unpaid) SunButton(label: texts.payNow, onPressed: _pay, isBusy: isBusy),
         OutlinedButton(onPressed: () => context.go('/help/new'), child: Text(texts.getHelp)),
         if (state == EsimOrderState.unpaid)

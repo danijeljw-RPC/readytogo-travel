@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart' show KeyRepeatEvent, LogicalKeyboardKey;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat, NumberFormat;
 import 'package:material_ui/material_ui.dart';
@@ -100,6 +100,17 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'currency_unavailable' => texts.errorCurrency,
       'points_leave_too_little' => texts.errorPointsLeave,
       'order_not_found' || 'quote_not_found' => texts.errorOrderNotFound,
+      'esim_not_found' => texts.errorEsimNotFound,
+      'esim_not_ready' => texts.errorEsimNotReady,
+      'esim_refunded' => texts.errorEsimRefunded,
+      'esim_installed' => texts.errorEsimInstalled,
+      'esim_opened' => texts.errorEsimOpened,
+      'claim_invalid' => texts.errorClaimInvalid,
+      'claim_not_sent' => texts.errorLinkNotSent,
+      'too_many_claims' => texts.errorTooManyLinks,
+      'code_wrong' => texts.errorCode,
+      'code_expired' => texts.errorCodeAttempts,
+      'code_not_sent' => texts.errorCodeNotSent,
       'dates_past' || 'dates_invalid' => texts.errorDates,
       'trip_too_long' => texts.errorTripTooLong(365),
       'flight_search_already_used' => texts.errorSearchAgain,
@@ -799,6 +810,28 @@ String asWritten(BuildContext context, String text) => Directionality.of(context
 
 /// Keeps each supplier's or date's own direction, whichever language surrounds it.
 String ownDirection(BuildContext context, String text) => Directionality.of(context) == TextDirection.rtl ? '\u2068$text\u2069' : text;
+
+/// Something to type in elsewhere, with a button that copies it.
+class CopyLine extends StatelessWidget {
+  const CopyLine(this.label, this.text, {super.key});
+
+  final String label;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(label, style: context.font(16, color: Brand.muted)),
+        Row(children: [
+          Expanded(child: SelectionArea(child: Text(text, textDirection: TextDirection.ltr, style: context.font(16, weight: 650)))),
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: text));
+              if (context.mounted) context.say(context.texts.copied);
+            },
+            child: Text(context.texts.copy, semanticsLabel: '${context.texts.copy} $label')),
+        ]),
+      ]);
+}
 
 /// A label above what it describes.
 class Fact extends StatelessWidget {

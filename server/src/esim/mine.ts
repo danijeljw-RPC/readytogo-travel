@@ -84,8 +84,8 @@ export const myEsimRoutes = new Hono<AppEnv>()
     return c.json(await view(c, customerId, id));
   })
   .post("/claims/open", async (c) => {
-    const { email, expiresAt } = accepted(await openClaim(c.get("services"), (await readBody(c, tokenBody)).token));
-    return c.json({ email, expiresAt });
+    const { email, expiresAt, hasCode } = accepted(await openClaim(c.get("services"), (await readBody(c, tokenBody)).token));
+    return c.json({ email, expiresAt, hasCode });
   })
   .post("/claims/code", async (c) => {
     accepted(await sendClaimCode(c.get("services"), (await readBody(c, tokenBody)).token));

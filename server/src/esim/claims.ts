@@ -120,9 +120,11 @@ async function findClaim(db: Db, keys: DataKeys, at: Date, token: string): Promi
 const masked = (email: string): string => email.replace(/^(.).*(?=@)/, "$1•••");
 
 /** Before a code is typed, a link only says where the code goes. */
-export async function openClaim({ db, now, payments: { dataKeys } }: ClaimServices, token: string): Promise<Result<{ email: string; expiresAt: Date }>> {
-  const claim = await findClaim(db, dataKeys, now(), token);
-  return claim ? { ok: true, email: masked(claim.email), expiresAt: claim.expiresAt } : refused("claim_invalid");
+export async function openClaim({ db, now, payments: { dataKeys } }: ClaimServices, token: string): Promise<Result<{ email: string; expiresAt: Date; hasCode: boolean }>> {
+  const at = now();
+  const claim = await findClaim(db, dataKeys, at, token);
+  // A phone may load the page again when its owner comes back from their email.
+  return claim ? { ok: true, email: masked(claim.email), expiresAt: claim.expiresAt, hasCode: claim.codeExpiresAt !== null && claim.codeExpiresAt > at } : refused("claim_invalid");
 }
 const hashCode = (key: string, id: string, code: string) => keyedHash(key, "esim-claim-code", `${id}:${code}`);
 export async function sendClaimCode({ db, now, payments: { dataKeys }, esimClaims: { send }, allow }: ClaimServices, token: string): Promise<Result<object>> {

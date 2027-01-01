@@ -105,10 +105,12 @@ Points that the money earns are given for each delivered eSIM: see [Points From 
 **Another traveller.** The buyer can send one eSIM to one email address (`claims.ts`).
 
 1. The traveller gets a link for 30 days. What opens it is after `#`, which browsers send to no server. We keep only its hash.
-2. Opening it sends a code to the same address. So a link that was passed on opens nothing.
+2. There they ask for a code, which goes to the same address. So a link that was passed on opens nothing.
 3. The right code shows that one eSIM for an hour: no price, no buyer, no other eSIM. A new code opens it again.
 
 A new link ends the one before, and the buyer can take it back. Once the traveller has seen how to install the eSIM, it can be sent again to them only. One that was installed or refunded cannot be sent at all. Support can look at the eSIM's page, which lists what happened and never shows an address or a code. Addresses are encrypted, and deleted 90 days after the link ends.
+
+**In the app**, `/esims/mine` has the list, and `/esims/claim` opens a link without an account. On a phone, a button installs the eSIM there. A QR code and the details to type are below it. Once they show, they stay on the page without a connection. The page asks again how the eSIM stands when somebody comes back to the app. While the shop is closed, the account page leads to the list.
 
 ## Money Back
 

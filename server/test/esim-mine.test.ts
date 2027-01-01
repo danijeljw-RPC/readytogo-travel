@@ -134,11 +134,12 @@ describe("my eSIMs", () => {
     const { body, token } = await send(theirs, "Kim@Example.com");
     expect(body.claim).toMatchObject({ email: "kim@example.com", isOpened: false });
     const opened = await guest("open", { token });
-    expect(opened.body).toEqual({ email: "k•••@example.com", expiresAt: new Date(start.getTime() + 30 * day * minute).toISOString() });
+    expect(opened.body).toEqual({ email: "k•••@example.com", expiresAt: new Date(start.getTime() + 30 * day * minute).toISOString(), hasCode: false });
     // The link alone shows nothing, and neither does a wrong code.
     expect((await guest("installation", { token, key: token })).body.code).toBe("code_expired");
     expect((await guest("confirmation", { token, code: "00000000" })).body.code).toBe("code_expired");
     await guest("code", { token });
+    expect((await guest("open", { token })).body.hasCode).toBe(true);
     const { code } = emails.at(-1)!;
     expect((await guest("confirmation", { token, code: code === "11111111" ? "22222222" : "11111111" })).body.code).toBe("code_wrong");
     const { body: { key } } = await guest("confirmation", { token, code });

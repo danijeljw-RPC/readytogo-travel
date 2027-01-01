@@ -14959,7 +14959,8 @@
       "OpenedEsimClaim": {
         "required": [
           "email",
-          "expiresAt"
+          "expiresAt",
+          "hasCode"
         ],
         "type": "object",
         "properties": {
@@ -14970,6 +14971,10 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "hasCode": {
+            "type": "boolean",
+            "description": "Whether a code that was sent before still works."
           }
         },
         "additionalProperties": false

@@ -95,6 +95,63 @@ class FakeApi {
   /// What becomes of the order, as the payment page or time does it.
   void orderBecomes(String status, {bool isProcessing = false}) => esimOrder = {...esimOrder!, 'status': status, 'isPaymentProcessing': isProcessing};
 
+  /// The eSIMs that are bought, by ID, as the list shows them.
+  Map<String, Map<String, dynamic>> myEsims = {};
+
+  /// What the supplier says when somebody opens one of them.
+  Map<String, Map<String, dynamic>> esimNews = {};
+  String esimCode = '48213907';
+  bool esimCodeSent = false;
+  static const esimLink = 'token-of-the-link', _esimKey = 'key-of-the-hour';
+  static Map<String, dynamic> myEsim(String id, {int device = 1, String state = 'Ready', bool? isInstalled, Map<String, dynamic>? claim}) => {
+        'order': {'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'createdAt': '2027-01-02T03:04:00Z'}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': null, 'claim': claim,
+        'unit': {
+          for (final MapEntry(:key, :value) in esimPlan().entries) if (key != 'id' && key != 'placeCount') key: value,
+          'id': id, 'planId': 'p1', 'device': device, 'number': device, 'places': const <String>[], 'from': null, 'to': null, 'delivery': 'Ready', 'refund': null,
+        },
+      };
+  static const esimInstallation = {
+    'iccid': '8944123456789012345', 'smdpAddress': 'smdp.example.com', 'activationCode': 'MATCH-1', 'qr': r'LPA:1$smdp.example.com$MATCH-1',
+    'appleUrl': r'https://esimsetup.apple.com/esim_qrcode_provisioning?carddata=LPA:1$smdp.example.com$MATCH-1',
+    'androidUrl': r'https://esimsetup.android.com/esim_qrcode_provisioning?carddata=LPA:1$smdp.example.com$MATCH-1',
+  };
+
+  (int, Object?) _ownedEsims(String call, Map<String, dynamic> body) {
+    if (esimRefusals.remove(call) case (final status, final code)) return (status, {'code': code});
+    if (call.contains('/claims/')) {
+      if (body['token'] != esimLink) return (404, {'code': 'claim_invalid'});
+      switch (call) {
+        case 'POST v1/esims/claims/open':
+          return (200, {'email': 'k•••@example.com', 'expiresAt': '2027-02-01T03:04:00Z', 'hasCode': esimCodeSent});
+        case 'POST v1/esims/claims/code':
+          esimCodeSent = true;
+          return (204, null);
+        case 'POST v1/esims/claims/confirmation':
+          return body['code'] == esimCode ? (200, {'key': _esimKey, 'expiresAt': '2027-01-02T04:04:00Z'}) : (400, {'code': 'code_wrong'});
+        case 'POST v1/esims/claims/installation' when body['key'] == _esimKey:
+          final {'unit': Map<String, dynamic> unit, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt} = myEsims.values.first;
+          const shown = ['name', 'family', 'places', 'from', 'to', 'validityDays', 'activation', 'data', 'roamingData', 'highSpeed', 'throttleKbps', 'hotspot', 'technologies'];
+          return (200, {'plan': {for (final key in shown) key: unit[key]}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt, 'installation': esimInstallation});
+      }
+      return (400, {'code': 'code_expired'});
+    }
+    if (call == 'GET v1/esims/mine') return (200, {'esims': myEsims.values.toList()});
+    final [_, _, _, _, id, ...rest] = call.split(RegExp('[ /]'));
+    final esim = myEsims[id];
+    if (esim == null) return (404, {'code': 'esim_not_found'});
+    switch ((call.split(' ').first, rest.firstOrNull)) {
+      case ('POST', 'installation'):
+        return (200, esimInstallation);
+      case ('POST', 'claim'):
+        esim['claim'] = {'email': body['email'], 'sentAt': '2027-01-02T03:04:00Z', 'expiresAt': DateTime.now().add(const Duration(days: 30)).toUtc().toIso8601String(), 'isOpened': false};
+      case ('DELETE', 'claim'):
+        esim['claim'] = null;
+      default:
+        esim.addAll(esimNews[id] ?? const {});
+    }
+    return (200, esim);
+  }
+
   (int, Object?) _esimSale(String call, Map<String, dynamic> body) {
     if (esimRefusals.remove(call) case (final status, final code)) return (status, {'code': code});
     final total = (esimQuote?['total'] ?? 0) as num;
@@ -416,7 +473,7 @@ class FakeApi {
   (int, Object?) _answer(String call, Map<String, dynamic> body) {
     (int, Object?) refused(int status, String code) => (status, {'code': code});
     (int, Object?) refusedWith(int status, String code) => (status, {'code': code, 'checkout': bookings.last});
-    if (call.contains(' v1/') && !call.endsWith('v1/platform') && !isSignedIn) return refused(401, 'request_failed');
+    if (call.contains(' v1/') && !call.endsWith('v1/platform') && !call.contains('/esims/claims/') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
         return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled});
@@ -468,6 +525,8 @@ class FakeApi {
         return (200, contact);
       case 'GET v1/me/coupons':
         return (200, coupons);
+      case _ when call.contains(' v1/esims/mine') || call.contains(' v1/esims/claims/'):
+        return _ownedEsims(call, body);
       case _ when call.contains(' v1/esims') && !esimsEnabled:
         return refused(404, 'esims_off');
       case _ when call.contains(' v1/esims/quotes') || call.contains(' v1/esims/orders'):
