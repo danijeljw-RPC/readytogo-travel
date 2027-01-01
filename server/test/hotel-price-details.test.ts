@@ -122,6 +122,8 @@ describe("what a hotel's price comes with", () => {
       await app.ok("POST", `${page}/complete`);
       const booked = await app.get(checkout);
       expect(linesOf(booked)["Notes from the hotel"]).toEqual(notes);
+      // An app that does not know about long lines still shows these with the other conditions.
+      expect(booked.currentRevision.components[0].lines.at(-1)).toEqual({ kind: "terms", label: "Notes from the hotel", values: notes, isLong: true });
     });
 
     it.each([
