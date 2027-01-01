@@ -6,7 +6,7 @@ import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
 import { SupplierError } from "../suppliers/http.ts";
-import { concernsPlan, recheckSupply } from "./funds.ts";
+import { concernsPlan, recheckSupply, releaseUnpaidFunds } from "./funds.ts";
 import { addEvent, type OrderStatus } from "./order-events.ts";
 import { stripeAmount } from "./payable.ts";
 import type { Intent, StripeClient } from "./stripe.ts";
@@ -62,11 +62,25 @@ export async function startPayment(services: PaymentServices, customerId: string
   if (open?.status === "Processing" || open?.status === "Succeeded") return answer(open);
 
   const problem = await recheckSupply(services, orderId, "Payment");
-  if (problem) return refused(409, concernsPlan(problem) ? "plan_unavailable" : "supply_unavailable");
+  if (problem) {
+    // The page that is open already could still take the money, so it is closed before the supplier's money is let go.
+    if (open && await closePayment(services, orderId) !== "closed") {
+      const left = await paymentOf(db, orderId);
+      if (left?.status === "Processing" || left?.status === "Succeeded") return answer(left);
+    } else if (open) {
+      await db.transaction(async (tx) => {
+        const { status } = (await tx.one<{ status: OrderStatus }>("select status from esim.orders where id = $1 for update", [orderId]))!;
+        if (status === "AwaitingPayment") await releaseUnpaidFunds(tx, orderId, now());
+      });
+    }
+    return refused(409, concernsPlan(problem) ? "plan_unavailable" : "supply_unavailable");
+  }
 
   const payment = open ?? await db.transaction(async (tx) => {
     const { status } = (await tx.one<{ status: OrderStatus }>("select status from esim.orders where id = $1 for update", [orderId]))!;
     if (status !== "AwaitingPayment") return undefined;
+    // Another tab may have found since that the eSIMs cannot be had.
+    if (!(await tx.one("select 1 from esim.fund_holds where order_id = $1 and outcome is null", [orderId]))) return null;
     const at = now();
     const id = uuidv7(at);
     const token = randomBytes(32).toString("hex");
@@ -76,6 +90,7 @@ export async function startPayment(services: PaymentServices, customerId: string
       [id, orderId, stripe.isLive, order.currency, order.due, stripeAmount(order.currency, order.due), sha256Hex(token), seal(dataKeys[0], purpose, id, token), returnTo, at]);
     return paymentOf(tx, orderId);
   });
+  if (payment === null) return refused(409, "supply_unavailable");
   if (!payment) return refused(409, "order_not_payable");
   if (payment.providerId) return answer(payment);
   const intent = await stripe.create({ id: payment.id, orderId, reference: payment.reference, currency: payment.currency, amount: payment.providerAmount }).catch(async (error: unknown) => {
