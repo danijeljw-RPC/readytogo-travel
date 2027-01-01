@@ -79,6 +79,7 @@ async function askRates(client: LiteApiClient, search: HotelSearch, context: Sea
   const reply = await client.postData("hotels/rates", {
     ...which, checkin: search.checkIn, checkout: search.checkOut, currency: search.requestedCurrency,
     guestNationality: search.pointOfSale, occupancies: occupanciesOf(search).map(({ adults, childAges }) => ({ adults, children: childAges })), includeHotelData: true, timeout: 10,
+    ...(context.margins?.Hotels === undefined ? {} : { margin: context.margins.Hotels }),
   }, "hotel search");
   const hotels = new Map(items(reply, "hotels").map((hotel) => [text(hotel, "id"), hotel]));
   return items(reply, "data").flatMap((availability) => {

@@ -133,6 +133,26 @@ Questions for Nuitée:
 - May customers be given Nuitée's receipt, and whose name is on it?
 - Please turn on signatures for our address.
 
+### Margin, commission and fees (documentation read on 2027-01-02)
+
+From Nuitée's pages on commission, flight rates, retrieving bookings, and "API pricing & usage costs". No commission was ever paid to us, so the reconciliation was only tested with made-up replies. See [what we sell from suppliers](../operations/suppliers.md) for the staff pages.
+
+- **Margin.** `margin` with a hotel search, and `margin.rateSearch`, `.seats`, `.bags` and `.penalties` with a flight search, in percent. Both are off. Flights ignore it unless Nuitée has allowed it for the account.
+- **Stays.** `price`, `commission`, `clientCommission`, `processingFee`, `voucherTotalAmount`, `amountRefunded`, `refundType` and `goodwillPayment` are kept each time they change.
+- **Flights.** `ticketingFee`, `merchantOfRecordFee`, `ancillaryFee` and the amounts of a cancellation are kept. Our part is worked out from the total and the fare.
+- **Payment.** Commission is fixed after check-out and paid weekly, on statements that the API does not offer.
+- **Reports.** `POST /commissions/report` gives one amount for each day. It names no currency and does not say which day a booking counts on, so it is shown next to our sum and not compared.
+
+Questions for Nuitée:
+
+- May our account send its own margin for flights?
+- Does a partial refund lower the commission, and by how much? Is commission that was already paid taken back?
+- In which currency is commission paid, and at which rate is it exchanged?
+- Is the currency of `processingFee` that of the booking? How are amounts rounded?
+- Which day and currency does the commission report use, and does our plan include it?
+- Which of our fees are taken from the commission, and where does a statement show them?
+- Does opening one hotel count as a search for the 5,000 to 1?
+
 ### Seats and bags while a flight is held (documentation read on 2027-01-02)
 
 `POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).

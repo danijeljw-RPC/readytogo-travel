@@ -10,6 +10,7 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { BookingReport, Product, RetrievedStatus } from "./checkout.ts";
 import { duffelCheckout } from "./duffel.ts";
 import { liteApiCheckout } from "./liteapi.ts";
+import type { SupplierAmounts } from "../margin/amounts.ts";
 import type { HotelEvents } from "./hotel-events.ts";
 import type { KeptParty, Party } from "./party.ts";
 import type { Prebook } from "./prebooks.ts";
@@ -67,6 +68,8 @@ export type Execution = BookingReport & {
   clientReference?: string;
   /** Only for stays. */
   hotel?: HotelEvents;
+  /** For our accounts. Missing when the supplier says nothing of it. */
+  amounts?: SupplierAmounts;
   /** Only from a supplier that does not repeat our reference. Never stored or logged. */
   travellers?: { givenName: string; familyName: string }[];
 };

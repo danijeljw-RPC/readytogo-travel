@@ -4,6 +4,7 @@ import { readRates } from "../search/liteapi-hotels.ts";
 import { perksOf } from "../search/perks.ts";
 import type { AirportCache } from "../search/places.ts";
 import { breakdownOf } from "../search/price.ts";
+import { readFlightAmounts, readHotelAmounts } from "../margin/amounts.ts";
 import { hotelTerms } from "../search/terms.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -54,7 +55,8 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     const travellers = items(booking, "passengers").map((passenger) => ({
       givenName: [text(passenger, "firstName"), text(passenger, "middleName")].filter(Boolean).join(" "), familyName: text(passenger, "lastName") ?? "",
     }));
-    return { travellers, ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
+    const amounts = readFlightAmounts(booking);
+    return { travellers, ...(amounts ? { amounts } : {}), ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
@@ -282,7 +284,8 @@ function mapHotel(data: Json): Execution {
   const [checkIn, checkOut] = [day("checkin"), day("checkout")];
   const clientReference = text(data, "clientReference");
   const confirmation = text(data, "hotelConfirmationCode");
-  return { ...(clientReference === null ? {} : { clientReference }), hotel: readHotelEvents(data), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
+  const amounts = readHotelAmounts(data);
+  return { ...(clientReference === null ? {} : { clientReference }), hotel: readHotelEvents(data), ...(amounts ? { amounts } : {}), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
     product: "Hotel", status, customerConfirmation: confirmation ?? reference,
     // Nuitée asks the hotel for its number later, and may repeat its own until then.
     hotelConfirmation: confirmation === reference ? null : confirmation,

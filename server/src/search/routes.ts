@@ -15,6 +15,8 @@ import { readHotelPage } from "./hotel-page.ts";
 import { searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
 import { hasFeature, isBlocked, type Selling, sellingNow } from "./selling.ts";
+import { marginsFor } from "../margin/margins.ts";
+import { countUse, type UsageKind } from "../margin/usage.ts";
 import { findAirports, findDestinations } from "./places.ts";
 import type { OfferPrice } from "./price.ts";
 import { checkFlightSearch, checkHotelSearch, flightSearchBody, hotelSearchBody, isCountry } from "./requests.ts";
@@ -38,6 +40,21 @@ async function askSupplier<T>(c: Ctx, work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Counts a search for the staff who watch what it can cost. One that cannot be counted still goes on. */
+async function counted<T>(c: Ctx, provider: string, kind: UsageKind, work: Promise<T>): Promise<T> {
+  const { db, now, suppliers } = c.get("services");
+  const count = (isRefused: boolean) => countUse(db, now(), { environment: suppliers.environment, provider, kind, isRefused })
+    .catch((error: unknown) => console.error(JSON.stringify({ message: "search not counted", error: String(error) })));
+  try {
+    const found = await work;
+    await count(false);
+    return found;
+  } catch (error) {
+    await count(error instanceof SupplierError && error.status === 429);
+    throw error;
+  }
+}
+
 async function lookup<T>(c: Ctx, find: (client: LiteApiClient, query: string) => Promise<T[]>): Promise<T[]> {
   const query = (c.req.query("query") ?? "").trim();
   if (query.length < 2 || query.length > 120) throw invalidSearch("invalid_query");
@@ -47,9 +64,10 @@ async function lookup<T>(c: Ctx, find: (client: LiteApiClient, query: string) =>
 }
 
 /** Signed-in customers are the closed group that private prices are for, once staff have switched them on with our supplier's confirmation. */
-const hotelContext = (c: Ctx, selling: Selling, pointOfSale: string): SearchContext => {
+const hotelContext = async (c: Ctx, selling: Selling, pointOfSale: string): Promise<SearchContext> => {
   const isOn = hasFeature(selling, "PrivateRates", LITEAPI, pointOfSale);
-  return { environment: selling.environment, searchedAt: c.get("services").now(), showsPrivateRates: isOn && c.get("principal") !== null, showsSavings: isOn, showsPerks: hasFeature(selling, "Perks", LITEAPI, pointOfSale) };
+  const { db, now } = c.get("services");
+  return { environment: selling.environment, searchedAt: now(), margins: await marginsFor(db, selling, pointOfSale), showsPrivateRates: isOn && c.get("principal") !== null, showsSavings: isOn, showsPerks: hasFeature(selling, "Perks", LITEAPI, pointOfSale) };
 };
 
 /** Stores what is needed to book each offer, then returns the public part, cheapest first. */
@@ -84,7 +102,7 @@ export const searchRoutes = new Hono<AppEnv>()
         operation: camel(capability.operation), evidenceStatus: camel(capability.evidenceStatus),
       })));
   })
-  .get("/destinations", async (c) => c.json(await lookup(c, findDestinations)))
+  .get("/destinations", async (c) => c.json(await lookup(c, (client, query) => counted(c, LITEAPI, "PlaceSearch", findDestinations(client, query)))))
   .get("/airports", async (c) => c.json(await lookup(c, findAirports)))
 
   .post("/hotels", async (c) => {
@@ -93,8 +111,8 @@ export const searchRoutes = new Hono<AppEnv>()
     const { liteApi, environment } = suppliers;
     const selling = await sellingNow(db, suppliers);
     if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
-    const context = hotelContext(c, selling, search.pointOfSale);
-    const found = await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context));
+    const context = await hotelContext(c, selling, search.pointOfSale);
+    const found = await askSupplier(c, () => counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, context)));
     return publish(c, "hs", context, found.filter(({ issued }) => !isBlocked(selling, issued)));
   })
 
@@ -110,10 +128,10 @@ export const searchRoutes = new Hono<AppEnv>()
     if (!liteApi || !canSearch(selling.capabilities, environment, offer.pointOfSale, "HotelSearch") || isBlocked(selling, offer)) throw unavailable();
     const locale = locales.find(({ code }) => code === c.req.query("locale"))?.code ?? "en-AU";
     const { hotelId, facts } = offer;
-    const context = hotelContext(c, selling, offer.pointOfSale);
+    const context = await hotelContext(c, selling, offer.pointOfSale);
     if (offer.isPrivate && !context.showsPrivateRates) throw new Problem(404, "checkout_offer_not_found", "Search again to see this hotel.");
     const { page, issued } = await askSupplier(c, () =>
-      readHotelPage(liteApi, { ...offer, hotelId, facts }, wordsIn(locale), context, (error) => logFailure(c, error)));
+      counted(c, LITEAPI, "HotelSearch", readHotelPage(liteApi, { ...offer, hotelId, facts }, wordsIn(locale), context, (error) => logFailure(c, error))));
     await saveOffers(db, issued);
     return c.json(page);
   })
@@ -126,10 +144,10 @@ export const searchRoutes = new Hono<AppEnv>()
     const capabilities = selling.capabilities;
     const sells = (provider: string) => capabilities.some((capability) => capability.enabled && capability.provider === provider && capability.operation === "FlightSearch" && capability.pointOfSale === search.pointOfSale);
     if (!canSearch(capabilities, environment, search.pointOfSale, "FlightSearch")) throw unavailable();
-    const context = { environment, searchedAt: now() };
+    const context = { environment, searchedAt: now(), margins: await marginsFor(db, selling, search.pointOfSale) };
     const results = await Promise.allSettled([
-      ...(liteApi && sells(LITEAPI) ? [searchLiteApiFlights(liteApi, airports, search, context)] : []),
-      ...(duffel && sells(DUFFEL) ? [searchDuffelFlights(duffel, search, context)] : []),
+      ...(liteApi && sells(LITEAPI) ? [counted(c, LITEAPI, "FlightSearch", searchLiteApiFlights(liteApi, airports, search, context))] : []),
+      ...(duffel && sells(DUFFEL) ? [counted(c, DUFFEL, "FlightSearch", searchDuffelFlights(duffel, search, context))] : []),
     ]);
     // One supplier failing never hides the others.
     const failures = results.flatMap((result) => (result.status === "rejected" ? [result.reason as unknown] : []));

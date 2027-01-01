@@ -4,6 +4,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { at, firstItem, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext, splitLegs } from "./flights.ts";
+import type { Margins } from "../margin/margins.ts";
 import type { PassengerRules } from "./facts.ts";
 import type { IssuedOffer } from "./offers.ts";
 import { type AirportCache, getAirport } from "./places.ts";
@@ -14,6 +15,12 @@ import { type Bag, fareRule, type FlightFare, flightTerms, listBags } from "./te
 const maximumFlights = 40;
 const defaultOfferLifeMs = 10 * 60_000;
 const cabinCodes = { Economy: "ECONOMY", PremiumEconomy: "PREMIUM_ECONOMY", Business: "BUSINESS", First: "FIRST" };
+
+/** The seats, bags and airline fees of an offer keep what its search asked for. */
+const marginOf = ({ Fares, Seats, Bags, Penalties }: Margins) => {
+  const margin = Object.fromEntries(Object.entries({ rateSearch: Fares, seats: Seats, bags: Bags, penalties: Penalties }).filter(([, percentage]) => percentage !== undefined));
+  return Object.keys(margin).length === 0 ? {} : { margin };
+};
 
 export async function searchLiteApiFlights(
   client: LiteApiClient, airports: AirportCache, search: FlightSearch, context: SearchContext,
@@ -27,6 +34,7 @@ export async function searchLiteApiFlights(
     })),
     adults: search.adults, children: search.children, infants: search.infants,
     cabinClass: cabinCodes[search.cabinClass], currency: search.requestedCurrency, country: search.pointOfSale,
+    ...marginOf(context.margins ?? {}),
   }, "flight search");
   const journeys = items(reply, "data").flatMap((group) => items(group, "journeys"))
     // The supplier sometimes returns flights on other days than the one asked for, and before the right ones.

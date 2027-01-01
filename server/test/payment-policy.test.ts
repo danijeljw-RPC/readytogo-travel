@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createLiteApiClient } from "../src/suppliers/liteapi.ts";
-import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
+import { requireApprovedRead, requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
@@ -33,6 +33,12 @@ describe("who pays Nuitée", () => {
     for (const body of [undefined, {}, { offerId: "o1" }, { usePaymentSdk: false }, { usePaymentSdk: "true" }, { usePaymentSdk: true, priceProtection: true }, { usePaymentSdk: true, payment: paid }]) {
       expect(allows("POST", path, body), JSON.stringify(body)).toBe(false);
     }
+  });
+
+  it("reads nothing that may cost us money for each request, unless it was approved", () => {
+    const reads = (path: string) => () => requireApprovedRead("LiteAPI", "x", path);
+    for (const path of ["data/places?textQuery=x", "data/hotel?hotelId=lp1", "data/reviews?hotelId=lp1", "data/flights/airports/?q=syd", "data/flights/airports/iatas/SYD", "flights/bookings/b1", "flights/prebooks/p1", "flights/bookings/b1/cancellations"]) expect(reads(path), path).not.toThrow();
+    for (const path of ["price-index/city?cityCode=MEL", "data/price-index/hotels", "data/hotels/semantic-search?query=x", "data/hotel/ask?query=x", "flights/bookings/b1/extra-charges", ""]) expect(reads(path), path).toThrow();
   });
 
   it("refuses every address that it does not know, and lets everything be read", () => {

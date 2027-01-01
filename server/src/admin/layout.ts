@@ -23,7 +23,7 @@ export const areasFor = (c: Ctx): (readonly [path: string, name: string])[] => [
   ...(isRewardsManager(c) ? [["/staff/rewards", "Points"], ["/staff/coupons", "Coupons"]] as const : []),
   ...(isPayoutOfficer(c) ? [["/staff/payouts", "Payouts"]] as const : []),
   ...(canSeeEsims(c) ? [["/staff/esims", "eSIMs"]] as const : []),
-  ...(isSupplierManager(c) ? [["/staff/suppliers", "Suppliers"]] as const : []),
+  ...(isSupplierManager(c) ? [["/staff/suppliers", "Suppliers"], ["/staff/money", "Commission"]] as const : []),
   ...(isOfficer(c) ? [["/staff/legal-holds", "Legal holds"]] as const : []),
 ];
 

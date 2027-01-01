@@ -27,7 +27,8 @@ export const features = {
   SeatMaps: { name: "Seat maps", providers: [LITEAPI], isBuilt: false },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: false },
   Extras: { name: "Extras", providers: [LITEAPI], isBuilt: false },
-  MarginReports: { name: "Margin and its reports", providers: [LITEAPI], isBuilt: false },
+  Margin: { name: "Our own margin", providers: [LITEAPI], isBuilt: true },
+  MarginReports: { name: "Commission reports from the supplier", providers: [LITEAPI], isBuilt: true },
 } as const satisfies Record<string, { name: string; providers: readonly string[]; isBuilt: boolean }>;
 export type Feature = keyof typeof features;
 export const isFeature = (value: string): value is Feature => Object.hasOwn(features, value);
