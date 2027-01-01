@@ -19668,7 +19668,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": [
+            "x-extensible-enum": [
               "QuietRoom",
               "ConnectingRoom",
               "AccessibleRoom",
@@ -19677,7 +19677,8 @@
               "ArrivalTime",
               "Parking",
               "Other"
-            ]
+            ],
+            "description": "More kinds may follow. Show one that is not known as another request."
           },
           "arrivalTime": {
             "type": [
