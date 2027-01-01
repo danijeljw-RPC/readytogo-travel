@@ -27,6 +27,8 @@ export interface Hold {
   charged: number;
   currency: string;
   terms: string;
+  /** Not for the public. Missing for flights, and when the supplier does not say. */
+  isPrivate?: boolean;
   /** What the hotel says now. Only for stays. */
   stay?: StayDetails;
 }

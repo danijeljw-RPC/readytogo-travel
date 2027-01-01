@@ -36,6 +36,9 @@ export interface FlightOffer {
 export interface SearchContext {
   environment: Environment;
   searchedAt: Date;
+  /** For hotels: whether the customer may see prices that are not for the public, and savings. */
+  showsPrivateRates?: boolean;
+  showsSavings?: boolean;
 }
 
 /** Child ages are not asked for in a flight search, so the youngest child age is assumed. */

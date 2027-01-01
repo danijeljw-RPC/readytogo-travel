@@ -37,7 +37,12 @@
                 "refundableTag": "NRFN"
               }
             }
-          ]
+          ],
+          "rateType": "standard",
+          "suggestedSellingPrice": {
+            "amount": 1,
+            "currency": "AUD"
+          }
         }
       ]
     }

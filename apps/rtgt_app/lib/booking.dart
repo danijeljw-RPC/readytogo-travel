@@ -50,6 +50,7 @@ class StayOffer {
         freeUntilLocal = _moment(json['freeCancellationUntilLocal'] == null ? null : '${json['freeCancellationUntilLocal']}Z'),
         address = json['address'] as String?, image = json['imageUrl'] as String?, stars = _number(json['starRating']),
         score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!,
+        usualPrice = _number(json['usualPrice']), promotions = [...(json['promotions'] as List? ?? const []).cast<String>()],
         steps = [
           for (final step in json['cancellationSteps'] as List? ?? const [])
             (from: _moment((step as Json)['from'])!, fromLocal: _moment(step['fromLocal'] == null ? null : '${step['fromLocal']}Z'), amount: _number(step['amount'])!),
@@ -75,6 +76,10 @@ class StayOffer {
   final double? score;
   final bool hasBreakfast;
   final double payAtProperty;
+
+  /// What the hotel asks for the same stay without its savings. Null when the price is the usual one.
+  final double? usualPrice;
+  final List<String> promotions;
 
   /// From when cancelling costs how much at the most, in the order of time. Empty when nobody says.
   final List<({DateTime from, DateTime? fromLocal, double amount})> steps;

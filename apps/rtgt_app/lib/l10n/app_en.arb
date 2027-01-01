@@ -564,6 +564,10 @@
       }
     }
   },
+  "usualPrice": "Usually {price}",
+  "@usualPrice": {"placeholders": {"price": {"type": "String"}}},
+  "youSave": "Save {amount}",
+  "@youSave": {"placeholders": {"amount": {"type": "String"}}},
   "noRooms": "No rooms are left for these dates",
   "sleeps": "{count, plural, one{Sleeps 1} other{Sleeps {count}}}",
   "@sleeps": {

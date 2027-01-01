@@ -302,7 +302,7 @@ class _StayCard extends StatelessWidget {
       const SizedBox(height: 10),
       StayTags(offer),
       const SizedBox(height: 14),
-      PriceRow(offer.price, name: offer.name, action: texts.seeRooms, onChoose: onChoose, isLowest: true),
+      PriceRow(offer.price, name: offer.name, action: texts.seeRooms, onChoose: onChoose, isLowest: true, usual: offer.usualPrice, promotions: offer.promotions),
     ]);
     return Panel(
       padding: EdgeInsets.zero,

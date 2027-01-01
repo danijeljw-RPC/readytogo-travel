@@ -1319,6 +1319,8 @@ export const translations: Record<string, string[]> = {
   "Free cancellation ends soon": ["免费取消即将截止", "ينتهي الإلغاء المجاني قريبًا", "Sắp hết hạn hủy miễn phí", "La cancelación gratuita termina pronto", "O cancelamento grátis termina em breve", "La cancellazione gratuita scade presto", "Die kostenlose Stornierung endet bald"],
   "You can still cancel your stay for free.": ["您仍可免费取消住宿。", "لا يزال بإمكانك إلغاء إقامتك مجانًا.", "Bạn vẫn có thể hủy chỗ ở miễn phí.", "Todavía puedes cancelar tu estancia gratis.", "Você ainda pode cancelar sua estadia gratuitamente.", "Puoi ancora annullare il soggiorno gratuitamente.", "Du kannst deinen Aufenthalt noch kostenlos stornieren."],
   "You asked us for this reminder.": ["这是您要求的提醒。", "لقد طلبت منا هذا التذكير.", "Bạn đã yêu cầu lời nhắc này.", "Nos pediste este recordatorio.", "Você nos pediu este lembrete.", "Ci hai chiesto questo promemoria.", "Du hast uns um diese Erinnerung gebeten."],
+  "{0} less than the hotel's usual price.": ["比酒店平时价格低 {0}。", "أقل من السعر المعتاد للفندق بمبلغ {0}.", "Thấp hơn {0} so với giá thông thường của khách sạn.", "{0} menos que el precio habitual del hotel.", "{0} a menos que o preço habitual do hotel.", "{0} in meno rispetto al prezzo abituale dell'hotel.", "{0} weniger als der übliche Preis des Hotels."],
+  "Savings": ["优惠", "التوفير", "Tiết kiệm", "Ahorro", "Economia", "Risparmio", "Ersparnis"],
   "Free cancellation until {0} UTC.": [
     "{0} UTC 前可免费取消。",
     "إلغاء مجاني حتى {0} بالتوقيت العالمي المنسق.",

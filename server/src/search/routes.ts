@@ -14,7 +14,7 @@ import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { readHotelPage } from "./hotel-page.ts";
 import { searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
-import { isBlocked, sellingNow } from "./selling.ts";
+import { hasFeature, isBlocked, type Selling, sellingNow } from "./selling.ts";
 import { findAirports, findDestinations } from "./places.ts";
 import type { OfferPrice } from "./price.ts";
 import { checkFlightSearch, checkHotelSearch, flightSearchBody, hotelSearchBody, isCountry } from "./requests.ts";
@@ -46,6 +46,12 @@ async function lookup<T>(c: Ctx, find: (client: LiteApiClient, query: string) =>
   return askSupplier(c, () => find(liteApi, query));
 }
 
+/** Signed-in customers are the closed group that private prices are for, once staff have switched them on with our supplier's confirmation. */
+const hotelContext = (c: Ctx, selling: Selling, pointOfSale: string): SearchContext => {
+  const isOn = hasFeature(selling, "PrivateRates", LITEAPI, pointOfSale);
+  return { environment: selling.environment, searchedAt: c.get("services").now(), showsPrivateRates: isOn && c.get("principal") !== null, showsSavings: isOn };
+};
+
 /** Stores what is needed to book each offer, then returns the public part, cheapest first. */
 async function publish<T extends { price: OfferPrice }>(
   c: Ctx, prefix: string, context: SearchContext, found: { offer: T; issued: IssuedOffer }[],
@@ -61,6 +67,8 @@ async function publish<T extends { price: OfferPrice }>(
 }
 
 export const searchRoutes = new Hono<AppEnv>()
+  // What a customer may see depends on who asks.
+  .use(async (c, next) => { await next(); c.header("cache-control", "private, no-store"); })
   .get("/capabilities", async (c) => {
     const pointOfSale = c.req.query("pointOfSale") ?? "AU";
     if (!isCountry(pointOfSale)) {
@@ -81,17 +89,18 @@ export const searchRoutes = new Hono<AppEnv>()
 
   .post("/hotels", async (c) => {
     const search = checkHotelSearch(await readBody(c, hotelSearchBody));
-    const { db, suppliers, now } = c.get("services");
+    const { db, suppliers } = c.get("services");
     const { liteApi, environment } = suppliers;
     const selling = await sellingNow(db, suppliers);
     if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
-    const context = { environment, searchedAt: now() };
-    return publish(c, "hs", context, (await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context))).filter(({ issued }) => !isBlocked(selling, issued)));
+    const context = hotelContext(c, selling, search.pointOfSale);
+    const found = await askSupplier(c, () => searchLiteApiHotels(liteApi, search, context));
+    return publish(c, "hs", context, found.filter(({ issued }) => !isBlocked(selling, issued)));
   })
 
   // The hotel behind an offer from the search above, with every room it has for the same dates and people.
   .get("/hotels/:offerId", async (c) => {
-    const { db, suppliers, now } = c.get("services");
+    const { db, suppliers } = c.get("services");
     const { liteApi, environment } = suppliers;
     const selling = await sellingNow(db, suppliers);
     const offer = await findOffer(db, c.req.param("offerId"));
@@ -101,8 +110,10 @@ export const searchRoutes = new Hono<AppEnv>()
     if (!liteApi || !canSearch(selling.capabilities, environment, offer.pointOfSale, "HotelSearch") || isBlocked(selling, offer)) throw unavailable();
     const locale = locales.find(({ code }) => code === c.req.query("locale"))?.code ?? "en-AU";
     const { hotelId, facts } = offer;
+    const context = hotelContext(c, selling, offer.pointOfSale);
+    if (offer.isPrivate && !context.showsPrivateRates) throw new Problem(404, "checkout_offer_not_found", "Search again to see this hotel.");
     const { page, issued } = await askSupplier(c, () =>
-      readHotelPage(liteApi, { ...offer, hotelId, facts }, wordsIn(locale), { environment, searchedAt: now() }, (error) => logFailure(c, error)));
+      readHotelPage(liteApi, { ...offer, hotelId, facts }, wordsIn(locale), context, (error) => logFailure(c, error)));
     await saveOffers(db, issued);
     return c.json(page);
   })

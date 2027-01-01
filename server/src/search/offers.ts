@@ -5,7 +5,7 @@ import { formatMoney } from "../lib/money.ts";
 import type { OfferFacts, StayDetails } from "./facts.ts";
 import { canBook, type Environment } from "./capabilities.ts";
 import type { Breakdown } from "./price.ts";
-import { isBlocked, type Selling } from "./selling.ts";
+import { hasFeature, isBlocked, type Selling } from "./selling.ts";
 
 /** The party the offer was priced for. Checkout must supply exactly these people. */
 export interface OfferParty {
@@ -35,6 +35,8 @@ export interface IssuedOffer {
   /** Of the total. Null when the supplier gave none, and missing on offers saved before it was kept. */
   breakdown?: Breakdown | null;
   terms: string;
+  /** Not for the public. Missing on flights, and on offers saved before it was kept. */
+  isPrivate?: boolean;
   carrierCode: string | null;
   party: OfferParty;
   /** Where the hotel is. Missing when unknown, and for flights. */
@@ -89,7 +91,8 @@ export const replaceStay = (db: Db, { offerId, total, currency }: IssuedOffer, s
 
 /** Whether we would sell this offer now, however long it still stands. */
 export const isOnSale = (selling: Selling, offer: IssuedOffer): boolean =>
-  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, offer.product === "Hotel" ? "Accommodation" : "Flight", offer.carrierCode) && !isBlocked(selling, offer);
+  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, offer.product === "Hotel" ? "Accommodation" : "Flight", offer.carrierCode) && !isBlocked(selling, offer)
+  && (!offer.isPrivate || hasFeature(selling, "PrivateRates", offer.provider, offer.pointOfSale));
 
 export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unavailable" | "checkout_offer_expired";
 

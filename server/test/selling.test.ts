@@ -31,7 +31,7 @@ describe("what we sell from suppliers", () => {
   beforeEach(async () => {
     await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.supplier_blocks, booking.supplier_answers cascade");
     await database.db.run("alter table booking.supplier_switches disable trigger reject_change");
-    await database.db.run("delete from booking.supplier_switches where created_by <> 'migration 0067'");
+    await database.db.run("delete from booking.supplier_switches where created_by not like 'migration %'");
     await database.db.run("alter table booking.supplier_switches enable trigger reject_change");
   });
 

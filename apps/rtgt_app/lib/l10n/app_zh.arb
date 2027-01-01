@@ -296,6 +296,8 @@
   "showAll": "显示全部 {count} 项",
   "seeRooms": "查看房型",
   "priceFrom": "{price} 起",
+  "usualPrice": "平时价格 {price}",
+  "youSave": "节省 {amount}",
   "noRooms": "这些日期已无空房",
   "sleeps": "{count, plural, other{可住 {count} 人}}",
   "reviewCount": "{count, plural, other{{count} 条评价}}",
