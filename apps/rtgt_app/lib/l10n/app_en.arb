@@ -1359,5 +1359,25 @@
       }
     }
   },
-  "notAdded": "Not added"
+  "notAdded": "Not added",
+  "hotelRequests": "Requests to the hotel",
+  "askHotel": "Ask the hotel",
+  "requestKind": "Request",
+  "quietRoom": "Quiet room",
+  "connectingRooms": "Connecting rooms",
+  "accessibleRoom": "Accessible room",
+  "cot": "Cot",
+  "extraBed": "Extra bed",
+  "arrivalTime": "Arrival time",
+  "parking": "Parking",
+  "otherRequest": "Something else",
+  "note": "Note",
+  "chooseTime": "Choose a time",
+  "requestRequested": "Requested",
+  "requestAccepted": "Accepted by the hotel",
+  "requestDeclined": "Declined by the hotel",
+  "requestAwaitingPrice": "Waiting for the hotel's price",
+  "room": "Room",
+  "errorRequestRepeated": "You have already asked for this.",
+  "errorRequestNotPossible": "The hotel can no longer be asked for this here. Contact us instead."
 }

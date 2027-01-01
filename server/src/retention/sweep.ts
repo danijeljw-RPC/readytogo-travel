@@ -72,6 +72,11 @@ const sweeps: Sweep[] = [
     act: (db, id) => forgetArrivalNotes(db, id),
   },
   {
+    recordClass: "StayRequests", scope: "stay-requests", failure: "delete_failed",
+    candidates: "select id, component_booking_id as subject, stay_ends_on::timestamptz as trigger_at from booking.stay_requests",
+    act: (db, id) => db.run("delete from booking.stay_requests where id = $1", [id]),
+  },
+  {
     recordClass: "NotificationRenderedContent", scope: "notification-rendered-content", failure: "redact_failed",
     candidates: `select id, component_booking_id as subject, updated_at as trigger_at from booking.notification_outbox
                   where status in ('Sent', 'Failed', 'Bounced') and payload_json <> ''`,

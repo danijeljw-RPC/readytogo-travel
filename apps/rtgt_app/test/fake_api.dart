@@ -478,6 +478,9 @@ class FakeApi {
   int _adults = 1;
   int _children = 0;
   /// What the hotel has sent for the booked stay.
+  Map<String, Object?> stayRequests = {'canAsk': false, 'roomCount': 1, 'requests': <Object>[]};
+  static Map<String, Object?> stayRequest(String id, String kind, {int room = 1, String? time, String? note, String status = 'Requested', Object? charge, bool canWithdraw = false}) =>
+      {'id': id, 'roomNumber': room, 'kind': kind, 'arrivalTime': time, 'note': note, 'status': status, 'charge': charge, 'canWithdraw': canWithdraw, 'createdAt': '2027-01-01T00:00:00.000Z'};
   Map<String, Object?> arrival = {'confirmationNumber': null, 'notes': null, 'hasReceipt': false};
   static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
     String name = 'Harbour Hotel', int adults = 1, int roomCount = 1, int children = 0, List<Map<String, Object?>>? occupancies, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],
@@ -498,7 +501,7 @@ class FakeApi {
     asked.add(request.url);
     language = request.headers['accept-language'];
     final key = request.headers['idempotency-key'];
-    if (request.method != 'GET' && call.contains('v1/checkouts') && !call.endsWith('/cancellation-reminder') && key == null) throw StateError('No key: $call');
+    if (!const {'GET', 'DELETE'}.contains(request.method) && call.contains('v1/checkouts') && !call.endsWith('/cancellation-reminder') && key == null) throw StateError('No key: $call');
     if (key != null) keys.add((call, key));
     await waits[call]?.future;
     final upload = RegExp(r'^POST v1/support/tickets/h1/messages/(\w+)/attachments$').firstMatch(call);
@@ -739,6 +742,15 @@ class FakeApi {
         if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
         if (bookings.last['status'] == 'ReadyForPayment') bookings.last.addAll({'status': 'PaymentPending', 'payments': [{'id': 'p1', 'status': 'ActionRequired'}]});
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
+      case ['GET v1', 'checkouts', _, 'components', _, 'requests']:
+        return (200, stayRequests);
+      case ['POST v1', 'checkouts', _, 'components', _, 'requests']:
+        (stayRequests['requests']! as List).add(stayRequest('q${(stayRequests['requests']! as List).length + 1}', body['kind']! as String,
+            room: body['roomNumber']! as int, time: body['arrivalTime'] as String?, note: body['note'] as String?, canWithdraw: bookings.last['status'] != 'Completed'));
+        return (200, stayRequests);
+      case ['DELETE v1', 'checkouts', _, 'components', _, 'requests', final id]:
+        (stayRequests['requests']! as List).removeWhere((request) => (request as Map)['id'] == id);
+        return (200, stayRequests);
       case ['GET v1', 'checkouts', _, 'components', _, 'arrival']:
         return (200, arrival);
       case ['GET v1', 'checkouts', _, 'components', _, 'hotel']:

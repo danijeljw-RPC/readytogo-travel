@@ -6,6 +6,7 @@ import { resolveCase } from "../booking/checks.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
 import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
+import { answerRequest, answers, requestKinds, type StayRequest, stayRequestsOf } from "../booking/stay-requests.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
 import { describeCancellation } from "../booking/unfinished-cancellations.ts";
@@ -137,7 +138,16 @@ const extrasTable = (c: Ctx, { checkoutId, travellers }: StaffBooking, extras: r
 <button class="primary" type="submit">Record as paid</button></form></details>`;
   })}`;
 };
-const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
+const requestsTable = (checkoutId: string, requests: readonly StayRequest[]) => html`<h3>Requests to the hotel</h3>${table(["Room", "Request", "Status", "At the hotel", "On the booking"], requests.map((request) => [
+  `${request.roomNumber}`, requestText(request), pill(words(request.status), request.status === "Accepted" ? "good" : request.status === "Declined" ? "bad" : "wait"),
+  request.charge === null ? none : displayMoney(request.chargeCurrency!, request.charge), request.sentAt ? time(request.sentAt) : "Not yet",
+]))}${requests.map((request) => html`<details><summary>Record the answer to ${requestText(request)}, room ${request.roomNumber}</summary><form method="post" action="/staff/bookings/${checkoutId}/requests/${request.id}">
+<label for="answer-${request.id}">Answer</label><select id="answer-${request.id}" name="answer">${answers.map((answer) => html`<option value="${answer}"${answer === request.status ? html` selected` : ""}>${words(answer)}</option>`)}</select>
+<label for="charge-${request.id}">Charge at the hotel, if any</label><input id="charge-${request.id}" name="amount" value="${request.charge === null ? "" : formatMoney(request.charge)}" inputmode="decimal" autocomplete="off">
+<label for="currency-${request.id}">Currency of the charge</label><input id="currency-${request.id}" name="currency" value="${request.chargeCurrency ?? ""}" maxlength="3" autocomplete="off">
+<button class="primary" type="submit">Record the answer</button></form></details>`)}`;
+const requestText = ({ kind, arrivalTime, note }: StayRequest) => [requestKinds[kind], ...(arrivalTime ? [arrivalTime] : [])].join(" ") + (note ? `: ${note}` : "");
+const bookingNotices: Record<string, Notice> = { "request-answered": ["The answer is recorded."],  "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
@@ -154,6 +164,19 @@ async function payRefundFromForm(c: Ctx) {
   if (refused) return showBooking(c, [refundRefusals[refused] ?? words(refused), true], refused === "refund_amount_invalid" ? 400 : 409);
   console.info(JSON.stringify({ message: "refund recorded as paid", subject: signedIn(c).subject, checkoutId: id, componentId }));
   return c.redirect(`/staff/bookings/${id}?done=refund-paid`, 303);
+}
+
+async function answerFromForm(c: Ctx) {
+  const id = uuidParam(c);
+  const requestId = c.req.param("requestId")?.toLowerCase() ?? "";
+  if (!isUuid(requestId)) throw requestFailed(404);
+  const [answer, amount, currency] = [await field(c, "answer"), await field(c, "amount"), await field(c, "currency")];
+  const charge = amount === "" ? null : { amount: await typedAmount(c), currency: currency.toUpperCase() };
+  const refused = await answerRequest(c.get("services"), id, requestId, answer, charge, signedIn(c).subject);
+  if (refused === "stay_request_not_found") throw requestFailed(404);
+  if (refused) return showBooking(c, ["Choose an answer. A charge needs an amount and a currency such as AUD, and the hotel has to have accepted.", true], 400);
+  console.info(JSON.stringify({ message: "answer of a hotel recorded", subject: signedIn(c).subject, checkoutId: id, requestId }));
+  return c.redirect(`/staff/bookings/${id}?done=request-answered`, 303);
 }
 
 const typedAmount = async (c: Ctx): Promise<number> => {
@@ -241,7 +264,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const [reduced, prices, redemptions, hotels] = await Promise.all([discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
+  const [requests, reduced, prices, redemptions, hotels] = await Promise.all([stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
     listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
@@ -260,6 +283,7 @@ ${facts([
     ...(component.refund ? refundFacts(component.refund) : []),
   ])}
 ${hotelSection(hotels[index]!)}
+${((asked) => (asked.length === 0 ? "" : requestsTable(booking.checkoutId, asked)))(requests.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${component.cancellation ? html`<h3>Cancellation</h3>${facts(describeCancellation(component.cancellation, booking.currency))}
 <p><a class="button" href="${declinePath(booking.checkoutId, component.componentBookingId)}">Supplier declined to cancel</a></p>` : ""}
 ${component.refund ? refundForm(booking.checkoutId, component.componentBookingId, component.refund) : ""}
@@ -524,7 +548,7 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  ArrivalNotes: "Arrival instructions for a stay", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
+  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
 const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }
@@ -629,6 +653,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .post("/bookings/:id/refunds/:componentId", payRefundFromForm)
     .post("/bookings/:id/extras/:saleId/refund", (c) => changeExtraFromForm(c, "refund"))
     .post("/bookings/:id/extras/:saleId/failure", (c) => changeExtraFromForm(c, "failure"))
+    .post("/bookings/:id/requests/:requestId", answerFromForm)
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))

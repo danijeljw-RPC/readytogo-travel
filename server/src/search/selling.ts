@@ -23,6 +23,7 @@ export const features = {
   PrivateRates: { name: "Private rates for signed-in customers, and savings", providers: [LITEAPI], isBuilt: true },
   Perks: { name: "Perks at hotels", providers: [LITEAPI], isBuilt: true },
   Receipts: { name: "Receipts from the supplier for hotel payments", providers: [LITEAPI], isBuilt: true },
+  StayRequests: { name: "Requests to hotels", providers: [LITEAPI], isBuilt: true },
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
   SeatMaps: { name: "Seats on flights", providers: [LITEAPI], isBuilt: true },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: false },

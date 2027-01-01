@@ -1,0 +1,171 @@
+import { randomUUID } from "node:crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createAdminApp } from "../src/admin/app.ts";
+import type { StaffSignIn } from "../src/admin/account.ts";
+import { checkBookings } from "../src/booking/checks.ts";
+import { sendStayRequests } from "../src/booking/stay-requests.ts";
+import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
+import { testServices, useDatabase } from "./harness.ts";
+import { type JourneyCheckout, startJourney } from "./journey.ts";
+import { recording } from "./supplier-stub.ts";
+import { described, expectSchema, schemas } from "./openapi.ts";
+
+const logs = (["info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
+const amend = "PUT /v3.0/bookings/hotel-booking-1/amend";
+const reading = "GET /v3.0/bookings/hotel-booking-1";
+
+describe("requests to a hotel", () => {
+  const database = useDatabase();
+  let [app, checkout] = [] as unknown as [ReturnType<typeof startJourney>, JourneyCheckout];
+  const turn = (isOn: boolean) => database.db.run(
+    `insert into booking.supplier_switches (request_id, environment, provider, market, feature, is_on, evidence, verified_on, reason, created_by, created_at)
+     values ($1, 'Sandbox', 'LiteAPI', 'AU', 'StayRequests', $2, case when $2 then 'x' end, case when $2 then '2027-01-01'::date end, 'x', 'x', now())`, [randomUUID(), isOn]);
+  beforeEach(async () => {
+    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.operational_cases cascade");
+    await turn(true);
+    for (const log of logs) log.mockClear();
+    app = startJourney(database.db);
+  });
+
+  const path = (rest = "") => `/checkouts/${checkout.id}/components/${checkout.componentId}/requests${rest}`;
+  const ask = (body: object, key?: string) => { app.advance(1); return app.send("POST", path(), { roomNumber: 1, ...body }, key); };
+  const shown = () => app.ok("GET", path());
+  const pay = async () => app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+  const { data: recorded } = JSON.parse(recording("hotel-booking"));
+  const answer = (remarks: string | null, lastName = "Pemberton") => app.supplier.reply(reading, {
+    data: { ...recorded, holder: { firstName: "Marlowe", lastName: "Pemberton" }, bookedRooms: [{ ...recorded.bookedRooms[0], occupancy_number: 1, firstName: "Marlowe", lastName, guests: remarks === null ? null : [{ occupancyNumber: 1, firstName: "Marlowe", lastName, remarks }] }] },
+  });
+  const booked = async () => {
+    checkout = await app.acceptOffer(true);
+    await pay();
+    answer(null);
+    await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01', status = 'Pending'");
+    await checkBookings(app.services);
+  };
+  const sent = () => app.supplier.calls.filter(({ route }) => route === amend);
+  const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where category = 'StayRequests' order by reason")).map(({ reason }) => reason);
+  const isSent = async () => (await database.db.query<{ sent: boolean }>("select sent_at is not null as sent from booking.stay_requests order by created_at, id")).map((row) => row.sent);
+
+  it("go out with the booking, for the room they are about", async () => {
+    checkout = await app.acceptOffer(true);
+    expect(await shown()).toEqual({ canAsk: true, roomCount: 1, requests: [] });
+    const key = randomUUID();
+    for (let i = 0; i < 2; i++) expect((await ask({ kind: "Cot" }, key)).body.requests).toHaveLength(1);
+    expect((await ask({ kind: "ArrivalTime", arrivalTime: "21:00" })).status).toBe(200);
+    // A new time takes the place of the old one.
+    expect((await ask({ kind: "ArrivalTime", arrivalTime: "22:30" })).body.requests.map(({ arrivalTime }: any) => arrivalTime)).toEqual([null, "22:30"]);
+    const { body } = await ask({ kind: "Other", note: "  High\n floor " });
+    const parking = (await ask({ kind: "Parking" })).body.requests.at(-1);
+    expect(parking).toMatchObject({ kind: "Parking", status: "Requested", canWithdraw: true });
+    for (let i = 0; i < 2; i++) expect(await app.ok("DELETE", path(`/${parking.id}`))).toEqual(body);
+    expect(app.supplier.calls.some(({ route }) => route === "POST /v3.0/rates/book")).toBe(false);
+
+    await pay();
+    expect(app.supplier.last("POST /v3.0/rates/book").body.guests).toEqual([
+      { occupancyNumber: 1, firstName: "Marlowe", lastName: "Pemberton", email: "traveller@example.com", remarks: "Cot; Arrival time 22:30; High floor" }]);
+    expect(await isSent()).toEqual([false, false, false]);
+    answer("Cot; Arrival time 22:30; High floor");
+    await sendStayRequests(app.services);
+    expect([await isSent(), sent(), await cases()]).toEqual([[true, true, true], [], []]);
+    expect((await app.send("DELETE", path(`/${body.requests[0].id}`))).body.code).toBe("stay_request_not_possible");
+  });
+
+  it("change only the remarks of a stay that is booked, and are read back", async () => {
+    await booked();
+    expect((await ask({ kind: "QuietRoom", note: "Light sleeper" })).status).toBe(200);
+    app.supplier.answer(amend, async () => { answer("Quiet room (Light sleeper)"); return Response.json({ bookingId: "hotel-booking-1", status: "PENDING" }); });
+    await sendStayRequests(app.services);
+    expect(sent().map(({ body }) => body)).toEqual([{ guests: [{ occupancyNumber: 1, remarks: "Quiet room (Light sleeper)" }] }]);
+    expect([await isSent(), await cases()]).toEqual([[true], []]);
+    await sendStayRequests(app.services);
+    expect(sent()).toHaveLength(1);
+    // The next one keeps what was asked for before.
+    await ask({ kind: "Cot" });
+    app.supplier.answer(amend, async () => { answer("Quiet room (Light sleeper); Cot"); return Response.json({}); });
+    await sendStayRequests(app.services);
+    expect(sent().at(-1)!.body).toEqual({ guests: [{ occupancyNumber: 1, remarks: "Quiet room (Light sleeper); Cot" }] });
+    expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toContain("Light sleeper");
+    expect(JSON.stringify(await database.db.query("select * from booking.stay_requests"))).not.toMatch(/Light sleeper|QuietRoom/);
+  });
+
+  it("are not sent twice when only the answer was lost", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    app.supplier.answer(amend, async () => { answer("Cot"); return new Response("", { status: 503 }); });
+    await sendStayRequests(app.services);
+    expect(await isSent()).toEqual([false]);
+    await sendStayRequests(app.services);
+    app.advance(11);
+    await sendStayRequests(app.services);
+    expect([sent().length, await isSent(), await cases()]).toEqual([1, [true], []]);
+  });
+
+  it("go to staff when the booking does not keep them, or comes back with another name", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    app.supplier.answer(amend, async () => { answer(null, "Somebody"); return Response.json({}); });
+    for (let i = 0; i < 6; i++) { await sendStayRequests(app.services); app.advance(11); }
+    expect([sent().length, await isSent(), await cases()]).toEqual([4, [false], ["stay_guest_changed", "stay_requests_not_sent"]]);
+  });
+
+  it("go to staff at once when they are refused or no longer switched on", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    await turn(false);
+    await sendStayRequests(app.services);
+    expect([sent(), await cases()]).toEqual([[], ["stay_requests_not_sent"]]);
+    expect((await shown()).canAsk).toBe(false);
+    expect((await ask({ kind: "Parking" })).body.code).toBe("stay_request_not_possible");
+  });
+
+  it("are answered by staff, and a charge at the hotel is no part of the price", async () => {
+    await booked();
+    const { body } = await ask({ kind: "ExtraBed" });
+    await ask({ kind: "AccessibleRoom" });
+    await ask({ kind: "Parking" });
+    const total = (await app.get(checkout)).currentRevision.total;
+    const admin = createAdminApp({ ...testServices(database.db), ...app.services, authenticate: async () => ({ subject: "staff", email: "s@example.com", roles: ["support-agent"], needsTwoStep: false }) }, {} as StaffSignIn);
+    const record = (id: string, form: Record<string, string>) => admin.request(`/staff/bookings/${checkout.id}/requests/${id}`, {
+      method: "POST", headers: { origin: "http://localhost", "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form).toString(),
+    });
+    const ids = (await shown()).requests.map(({ id }: any) => id);
+    expect((await record(ids[0], { answer: "Accepted", amount: "45.50", currency: "aud" })).status).toBe(303);
+    expect((await record(ids[1], { answer: "Declined", amount: "", currency: "" })).status).toBe(303);
+    expect((await record(ids[2], { answer: "AwaitingQuote", amount: "", currency: "" })).status).toBe(303);
+    for (const form of [{ answer: "Requested" }, { answer: "Declined", amount: "4", currency: "AUD" }, { answer: "Accepted", amount: "x", currency: "AUD" }, { answer: "Accepted", amount: "4", currency: "" }]) {
+      expect((await record(ids[0], form as Record<string, string>)).status, JSON.stringify(form)).toBe(400);
+    }
+    expect((await record(randomUUID(), { answer: "Declined" })).status).toBe(404);
+    const now = await shown();
+    expect(now.requests.map(({ status, charge }: any) => [status, charge])).toEqual([["Accepted", { amount: 45.5, currency: "AUD" }], ["Declined", null], ["AwaitingQuote", null]]);
+    expect((await app.get(checkout)).currentRevision.total).toBe(total);
+    expect(await (await admin.request(`/staff/bookings/${checkout.id}`)).text()).toMatch(/Extra bed[\s\S]*Awaiting quote/);
+    expectSchema(described("GET", "/checkouts/{checkoutId}/components/{componentId}/requests").responses["200"]!.content!["application/json"]!.schema, [
+      { ...now, requests: [...now.requests, { ...body.requests[0], arrivalTime: "22:30", note: "x" }] }], "requests");
+    expect(Object.keys(schemas["AskHotelRequest"]!.properties!)).toEqual(["roomNumber", "kind", "arrivalTime", "note"]);
+  });
+
+  it("are refused when they make no sense, and belong to one customer", async () => {
+    checkout = await app.acceptOffer(true);
+    for (const body of [{ kind: "Other" }, { kind: "ArrivalTime" }, { kind: "Cot", arrivalTime: "10:00" }, { kind: "Cot", roomNumber: 2 }]) expect((await ask(body)).body.code, JSON.stringify(body)).toBe("stay_request_invalid");
+    for (const body of [{ kind: "Helicopter" }, { kind: "ArrivalTime", arrivalTime: "25:00" }, { kind: "Cot", roomNumber: 0 }]) expect((await ask(body)).status).toBe(400);
+    await ask({ kind: "Cot" });
+    expect((await ask({ kind: "Cot" })).body.code).toBe("stay_request_repeated");
+    expect((await app.everyone.as("somebody-else").send("GET", path())).status).toBe(404);
+  });
+
+  it("are forgotten when the stay is cancelled", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    app.supplier.reply(reading, { data: { ...recorded, status: "CANCELLED" } });
+    await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01', status = 'Pending'");
+    await checkBookings(app.services);
+    expect(await isSent()).toEqual([]);
+  });
+
+  it("can never change a name or pay for anything", () => {
+    const may = (body: unknown) => () => requireCustomerFunded("LiteAPI", "x", "PUT", "bookings/b/amend", body);
+    expect(may({ guests: [{ occupancyNumber: 1, remarks: "Cot" }] })).not.toThrow();
+    for (const body of [undefined, {}, { guests: [] }, { holder: { firstName: "x" }, guests: [{ occupancyNumber: 1, remarks: "x" }] }, { guests: [{ occupancyNumber: 1, remarks: "x", firstName: "x" }] }, { remarks: "x" }]) expect(may(body), JSON.stringify(body)).toThrow();
+  });
+});

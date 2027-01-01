@@ -22,6 +22,7 @@ import { enqueueCancellationRequested } from "./customer-messages.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
+import { remarksOf, stayRequestsOf } from "./stay-requests.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { keepBookOut } from "./hotel-events.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
@@ -575,10 +576,11 @@ async function bookWithSupplier(
   if (!(await holdsUse(db, checkout))) return notBooked("Failed", "coupon_used_up");
   // Paid like that after the points had gone back. Their voucher is off, so it would not be booked at this price.
   if (!(await keepsPoints(db, checkout))) return notBooked("Failed", "points_already_returned");
+  const remarks = component.product === "Hotel" ? remarksOf(await stayRequestsOf(db, payments.dataKeys, [component.id])) : new Map<number, string>();
   const claim = await claimOrder(db, prebook, services.now());
   if (claim === "AlreadySent") return lookUp(prebook);
   if (claim === "SearchUsed") return notBooked("Failed", "flight_search_already_used");
-  const execution = await supplier.book({ prebook, offer, party: details.party, reference });
+  const execution = await supplier.book({ prebook, offer, party: details.party, reference, remarks });
   if (execution.reference) await markBooked(db, payments.dataKeys, prebook.id, execution.reference, execution.status === "Confirmed");
   else if (execution.errorCode === "payment_not_completed") await forgetOrder(db, prebook.id);
   return execution;

@@ -11,6 +11,7 @@ import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { forgetStayRequests } from "./stay-requests.ts";
 import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
@@ -187,7 +188,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     if (found.hotel) {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
-      if (isStopped(component.status)) await forgetArrivalNotes(tx, componentId);
+      if (isStopped(component.status)) {
+        await forgetArrivalNotes(tx, componentId);
+        await forgetStayRequests(tx, componentId);
+      }
       // Nothing that comes after the stay is of use, and its door codes should not come back.
       else if (isBooked(component.status) && state.hotel && !hasLongEnded("Hotel", state.hotel.checkOut, now)) {
         const hasNotes = found.hotel.arrival !== null && await keepArrivalNotes(tx, now, services.payments.dataKeys, componentId, found.hotel.arrival, state.hotel.checkOut);

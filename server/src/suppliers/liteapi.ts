@@ -48,7 +48,7 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
     postData: (path: string, body: unknown, operation: string, timeoutMs?: number) => write("POST", DATA, path, operation, body, timeoutMs),
     getBooking: (path: string, operation: string, timeoutMs?: number) => send("GET", BOOKING + path, operation, undefined, timeoutMs),
     postBooking: (path: string, body: unknown, operation: string) => write("POST", BOOKING, path, operation, body),
-    putBooking: (path: string, operation: string) => write("PUT", BOOKING, path, operation),
+    putBooking: (path: string, operation: string, body?: unknown) => write("PUT", BOOKING, path, operation, body),
     getVouchers: (page: number, operation: string) => send("GET", `${VOUCHERS}?page=${page}&limit=100`, operation),
     postVouchers: (body: unknown, operation: string) => send("POST", VOUCHERS, operation, body),
     /** Our commission for each day. Only reads, although it is sent like a change. */

@@ -95,6 +95,8 @@ export interface BookingRequest {
   party: KeptParty;
   /** Our own reference, the same on every attempt at one booking. */
   reference: string;
+  /** What the guests ask of the hotel, by room. */
+  remarks?: ReadonlyMap<number, string>;
 }
 
 /** Its offer is null once erased. */
@@ -129,6 +131,10 @@ export interface SupplierCheckout {
   findOrder(lost: LostOrder): Promise<Execution | null>;
   retrieve(product: Product, reference: string): Promise<Execution>;
   quote(product: Product, reference: string, now: Date): Promise<CancellationQuote>;
+  /** What the booking of a stay says for each room, and all names on it as one text, to compare. */
+  stayRemarks?(reference: string): Promise<{ rooms: ReadonlyMap<number, string | null>; names: string }>;
+  /** Replaces the remarks of these rooms and nothing else. Every supplier that can read them has this. */
+  changeRemarks?(reference: string, remarks: ReadonlyMap<number, string>): Promise<void>;
   /** Returns whether the supplier has finished cancelling. */
   cancel(product: Product, reference: string): Promise<boolean>;
 }
