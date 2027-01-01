@@ -15,7 +15,7 @@ import { valueAt } from "../rewards/settings.ts";
 import { isPayable, smallestCharge } from "./payable.ts";
 import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
 import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
-import { offersAt } from "./shop.ts";
+import { offersAt, publishedAt } from "./shop.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
 
@@ -173,8 +173,8 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
     if (at >= quote.expiresAt) return refused(409, "quote_expired");
     const units = await tx.query<{ number: number; productId: string; versionId: number; amountMinor: number }>(
       `select number, product_id as "productId", version_id as "versionId", amount_minor as "amountMinor" from esim.quote_units where quote_id = $1 order by number`, [quoteId]);
-    // The price stands until the quote ends. A plan that was withdrawn, stopped or changed meanwhile is not sold.
-    const versions = new Map((await offersAt(tx, at, quote.currency, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
+    // The price stands until the quote ends, even if a new price list has none. A plan that was withdrawn, stopped or changed meanwhile is not sold.
+    const versions = new Map((await publishedAt(tx, at, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
     if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
     if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
     let worth = 0;

@@ -358,6 +358,14 @@ void main() {
     }
   });
 
+  test('counts days by the calendar, also where the clocks change', () {
+    // Only tells more than UTC would on a computer whose clocks do change.
+    for (var day = 1; day <= 365; day++) {
+      expect(daysBetween(DateTime(2027, 1, day), DateTime(2027, 1, day + 2)), 2);
+      expect(daysBetween(DateTime(2027, 1, day, 23, 30), DateTime(2027, 1, day + 1, 0, 10)), 1);
+    }
+  });
+
   test('drops the first zero of a phone number, except where it belongs to the number', () {
     String typed(String dialCode, String phone) => Contact.typed(givenName: '', familyName: '', dialCode: dialCode, phone: phone).phone;
     expect(typed('+61', '0400 000 000'), '400000000');
@@ -5612,6 +5620,29 @@ void main() {
       expect(api.asked.last.queryParameters['region'], 'global');
     });
 
+    testWidgets('keep the pages of a list when an earlier one arrives late', (tester) async {
+      final api = shop()..esimPlans = [for (var at = 1; at <= 31; at++) FakeApi.esimPlan(id: 'p$at', name: 'Plan $at', megabytes: null)];
+      const call = 'GET v1/esims/plans';
+      await open(tester, api, at: '/esims/countries');
+      final late = api.waits[call] = Completer<void>();
+      await tester.tap(find.text('France'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      api.waits.remove(call);
+      // At once, as waiting for the page to rest would outlast the request.
+      await tester.tap(find.text('Unlimited'));
+      await tester.pumpAndSettle();
+      await press(tester, 'Load more');
+      expect(find.text('Plan 31'), findsOneWidget);
+      late.complete();
+      await tester.pumpAndSettle();
+      // Anything that draws the list again.
+      tester.element(find.byWidgetPredicate((widget) => '${widget.runtimeType}' == '_PlanList')).markNeedsBuild();
+      await tester.pumpAndSettle();
+      expect(find.text('Plan 31'), findsOneWidget);
+      expect(find.text('Load more'), findsNothing);
+    });
+
     testWidgets('are planned for several countries, dates and devices', (tester) async {
       final api = shop();
       api.esimMatches = (asked) => {'travellers': [
@@ -5670,6 +5701,33 @@ void main() {
       expect(find.text('Orange · 4G/5G'), findsOneWidget);
       await press(tester, 'Back');
       expect(find.text('2 devices · 1.5 GB'), findsOneWidget);
+    });
+
+    testWidgets('say how much data there is where the customer goes', (tester) async {
+      Map<String, Object?> plan(String name, List<String> places, List<String> roaming) =>
+          {...FakeApi.esimPlan(id: name, name: name, megabytes: null, places: places), 'roamingData': {'megabytes': 500, 'isUnlimited': false}, 'roamingPlaces': roaming};
+      await open(tester, shop()..esimPlans = [plan('Roams there', ['FR'], ['FR']), plan('Home there', ['FR'], []), plan('Both', ['FR', 'IT'], ['IT'])], at: '/esims/country/FR');
+      List<String> shown(String name) => [
+            for (final text in tester.widgetList<Text>(find.descendant(of: find.ancestor(of: find.text(name), matching: find.byType(Panel)).first, matching: find.byType(Text)))) text.data ?? '',
+          ];
+      expect(shown('Roams there'), contains('500 MB · 30 days'));
+      expect(shown('Home there'), contains('Unlimited data · 30 days'));
+      expect(shown('Both'), containsAllInOrder(['Unlimited data · 30 days', 'Data while roaming: 500 MB']));
+      expect([for (final name in ['Roams there', 'Home there']) ...shown(name)].where((text) => text.contains('roaming')), isEmpty);
+    });
+
+    testWidgets('keep the form open while it is changed after a search', (tester) async {
+      await open(tester, shop(), at: '/esims');
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      await search(tester);
+      expect(find.byIcon(Icons.expand_more).hitTestable(), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.expand_more).hitTestable());
+      await tester.pumpAndSettle();
+      await tick(tester, 'Must allow hotspot');
+      await suggest(tester, place, 'ita', 'Italy');
+      expect(find.byIcon(Icons.expand_less), findsOneWidget);
+      expect(place, findsOneWidget);
     });
 
     testWidgets('can leave a stopover out, and give each stop its days', (tester) async {
@@ -5769,6 +5827,34 @@ void main() {
       await choose(tester, 'Currency', 'EUR');
       expect(asked(api)['currency'], 'EUR');
       expect(find.text('EUR 12.50'), findsOneWidget);
+    });
+
+    testWidgets('follow a currency that is chosen during a search', (tester) async {
+      final api = shop()..esimCurrencies = ['EUR', 'JPY'];
+      await open(tester, api, at: '/esims');
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      const call = 'POST v1/esims/search';
+      final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == 'Currency').first, matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+      for (final (currency, price) in [('JPY', 'JPY 13'), ('EUR', 'EUR 12.50')]) {
+        final wait = api.waits[call] = Completer<void>();
+        // The form folds after the first search.
+        final more = find.byIcon(Icons.expand_more).hitTestable();
+        if (more.evaluate().isNotEmpty) await tester.tap(more);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byType(SunButton).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(SunButton).first);
+        await tester.pump();
+        (tester.widget(box) as dynamic).onChanged(currency);
+        await tester.pump();
+        api.waits.remove(call);
+        wait.complete();
+        await tester.pumpAndSettle();
+        expect(asked(api)['currency'], currency);
+        expect(find.text(price), findsOneWidget);
+        expect(api.esimSearches, hasLength(currency == 'JPY' ? 2 : 4), reason: 'asked once more, and no more');
+      }
     });
 
     testWidgets('say when there is nothing, and when a plan has gone', (tester) async {
