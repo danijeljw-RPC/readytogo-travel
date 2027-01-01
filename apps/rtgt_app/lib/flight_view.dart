@@ -9,6 +9,11 @@ import 'widgets.dart';
 
 String durationText(BuildContext context, Duration length) => context.texts.travelTime(length.inHours, length.inMinutes % 60);
 
+String cabinText(BuildContext context, String cabin) {
+  final texts = context.texts;
+  return switch (cabin) { 'Economy' => texts.economy, 'PremiumEconomy' => texts.premiumEconomy, 'Business' => texts.business, 'First' => texts.first, _ => cabin };
+}
+
 String bagText(BuildContext context, Bag bag) {
   final texts = context.texts;
   final name = switch (bag.kind) {
@@ -231,10 +236,11 @@ class _FlightFactsState extends State<FlightFacts> {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final Segment(:operatedBy, :onboard, :flight) = widget.flight;
+    final Segment(:operatedBy, :onboard, :flight, :cabin) = widget.flight;
     final small = context.font(16, color: Brand.muted);
     final hasMore = onboard != null && (onboard.items.isNotEmpty || onboard.pitch != null);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (cabin != null) Text(cabinText(context, cabin), style: small),
       if (operatedBy != null) Text(texts.operatedBy(ownDirection(context, operatedBy)), style: small),
       if (onboard?.aircraft case final aircraft?) Text(texts.plannedAircraft(ownDirection(context, aircraft)), style: small),
       if (hasMore && !widget.isOpen)

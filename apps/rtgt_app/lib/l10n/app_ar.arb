@@ -818,5 +818,18 @@
   "optionOverhead": "شاشات مشتركة",
   "optionLightMeal": "وجبة خفيفة",
   "optionSnack": "سناك",
-  "seatPitch": "المسافة بين المقاعد: {centimetres} سم ({inches} بوصة)"
+  "seatPitch": "المسافة بين المقاعد: {centimetres} سم ({inches} بوصة)",
+  "compareFares": "قارن بين {count} من الأسعار",
+  "seatsLeft": "المقاعد المتبقية بهذا السعر: {count}",
+  "priceMore": "أغلى بمقدار {amount}",
+  "priceLess": "أرخص بمقدار {amount}",
+  "seatChoice": "اختيار المقعد",
+  "lounge": "صالة الانتظار",
+  "priorityCheckIn": "أولوية تسجيل الوصول",
+  "prioritySecurity": "أولوية التفتيش الأمني",
+  "priorityBoarding": "أولوية الصعود إلى الطائرة",
+  "priorityBaggage": "أولوية الأمتعة",
+  "chauffeur": "سيارة مع سائق",
+  "included": "مشمول",
+  "notOffered": "غير متاح"
 }

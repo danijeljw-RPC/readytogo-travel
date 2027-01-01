@@ -78,9 +78,9 @@ const libraryFor = (c: Ctx, client: LiteApiClient): Library => {
 
 /** Stores what is needed to book each offer, then returns the public part, cheapest first. */
 async function publish<T extends { price: OfferPrice }>(
-  c: Ctx, prefix: string, context: SearchContext, found: { offer: T; issued: IssuedOffer }[],
+  c: Ctx, prefix: string, context: SearchContext, found: { offer: T; issued: IssuedOffer; others?: IssuedOffer[] }[],
 ) {
-  await saveOffers(c.get("services").db, found.map((value) => value.issued));
+  await saveOffers(c.get("services").db, found.flatMap(({ issued, others = [] }) => [issued, ...others]));
   return c.json({
     searchId: `${prefix}_${uuidv7(context.searchedAt).replaceAll("-", "")}`,
     environment: camel(context.environment),

@@ -137,7 +137,7 @@ class Segment {
       : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
         departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
         leavesAt = DateTime.parse(json['departure'] as String), landsAt = DateTime.parse(json['arrival'] as String),
-        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?, operatedBy = json['operatedBy'] as String?,
+        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?, operatedBy = json['operatedBy'] as String?, cabin = json['cabin'] as String?,
         onboard = json['onboard'] == null ? null : Onboard.fromJson(json['onboard'] as Json);
 
   /// The clock at the airport, whatever the device's own time zone.
@@ -160,6 +160,9 @@ class Segment {
   /// The airline that flies it, when that is another one.
   final String? operatedBy;
   final Onboard? onboard;
+
+  /// The flights of one fare can have different ones.
+  final String? cabin;
 
   Duration get length => landsAt.difference(leavesAt);
 }
@@ -220,31 +223,73 @@ class FlightDetails {
   static Duration lengthOf(List<Segment> leg) => leg.last.landsAt.difference(leg.first.leavesAt);
 }
 
-class FlightOffer {
-  FlightOffer.fromJson(Json json)
-      : id = json['offerId'] as String, price = _priceOf(json), stops = json['stops'] as int, fare = Fare.fromJson(json['fare'] as Json),
-        flight = FlightDetails(
-          carrier: json['carrierName'] as String? ?? json['marketingCarrier'] as String, carrierCode: json['marketingCarrier'] as String,
-          legs: _legsOf(json), fare: Fare.fromJson(json['fare'] as Json));
-
-  static List<List<Segment>> _legsOf(Json json) {
-    final segments = [for (final segment in json['segments'] as List) Segment.fromJson(segment as Json)].iterator;
-    return [
-      for (final count in json['segmentsPerLeg'] as List)
-        [for (var taken = 0; taken < (count as int); taken++) if (segments.moveNext()) segments.current],
-    ];
-  }
+/// One price for the flights of a result, with what it includes.
+class FareOffer {
+  FareOffer.fromJson(Json json, this.cabins)
+      : id = json['offerId'] as String, price = _priceOf(json), fare = Fare.fromJson(json['fare'] as Json), seatsLeft = json['seatsLeft'] as int?,
+        perks = {for (final perk in json['perks'] as List? ?? const []) (perk as Json)['kind'] as String: perk['status'] as String};
 
   final String id;
   final Money price;
-  final int stops;
   final Fare fare;
+
+  /// Nobody says more than 9.
+  final int? seatsLeft;
+
+  /// Such as "Lounge" and "Included". One that is missing is not known.
+  final Map<String, String> perks;
+
+  /// Of each flight, in order. Null when nobody says.
+  final List<String?> cabins;
+  bool get hasCheckedBag => fare.bags.any((bag) => bag.kind == BagKind.checked);
+}
+
+class FlightOffer {
+  FlightOffer.fromJson(Json json)
+      : this._(json, [
+          FareOffer.fromJson(json, [for (final segment in json['segments'] as List) (segment as Json)['cabin'] as String?]),
+          for (final other in json['otherFares'] as List? ?? const []) FareOffer.fromJson(other as Json, (other['cabins'] as List).cast<String?>()),
+        ], 0);
+  FlightOffer._(this._json, this.fares, this._shown) : flight = _detailsOf(_json, fares[_shown], isFound: _shown == 0);
+
+  final Json _json;
+  final int _shown;
+
+  /// All that can be had for these flights, the one that was found first.
+  final List<FareOffer> fares;
   final FlightDetails flight;
 
+  /// The same flights with another of their fares.
+  FlightOffer at(FareOffer fare) => FlightOffer._(_json, fares, fares.indexOf(fare));
+
+  /// With its cheapest fare that is good enough, in the cabins that were found. Null when there is none.
+  FlightOffer? cheapest(bool Function(FareOffer fare) isGood) {
+    final good = fares.where((fare) => fare.cabins.join() == fares.first.cabins.join() && isGood(fare)).firstOrNull;
+    return good == null ? null : at(good);
+  }
+
+  /// What is on board is only known for the fare that was found.
+  static FlightDetails _detailsOf(Json json, FareOffer shown, {required bool isFound}) {
+    final segments = [
+      for (final (index, segment as Json) in (json['segments'] as List).indexed) Segment.fromJson(isFound ? segment : {...segment, 'cabin': shown.cabins[index], 'onboard': null}),
+    ].iterator;
+    return FlightDetails(
+      carrier: json['carrierName'] as String? ?? json['marketingCarrier'] as String, carrierCode: json['marketingCarrier'] as String, fare: shown.fare,
+      legs: [
+        for (final count in json['segmentsPerLeg'] as List)
+          [for (var taken = 0; taken < (count as int); taken++) if (segments.moveNext()) segments.current],
+      ]);
+  }
+
+  FareOffer get shown => fares[_shown];
+  String get id => shown.id;
+  Money get price => shown.price;
+  Fare get fare => shown.fare;
+  int get stops => _json['stops'] as int;
   String get carrier => flight.carrier;
   List<List<Segment>> get legs => flight.legs;
   Duration get travelTime => legs.fold(Duration.zero, (sum, leg) => sum + FlightDetails.lengthOf(leg));
-  bool get hasCheckedBag => fare.bags.any((bag) => bag.kind == BagKind.checked);
+  bool get hasCheckedBag => shown.hasCheckedBag;
 }
 
 typedef RoomFor = ({int adults, int children});

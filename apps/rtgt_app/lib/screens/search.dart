@@ -408,8 +408,9 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
     final asked = isBusy ? _asking : _asked;
     final found = _found ?? const [];
     final airlines = {for (final offer in found) offer.carrier}.toList()..sort();
-    final shown = sortFlights(found.where((offer) => (!_isDirectOnly || offer.stops == 0) && (!_hasCheckedBagOnly || offer.hasCheckedBag) &&
-        (!_isRefundableOnly || offer.fare.refund.isAllowed == true) && (_airline.isEmpty || offer.carrier == _airline) && _leavesIn.holds(offer.legs.first.first.departure)), _sort);
+    // A dearer fare of the same flight may have what is asked for.
+    final good = found.map((offer) => offer.cheapest((each) => (!_hasCheckedBagOnly || each.hasCheckedBag) && (!_isRefundableOnly || each.fare.refund.isAllowed == true))).nonNulls;
+    final shown = sortFlights(good.where((offer) => (!_isDirectOnly || offer.stops == 0) && (_airline.isEmpty || offer.carrier == _airline) && _leavesIn.holds(offer.legs.first.first.departure)), _sort);
     SuggestField<Airport> airport(String label, void Function(Airport?) onChanged) => SuggestField<Airport>(
         label: label, search: api.airports, show: (airport) => airport.label, detail: (airport) => airport.name, onChanged: (airport, _) => onChanged(airport));
     final dates = [
@@ -477,9 +478,11 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
         const SizedBox(height: 16),
         if (shown.isEmpty) Heading(texts.noResults, style: context.type.titleLarge),
         for (final offer in shown)
+          // What is open stays with its flight when the list changes.
           Padding(
+            key: ValueKey(offer.fares.first.id),
             padding: const EdgeInsets.only(bottom: 16),
-            child: _FlightCard(offer, onChoose: () => _choose(offer))),
+            child: _FlightCard(offer, onChoose: _choose)),
       ]),
     ]);
   }
@@ -489,19 +492,19 @@ class _FlightCard extends StatelessWidget {
   const _FlightCard(this.offer, {required this.onChoose});
 
   final FlightOffer offer;
-  final VoidCallback onChoose;
+  final ValueChanged<FlightOffer> onChoose;
 
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final fare = offer.fare;
-    // Two offers may leave at the same time, or be the same flight at another fare.
-    final name = [
+    // Two offers may leave at the same time.
+    String nameOf(FareOffer each) => [
       asWritten(context, offer.carrier),
       for (final flights in offer.legs) ...[
         for (final flight in flights) flight.flight, asWritten(context, '${flights.first.origin} – ${flights.last.destination}'), timesOf(context, flights).$1,
       ],
-      ownDirection(context, fare.name), moneyText(context, offer.price),
+      ownDirection(context, each.fare.name), moneyText(context, each.price),
     ].join(', ');
     final legs = [
       for (final (index, flights) in offer.legs.indexed)
@@ -537,10 +540,92 @@ class _FlightCard extends StatelessWidget {
               ? Tag.caution(texts.noChanges, icon: Icons.event_busy_outlined)
               : Tag(changeText(context, fare.change), icon: Icons.edit_calendar_outlined, color: Brand.muted, fill: Brand.white),
         ]),
+        if (offer.shown.seatsLeft case final left? when left < 9) ...[const SizedBox(height: 10), Text(texts.seatsLeft(left), style: context.font(16, weight: 650))],
         const SizedBox(height: 14),
-        PriceRow(offer.price, action: texts.choose, name: name, onChoose: onChoose),
+        PriceRow(offer.price, action: texts.choose, name: nameOf(offer.shown), onChoose: () => onChoose(offer)),
+        if (offer.fares.length > 1) _Fares(offer, nameOf: nameOf, onChoose: (fare) => onChoose(offer.at(fare))),
       ]),
     );
+  }
+}
+
+/// Every fare of the same flights, one beside the other. Closed until somebody wants to compare.
+class _Fares extends StatefulWidget {
+  const _Fares(this.offer, {required this.nameOf, required this.onChoose});
+
+  final FlightOffer offer;
+  final String Function(FareOffer fare) nameOf;
+  final ValueChanged<FareOffer> onChoose;
+
+  @override
+  State<_Fares> createState() => _FaresState();
+}
+
+class _FaresState extends State<_Fares> {
+  static const _gap = 12.0;
+  bool _isOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final FlightOffer(:fares, :shown, :legs) = widget.offer;
+    // The same lines in the same order for each, so that what one leaves open shows.
+    final kinds = [
+      for (final (kind, name) in [
+        ('SeatChoice', texts.seatChoice), ('Lounge', texts.lounge), ('PriorityCheckIn', texts.priorityCheckIn), ('PrioritySecurity', texts.prioritySecurity), ('PriorityBoarding', texts.priorityBoarding),
+        ('PriorityBaggage', texts.priorityBaggage), ('Chauffeur', texts.chauffeur),
+      ])
+        if (fares.any((fare) => fare.perks.containsKey(kind))) (kind, name),
+    ];
+    final flights = [for (final leg in legs) for (final flight in leg) flight.flight];
+    List<String> cabinsOf(FareOffer fare) => fare.cabins.every((cabin) => cabin == null) ? const []
+        : fare.cabins.toSet().length == 1 ? [cabinText(context, fare.cabins.first!)]
+        : [for (final (index, cabin) in fare.cabins.indexed) '${ownDirection(context, flights[index])}: ${cabin == null ? texts.notKnown : cabinText(context, cabin)}'];
+    Widget card(FareOffer fare) {
+      final more = ((fare.price.amount - shown.price.amount) * 100).round() / 100;
+      final amount = moneyText(context, Money(fare.price.currency, more.abs()));
+      Text line(String text, {bool isWarning = false}) => Text(text, style: context.font(16, color: isWarning ? Brand.caution : Brand.ink));
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: fare == shown ? Brand.skyPale : Brand.white, border: Border.all(color: Brand.outline, width: 2), borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 6, children: [
+          Heading(ownDirection(context, fare.fare.name), style: context.type.titleMedium),
+          for (final cabin in cabinsOf(fare)) line(cabin),
+          if (fare.fare.bags.isEmpty) line(texts.noBags, isWarning: true),
+          for (final bag in fare.fare.bags) line(bagText(context, bag)),
+          line(refundText(context, fare.fare.refund), isWarning: fare.fare.refund.isAllowed == false),
+          line(changeText(context, fare.fare.change), isWarning: fare.fare.change.isAllowed == false),
+          for (final (kind, name) in kinds)
+            line('$name: ${switch (fare.perks[kind]) { 'Included' => texts.included, 'Paid' => texts.forAFee, 'NotOffered' => texts.notOffered, _ => texts.notKnown }}'),
+          if (fare.seatsLeft case final left? when left < 9) line(texts.seatsLeft(left)),
+          const SizedBox(height: 4),
+          Text(moneyText(context, fare.price), style: context.type.titleLarge),
+          if (more != 0) line(more > 0 ? texts.priceMore(amount) : texts.priceLess(amount)),
+          MergeSemantics(child: Semantics(label: widget.nameOf(fare), child: SunButton(label: texts.choose, onPressed: () => widget.onChoose(fare)))),
+        ]),
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 6),
+      Semantics(
+        expanded: _isOpen,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _isOpen = !_isOpen), iconAlignment: IconAlignment.end, icon: Icon(_isOpen ? Icons.expand_less : Icons.expand_more, size: 20),
+          label: Text(texts.compareFares(fares.length), semanticsLabel: [texts.compareFares(fares.length), ...flights].join(', ')))),
+      if (_isOpen)
+        LayoutBuilder(builder: (context, size) {
+          final across = (size.maxWidth / 260).floor().clamp(1, 4);
+          return Column(spacing: _gap, children: [
+            for (final row in [for (var start = 0; start < fares.length; start += across) fares.skip(start).take(across).toList()])
+              IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: _gap, children: [
+                  for (final fare in row) Expanded(child: card(fare)),
+                  for (var empty = row.length; empty < across; empty++) const Spacer(),
+                ])),
+          ]);
+        }),
+    ]);
   }
 }
 

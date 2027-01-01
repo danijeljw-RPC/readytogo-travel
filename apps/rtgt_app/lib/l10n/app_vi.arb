@@ -818,5 +818,18 @@
   "optionOverhead": "Màn hình chung",
   "optionLightMeal": "Bữa nhẹ",
   "optionSnack": "Đồ ăn vặt",
-  "seatPitch": "Khoảng cách ghế: {centimetres} cm ({inches} in)"
+  "seatPitch": "Khoảng cách ghế: {centimetres} cm ({inches} in)",
+  "compareFares": "So sánh {count} loại giá vé",
+  "seatsLeft": "Còn {count} chỗ với giá này",
+  "priceMore": "Đắt hơn {amount}",
+  "priceLess": "Rẻ hơn {amount}",
+  "seatChoice": "Chọn chỗ ngồi",
+  "lounge": "Phòng chờ",
+  "priorityCheckIn": "Làm thủ tục ưu tiên",
+  "prioritySecurity": "Kiểm tra an ninh ưu tiên",
+  "priorityBoarding": "Lên máy bay ưu tiên",
+  "priorityBaggage": "Hành lý ưu tiên",
+  "chauffeur": "Xe đưa đón riêng",
+  "included": "Đã bao gồm",
+  "notOffered": "Không có"
 }

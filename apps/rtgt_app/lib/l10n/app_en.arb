@@ -1481,5 +1481,22 @@
   "optionLightMeal": "Light meal",
   "optionSnack": "Snack",
   "seatPitch": "Seat pitch: {centimetres} cm ({inches} in)",
-  "@seatPitch": {"placeholders": {"centimetres": {"type": "int"}, "inches": {"type": "int"}}}
+  "@seatPitch": {"placeholders": {"centimetres": {"type": "int"}, "inches": {"type": "int"}}},
+  "compareFares": "Compare {count} fares",
+  "@compareFares": {"placeholders": {"count": {"type": "int"}}},
+  "seatsLeft": "{count, plural, =1{1 seat left at this price} other{{count} seats left at this price}}",
+  "@seatsLeft": {"placeholders": {"count": {"type": "int"}}},
+  "priceMore": "{amount} more",
+  "@priceMore": {"placeholders": {"amount": {"type": "String"}}},
+  "priceLess": "{amount} less",
+  "@priceLess": {"placeholders": {"amount": {"type": "String"}}},
+  "seatChoice": "Seat choice",
+  "lounge": "Lounge",
+  "priorityCheckIn": "Priority check-in",
+  "prioritySecurity": "Priority security",
+  "priorityBoarding": "Priority boarding",
+  "priorityBaggage": "Priority baggage",
+  "chauffeur": "Chauffeur",
+  "included": "Included",
+  "notOffered": "Not offered"
 }

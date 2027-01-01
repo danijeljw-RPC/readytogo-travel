@@ -1,10 +1,11 @@
+import type { Perk } from "./fares.ts";
 import type { Onboard } from "./onboard.ts";
 import type { Margins } from "../margin/margins.ts";
 import { formatDateTime, wholeSecond } from "../lib/dates.ts";
 import { type Environment } from "./capabilities.ts";
 import { type IssuedOffer, limitDetail, newOfferId, type OfferParty } from "./offers.ts";
 import { breakdownOf, type OfferPrice, type StatedCharges } from "./price.ts";
-import type { FlightSearch } from "./requests.ts";
+import type { CabinClass, FlightSearch } from "./requests.ts";
 import { type FlightFare, flightTerms } from "./terms.ts";
 
 export interface FlightSegment {
@@ -22,6 +23,8 @@ export interface FlightSegment {
   operatedBy?: string | null;
   /** Null when the supplier says nothing about it. */
   onboard?: Onboard | null;
+  /** Each flight has its own. Null when the supplier does not say. */
+  cabin?: CabinClass | null;
 }
 
 export interface FlightOffer {
@@ -37,6 +40,16 @@ export interface FlightOffer {
   requiresRevalidation: boolean;
   carrierName: string | null;
   fare: FlightFare;
+  /** What comes with the fare beside bags. One that is not listed is unknown. */
+  perks: Perk[];
+  /** How many can be had for this price. Suppliers never say more than 9. */
+  seatsLeft: number | null;
+  /** Other fares for the same flights and people, the cheapest first. Each is an offer of its own. */
+  otherFares: OtherFare[];
+}
+export interface OtherFare extends Pick<FlightOffer, "offerId" | "price" | "expiresAt" | "fare" | "perks" | "seatsLeft"> {
+  /** Of each flight, in order. */
+  cabins: (CabinClass | null)[];
 }
 
 export interface SearchContext {
@@ -88,8 +101,8 @@ export const describeFlight = (ways: readonly (readonly FlightSegment[])[], term
 
 /** Pairs what the customer sees with the private record needed to book it. */
 export function issueFlight(search: FlightSearch, context: SearchContext, found: {
-  provider: string; supplierOfferId: string; supplierSearchId?: string | null; price: OfferPrice; stated: StatedCharges | null; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; expiresAt: Date;
-}): { offer: FlightOffer; issued: IssuedOffer } {
+  provider: string; supplierOfferId: string; supplierSearchId?: string | null; price: OfferPrice; stated: StatedCharges | null; ways: FlightSegment[][]; carrierName: string | null; fare: FlightFare; perks?: Perk[]; seatsLeft?: number | null; expiresAt: Date;
+}): { offer: FlightOffer; issued: IssuedOffer; others?: IssuedOffer[] } {
   const offerId = newOfferId();
   const expiresAt = wholeSecond(found.expiresAt).toISOString();
   const terms = flightTerms(found.fare);
@@ -100,7 +113,7 @@ export function issueFlight(search: FlightSearch, context: SearchContext, found:
       offerId, marketingCarrier, cabinClass: search.cabinClass,
       stops: segments.length - found.ways.length,
       segments, segmentsPerLeg: found.ways.map((way) => way.length), price: found.price, expiresAt, requiresRevalidation: true,
-      carrierName: found.carrierName, fare: found.fare,
+      carrierName: found.carrierName, fare: found.fare, perks: found.perks ?? [], seatsLeft: found.seatsLeft ?? null, otherFares: [],
     },
     issued: {
       facts: { product: "Flight", carrier: found.carrierName ?? marketingCarrier, ways: found.ways, terms },

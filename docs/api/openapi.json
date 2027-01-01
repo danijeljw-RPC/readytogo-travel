@@ -12955,7 +12955,10 @@
           "expiresAt",
           "requiresRevalidation",
           "carrierName",
-          "fare"
+          "fare",
+          "perks",
+          "seatsLeft",
+          "otherFares"
         ],
         "type": "object",
         "properties": {
@@ -13003,6 +13006,28 @@
           },
           "fare": {
             "$ref": "#/components/schemas/FlightFare"
+          },
+          "perks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarePerk"
+            },
+            "description": "One that is not listed is not known."
+          },
+          "seatsLeft": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Never more than 9, which also means more than that."
+          },
+          "otherFares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OtherFare"
+            },
+            "description": "Other fares for the same flights and people, the cheapest first. Each can be booked by its own offerId."
           }
         },
         "additionalProperties": false
@@ -13082,7 +13107,8 @@
           "originName",
           "destinationName",
           "operatedBy",
-          "onboard"
+          "onboard",
+          "cabin"
         ],
         "type": "object",
         "properties": {
@@ -13138,6 +13164,19 @@
               }
             ],
             "description": "Null when nothing is known. The airline can change the aircraft."
+          },
+          "cabin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "x-extensible-enum": [
+              "Economy",
+              "PremiumEconomy",
+              "Business",
+              "First"
+            ],
+            "description": "Null when it is not known. Flights of one fare can have different ones."
           }
         },
         "additionalProperties": false
@@ -21444,6 +21483,95 @@
                 "Snack"
               ]
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "FarePerk": {
+        "type": "object",
+        "required": [
+          "kind",
+          "status"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "x-extensible-enum": [
+              "SeatChoice",
+              "Lounge",
+              "PriorityCheckIn",
+              "PrioritySecurity",
+              "PriorityBoarding",
+              "PriorityBaggage",
+              "Chauffeur"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Included",
+              "Paid",
+              "NotOffered"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "OtherFare": {
+        "type": "object",
+        "required": [
+          "offerId",
+          "price",
+          "expiresAt",
+          "fare",
+          "perks",
+          "seatsLeft",
+          "cabins"
+        ],
+        "properties": {
+          "offerId": {
+            "type": "string"
+          },
+          "price": {
+            "$ref": "#/components/schemas/PriceHttpResponse"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fare": {
+            "$ref": "#/components/schemas/FlightFare"
+          },
+          "perks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FarePerk"
+            },
+            "description": "One that is not listed is not known."
+          },
+          "seatsLeft": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Never more than 9, which also means more than that."
+          },
+          "cabins": {
+            "type": "array",
+            "items": {
+              "type": [
+                "null",
+                "string"
+              ],
+              "x-extensible-enum": [
+                "Economy",
+                "PremiumEconomy",
+                "Business",
+                "First"
+              ]
+            },
+            "description": "Of each flight, in order."
           }
         },
         "additionalProperties": false
