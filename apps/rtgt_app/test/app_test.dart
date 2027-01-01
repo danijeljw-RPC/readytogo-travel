@@ -4961,6 +4961,32 @@ void main() {
       }
     });
 
+    testWidgets('show what will be paid out while the points are typed, after the fee', (tester) async {
+      for (final size in [phone, const Size(500, 900), desktop]) {
+        await show(tester, withPayouts()..channels = channels, at: '/rewards/payout', size: size);
+        final shown = find.byKey(const ValueKey('payout-amount'));
+        void expectAmount(String amount) => expect(find.descendant(of: shown, matching: find.text(amount)), findsOneWidget, reason: '$amount at $size');
+        expectAmount('–');
+        await type(tester, {'Points': '6000'});
+        await tester.pump();
+        // The fee depends on the method.
+        expectAmount('–');
+        await choose(tester, 'PayPal');
+        expectAmount('AUD 58.50');
+        for (final (points, amount) in [('7000', 'AUD 68.50'), ('4999', '–'), ('12001', '–'), ('7.5', '–'), ('', '–')]) {
+          await type(tester, {'Points': points});
+          await tester.pump();
+          expectAmount(amount);
+        }
+        await press(tester, 'All');
+        expectAmount('AUD 118.50');
+        if (size != phone) expect(tester.getRect(shown).left, greaterThan(tester.getRect(find.widgetWithText(OutlinedButton, 'All')).right), reason: '$size');
+        final semantics = tester.ensureSemantics();
+        expect(tester.getSemantics(shown), isSemantics(label: 'Amount\nAUD 118.50', isLiveRegion: true));
+        semantics.dispose();
+      }
+    });
+
     testWidgets('offer all points only when there are any, and none without a value', (tester) async {
       for (final available in [0, -50, 1]) {
         await show(tester, withPayouts(rewards: FakeApi.points(isMember: true, available: available)), at: '/rewards/payout');

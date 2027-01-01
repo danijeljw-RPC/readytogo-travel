@@ -380,7 +380,7 @@ class _PayoutState extends State<_Payout> with Sending {
           Column(spacing: 4, children: [
             AmountRow(texts.payoutMinimum, pointsText(context, open.minimum)), AmountRow(texts.payoutFee, moneyText(context, open.fee)),
           ]),
-        Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: points), all]),
+        Wrap(spacing: 12, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [ConstrainedBox(constraints: const BoxConstraints(maxWidth: 220), child: points), all, _amountFor(open)]),
         LabelledField(label: texts.recipientName, controller: _name, focus: _nameFocus, isPrivate: true, isEnabled: !isBusy, validator: _nameProblem, capitalise: true),
         LabelledField(
           label: switch (_channel) { 'Wise' => texts.accountWise, 'Revolut' => texts.accountRevolut, _ => texts.accountPayPal },
@@ -391,6 +391,27 @@ class _PayoutState extends State<_Payout> with Sending {
       ]),
     );
   }
+
+  /// What the points typed so far pay out, after the fee. Only for points that can be paid out.
+  Widget _amountFor(PayoutChannel? open) => ListenableBuilder(
+        listenable: _points,
+        builder: (context, _) {
+          final points = readPoints(_points.text);
+          final isPayable = open != null && points != null && _misfit(points, open) == null;
+          return MergeSemantics(
+            key: const ValueKey('payout-amount'),
+            child: Semantics(
+              liveRegion: true,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(context.texts.payoutAmount, style: context.type.titleSmall), const SizedBox(height: 6),
+                Container(
+                  constraints: const BoxConstraints(minHeight: 54), alignment: AlignmentDirectional.centerStart, width: 150,
+                  child: Text(isPayable ? moneyText(context, PayoutSums.of(points, _rewards.pointsPerAud!, open.fee).amount) : '–', style: context.type.titleLarge)),
+              ]),
+            ),
+          );
+        },
+      );
 
   Widget _facts(BuildContext context) {
     final texts = context.texts;
