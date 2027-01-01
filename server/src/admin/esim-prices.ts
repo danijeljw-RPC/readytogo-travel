@@ -34,8 +34,11 @@ const scopeOf = ({ mode, currencies, regions }: Pick<Period, "mode" | "currencie
 async function showPrices(c: Ctx, problem?: string, status: 200 | 409 = 200) {
   const { db, now } = c.get("services");
   const at = now();
-  const [periods, drafts] = [await listPeriods(db, 0, pageSize), await listDrafts(db, 0, pageSize)];
-  const scheduled = periods.find(({ isCancelled, startsAt }) => !isCancelled && startsAt > at);
+  const shown = { lists: numberIn(c, "lists") ?? 1, drafts: numberIn(c, "drafts") ?? 1 };
+  const [newest, periods, drafts] = [await listPeriods(db, 0, 1), await listPeriods(db, (shown.lists - 1) * pageSize, pageSize + 1), await listDrafts(db, (shown.drafts - 1) * pageSize, pageSize + 1)];
+  const address = (change: Partial<typeof shown>) => `${area}?${new URLSearchParams(Object.entries({ ...shown, ...change }).map(([name, number]) => [name, String(number)]))}`;
+  // Nothing can be published after it until it starts.
+  const scheduled = newest.find(({ isCancelled, startsAt }) => !isCancelled && startsAt > at);
   const saved = noticeIn(c, notices);
   return page(c, "eSIM prices", html`<p><a href="/staff/esims">eSIM imports</a></p>
 <h1>eSIM prices</h1>
@@ -43,12 +46,14 @@ ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice
 ${scheduled && canPublishEsims(c) ? html`<form class="panel" method="post" action="${area}/scheduled/${scheduled.id}/cancel"><h2>Scheduled for ${time(scheduled.startsAt)}</h2>
 <label for="cancel-reason">Reason</label><input id="cancel-reason" name="reason" maxlength="500" autocomplete="off" required><button type="submit">Cancel</button></form>` : ""}
 <h2>Price lists</h2>
-${periods.length === 0 ? empty("No prices are published.") : table(["List", "Status", "From", "Until", "Prices", "Made by", "Reason"], periods.map((period) => [
+${periods.length === 0 ? empty("No prices are published.") : table(["List", "Status", "From", "Until", "Prices", "Made by", "Reason"], periods.slice(0, pageSize).map((period) => [
     html`<a href="${area}/lists/${period.listId}">${period.listId}</a>`, statusOf(period, at), time(period.startsAt), period.isCancelled || !period.endsAt ? none : time(period.endsAt), String(period.prices),
     `${scopeOf(period)}${period.source ? ` (${period.source})` : ""}`, `${period.reason} (${period.createdBy})`]))}
+${pageLinks((lists) => address({ lists }), shown.lists, periods.length > pageSize)}
 <h2>Drafts</h2>
-${drafts.length === 0 ? empty("No drafts.") : table(["Draft", "Prices", "Currencies", "Created"], drafts.map((draft) => [
-    html`<a href="${area}/preview?draft=${draft.id}">${draft.name}</a>`, String(draft.prices), draft.currencies.join(", ") || none, `${time(draft.createdAt)} (${draft.createdBy})`]))}`, status);
+${drafts.length === 0 ? empty("No drafts.") : table(["Draft", "Prices", "Currencies", "Created"], drafts.slice(0, pageSize).map((draft) => [
+    html`<a href="${area}/preview?draft=${draft.id}">${draft.name}</a>`, String(draft.prices), draft.currencies.join(", ") || none, `${time(draft.createdAt)} (${draft.createdBy})`]))}
+${pageLinks((drafts) => address({ drafts }), shown.drafts, drafts.length > pageSize)}`, status);
 }
 
 async function showList(c: Ctx) {

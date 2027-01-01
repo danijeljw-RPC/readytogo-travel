@@ -116,6 +116,17 @@ describe("eSIM prices for staff", () => {
     expect(await site(viewer!).get(`${path}&mode=Scope`)).toMatchObject({ status: 400, html: expect.stringContaining("Choose a currency or a region") });
   });
 
+  it("show every draft and list, page by page", async () => {
+    await publish(await draft([0, "AUD", 900]));
+    await database.db.run("insert into esim.price_drafts (id, name, created_by, created_at) select gen_random_uuid(), 'Many ' || i, 'x', $1::timestamptz + i * interval '1 second' from generate_series(1, 120) i", [now]);
+    await database.db.run("insert into esim.price_list_activations (request_id, list_id, starts_at, reason, created_by, created_at) select gen_random_uuid(), (select max(id) from esim.price_lists), $1::timestamptz + i * interval '1 second', 'Again ' || i, 'x', $1::timestamptz + i * interval '1 second' from generate_series(1, 60) i", [now]);
+    now = new Date(now.getTime() + 3_600_000);
+    const pages = await Promise.all(["", "?drafts=2&lists=2", "?drafts=3"].map(async (query) => (await site(viewer!).get(area + query)).html));
+    expect(pages.flatMap((html) => html.match(/Many \d+/g) ?? [])).toHaveLength(120);
+    expect([pages[0], pages[1]].flatMap((html) => html!.match(/Again \d+/g) ?? [])).toHaveLength(60);
+    expect(pages[1]).toMatch(/lists=1&amp;drafts=2[\s\S]*lists=2&amp;drafts=1[\s\S]*lists=2&amp;drafts=3/);
+  });
+
   it("answer as docs/api/openapi.json describes", async () => {
     expect((await api("/prices")).body).toEqual({ at: now.toISOString(), listId: null, prices: [] });
     await publish(await draft([0, "AUD", 900]));
