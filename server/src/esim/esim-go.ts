@@ -1,5 +1,5 @@
 import { type Fetcher, callSupplier } from "../suppliers/http.ts";
-import { flag, items, type Json, number, text } from "../suppliers/json.ts";
+import { flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { causeOf } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { type Allowance, type CoveredCountry, type Item, type Network, normalised, problemsOf } from "./items.ts";
@@ -18,15 +18,36 @@ export interface OrderLine { sku: string; quantity: number }
 /** What an order would cost, in an unknown unit. */
 export interface ValidatedOrder { isValid: boolean | null; currency: string | null; total: number | null; lines: { sku: string | null; quantity: number | null; price: number | null }[] }
 
+export interface InstallDetails { iccid: string | null; matchingId: string | null; smdpAddress: string | null }
+/** An order as it stands at the supplier. Its total is in an unknown unit. */
+export interface SupplierOrder {
+  reference: string | null; createdAt: Date | null; currency: string | null; total: number | null;
+  lines: { sku: string | null; quantity: number | null; esims: InstallDetails[] }[];
+}
+
 export interface EsimGoClient {
   /** The answer also holds the key, our address and our people, which go no further than this. */
   organisation(): Promise<Organisation>;
   /** Asks what new eSIMs with these bundles would cost. It buys nothing. */
   validate(lines: OrderLine[]): Promise<ValidatedOrder>;
+  /** Buys one new eSIM with this bundle, out of our balance. A repeat buys another one. */
+  buy(sku: string): Promise<SupplierOrder>;
+  order(reference: string): Promise<SupplierOrder>;
+  /** Every order that was made between these times. Null when the answer is no list, or too long. */
+  orders(from: Date, to: Date): Promise<SupplierOrder[] | null>;
+  installDetails(reference: string): Promise<InstallDetails[]>;
   /** Null when the answer is no list. */
   catalogue(page: number): Promise<Json[] | null>;
   bundle(sku: string): Promise<Json>;
 }
+
+const ordersPerPage = 50;
+const mostOrderPages = 20;
+const readDetails = (body: Json): InstallDetails => ({ iccid: text(body, "iccid"), matchingId: text(body, "matchingId"), smdpAddress: text(body, "smdpAddress") });
+const readOrder = (body: Json): SupplierOrder => ({
+  reference: text(body, "orderReference"), createdAt: instant(body, "createdDate"), currency: text(body, "currency"), total: number(body, "total"),
+  lines: items(body, "order").map((line) => ({ sku: text(line, "item"), quantity: number(line, "quantity"), esims: items(line, "esims").map(readDetails) })),
+});
 
 export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient {
   const call = (operation: string, path: string, body?: unknown, timeoutMs = 30_000) => callSupplier(fetcher, {
@@ -48,6 +69,29 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
         isValid: flag(body, "valid"), currency: text(body, "currency"), total: number(body, "total"),
         lines: items(body, "order").map((line) => ({ sku: text(line, "item"), quantity: number(line, "quantity"), price: number(line, "pricePerUnit") })),
       };
+    },
+    async buy(sku) {
+      const order = [{ type: "bundle", item: sku, quantity: 1, allowReassign: false }];
+      return readOrder(await call("order", "/orders", { type: "transaction", assign: true, order }));
+    },
+    order: async (reference) => readOrder(await call("order check", `/orders/${encodeURIComponent(reference)}`)),
+    async orders(from, to) {
+      const found: SupplierOrder[] = [];
+      for (let page = 1; page <= mostOrderPages; page++) {
+        const asked = new URLSearchParams({ includeIccids: "true", page: String(page), limit: String(ordersPerPage) });
+        for (const limit of [`gte:${from.toISOString()}`, `lte:${to.toISOString()}`]) asked.append("createdAt", limit);
+        const body = await call("orders", `/orders?${asked}`);
+        // The documentation shows one order where there must be several, so both ways to write a list are read.
+        const list = Array.isArray(body) ? body : typeof body === "object" && body !== null && "orders" in body ? items(body, "orders") : text(body, "orderReference") ? [body] : null;
+        if (!list) return null;
+        found.push(...list.map(readOrder));
+        if (list.length < ordersPerPage) return found;
+      }
+      return null;
+    },
+    async installDetails(reference) {
+      const body = await call("install details", `/esims/assignments?${new URLSearchParams({ reference })}`);
+      return (Array.isArray(body) ? body : [body]).map(readDetails);
     },
     async catalogue(page) {
       const body = await call("catalogue", `/catalogue?page=${page}&perPage=${perPage}&orderBy=name&direction=asc`);

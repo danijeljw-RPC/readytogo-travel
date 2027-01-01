@@ -1,4 +1,5 @@
-import type { EsimGoClient, OrderLine, Organisation, ValidatedOrder } from "../src/esim/esim-go.ts";
+import { SupplierError } from "../src/suppliers/http.ts";
+import type { EsimGoClient, OrderLine, Organisation, SupplierOrder, ValidatedOrder } from "../src/esim/esim-go.ts";
 import type { EsimSettings } from "../src/esim/imports.ts";
 import type { Db } from "../src/lib/db.ts";
 
@@ -15,9 +16,47 @@ export class FakeEsimGo implements EsimGoClient {
     const priced = lines.map(({ sku, quantity }) => ({ sku, quantity, price: this.prices[sku] ?? 0.001 }));
     return this.change({ isValid: true, currency: this.organisationNow.currency, total: Math.round(priced.reduce((sum, { quantity, price }) => sum + quantity * price, 0) * 100) / 100, lines: priced });
   }
+  /** Every order that was made, which is what we pay for. */
+  made: SupplierOrder[] = [];
+  now = () => new Date();
+  /** What happens to the next orders, and then no more: it is refused, or it is made or not and the answer is lost, or it is slow to get its eSIM. */
+  next: ("refused" | "unauthorised" | "lost_before" | "lost_after" | "slow")[] = [];
+  /** Runs while an order is on its way. */
+  during: () => Promise<void> = async () => {};
+  isListDown = false;
+  isHidden = false;
+  isOn = true;
+  add(sku: string, at = this.now()): SupplierOrder {
+    const number = this.made.length + 1;
+    const order = {
+      reference: `go-${number}`, createdAt: at, currency: this.organisationNow.currency, total: this.prices[sku] ?? 0.001,
+      lines: [{ sku, quantity: 1, esims: [{ iccid: `89000000000000${String(number).padStart(5, "0")}`, matchingId: `MATCH-${number}`, smdpAddress: "smdp.example.com" }] }],
+    };
+    this.made.push(order);
+    return order;
+  }
+  async buy(sku: string) {
+    const what = this.next.shift();
+    await this.during();
+    if (what === "refused" || what === "unauthorised") throw new SupplierError("eSIM Go", "order", what === "refused" ? "Rejected" : "Unauthorised", what === "refused" ? 400 : 403);
+    if (what === "lost_before") throw new SupplierError("eSIM Go", "order", "Unavailable", null);
+    const order = this.add(sku);
+    if (what === "lost_after") throw new SupplierError("eSIM Go", "order", "Unavailable", 503);
+    return what === "slow" ? { ...order, lines: order.lines.map((line) => ({ ...line, esims: [] })) } : order;
+  }
+  async order(reference: string) {
+    const found = this.made.find((one) => one.reference === reference);
+    if (!found) throw new SupplierError("eSIM Go", "order check", "NotFound", 404);
+    return this.isHidden ? { ...found, lines: found.lines.map((line) => ({ ...line, esims: [] })) } : found;
+  }
+  async orders(from: Date, to: Date) {
+    if (this.isListDown) throw new SupplierError("eSIM Go", "orders", "Unavailable", 500);
+    return this.isHidden ? [] : this.made.filter(({ createdAt }) => createdAt! >= from && createdAt! <= to);
+  }
+  async installDetails(reference: string) { return this.isHidden ? [] : (await this.order(reference)).lines[0]!.esims; }
   async catalogue() { return []; }
   async bundle() { return {}; }
-  get settings(): EsimSettings { return { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: this, readEveryHours: 0 }; }
+  get settings(): EsimSettings { return { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: this, readEveryHours: 0, isBuyingOn: this.isOn }; }
 }
 /** As if staff had compared the supplier's prices and balance. Call it after clearShop. */
 export async function trustSupplier(db: Db, at: Date, currency = "AUD") {

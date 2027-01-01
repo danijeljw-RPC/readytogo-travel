@@ -180,7 +180,9 @@ describe("eSIM quotes and orders", () => {
     expectSchema(schemas.EsimQuote!, quotes, "quote");
     await order(mixed.body.id, 15);
     const list = (await client().send("GET", "/esims/orders")).body;
-    expectSchema(described("GET", "/esims/orders").responses["200"]!.content!["application/json"]!.schema, [list], "orders");
+    expectSchema(described("GET", "/esims/orders").responses["200"]!.content!["application/json"]!.schema,
+      // esim-deliveries.test.ts has paid ones.
+      [list, { ...list, orders: list.orders.map((one: any) => ({ ...one, units: one.units.map((unit: object) => ({ ...unit, delivery: "Ready" })) })) }], "orders");
   });
 
   it("cannot be changed afterwards, nor disagree with their quote", async () => {

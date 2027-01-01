@@ -13393,7 +13393,8 @@
           "technologies",
           "money",
           "pointsValue",
-          "points"
+          "points",
+          "delivery"
         ],
         "type": "object",
         "properties": {
@@ -13553,6 +13554,19 @@
           "points": {
             "type": "integer",
             "format": "int64"
+          },
+          "delivery": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "enum": [
+              "Preparing",
+              "Ready",
+              "Failed",
+              null
+            ],
+            "description": "Null until the order is paid."
           }
         },
         "additionalProperties": false

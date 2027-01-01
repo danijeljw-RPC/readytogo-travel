@@ -46,7 +46,7 @@ describe("eSIM imports", () => {
     organisation = { name: "Example Travel", currency: "USD" };
     calls = [];
     instead = () => undefined;
-    services = { ...testServices(database.db), now: () => now, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0 } };
+    services = { ...testServices(database.db), now: () => now, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0, isBuyingOn: false } };
   });
   const check = (change: Partial<{ sku: string; currency: string; expected: number }> = {}) => checkPrices(services, "staff-1", { sku: "a", currency: "USD", expected: 2, ...change });
   const run = () => runImports(services, async () => {});

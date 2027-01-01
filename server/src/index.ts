@@ -52,6 +52,7 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
       account: { issuer: ESIM_GO, account: "main", environment: "Test" },
       client: env.ESIM_GO_API_KEY ? createEsimGoClient((url, init) => fetch(url, init), env.ESIM_GO_API_KEY) : null,
       readEveryHours: Number(env.ESIM_READ_EVERY_HOURS) || 0,
+      isBuyingOn: env.ESIM_BUYING_ENABLED === "true",
     },
     esimPayments: {
       // Live keys do nothing until the code says so, once the approvals in ADR-0018 are recorded.

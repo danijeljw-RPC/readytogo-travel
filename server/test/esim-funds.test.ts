@@ -190,7 +190,7 @@ describe("our balance at eSIM Go", () => {
     expect([await recheck(), await held()]).toEqual(["funds_short", 20]);
     supplier.organisationNow.balance = 25;
     expect([await recheck(), await held()]).toEqual([null, 25]);
-    expect((await client().send("GET", `/esims/orders/${placed.id}`)).body).toEqual({ ...placed, status: "Paid" });
+    expect((await client().send("GET", `/esims/orders/${placed.id}`)).body).toEqual({ ...placed, status: "Paid", units: placed.units.map((unit: object) => ({ ...unit, delivery: "Preparing" })) });
   });
 
   it("counts what was spent since it was read", async () => {

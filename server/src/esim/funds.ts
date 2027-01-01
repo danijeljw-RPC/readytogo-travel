@@ -79,10 +79,13 @@ export async function readBalance({ db, now, esims }: FundServices, isAsked = fa
 }
 
 interface Wanted { productId: string; sku: string; quantity: number; amounts: number[] }
-/** Units of the same product are one line in the supplier's order. */
+/** Units of the same product are one line in the supplier's order. Those that were bought or given up are left out. */
 const wantedFor = async (db: Db, quoteId: string): Promise<Wanted[]> => db.query(
   `select p.id as "productId", p.sku, count(*) as quantity, array_agg(distinct u.amount_minor)::float8[] as amounts
-     from esim.quote_units u join esim.products p on p.id = u.product_id where u.quote_id = $1 group by p.id, p.sku order by p.sku`, [quoteId]);
+     from esim.quote_units u join esim.products p on p.id = u.product_id
+     left join esim.orders o on o.quote_id = u.quote_id left join esim.order_units b on b.order_id = o.id and b.number = u.number
+    where u.quote_id = $1 and not exists (select 1 from esim.fulfilments f where f.id = b.id and f.ended_at is not null)
+      and not exists (select 1 from esim.supplier_orders s where s.unit_id = b.id and s.status = 'Ordered') group by p.id, p.sku order by p.sku`, [quoteId]);
 
 /** What a whole order costs. Null when the answer is not for what was asked. */
 function costsIn(answer: ValidatedOrder, wanted: Wanted[], currency: string, scale: number): Map<string, number> | null {
@@ -110,8 +113,8 @@ export const concernsPlan = (problem: SupplyProblem): boolean => ["cost_strange"
 export interface Validation { id: number; accountId: number; currency: string; cost: number; at: Date }
 export type Validated = { ok: true; validation: Validation } | { ok: false; problem: SupplyProblem };
 
-/** Asks the supplier whether it would deliver a quote, at which cost, and how much we have there. It orders nothing. */
-export async function validateSupply({ db, now, esims }: FundServices, quoteId: string, purpose: Purpose): Promise<Validated> {
+/** Asks the supplier whether it would deliver a quote, or one product of it, at which cost, and how much we have there. It orders nothing. */
+export async function validateSupply({ db, now, esims }: FundServices, quoteId: string, purpose: Purpose, onlySku: string | null = null): Promise<Validated> {
   const { client } = esims;
   if (!client) return { ok: false, problem: "not_connected" };
   const at = now();
@@ -126,7 +129,7 @@ export async function validateSupply({ db, now, esims }: FundServices, quoteId: 
   if (settings?.isStopped) return refuse("stopped");
   if (!prices?.unit) return refuse("prices_unchecked");
   if (!balances?.unit) return refuse("balance_unchecked");
-  const wanted = await wantedFor(db, quoteId);
+  const wanted = (await wantedFor(db, quoteId)).filter(({ sku }) => onlySku === null || sku === onlySku);
   let answers: [ValidatedOrder, Organisation];
   try {
     answers = await ask(client, wanted);

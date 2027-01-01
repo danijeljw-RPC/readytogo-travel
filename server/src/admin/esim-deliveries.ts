@@ -1,0 +1,93 @@
+import { Hono } from "hono";
+import { html } from "hono/html";
+import { decide, type StaffAction } from "../esim/deliveries.ts";
+import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
+import { digitsOf } from "../lib/currencies.ts";
+import { time } from "../lib/dates.ts";
+import { isUuid } from "../lib/ids.ts";
+import { requestFailed } from "../lib/problem.ts";
+import { readForm, requestIdFor } from "./forms.ts";
+import { canPublishEsims, empty, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
+import { none } from "./rewards.ts";
+
+// Which paid eSIMs have come from the supplier. What installs them is never shown here.
+
+const area = "/staff/esims/deliveries";
+const shown = 50;
+const messages: Record<string, string> = {
+  reason_invalid: "Enter a reason of up to 500 characters.", action_invalid: "Choose what to do.", reference_invalid: "Enter the supplier's order reference.", not_held: "This delivery has moved on.",
+  may_be_ordered: "The supplier may have made this order. Find it there first.", not_unclear: "It is known whether the supplier made this order.", reference_used: "That order belongs to another eSIM.",
+  reference_unknown: "The supplier has no order with that reference.", does_not_fit: "That order is not for one eSIM of this product.", not_connected: "eSIM Go is not connected.", supplier_failed: "eSIM Go did not answer. Try again.",
+};
+const notices: Record<string, Notice> = { saved: ["Saved."] };
+
+interface Row { id: string; reference: string; number: number; status: string; reason: string | null; sku: string; supplierReference: string | null; attemptStatus: string | null; iccidEnd: string | null; createdAt: Date; endedAt: Date | null; nextAt: Date | null }
+const rowSql = `
+  select f.id, o.reference, u.number, f.status, f.reason, p.sku, s.reference as "supplierReference", s.status as "attemptStatus", right(d.iccid, 4) as "iccidEnd", f.created_at as "createdAt", f.ended_at as "endedAt", f.next_attempt_at as "nextAt"
+    from esim.fulfilments f join esim.orders o on o.id = f.order_id join esim.order_units u on u.id = f.id
+    join esim.quote_units q on q.quote_id = o.quote_id and q.number = u.number join esim.products p on p.id = q.product_id
+    left join esim.supplier_orders s on s.unit_id = f.id and s.status in ('Started', 'Unclear', 'Ordered') left join esim.delivered_esims d on d.unit_id = f.id`;
+const state = ({ status, reason }: Row) => html`${pill(words(status), status === "Delivered" ? "good" : ["Held", "Failed"].includes(status) ? "bad" : "plain")}${reason ? html` ${words(reason)}` : ""}`;
+
+async function list(c: Ctx) {
+  const { db, esims } = c.get("services");
+  const reference = (c.req.query("order") ?? "").trim().toUpperCase().slice(0, 20);
+  const show = c.req.query("show") === "open" ? "open" : c.req.query("show") === "held" ? "held" : "all";
+  const rows = await db.query<Row>(
+    `${rowSql} where ($1 = '' or o.reference = $1) and ($2 = 'all' or ($2 = 'open' and f.ended_at is null) or ($2 = 'held' and f.status = 'Held')) order by f.created_at desc, o.id, u.number limit ${shown}`, [reference, show]);
+  const option = (value: string, name: string) => html`<option value="${value}"${show === value ? html` selected` : ""}>${name}</option>`;
+  return page(c, "eSIM deliveries", html`<p><a href="/staff/esims">eSIM imports</a></p>
+<h1>eSIM deliveries</h1>
+${!esims.client ? notice([messages.not_connected!, true]) : esims.isBuyingOn ? "" : notice(["Ordering from eSIM Go is switched off.", true])}
+<form method="get" action="${area}"><label for="order">Order number</label><input id="order" name="order" maxlength="20" value="${reference}" autocomplete="off">
+<label for="show">Show</label><select id="show" name="show">${option("all", "All")}${option("open", "Not delivered yet")}${option("held", "Waiting for staff")}</select><button type="submit">Find</button></form>
+${rows.length === 0 ? empty("No deliveries.") : table(["Order", "eSIM", "SKU", "Delivery", "At eSIM Go", "Paid", "Delivered"], rows.map((row) => [
+    html`<a href="${area}/${row.id}">${row.reference}</a>`, String(row.number), html`<code>${row.sku}</code>`, state(row), row.supplierReference ? html`<code>${row.supplierReference}</code>` : row.attemptStatus ? words(row.attemptStatus) : none,
+    time(row.createdAt), row.status === "Delivered" ? time(row.endedAt!) : none]))}`);
+}
+
+async function show(c: Ctx, id: string, problem?: string, status: 200 | 400 | 409 = 200) {
+  const { db } = c.get("services");
+  const row = isUuid(id) ? await db.one<Row>(`${rowSql} where f.id = $1`, [id]) : undefined;
+  if (!row) throw requestFailed(404);
+  const attempts = await db.query<{ status: string; reference: string | null; currency: string | null; cost: number | null; failure: string | null; startedAt: Date }>(
+    `select status, reference, currency, cost, failure, started_at as "startedAt" from esim.supplier_orders where unit_id = $1 order by id`, [id]);
+  const actions = await db.query<{ action: string; reference: string | null; reason: string; by: string; createdAt: Date }>(
+    `select action, reference, reason, created_by as by, created_at as "createdAt" from esim.fulfilment_actions where unit_id = $1 order by created_at, id`, [id]);
+  const isUnclear = row.attemptStatus === "Started" || row.attemptStatus === "Unclear";
+  const choices: [string, string][] = row.status === "Held"
+    ? [...(isUnclear ? [["Link", "It was ordered"], ["NotOrdered", "It was never ordered, order it again"]] as [string, string][] : [["Retry", "Go on"]] as [string, string][]), ...(row.attemptStatus ? [] : [["GiveUp", "Do not deliver it"]] as [string, string][])]
+    : ["Pending", "Retrying"].includes(row.status) && !row.attemptStatus ? [["GiveUp", "Do not deliver it"]] : [];
+  const saved = noticeIn(c, notices);
+  return page(c, `eSIM ${row.number} of ${row.reference}`, html`<p><a href="${area}">eSIM deliveries</a></p>
+<h1>eSIM ${row.number} of ${row.reference}</h1>
+${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
+${table(["Delivery", "SKU", "ICCID ends in", "Paid", "Next try"], [[state(row), html`<code>${row.sku}</code>`, row.iccidEnd ?? none, time(row.createdAt), row.nextAt ? time(row.nextAt) : none]])}
+<h2>Orders at eSIM Go</h2>
+${attempts.length === 0 ? empty("None.") : table(["Asked", "Order", "Reference", "Cost"], attempts.map((one) => [time(one.startedAt), html`${words(one.status)}${one.failure ? html` (${words(one.failure)})` : ""}`, one.reference ? html`<code>${one.reference}</code>` : none,
+    one.cost === null ? none : html`<span class="nowrap">${one.currency} ${one.cost.toFixed(digitsOf(one.currency!))}</span>`]))}
+${choices.length > 0 && canPublishEsims(c) ? html`<h2>Decide</h2><form method="post" action="${area}/${id}"><input type="hidden" name="form" value="${crypto.randomUUID()}">
+<label for="action">What to do</label><select id="action" name="action" required><option value=""></option>${choices.map(([value, name]) => html`<option value="${value}">${name}</option>`)}</select>
+${isUnclear ? html`<label for="reference">eSIM Go order reference</label><input id="reference" name="reference" maxlength="200" autocomplete="off">` : ""}
+<label for="reason">Reason</label><input id="reason" name="reason" maxlength="500" required><button type="submit">Save</button></form>` : ""}
+${actions.length === 0 ? "" : html`<h2>Decisions</h2>${table(["Decision", "Reason", "When", "Who"], actions.map((one) => [html`${words(one.action)}${one.reference ? html` <code>${one.reference}</code>` : ""}`, one.reason, time(one.createdAt), one.by]))}`}`, status);
+}
+
+async function save(c: Ctx, id: string) {
+  if (!canPublishEsims(c)) throw requestFailed(403);
+  const typed = await readForm(c, ["form", "action", "reference", "reason"]);
+  if (!isUuid(typed.form) || !isUuid(id)) throw requestFailed(400);
+  const { action, reference, reason } = typed;
+  const asked: StaffAction | null = action === "Link" ? { action, reference } : action === "Retry" || action === "NotOrdered" || action === "GiveUp" ? { action } : null;
+  const problem = !asked ? "action_invalid" : reason === "" || reason.length > 500 ? "reason_invalid" : asked.action === "Link" && !/^[\w.:-]{1,200}$/.test(reference) ? "reference_invalid" : null;
+  if (problem) return show(c, id, problem, 400);
+  const { subject } = signedIn(c);
+  const outcome = await decide(c.get("services"), id, asked!, { id: requestIdFor(typed.form, subject, { id, action, reference, reason }), reason, by: subject });
+  if (outcome === "unknown") throw requestFailed(404);
+  return outcome ? show(c, id, outcome, 409) : c.redirect(`${area}/${id}?done=saved`, 303);
+}
+
+export const esimDeliveryPages = new Hono<AppEnv>()
+  .get("/", list)
+  .get("/:id", (c) => show(c, c.req.param("id")))
+  .post("/:id", (c) => save(c, c.req.param("id")));

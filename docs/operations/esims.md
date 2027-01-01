@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0055. They add two schemas. 0052 also adds a column and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0056. They add two schemas. 0052 also adds a column and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -18,10 +18,11 @@ Check the prices again after eSIM Go changes the account or its currency. An imp
 1. Under **eSIMs → Balance**, type the balance that eSIM Go's portal shows. Nothing can be ordered until the two match.
 2. Set when to be told of a low balance, and decide whether test credit counts. It should only count on a test account.
 3. Set the secrets `STRIPE_SECRET_KEY` and `STRIPE_PUBLISHABLE_KEY` from our own Stripe account. Choose which ways to pay are shown in Stripe's dashboard.
-
 4. In Stripe's dashboard, add a webhook endpoint for `https://API_HOST/api/v1/webhooks/stripe-esims`, for events of your own account, with exactly the event types below. Set its signing secret as `STRIPE_WEBHOOK_SECRET`. A test endpoint and a live one have a secret each, and belong to separate deployments.
 
-`payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`.
+The event types are `payment_intent.succeeded`, `payment_intent.processing`, `payment_intent.payment_failed`, `payment_intent.canceled`, `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`.
+
+5. Set `ESIM_BUYING_ENABLED` to `true` in `server/wrangler.jsonc`. From then on, every paid eSIM is ordered from eSIM Go and taken from our balance, also with the key of a test account. Nobody else may order with this account, in the portal or from another deployment: after a lost answer, an order that somebody else made for the same product would be taken for ours.
 
 To change the signing secret, set the current one as `STRIPE_WEBHOOK_PREVIOUS_SECRET`, roll the secret in Stripe with a delay, and set the new one as `STRIPE_WEBHOOK_SECRET`. Delete the previous one once the delay is over.
 
@@ -40,6 +41,21 @@ To change the signing secret, set the current one as `STRIPE_WEBHOOK_PREVIOUS_SE
 | Esim payment disputed | Answer in Stripe's dashboard before its deadline. |
 
 If events did not arrive for some time, nothing has to be done: our server reads Stripe's list every five minutes, from where it stopped. **Read Stripe's events again** goes back further, up to 29 days.
+
+## Deliveries
+
+A paid eSIM is ordered within a minute. **eSIMs → Deliveries** lists them by order number. Publishers decide about those that are held, after looking in eSIM Go's portal, and give a reason.
+
+| Problem | What to do |
+| --- | --- |
+| Esim delivery waiting | It has not come for 15 minutes. The delivery says why: no money at eSIM Go, buying is stopped or switched off, a cost that is too high, or eSIM Go does not answer. It goes on by itself once that is over. After a day it is held, and needs **Go on**. |
+| Esim order unclear | We asked eSIM Go for an eSIM, got no answer, and cannot tell which order is ours, or see none after two hours. Look in the portal for an order of this SKU at that time. If there is one that belongs to no other eSIM, choose **It was ordered** and type its reference. If there is none, choose **It was never ordered, order it again**. That buys one, so be sure. |
+| Esim details missing | It is ordered and paid for, but after half an hour it still cannot be installed. Ask eSIM Go, then choose **Go on**. It is not ordered again. |
+| Esim given twice | eSIM Go gave us an eSIM that another customer has. Ask eSIM Go. |
+| Esim payment reversed | The customer's money was sent back or is disputed. **Go on** delivers it all the same. **Do not deliver it** is possible while nothing is ordered. |
+| Esim not delivered | The customer does not get this eSIM: eSIM Go refused it three times, or staff gave it up. Its points are back. Send its money back in Stripe's dashboard. |
+
+What installs an eSIM is encrypted, and is not shown to staff. Whoever has it can take the eSIM, so never ask eSIM Go to send it by email.
 
 ## Importing
 

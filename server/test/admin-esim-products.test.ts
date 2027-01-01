@@ -33,7 +33,7 @@ describe("the staff's eSIM shop", () => {
       return new Response(JSON.stringify(body ?? {}), { status: body ? 200 : 404 });
     }, "test-key");
     const bank = "<Cube time='2027-01-15'><Cube currency='USD' rate='1.25'/><Cube currency='AUD' rate='2'/><Cube currency='JPY' rate='160'/></Cube>";
-    services = { ...testServices(database.db), now: () => now, files: new MemoryFiles(), fx: { fetch: async () => new Response(bank) }, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0 } };
+    services = { ...testServices(database.db), now: () => now, files: new MemoryFiles(), fx: { fetch: async () => new Response(bank) }, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0, isBuyingOn: false } };
   });
   const site = (roles: string[]) => {
     const app = createAdminApp({ ...services, authenticate: async () => ({ subject: `staff-${roles[0]}`, email: "staff@example.com", roles, needsTwoStep: false }) }, {} as StaffSignIn);
