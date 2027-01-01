@@ -61,3 +61,13 @@ export function withOffset(localTime: string, timeZone: string | null): string |
   const pad = (value: number) => String(Math.trunc(value)).padStart(2, "0");
   return `${localTime}${offset < 0 ? "-" : "+"}${pad(size / 60)}:${pad(size % 60)}`;
 }
+
+const ours = "Australia/Sydney";
+/** A time typed as it is on a clock in Sydney, or null when it is not one, as in the hour that is skipped in spring. */
+export const sydneyTime = (typed: string): Date | null => {
+  const written = /^2\d{3}-\d\d-\d\dT\d\d:\d\d$/.test(typed) ? withOffset(`${typed}:00`, ours) : null;
+  const at = written && new Date(written);
+  return at && localTime(at, ours) === `${typed}:00` ? at : null;
+};
+/** Whether clocks in Sydney show the same time an hour earlier or later, as they do on one night in autumn. */
+export const comesTwice = (at: Date): boolean => [-1, 1].some((hours) => localTime(new Date(at.getTime() + hours * 3_600_000), ours) === localTime(at, ours));

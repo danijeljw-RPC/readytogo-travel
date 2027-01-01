@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { html } from "hono/html";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
-import { localTime, time, withOffset } from "../lib/dates.ts";
+import { comesTwice, sydneyTime, time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
 import { displayMoney, fromCents, toCents } from "../lib/money.ts";
 import { requestFailed } from "../lib/problem.ts";
@@ -318,15 +318,6 @@ const valueText = (pointsPerAud: number): string => `${pointsText(pointsPerAud)}
 const runningText = (isRunning: boolean): string => (isRunning ? "Running" : "Paused");
 const startText = (at: Date, now: Date): string => (at > now ? time(at) : "At once");
 
-const sydney = "Australia/Sydney";
-/** A time typed as it is on a clock in Sydney, or null when it is not one, as in the hour that is skipped in spring. */
-const sydneyTime = (typed: string): Date | null => {
-  const written = /^2\d{3}-\d\d-\d\dT\d\d:\d\d$/.test(typed) ? withOffset(`${typed}:00`, sydney) : null;
-  const at = written && new Date(written);
-  return at && localTime(at, sydney) === `${typed}:00` ? at : null;
-};
-/** Whether clocks in Sydney show the same time an hour earlier or later, as they do on one night in autumn. */
-const comesTwice = (at: Date): boolean => [-1, 1].some((hours) => localTime(new Date(at.getTime() + hours * 3_600_000), sydney) === localTime(at, sydney));
 const wholeOf = (typed: string): number => (/^\d{1,16}$/.test(typed) ? Number(typed) : Number.NaN);
 
 /** When a change starts, as its form says, or what is wrong with that. */
