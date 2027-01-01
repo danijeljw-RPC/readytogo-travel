@@ -644,7 +644,9 @@ class Coupon {
 class CancellationQuote {
   CancellationQuote.fromJson(Json json)
       : canCancel = json['canCancel'] as bool, isEstimate = json['isEstimate'] as bool, refund = _number(json['refundAmount']),
-        fee = _number(json['cancellationFee']), currency = json['currency'] as String?, points = json['pointsReturned'] as num?;
+        fee = _number(json['cancellationFee']), currency = json['currency'] as String?, points = json['pointsReturned'] as num?,
+        isAirlineChange = json['isAirlineChange'] as bool? ?? false,
+        serviceFee = switch (json['serviceFee']) { final Json fee => Money(fee['currency'] as String, _number(fee['amount'])!), _ => null };
 
   final bool canCancel;
   final bool isEstimate;
@@ -654,6 +656,12 @@ class CancellationQuote {
 
   /// Those that would come back. Null while that is not known.
   final num? points;
+
+  /// The airline changed the flights, so more may be owed than for a wish of the customer's own.
+  final bool isAirlineChange;
+
+  /// What the supplier may charge the customer itself.
+  final Money? serviceFee;
 }
 
 class Message {

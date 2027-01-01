@@ -843,5 +843,9 @@
   "noFlights": "Kein Flug",
   "emailItinerary": "Reiseplan per E-Mail senden",
   "itinerarySent": "Ihr Reiseplan ist unterwegs an {email}",
-  "stopsAt": "Zwischenlandung in {airports}"
+  "stopsAt": "Zwischenlandung in {airports}",
+  "refundUpTo": "Sie erhalten höchstens {amount} zurück. Den endgültigen Betrag bestimmt die Fluggesellschaft.",
+  "cancelsEveryone": "Damit werden alle Flüge für {names} storniert.",
+  "airlineChangedFirst": "Die Fluggesellschaft hat Ihre Flüge geändert, daher steht Ihnen vielleicht mehr zu. Fragen Sie uns vor dem Stornieren.",
+  "serviceFeeMay": "Nuitée kann zusätzlich eine Servicegebühr von {amount} berechnen."
 }

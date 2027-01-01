@@ -467,6 +467,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
     final refund = switch (quote.refund) {
       null => texts.refundNotKnown,
       0 => texts.refundNone,
+      final amount when widget.booking.isFlight && quote.isEstimate => texts.refundUpTo(money(amount)),
       final amount => quote.isEstimate ? texts.refundEstimate(money(amount)) : texts.refundWouldBe(money(amount)),
     };
     final points = switch (quote.points) {
@@ -475,7 +476,12 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
     };
     final fee = quote.fee ?? 0;
     final agreed = await confirm(context, title: texts.cancelBookingQuestion, keep: texts.keepBooking, action: texts.cancelBooking,
-        detail: [refund, if (widget.booking.points != null) points, if (fee > 0) texts.cancellationFee(money(fee))].join('\n'));
+        detail: [
+          if (widget.booking.isFlight) texts.cancelsEveryone(widget.booking.names.values.join(', ')),
+          if (quote.isAirlineChange) texts.airlineChangedFirst,
+          refund, if (widget.booking.points != null) points, if (fee > 0) texts.cancellationFee(money(fee)),
+          if (quote.serviceFee case final charge?) texts.serviceFeeMay(moneyText(context, charge)),
+        ].join('\n'));
     if (!agreed || !mounted) return;
     late final Booking after;
     if (!await send(() async => after = await api.cancelBooking(widget.booking, quote.refund), checksForm: false)) return;

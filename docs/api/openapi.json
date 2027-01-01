@@ -11947,7 +11947,9 @@
           "refundAmount",
           "cancellationFee",
           "currency",
-          "reasonCode"
+          "reasonCode",
+          "isAirlineChange",
+          "serviceFee"
         ],
         "type": "object",
         "properties": {
@@ -11955,7 +11957,8 @@
             "type": "boolean"
           },
           "isEstimate": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Always true for a flight that can be cancelled: the airline decides the refund only then, and it may be lower."
           },
           "refundAmount": {
             "type": [
@@ -11990,6 +11993,21 @@
             ],
             "format": "double",
             "description": "How many points come back, to three decimals. Only for bookings that used points. Null while nobody knows."
+          },
+          "isAirlineChange": {
+            "type": "boolean",
+            "description": "The airline has changed the flights, so more may be owed than for a wish of the customer's own."
+          },
+          "serviceFee": {
+            "description": "What Nuitée may charge the customer itself, apart from the cancellation fee.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServiceFee"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -21949,6 +21967,22 @@
             "type": "string"
           },
           "reference": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceFee": {
+        "type": "object",
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "currency": {
             "type": "string"
           }
         },

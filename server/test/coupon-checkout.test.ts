@@ -749,7 +749,7 @@ describe("a coupon at checkout", () => {
         const { app, checkout, quote, cancel } = await booked(supplier);
         // Switching coupons off changes nothing for bookings already made.
         app.services.couponsEnabled = false;
-        expect(await quote()).toEqual({ canCancel: true, isEstimate: false, refundAmount, cancellationFee, currency: "AUD", reasonCode: null });
+        expect(await quote()).toEqual({ canCancel: true, isEstimate: false, refundAmount, cancellationFee, currency: "AUD", reasonCode: null, isAirlineChange: false, serviceFee: null });
         if (supplier > 0) expect(codeOf(await cancel(supplier))).toEqual([409, "cancellation_quote_changed"]);
         const cancelled = await cancel(refundAmount);
         expect(cancelled.status).toBe(200);
@@ -767,7 +767,7 @@ describe("a coupon at checkout", () => {
 
     it("leaves a refund in another currency to staff", async () => {
       const { app, quote, cancel } = await booked(734.81, { currency: "NZD" });
-      expect(await quote()).toEqual({ canCancel: false, isEstimate: false, refundAmount: null, cancellationFee: null, currency: null, reasonCode: "refund_currency_differs" });
+      expect(await quote()).toEqual({ canCancel: false, isEstimate: false, refundAmount: null, cancellationFee: null, currency: null, reasonCode: "refund_currency_differs", isAirlineChange: false, serviceFee: null });
       expect(codeOf(await cancel(null))).toEqual([409, "refund_currency_differs"]);
       expect(app.supplier.count("PUT /v3.0/bookings/hotel-booking-1")).toBe(0);
     });

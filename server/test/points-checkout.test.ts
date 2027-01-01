@@ -713,7 +713,7 @@ describe("points at checkout", () => {
       [478.52, 455.25, 0, 2327], [239.26, 227.62, 227.63, 1163.5], [0.01, 0, 455.25, 0.048], [300, 285.41, 169.84, 1458.873], [0, 0, 455.25, 0],
     ])("shares a refund of %s: %s to the card and the rest in points", async (supplier, refundAmount, cancellationFee, pointsReturned) => {
       const { app, checkout, quote, cancel, moved, balance, redemptions } = await booked(supplier);
-      expect(await quote()).toEqual({ canCancel: true, isEstimate: false, refundAmount, cancellationFee, currency: "AUD", reasonCode: null, pointsReturned });
+      expect(await quote()).toEqual({ canCancel: true, isEstimate: false, refundAmount, cancellationFee, currency: "AUD", reasonCode: null, isAirlineChange: false, serviceFee: null, pointsReturned });
       const together = refundAmount + pointsReturned / 100;
       expect(together).toBeLessThanOrEqual(supplier + 1e-9);
       if (supplier !== refundAmount) expect(codeOf(await cancel(supplier))).toEqual([409, "cancellation_quote_changed"]);

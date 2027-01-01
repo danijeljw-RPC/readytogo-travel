@@ -3623,6 +3623,23 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('says what cancelling a flight may cost before it asks', (tester) async {
+      final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));
+      api.quote = {...api.quote, 'isEstimate': true, 'isAirlineChange': false, 'serviceFee': {'amount': 25, 'currency': 'EUR'}};
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].nonNulls.join('\n');
+      await press(tester, 'Cancel booking');
+      for (final text in ['This cancels all flights for ', 'You may get up to AUD 400.00 back.', 'Cancellation fee: AUD 50.50', 'a service fee of EUR 25.00']) { expect(shown(), contains(text)); }
+      expect(shown(), isNot(contains('The airline changed your flights')));
+      await press(tester, 'Keep booking');
+      api.quote = {...api.quote, 'isAirlineChange': true, 'serviceFee': null};
+      await press(tester, 'Cancel booking');
+      expect(shown(), contains('The airline changed your flights'));
+      expect(shown(), isNot(contains('a service fee of')));
+      await press(tester, 'Keep booking');
+      expect(api.sent.keys.where((call) => call.endsWith('/cancellation')), isEmpty);
+    });
+
     testWidgets('shows the airlines\' references and what they changed, and emails the itinerary', (tester) async {
       Map<String, Object?> hop(String leaves, String lands) => {'flight': 'JQ613', 'origin': 'SYD', 'destination': 'AVV', 'departure': '$leaves:00+11:00', 'arrival': '$lands:00+11:00'};
       final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));

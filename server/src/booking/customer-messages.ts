@@ -17,7 +17,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "stay-news-v1" | "ticket-news-v1" | "itinerary-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
+  | "booking-change-v1" | "stay-news-v1" | "ticket-news-v1" | "itinerary-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "refund-known-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -136,6 +136,14 @@ export interface NoRefund { arePointsKept: boolean }
 export const enqueueRefundNone = (db: Db, now: Date, checkout: Checkout, componentId: string, arePointsKept: boolean): Promise<number> =>
   enqueue(db, now, { ...about(checkout, componentId), template: "refund-none-v1", payload: { arePointsKept } satisfies NoRefund });
 
+export interface KnownRefund { amount: number; fee: number | null; currency: string }
+/** The supplier has decided on a refund, and it is not what the customer was told. */
+export async function enqueueRefundKnown(db: Db, now: Date, checkout: Checkout, componentId: string, payload: KnownRefund): Promise<void> {
+  // An email about the cancellation that is still to be sent will say it itself.
+  if (await db.one(`select 1 from ${table} where component_booking_id = $1 and template = 'booking-cancelled-v1' and status = 'Pending'`, [componentId])) return;
+  await enqueue(db, now, { ...about(checkout, componentId), occasion: `${payload.currency} ${payload.amount} at ${now.toISOString()}`, template: "refund-known-v1", payload });
+}
+
 export interface CheckedPayment { isTaken: boolean }
 /** The end of the email that says that a payment is being checked. One that is still to be sent will say it itself. */
 export async function enqueuePaymentChecked(db: Db, now: Date, checkout: Checkout, componentId: string, isTaken: boolean): Promise<void> {
@@ -252,6 +260,7 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
+  "refund-known-v1": ["Cancelled"],
   "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "ticket-news-v1": booked, "itinerary-v1": booked, "extras-failed-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
@@ -285,6 +294,10 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
     const request = await readCancellation(db, componentId!);
     if (!request?.acceptedAt) return template === "cancellation-declined-v1";
     return template === "cancellation-requested-v1" && refundAcceptedAt(request as AcceptedCancellation) === refundAcceptedAt(JSON.parse(payload) as AcceptedCancellation);
+  }
+  if (template === "refund-known-v1") {
+    const { amount, currency } = JSON.parse(payload) as KnownRefund;
+    return await db.one("select 1 from booking.refunds where component_booking_id = $1 and amount = $2 and currency = $3 and paid_at is null", [componentId, amount, currency]) !== undefined;
   }
   if (template === "booking-reminder-v1") {
     const trip = await latestTrip(db, componentId!);

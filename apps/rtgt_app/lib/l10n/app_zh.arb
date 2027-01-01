@@ -843,5 +843,9 @@
   "noFlights": "无航班",
   "emailItinerary": "将行程单发送到我的邮箱",
   "itinerarySent": "您的行程单正在发送至 {email}",
-  "stopsAt": "途中经停 {airports}"
+  "stopsAt": "途中经停 {airports}",
+  "refundUpTo": "您最多可退回 {amount}。最终金额由航空公司决定。",
+  "cancelsEveryone": "这将取消 {names} 的所有航班。",
+  "airlineChangedFirst": "航空公司更改了您的航班，您可能有权获得更多退款。取消前请先咨询我们。",
+  "serviceFeeMay": "Nuitée 可能另收 {amount} 服务费。"
 }

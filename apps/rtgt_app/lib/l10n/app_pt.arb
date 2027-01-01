@@ -843,5 +843,9 @@
   "noFlights": "Nenhum voo",
   "emailItinerary": "Enviar meu itinerário por e-mail",
   "itinerarySent": "Seu itinerário está a caminho de {email}",
-  "stopsAt": "Faz escala em {airports}"
+  "stopsAt": "Faz escala em {airports}",
+  "refundUpTo": "Você pode receber até {amount} de volta. A companhia aérea decide o valor final.",
+  "cancelsEveryone": "Isto cancela todos os voos de {names}.",
+  "airlineChangedFirst": "A companhia aérea alterou seus voos, então você pode ter direito a mais. Fale conosco antes de cancelar.",
+  "serviceFeeMay": "A Nuitée também pode cobrar uma taxa de serviço de {amount}."
 }
