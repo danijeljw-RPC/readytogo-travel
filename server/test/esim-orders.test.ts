@@ -101,6 +101,23 @@ describe("eSIM quotes and orders", () => {
     expect(await order(second.body.id, 5)).toMatchObject({ status: 409, body: { code: "quote_expired" } });
   });
 
+  it("keep their price when a new price list leaves the plan out", async () => {
+    const sold = await sell(database.db, start, ["FR"]);
+    const other = await sell(database.db, start, ["IT"]);
+    const devices = [{ count: 1, plans: [plan(sold)] }];
+    const [first, second] = [await quote(devices), await quote(devices)];
+    now = later(5);
+    const list = (await database.db.one<{ id: number }>("insert into esim.price_lists (request_id, mode, reason, created_by, created_at) values (gen_random_uuid(), 'Replace', 'x', 'x', $1) returning id", [now]))!.id;
+    await database.db.run("insert into esim.price_list_items (list_id, product_id, currency, amount_minor) values ($1, $2, 'AUD', 700)", [list, other.productId]);
+    await database.db.run("insert into esim.price_list_activations (request_id, list_id, starts_at, reason, created_by, created_at) values (gen_random_uuid(), $1, $2, 'x', 'x', $2)", [list, now]);
+    // It is not offered any more, but what was offered stands.
+    expect(await quote(devices)).toMatchObject({ status: 409, body: { code: "plan_unavailable" } });
+    expect(await order(first.body.id, 5)).toMatchObject({ status: 201, body: { total: 5 } });
+    // Stopping it is something else.
+    await database.db.run("insert into esim.sales_stops (product_id, is_stopped, reason, created_by, created_at) values ($1, true, 'x', 'x', $2)", [sold.productId, now]);
+    expect(await order(second.body.id, 5)).toMatchObject({ status: 409, body: { code: "plan_unavailable" } });
+  });
+
   it("are refused for what is not for sale, or is no longer what was seen", async () => {
     const [sold, other, yen] = [await sell(database.db, start, ["FR"]), await sell(database.db, start, ["IT"]), await sell(database.db, start, ["FR"], { prices: { JPY: 100 } })];
     const tiny = await sell(database.db, start, ["FR"], { prices: { AUD: 49 } });
