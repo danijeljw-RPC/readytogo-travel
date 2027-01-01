@@ -121,6 +121,29 @@ describe("plans for a trip", () => {
     expect(only(plan("both", ["FR", "IT"], 100, { dataAtHome: 3000 }))).toMatchObject([[{ firstDay: 5, lastDay: 7 }]]);
   });
 
+  it("count all the data that a plan brings to the trip, whichever plan is taken for a country first", () => {
+    const plans = [
+      plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["IT"], dataRoaming: 10_000 }), plan("a", ["FR"], 100, { dataAtHome: 4000 }), plan("y", ["GB", "IT"], 100, { dataAtHome: 2000 }),
+    ];
+    const found = match(plans, trip(1, "FR", "IT", "GB"), need());
+    expect(namesOf(found)[0]!.split("+").sort()).toEqual(["x", "y"]);
+    expect(found.options[found.ranking.cheapest[0]!]!.fastMegabytes).toBe(13_000);
+  });
+
+  it("go on with the data of one kind when that of the other is over and nothing covers it all", () => {
+    const found = match([plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["GB"], dataRoaming: 4000 })], trip(5, ["FR", 0, 4], ["GB", 1, 4]), need(5000, { mostInstallations: 1 }));
+    expect(found.options).toMatchObject([{ bundles: [{ firstDay: 0, lastDay: 4, places: ["FR", "GB"] }], gaps: [{ place: "FR", firstDay: 1, lastDay: 4 }] }]);
+    // The days with the most countries come first when the data is not enough for all of them.
+    const few = match([plan("x", ["FR", "IT"], 100, { dataAtHome: 2000 })], trip(4, ["FR", 0, 3], ["IT", 1, 1], ["IT", 3, 3]), need(4000, { mostInstallations: 1 }));
+    expect(few.options[0]!.gaps).toEqual([{ place: "FR", firstDay: 0, lastDay: 0, reason: "not_in_option" }, { place: "FR", firstDay: 2, lastDay: 2, reason: "not_in_option" }]);
+    // What is fast on the whole plan counts for both kinds together.
+    const slow = match([plan("x", ["FR"], 100, { dataAtHome: 4000, roaming: ["GB"], dataRoaming: 4000, highSpeed: { megabytes: 2000, per: "Plan" } })], trip(4, ["FR", 0, 2], ["GB", 2, 3]), need(4000, { mostInstallations: 1 }));
+    expect(slow.options[0]!.gaps).toMatchObject([{ place: "FR", firstDay: 1, lastDay: 1 }, { place: "GB", firstDay: 3, lastDay: 3 }]);
+    // No day is spent on the kind of data that is over.
+    const both = match([plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["GB"], dataRoaming: 4000, highSpeed: { megabytes: 2000, per: "Plan" } })], trip(4, ["FR", 0, 2], ["GB", 3, 3]), need(4000, { mostInstallations: 1 }));
+    expect(both.options[0]!.gaps).toMatchObject([{ place: "FR", firstDay: 1, lastDay: 2 }]);
+  });
+
   it("are never more plans than one traveller can buy", () => {
     const found = match([plan("fr", ["FR"], 100, { dataAtHome: 1000, profile: "P" })], trip(9, "FR"), need(9000, { mostInstallations: 1 }));
     expect(found).toMatchObject({ isComplete: false, options: [{ bundles: { length: 1 } }] });
