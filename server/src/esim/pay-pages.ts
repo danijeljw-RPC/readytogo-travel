@@ -51,7 +51,7 @@ async function show(c: Ctx) {
     case "open":
   }
   const [order] = await findOrders(services.db, payment.customerId, payment.locale, { id: payment.orderId });
-  const { currency, total, toPay, units } = order!;
+  const { currency, total, toPay, units, cruise } = order!;
   const amount = words.money(currency, toPay);
   const part = (label: string, value: string) => html`<div class="part"><span>${label}</span><bdi>${value}</bdi></div>`;
   const plans = [...Map.groupBy(units, ({ planId, amount: price }) => `${planId} ${price}`).values()];
@@ -59,6 +59,7 @@ async function show(c: Ctx) {
 <section aria-labelledby="summary">
   <h1 id="summary">${t`Your eSIMs`}</h1>
   ${plans.map((same) => part(`${same.length === 1 ? "" : `${same.length} × `}${same[0]!.name}`, words.money(currency, same.reduce((sum, { money, pointsValue }) => sum + money + pointsValue, 0))))}
+  ${cruise?.isInPortOnly ? html`<p>${t`In port only — no service at sea`}</p>` : ""}
   ${toPay === total ? "" : part(t`Points used`, `−${words.money(currency, total - toPay)}`)}
   ${part(t`Sold by`, "Ready To Go Travel")}
   <div class="total"><span>${t`Total to pay now`}</span><strong>${amount}</strong></div>

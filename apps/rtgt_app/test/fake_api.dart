@@ -162,6 +162,16 @@ class FakeApi {
     return (200, esim);
   }
 
+  static const _ports = {'civitavecchia': ('Civitavecchia', 'IT'), 'marseille': ('Marseille', 'FR'), 'willemstad': ('Willemstad', 'CW')};
+  /// As the API reads it. A plan called "sea" is for the ship.
+  static Map<String, Object?>? _cruise(Map<String, dynamic>? asked, List<Map<String, Object?>> units) => asked == null ? null : {
+        'service': asked['service'], 'line': asked['line'], 'ship': asked['ship'], 'from': asked['from'], 'to': asked['to'], 'seaDays': null, 'isInPortOnly': units.every((unit) => unit['planId'] != 'sea'),
+        'calls': [
+          for (final call in (asked['calls'] as List).cast<Map<String, dynamic>>())
+            {'port': _ports[call['port']]?.$1, 'place': call['place'] ?? _ports[call['port']]!.$2, 'from': call['from'], 'to': call['to']},
+        ],
+      };
+
   (int, Object?) _esimSale(String call, Map<String, dynamic> body) {
     if (esimRefusals.remove(call) case (final status, final code)) return (status, {'code': code});
     final total = (esimQuote?['total'] ?? 0) as num;
@@ -182,7 +192,7 @@ class FakeApi {
         ];
         esimQuote = {
           'id': 'q1', 'currency': body['currency'], 'total': units.fold<num>(0, (sum, unit) => sum + (unit['amount']! as num)), 'createdAt': '2027-01-02T03:04:00Z', 'expiresAt': '2027-01-02T03:19:00Z',
-          'checkoutId': null, 'orderId': null, 'topUpOf': body['topUpOf'], 'units': [for (final (index, unit) in units.indexed) {...unit, 'number': index + 1}],
+          'checkoutId': null, 'orderId': null, 'topUpOf': body['topUpOf'], 'cruise': _cruise(body['cruise'] as Map<String, dynamic>?, units), 'units': [for (final (index, unit) in units.indexed) {...unit, 'number': index + 1}],
         };
         return (201, esimQuote);
       case 'GET v1/esims/quotes/q1':
@@ -197,7 +207,7 @@ class FakeApi {
       case 'POST v1/esims/orders':
         esimOrder ??= {
           'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'status': body['toPay'] == 0 ? 'Paid' : 'AwaitingPayment', 'createdAt': '2027-01-02T03:04:00Z', 'payUntil': '2027-01-02T03:34:00Z', 'currency': 'AUD',
-          'total': total, 'toPay': body['toPay'] ?? total, 'points': body['points'] ?? 0, 'isPaymentProcessing': false, 'checkoutId': null, 'topUpOf': esimQuote!['topUpOf'], 'units': esimQuote!['units'],
+          'total': total, 'toPay': body['toPay'] ?? total, 'points': body['points'] ?? 0, 'isPaymentProcessing': false, 'checkoutId': null, 'topUpOf': esimQuote!['topUpOf'], 'cruise': esimQuote!['cruise'], 'units': esimQuote!['units'],
         };
         esimQuote = {...esimQuote!, 'orderId': 'o1'};
         return (esimOrder!['points'] == (body['points'] ?? 0)) ? (201, esimOrder) : (409, {'code': 'order_already_placed'});
@@ -565,10 +575,19 @@ class FakeApi {
         final query = asked.last.queryParameters;
         final found = [for (final plan in esimPlans) if (query['data'] == null || (query['data'] == 'unlimited') == ((plan['data']! as Map)['isUnlimited'] as bool)) plan];
         return (200, {'currency': query['currency'], 'total': found.length, 'plans': found.skip((int.parse(query['page']!) - 1) * 30).take(30).toList()});
+      case 'GET v1/esims/ports':
+        return (200, {
+          'ports': [
+            for (final (key, name, alias, place, country) in [
+              ('civitavecchia', 'Civitavecchia', 'Rome', 'IT', 'Italy'), ('marseille', 'Marseille', 'Provence', 'FR', 'France'), ('willemstad', 'Willemstad', 'Curacao', 'CW', 'Curaçao'),
+            ])
+              {'key': key, 'name': name, 'aliases': [alias], 'place': place, 'country': country},
+          ],
+        });
       case 'POST v1/esims/search':
         esimSearches.add(body);
         final found = esimMatches?.call(body) ?? {'travellers': [esimMatch([esimOption()])]};
-        return (200, {'currency': body['currency'], 'from': body['from'], 'days': body['days'] ?? 7, 'questions': const <String>[], 'plans': esimPlans, ...found});
+        return (200, {'currency': body['currency'], 'from': body['from'], 'days': body['days'] ?? 7, 'questions': const <String>[], 'plans': esimPlans, 'atSea': body['ship'] == null ? null : {'status': 'DetailsNeeded', 'plans': const <Object>[]}, ...found});
       case _ when call.contains(' v1/me/rewards') && !rewardsEnabled:
         return refused(404, 'rewards_off');
       case 'GET v1/me/rewards':

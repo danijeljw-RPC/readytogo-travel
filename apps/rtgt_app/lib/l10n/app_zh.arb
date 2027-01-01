@@ -429,7 +429,6 @@
   "inPortOnly": "仅限靠港时使用，海上无服务",
   "currency": "货币",
   "countryOrRegion": "国家/地区或区域",
-  "portCountry": "港口所在国家/地区",
   "findCountry": "查找国家/地区",
   "noCountry": "找不到该国家/地区",
   "chooseCountries": "选择国家/地区",
@@ -616,5 +615,15 @@
   "topUpAdded": "已添加",
   "noTopUps": "目前没有适用于此 eSIM 的套餐。",
   "errorTopUpUnfit": "此套餐无法添加到该 eSIM，请选择其他套餐。",
-  "errorNoTopUp": "此 eSIM 已无法充值。"
+  "errorNoTopUp": "此 eSIM 已无法充值。",
+  "portOrCountry": "港口或国家",
+  "cruiseLine": "邮轮公司",
+  "shipName": "船名",
+  "whereData": "需要流量的地点",
+  "inPort": "靠港时",
+  "atSea": "海上",
+  "atSeaAndInPort": "海上及靠港时",
+  "noSeaService": "该船暂无已确认的海上服务",
+  "seaDetails": "请填写邮轮公司、船名和日期以查询海上服务",
+  "seaDays": "{count, plural, other{海上 {count} 天}}"
 }

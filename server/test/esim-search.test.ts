@@ -130,6 +130,8 @@ describe("the search for a trip", () => {
     await sell("Without end", ["FR"], { validityDays: null });
     const browsed = (await testClient(database.db, { now: () => now }).send("GET", "/esims/plans?currency=AUD&place=FR")).body as object;
     answers.push({ ...(answers.at(-1) as object), plans: (browsed as Answer).plans });
+    // esim-cruises.test.ts has real ones.
+    answers.push({ ...(answers.at(-1) as object), atSea: { status: "Confirmed", plans: answers.flatMap((one) => (one as Answer).plans).map((plan) => ({ service: "AtSea", provider: "x", plan })) } });
     expectSchema(described("POST", "/esims/search").responses["200"]!.content!["application/json"]!.schema, answers, "search");
   });
 });

@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0064. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0065. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -43,6 +43,14 @@ For a combination that is asked for often, we can design a bundle of our own in 
 6. Give it a price under **Prices**, and activate the list.
 
 Customers find it once it is published with these countries and has a price. Check that by searching for the trip.
+
+## Cruises
+
+**eSIMs → Cruises** has the ports with their countries, and the ships that a plan is proven to work on. An `esim-editor` can add or change a port. When two countries share an island, check on which side the ship docks.
+
+An `esim-publisher` adds a ship, and only with the provider's own word for that ship: a list of ships, a contract or an answer in writing. A network with "Maritime" in its name proves nothing. Enter where that word can be read, for which days the service runs, and when to ask again. After that day the plan disappears from sale until it is proven again with a new record.
+
+From the moment it is recorded, the plan is only sold for cruises on its ships. To end it, choose **Withdraw**. **Wrong plan** puts it back on sale for countries, so choose that only when it was never a plan for ships.
 
 ## Payments
 

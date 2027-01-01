@@ -50,7 +50,7 @@ export const unknownCodes = (db: Db, at: Date): Promise<{ code: string; name: st
     where not exists (select 1 from esim.places where code = c.code) and not exists (select 1 from esim.place_codes where supplier_code = c.code) group by c.code order by c.code`, [at]);
 export const listCodes = (db: Db): Promise<{ supplierCode: string; placeCode: string }[]> => db.query(`select supplier_code as "supplierCode", place_code as "placeCode" from esim.place_codes order by supplier_code`);
 
-type Subject = "Place" | "Code" | "Group";
+type Subject = "Place" | "Code" | "Group" | "Port";
 export interface PlaceChange { id: number; before: Record<string, unknown> | null; after: Record<string, unknown> | null; createdBy: string; createdAt: Date }
 export const placeChanges = (db: Db, subject: Subject, key: string, limit: number): Promise<PlaceChange[]> => db.query(
   `select id, before, after, created_by as "createdBy", created_at as "createdAt" from esim.place_changes where subject = $1 and key = $2 order by id desc limit $3`, [subject, key, limit]);
@@ -83,6 +83,19 @@ export const savePlace = (services: PlaceServices, by: string, place: Place, see
   if (await tx.one("select 1 from esim.place_codes where supplier_code = $1", [code])) return "code_used";
   await tx.run("insert into esim.places (code, names, aliases, asset_key) values ($1, $2, $3, $4) on conflict (code) do update set names = excluded.names, aliases = excluded.aliases, asset_key = excluded.asset_key", [code, JSON.stringify(names), aliases, assetKey]);
   await record(tx, services, by, "Place", code, before ?? null, place);
+  return null;
+});
+
+export const savePort = (services: PlaceServices, by: string, port: { key: string; name: string; aliases: string[]; place: string }, seen: number, isNew: boolean): Promise<string | null> => changing(services, "Port", port.key, seen, async (tx) => {
+  const { key, name, aliases, place } = port;
+  if (!groupKeyPattern.test(key) || key.length > 60) return "key_invalid";
+  const before = await tx.one<Record<string, unknown>>("select name, aliases, place_code as place from esim.ports where key = $1", [key]);
+  if (isNew !== (before === undefined)) return isNew ? "key_used" : "place_changed";
+  if (!isText(name, 100)) return "name_invalid";
+  if (aliases.length > 100 || aliases.some((alias) => !isText(alias, 100))) return "aliases_invalid";
+  if (!await findPlace(tx, place)) return "place_unknown";
+  await tx.run("insert into esim.ports (key, name, aliases, place_code) values ($1, $2, $3, $4) on conflict (key) do update set name = excluded.name, aliases = excluded.aliases, place_code = excluded.place_code", [key, name, aliases, place]);
+  await record(tx, services, by, "Port", key, before ?? null, { name, aliases, place });
   return null;
 });
 

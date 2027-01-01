@@ -34,9 +34,9 @@ describe("paying for eSIMs", () => {
   const settings = (change: object = {}) => ({ now: () => now, esims: supplier.settings, esimPayments: stripe.settings, ...change });
   const services = (change: object = {}) => ({ ...testServices(database.db), ...settings(change) });
   const client = (subject = "ann", change: object = {}) => testClient(database.db, settings(change)).as(subject);
-  const order = async ({ amount = 2550, currency = "AUD", name, points, toPay, language }: { amount?: number; currency?: string; name?: string; points?: number; toPay?: number; language?: string } = {}) => {
+  const order = async ({ amount = 2550, currency = "AUD", name, points, toPay, language, cruise }: { amount?: number; currency?: string; name?: string; points?: number; toPay?: number; language?: string; cruise?: object } = {}) => {
     const sold = await sell(database.db, start, ["FR"], { prices: { [currency]: amount }, ...(name ? { name } : {}) });
-    const quote = await client().send("POST", "/esims/quotes", { currency, devices: [{ count: 2, plans: [{ planId: sold.productId, versionId: sold.versionId }] }] }, { "idempotency-key": randomUUID() });
+    const quote = await client().send("POST", "/esims/quotes", { currency, devices: [{ count: 2, plans: [{ planId: sold.productId, versionId: sold.versionId }] }], cruise }, { "idempotency-key": randomUUID() });
     const placed = await client().send("POST", "/esims/orders", { quoteId: quote.body.id, total: quote.body.total, points, toPay, devicesAreReady: true }, language ? { "accept-language": language } : {});
     expect(placed.status, JSON.stringify(placed.body)).toBe(201);
     return placed.body as { id: string; reference: string };
@@ -75,6 +75,13 @@ describe("paying for eSIMs", () => {
     expect((await visit(opened.body.paymentUrl)).text).toContain("Your order is paid");
     expect([await events(), await payments()]).toEqual([["placed", "paid"], [{ status: "Succeeded", provider_id: stripe.only.id, provider_amount: 5100 }]]);
     expect(await pay(placed.id)).toMatchObject({ status: 409, body: { code: "order_not_payable" } });
+  });
+
+  it("says on the page that plans for a cruise only work in port", async () => {
+    const words = "In port only — no service at sea";
+    const [cruise, trip] = [await order({ cruise: { calls: [{ port: "marseille" }] } }), await order()];
+    expect((await visit((await pay(cruise.id)).body.paymentUrl)).text).toContain(words);
+    expect((await visit((await pay(trip.id)).body.paymentUrl)).text).not.toContain(words);
   });
 
   it("opens one payment, however often it is asked for", async () => {

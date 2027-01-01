@@ -180,12 +180,14 @@ describe("eSIM quotes and orders", () => {
     const quotes = [ofTrip, mixed, await client().send("GET", `/esims/quotes/${ofTrip.body.id}`)].map(({ body }) => body);
     // esim-top-ups.test.ts has real ones.
     const topUpOf = randomUUID();
-    expectSchema(schemas.EsimQuote!, [...quotes, { ...ofTrip.body, topUpOf }], "quote");
+    const week = { from: "2027-03-01", to: "2027-03-07" };
+    const cruises = await Promise.all([{ line: "Line", ship: "Ship", ...week, calls: [{ port: "nice", ...week }] }, { calls: [{ place: "FR" }] }].map(async (cruise) => (await quote(devices, { cruise })).body.cruise));
+    expectSchema(schemas.EsimQuote!, [...quotes, { ...ofTrip.body, topUpOf }, ...cruises.map((cruise) => ({ ...ofTrip.body, cruise }))], "quote");
     await order(mixed.body.id, 15);
     const list = (await client().send("GET", "/esims/orders")).body;
     expectSchema(described("GET", "/esims/orders").responses["200"]!.content!["application/json"]!.schema,
       // esim-deliveries.test.ts has paid ones.
-      [list, { ...list, orders: list.orders.map((one: any) => ({ ...one, topUpOf, units: one.units.map((unit: object) => ({ ...unit, delivery: "Ready", refund: { money: 1.5, points: 0, isComplete: false } })) })) }], "orders");
+      [list, ...cruises.map((cruise) => ({ ...list, orders: list.orders.map((one: any) => ({ ...one, topUpOf, cruise, units: one.units.map((unit: object) => ({ ...unit, delivery: "Ready", refund: { money: 1.5, points: 0, isComplete: false } })) })) }))], "orders");
   });
 
   it("cannot be changed afterwards, nor disagree with their quote", async () => {

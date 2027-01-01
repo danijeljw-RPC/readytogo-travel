@@ -5532,6 +5532,21 @@ void main() {
       await type(tester, {'Number of days': days});
     }
 
+    Future<void> pickDates(WidgetTester tester, String button, DateTime from, DateTime to) async {
+      await tester.ensureVisible(find.text(button).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(button).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      final boxes = find.descendant(of: find.byType(DateRangePickerDialog), matching: find.byType(TextField));
+      String written(DateTime date) => DateFormat.yMd('en_AU').format(date);
+      await tester.enterText(boxes.first, written(from));
+      await tester.enterText(boxes.last, written(to));
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('are an address like any other that does not exist while the shop is closed', (tester) async {
       await open(tester, FakeApi(isSignedIn: true), at: '/esims');
       expect(find.text("We can't find that page"), findsOneWidget);
@@ -5683,25 +5698,10 @@ void main() {
       await open(tester, api, at: '/esims', size: desktop);
       await suggest(tester, place, 'france', 'France');
       await suggest(tester, place, 'uk', 'United Kingdom');
-      Future<void> pickDates(String button, DateTime from, DateTime to) async {
-        await tester.ensureVisible(find.text(button).last);
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(button).last);
-        await tester.pumpAndSettle();
-        await tester.tap(find.byIcon(Icons.edit_outlined));
-        await tester.pumpAndSettle();
-        final boxes = find.descendant(of: find.byType(DateRangePickerDialog), matching: find.byType(TextField));
-        String written(DateTime date) => DateFormat.yMd('en_AU').format(date);
-        await tester.enterText(boxes.first, written(from));
-        await tester.enterText(boxes.last, written(to));
-        await tester.tap(find.text('OK'));
-        await tester.pumpAndSettle();
-      }
-
-      await pickDates('Choose dates', inDays(10), inDays(16));
+      await pickDates(tester, 'Choose dates', inDays(10), inDays(16));
       await tester.tap(find.text('United Kingdom'));
       await tester.pumpAndSettle();
-      await pickDates('Whole trip', inDays(11), inDays(12));
+      await pickDates(tester, 'Whole trip', inDays(11), inDays(12));
       await tick(tester, 'Optional stopover');
       await press(tester, 'Save');
       await search(tester);
@@ -5716,14 +5716,13 @@ void main() {
       expect(find.widgetWithText(Tag, 'Covers the whole trip'), findsOneWidget);
       // Other dates for the trip, and that stop has none of its own any more.
       final day = DateFormat('EEE d MMM', 'en_AU');
-      await pickDates('${day.format(inDays(10))} – ${day.format(inDays(16))}', inDays(12), inDays(14));
+      await pickDates(tester, '${day.format(inDays(10))} – ${day.format(inDays(16))}', inDays(12), inDays(14));
       expect(find.text('United Kingdom · Optional stopover'), findsOneWidget);
     });
 
     testWidgets('can be for some of the countries of a region', (tester) async {
       final api = shop();
-      await open(tester, api, at: '/esims/cruises');
-      expect(find.widgetWithText(Tag, 'In port only, no service at sea'), findsOneWidget);
+      await open(tester, api, at: '/esims');
       await suggest(tester, place, 'eur', 'Europe');
       await tick(tester, 'Italy');
       await press(tester, 'Choose 4');
@@ -5739,6 +5738,89 @@ void main() {
       await planDays(tester, '7');
       await search(tester);
       expect([for (final stop in asked(api)['stops'] as List) (stop as Map)['place']], ['FR', 'NO', 'SE', 'GB', 'AU']);
+    });
+
+    testWidgets('are for the ports of a cruise, each by itself', (tester) async {
+      final api = shop()..esimMatches = (_) => {'travellers': [
+        FakeApi.esimMatch([FakeApi.esimOption(gaps: [{'place': 'CW', 'firstDay': 5, 'lastDay': 5, 'reason': 'no_plan'}])]),
+      ]};
+      await open(tester, api, at: '/esims/cruises');
+      await type(tester, {'Cruise line': 'Northern Star', 'Ship': 'Aurora'});
+      final box = field('Port or country');
+      await suggest(tester, box, 'rom', 'Civitavecchia');
+      await suggest(tester, box, 'mars', 'Marseille');
+      // A ship can call twice. A port that is not in the list is at least in a country.
+      await suggest(tester, box, 'mars', 'Marseille');
+      await suggest(tester, box, 'willem', 'Willemstad');
+      await suggest(tester, box, 'norw', 'Norway');
+      expect(find.byType(InputChip), findsNWidgets(5));
+      expect(find.byTooltip('Choose countries'), findsNothing);
+      await pickDates(tester, 'Choose dates', inDays(10), inDays(16));
+      for (final (index, day) in [10, 11, 13, 14, 16].indexed) {
+        await tester.ensureVisible(find.byType(InputChip).at(index));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(InputChip).at(index));
+        await tester.pumpAndSettle();
+        await pickDates(tester, 'Whole trip', inDays(day), inDays(day));
+        await press(tester, 'Save');
+      }
+      await search(tester);
+      String on(int day) => dayOf(inDays(day));
+      expect(asked(api)['stops'], [
+        {'port': 'civitavecchia', 'from': on(10), 'to': on(10)}, {'port': 'marseille', 'from': on(11), 'to': on(11)}, {'port': 'marseille', 'from': on(13), 'to': on(13)},
+        {'port': 'willemstad', 'from': on(14), 'to': on(14)}, {'place': 'NO', 'from': on(16), 'to': on(16)}]);
+      expect(asked(api), isNot(contains('ship')));
+      expect(find.text('2 days at sea'), findsOneWidget);
+      expect(find.text('At sea'), findsNothing);
+      expect(find.widgetWithText(Tag, 'In port only — no service at sea'), findsOneWidget);
+      final written = DateFormat('d MMM', 'en_AU');
+      expect(find.text('Civitavecchia, Italy · ${written.format(inDays(10))}'), findsOneWidget);
+      expect(find.text('Marseille, France · ${written.format(inDays(13))}'), findsOneWidget);
+      expect(find.text('Willemstad, Curaçao · ${written.format(inDays(14))} · No plan for sale'), findsOneWidget);
+      await press(tester, 'Buy');
+      expect(api.sent['POST v1/esims/quotes']!['cruise'], {
+        'service': 'InPort', 'line': 'Northern Star', 'ship': 'Aurora', 'from': on(10), 'to': on(16),
+        'calls': asked(api)['stops'],
+      });
+      expect(find.text('Aurora · Northern Star'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'In port only — no service at sea'), findsOneWidget);
+      expect(find.text('Marseille, France · ${written.format(inDays(13))}'), findsOneWidget);
+      await tick(tester, 'These devices can use eSIMs and are not locked to a provider');
+      await press(tester, 'Continue to payment');
+      expect(find.text('Waiting for payment'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'In port only — no service at sea'), findsOneWidget);
+    });
+
+    testWidgets('work at sea only where that is confirmed for the ship', (tester) async {
+      Map<String, Object?> atSea = {'status': 'DetailsNeeded', 'plans': const <Object>[]};
+      final api = shop()..esimMatches = (_) => {'atSea': atSea, 'travellers': [FakeApi.esimMatch([FakeApi.esimOption()])]};
+      await open(tester, api, at: '/esims/cruises', size: desktop);
+      await choose(tester, 'Where you need data', 'At sea and in port');
+      await suggest(tester, field('Port or country'), 'mars', 'Marseille');
+      await pickDates(tester, 'Choose dates', inDays(10), inDays(16));
+      await search(tester);
+      expect(asked(api)['ship'], {'line': '', 'name': ''});
+      expect(find.widgetWithText(Tag, 'Add the cruise line, ship and dates to check service at sea'), findsOneWidget);
+      await type(tester, {'Cruise line': 'Northern Star', 'Ship': 'Aurora'});
+      atSea = {'status': 'NotConfirmed', 'plans': const <Object>[]};
+      await search(tester);
+      expect(asked(api)['ship'], {'line': 'Northern Star', 'name': 'Aurora'});
+      expect(find.widgetWithText(Tag, 'No confirmed service at sea for this ship'), findsOneWidget);
+      // What works in port is still there.
+      expect(find.text('Buy'), findsOneWidget);
+      final plan = FakeApi.esimPlan(id: 'sea', name: 'Ocean 1 GB', amount: 40, places: []);
+      atSea = {'status': 'Confirmed', 'plans': [{'service': 'Combined', 'provider': 'Seaborne Mobile', 'plan': plan}]};
+      api.esimPlans = [...api.esimPlans, plan];
+      await search(tester);
+      expect(find.text('Seaborne Mobile · Aurora'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'In port only — no service at sea'), findsOneWidget);
+      await tester.ensureVisible(find.text('Buy').first);
+      await tester.tap(find.text('Buy').first);
+      await tester.pumpAndSettle();
+      expect(api.sent['POST v1/esims/quotes']!['devices'], [{'count': 1, 'plans': [{'planId': 'sea', 'versionId': 1, 'from': dayOf(inDays(10)), 'to': dayOf(inDays(16))}]}]);
+      expect((api.sent['POST v1/esims/quotes']!['cruise'] as Map)['service'], 'Combined');
+      expect(find.text('Ocean 1 GB'), findsOneWidget);
+      expect(find.widgetWithText(Tag, 'In port only — no service at sea'), findsNothing);
     });
 
     testWidgets('estimate the data from figures that can be changed', (tester) async {
@@ -6280,11 +6362,21 @@ void main() {
               FakeApi.esimOption(),
             ], data: {'megabytes': null, 'isUnlimited': true}, isComplete: false),
           ]};
-        for (final path in ['/esims/countries', '/esims/regions', '/esims/global', '/esims/country/FR', '/esims/region/europe', '/esims/plans/p2', '/esims/cruises']) {
+        for (final path in ['/esims/countries', '/esims/regions', '/esims/global', '/esims/country/FR', '/esims/region/europe', '/esims/plans/p2', '/esims', '/esims/cruises']) {
           await open(tester, api(), at: path, language: language, size: const Size(320, 640));
           expect(tester.takeException(), isNull, reason: '$language $path');
           expect(find.byType(EmptyScene), findsNothing, reason: '$language $path');
           if (path == '/esims/cruises') {
+            final texts = tester.element(find.byType(EsimPlanner)).texts;
+            await choose(tester, texts.whereData, texts.atSeaAndInPort);
+            await suggest(tester, field(texts.portOrCountry), 'mars', 'Marseille');
+            await choose(tester, texts.tripLength, texts.numberOfDays);
+            await search(tester);
+            expect(find.widgetWithText(Tag, texts.inPortOnly), findsWidgets, reason: '$language');
+            expect(find.widgetWithText(Tag, texts.seaDetails), findsOneWidget, reason: '$language');
+            expect(tester.takeException(), isNull, reason: '$language cruise');
+          }
+          if (path == '/esims') {
             await suggest(tester, place, 'eur', 'Europe');
             expect(tester.takeException(), isNull, reason: '$language checklist');
             await tester.tap(find.byType(SunButton).last);

@@ -52,7 +52,7 @@ class EsimsPage extends StatelessWidget {
         builder: (context, places) => switch (section) {
           // Each keeps its own form.
           EsimSection.plan => EsimPlanner(places, key: const ValueKey('plan')),
-          EsimSection.cruises => EsimPlanner(places, key: const ValueKey('cruise'), isCruise: true),
+          EsimSection.cruises => Loaded(load: () => context.session.api.esimPorts(), builder: (_, ports, _) => EsimPlanner(places, ports: ports)),
           EsimSection.countries => _Countries(places),
           EsimSection.regions => _Tiles([
               for (final region in places.regions)

@@ -3,6 +3,7 @@ import { digitsOf } from "../lib/currencies.ts";
 import { isDate } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { Problem } from "../lib/problem.ts";
+import { listPorts, plansAtSea } from "./cruises.ts";
 import { match, type Match, mostBundles, mostWork, type Need, type Trip } from "./matching.ts";
 import { listGroups, listPlaces } from "./places.ts";
 import { amountOut, planFrom, planOut, plansIn } from "./shop-plans.ts";
@@ -16,10 +17,12 @@ const date = z.string().refine(isDate);
 const need = z.strictObject({ megabytes: z.int().min(1).max(10_000_000).nullish(), isUnlimited: z.boolean().default(false) }).refine(({ megabytes, isUnlimited }) => isUnlimited === (megabytes == null));
 export const tripSearch = z.strictObject({
   currency: z.string(),
-  stops: z.array(z.strictObject({ place: z.string().max(10).nullish(), region: z.string().max(60).nullish(), from: date.nullish(), to: date.nullish() }).refine(({ place, region }) => !place !== !region)).min(1).max(300),
+  stops: z.array(z.strictObject({ place: z.string().max(10).nullish(), region: z.string().max(60).nullish(), port: z.string().max(60).nullish(), from: date.nullish(), to: date.nullish() }).refine(({ place, region, port }) => [place, region, port].filter(Boolean).length === 1)).min(1).max(300),
   from: date.nullish(), to: date.nullish(), days: z.int().min(1).max(mostDays).nullish(),
   travellers: z.array(z.strictObject({ count: z.int().min(1).max(20).default(1), data: need.nullish() })).min(1).max(10),
   hotspot: z.boolean().default(false), mostInstallations: z.int().min(1).max(mostBundles).default(mostBundles),
+  /** With it, service on the ship itself is looked for too. */
+  ship: z.strictObject({ line: z.string().trim().max(100).nullish(), name: z.string().trim().max(100).nullish() }).nullish(),
 });
 export type TripSearch = z.output<typeof tripSearch>;
 
@@ -27,10 +30,12 @@ const bad = (code: string) => new Problem(400, code, "Bad Request");
 const between = (from: string, to: string): number => Math.round((Date.parse(to) - Date.parse(from)) / dayMs);
 
 /** The days of the trip by number, or null as long as nobody has said how long it is. */
-async function tripFrom(db: Db, search: TripSearch, now: Date): Promise<{ trip: Trip | null; places: string[]; from: string | null }> {
+async function tripFrom(db: Db, search: TripSearch, now: Date): Promise<{ trip: Trip | null; places: string[]; from: string | null; to: string | null }> {
   const [known, groups] = [new Set((await listPlaces(db)).map(({ code }) => code)), new Map((await listGroups(db)).filter(({ isShown }) => isShown).map((group) => [group.key, group.places]))];
+  const ports = search.stops.some(({ port }) => port) ? new Map((await listPorts(db)).map(({ key, place }) => [key, place])) : null;
   const stops = search.stops.map((stop) => {
-    const places = stop.place ? (known.has(stop.place) ? [stop.place] : null) : groups.get(stop.region!) ?? null;
+    if (stop.port && !ports!.has(stop.port)) throw bad("port_unknown");
+    const places = stop.port ? [ports!.get(stop.port)!] : stop.place ? (known.has(stop.place) ? [stop.place] : null) : groups.get(stop.region!) ?? null;
     if (!places || places.length === 0) throw bad("place_unknown");
     if (!stop.from !== !stop.to) throw bad("dates_invalid");
     return { places, from: stop.from ?? null, to: stop.to ?? null };
@@ -49,16 +54,18 @@ async function tripFrom(db: Db, search: TripSearch, now: Date): Promise<{ trip: 
     // It can still be yesterday where the traveller is.
     if (startsIn < -1) throw bad("dates_past");
     if (dated.some((stop) => stop.from > stop.to || stop.from < from || stop.to > to)) throw bad("dates_invalid");
-    return { places, from, trip: { days, startsIn: Math.max(0, startsIn), stops: stops.map((stop) => ({ places: stop.places, firstDay: stop.from ? between(from, stop.from) : 0, lastDay: stop.to ? between(from, stop.to) : days - 1 })) } };
+    return { places, from, to, trip: { days, startsIn: Math.max(0, startsIn), stops: stops.map((stop) => ({ places: stop.places, firstDay: stop.from ? between(from, stop.from) : 0, lastDay: stop.to ? between(from, stop.to) : days - 1 })) } };
   }
   if (dated.length > 0) throw bad("dates_invalid");
-  return { places, from: null, trip: search.days ? { days: search.days, startsIn: null, stops: stops.map((stop) => ({ places: stop.places, firstDay: 0, lastDay: search.days! - 1 })) } : null };
+  return { places, from: null, to: null, trip: search.days ? { days: search.days, startsIn: null, stops: stops.map((stop) => ({ places: stop.places, firstDay: 0, lastDay: search.days! - 1 })) } : null };
 }
 
 export async function searchForTrip(db: Db, search: TripSearch, now: Date, locale: string) {
-  const { trip, places, from } = await tripFrom(db, search, now);
+  const { trip, places, from, to } = await tripFrom(db, search, now);
   const money = (minor: number) => minor / 10 ** digitsOf(search.currency);
-  const answer = { currency: search.currency, from, days: trip?.days ?? null };
+  const found = search.ship ? await plansAtSea(db, now, search.currency, { line: search.ship.line ?? null, ship: search.ship.name ?? null, from, to }, locale) : null;
+  const atSea = search.ship ? { status: !found ? "DetailsNeeded" : found.length === 0 ? "NotConfirmed" : "Confirmed", plans: found ?? [] } : null;
+  const answer = { currency: search.currency, from, days: trip?.days ?? null, atSea };
   if (!trip) return { ...answer, questions: ["dates"], travellers: [], plans: [] };
   const rows = await plansIn(db, now, search.currency, places, locale);
   const plans = rows.map(planFrom);

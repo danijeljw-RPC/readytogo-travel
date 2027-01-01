@@ -10,6 +10,7 @@ import { startPayment } from "./payments.ts";
 import { isPayable } from "./payable.ts";
 import { listGroups, listPlaces, placeName, placesForSale } from "./places.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
+import { portsOut } from "./cruises.ts";
 import { browsePlans, currenciesForSale, planDetails } from "./shop-plans.ts";
 import { planForTrip } from "./trip-plan.ts";
 import { searchForTrip, tripSearch } from "./trip-search.ts";
@@ -54,6 +55,10 @@ export const esimRoutes = new Hono<AppEnv>()
       regions: groups.filter((group) => group.isShown && group.places.some((code) => forSale.has(code)))
         .map(({ key, kind, names, aliases, assetKey, places: countries }) => ({ key, kind, name: names[locale] ?? names["en-AU"]!, aliases, assetKey, countries })),
     });
+  })
+  .get("/ports", async (c) => {
+    c.header("vary", "accept-language", { append: true });
+    return c.json({ ports: await portsOut(c.get("services").db, localeOf(c)) });
   })
   .get("/plans", async (c) => {
     const { db, now } = c.get("services");
