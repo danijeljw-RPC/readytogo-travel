@@ -13,8 +13,8 @@ import { areaViews, aud, none, numberIn, pageLinks, pageSize, pointsText } from 
 
 const area = "/staff/rewards/report";
 const monthHeading = "Month (Sydney)";
-const sumHeadings = ["Bookings", "Points", "AUD", "Cancelled in full", "AUD cancelled in full"];
-const sumTexts = ({ bookings, points, amount, cancelled, cancelledAmount }: ReportMonth) => [pointsText(bookings), pointsText(points), aud(amount), pointsText(cancelled), aud(cancelledAmount)];
+const sumHeadings = ["Bookings", "Points", "AUD", "Cancelled in full", "AUD cancelled in full", "Points for eSIMs", "AUD for eSIMs", "eSIM points returned", "AUD of eSIM points returned"];
+const sumTexts = (sum: ReportMonth) => [pointsText(sum.bookings), pointsText(sum.points), aud(sum.amount), pointsText(sum.cancelled), aud(sum.cancelledAmount), pointsText(sum.esimPoints), aud(sum.esimAmount), pointsText(sum.esimReturned), aud(sum.esimReturnedAmount)];
 const voucherHeadings = ["Date (Sydney)", "Booking ID", "Nuitée booking ID", "Voucher code", "Points", "AUD", "State"];
 
 const monthNames = new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", month: "long", year: "numeric" });
@@ -67,8 +67,8 @@ export const reportPages = new Hono<AppEnv>()
   .get("/", showMonths)
   .get("/download", async (c) => {
     const { db, now } = c.get("services");
-    return download(c, "points-at-checkout", csv([monthHeading, ...sumHeadings], (await reportMonths(db, now())).map(({ month, bookings, points, amount, cancelled, cancelledAmount }) =>
-      [month, bookings, points, formatMoney(amount), cancelled, formatMoney(cancelledAmount)])));
+    return download(c, "points-at-checkout", csv([monthHeading, ...sumHeadings], (await reportMonths(db, now())).map((sum) => [
+      sum.month, sum.bookings, sum.points, formatMoney(sum.amount), sum.cancelled, formatMoney(sum.cancelledAmount), sum.esimPoints, formatMoney(sum.esimAmount), sum.esimReturned, formatMoney(sum.esimReturnedAmount)])));
   })
   .get("/:month", showMonth)
   .get("/:month/download", async (c) => {

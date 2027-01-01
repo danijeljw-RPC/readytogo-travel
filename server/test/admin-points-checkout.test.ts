@@ -279,14 +279,15 @@ describe("the staff pages about points at checkout", () => {
     expect(body.endsWith("\r\n")).toBe(true);
     return body.slice(1, -2).split("\r\n");
   };
-  const zero = { Bookings: "0", Points: "0", AUD: "AUD 0.00", "Cancelled in full": "0", "AUD cancelled in full": "AUD 0.00" };
+  const noEsims = { "Points for eSIMs": "0", "AUD for eSIMs": "AUD 0.00", "eSIM points returned": "0", "AUD of eSIM points returned": "AUD 0.00" };
+  const zero = { Bookings: "0", Points: "0", AUD: "AUD 0.00", "Cancelled in full": "0", "AUD cancelled in full": "AUD 0.00", ...noEsims };
 
   describe("the monthly report", () => {
     it("is empty before any voucher was used", async () => {
       await open();
       const { status, html } = await site().get(report);
       expect([status, html.includes("No points were used yet."), html.includes("<table>")]).toEqual([200, true, false]);
-      expect(csv((await site().get(`${report}/download`)).html)).toEqual(["Month (Sydney),Bookings,Points,AUD,Cancelled in full,AUD cancelled in full"]);
+      expect(csv((await site().get(`${report}/download`)).html)).toEqual(["Month (Sydney),Bookings,Points,AUD,Cancelled in full,AUD cancelled in full,Points for eSIMs,AUD for eSIMs,eSIM points returned,AUD of eSIM points returned"]);
     });
 
     it("counts the vouchers by month in Sydney, with daylight saving, and shows empty months", async () => {
@@ -309,7 +310,7 @@ describe("the staff pages about points at checkout", () => {
         .toEqual([["31 Mar 2027"], ["30 Apr 2027", "1 Apr 2027"], ["1 May 2027"], ["30 Sep 2027"], ["1 Oct 2027"]]);
       const empty = await site().get(`${report}/2027-07`);
       expect([empty.status, empty.html.includes("No points were used in this month."), empty.html.includes("<table>")]).toEqual([200, true, false]);
-      expect(csv((await site().get(`${report}/download`)).html).slice(0, 4)).toEqual(["Month (Sydney),Bookings,Points,AUD,Cancelled in full,AUD cancelled in full", "2027-10,1,5000,50.00,0,0.00", "2027-09,1,2000,20.00,0,0.00", "2027-08,0,0,0.00,0,0.00"]);
+      expect(csv((await site().get(`${report}/download`)).html).slice(0, 4)).toEqual(["Month (Sydney),Bookings,Points,AUD,Cancelled in full,AUD cancelled in full,Points for eSIMs,AUD for eSIMs,eSIM points returned,AUD of eSIM points returned", "2027-10,1,5000,50.00,0,0.00,0,0.00,0,0.00", "2027-09,1,2000,20.00,0,0.00,0,0.00,0,0.00", "2027-08,0,0,0.00,0,0.00,0,0.00,0,0.00"]);
     });
 
     it("says what became of each booking, and counts those that were refunded in full", async () => {
@@ -327,7 +328,7 @@ describe("the staff pages about points at checkout", () => {
         "Date (Sydney)": "2 May 2027", "Booking ID": expect.stringMatching(/^[0-9a-f-]{36}$/), "Nuitée booking ID": "nuitee-1", "Voucher code": expect.stringMatching(/^copy-0-/), "Points": "2,000", "AUD": "AUD 20.00", "State": "Booked",
       });
       expect(["Bookings", "Points", "AUD", "Cancelled in full", "AUD cancelled in full"].map((name) => fact(html, name))).toEqual(["8", "19,000", "AUD 190.00", "2", "AUD 70.00"]);
-      expect(rows((await site().get(report)).html, "<table>")[0]).toEqual({ "Month (Sydney)": "May 2027", "Bookings": "8", "Points": "19,000", "AUD": "AUD 190.00", "Cancelled in full": "2", "AUD cancelled in full": "AUD 70.00" });
+      expect(rows((await site().get(report)).html, "<table>")[0]).toEqual({ "Month (Sydney)": "May 2027", "Bookings": "8", "Points": "19,000", "AUD": "AUD 190.00", "Cancelled in full": "2", "AUD cancelled in full": "AUD 70.00", ...noEsims });
       const file = await site().get(`${report}/2027-05/download`);
       const lines = csv(file.html);
       expect(lines[0]).toBe("Date (Sydney),Booking ID,Nuitée booking ID,Voucher code,Points,AUD,State");
@@ -375,7 +376,7 @@ describe("the staff pages about points at checkout", () => {
       const month = (await member.redemptions())[0]!.created_at.toISOString().slice(0, 7);
       const state = async () => rows((await site().get(`${report}/${month}`)).html, "<table>").map(({ State }) => State);
       await member.check({ status: "CONFIRMED" });
-      expect(await all()).toEqual([`${month},1,2000,20.00,0,0.00`]);
+      expect(await all()).toEqual([`${month},1,2000,20.00,0,0.00,0,0.00,0,0.00`]);
       expect(await state()).toEqual(["Booked, points returned"]);
       // The voucher of an earlier payment, which was switched off, is not in it.
       await database.db.transaction(async (tx) => {
@@ -387,7 +388,7 @@ describe("the staff pages about points at checkout", () => {
       await member.check({ status: "CANCELLED" });
       expect(await state()).toEqual(["Cancelled, points settled"]);
       await payRefund(member.app.services, member.checkout.id, member.checkout.componentId, 714.81, "staff-1");
-      expect([await state(), await all()]).toEqual([["Cancelled in full"], [`${month},1,2000,20.00,1,20.00`]]);
+      expect([await state(), await all()]).toEqual([["Cancelled in full"], [`${month},1,2000,20.00,1,20.00,0,0.00,0,0.00`]]);
     });
 
     it("says so when a booking stands again after its points went back", async () => {
@@ -411,7 +412,7 @@ describe("the staff pages about points at checkout", () => {
       const asked = member.app.supplier.calls.length;
       const [month] = csv((await site(manager, { member }).get(`${report}/download`)).html).slice(1);
       const detail = csv((await site(manager, { member }).get(`${report}/${month!.slice(0, 7)}/download`)).html);
-      expect([month!.slice(7), detail.length]).toEqual([",1,2000,20.00,0,0.00", 2]);
+      expect([month!.slice(7), detail.length]).toEqual([",1,2000,20.00,0,0.00,0,0.00,0,0.00", 2]);
       expect(detail[1]).toContain(`,${member.checkout.componentId},hotel-booking-1,${await codeUsed(member)},2000,20.00,Booked`);
       expect(member.app.supplier.calls.length).toBe(asked);
     });

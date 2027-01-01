@@ -142,7 +142,7 @@ async function show(c: Ctx, id: string, problem?: string, status: 200 | 400 | 40
     : ["Pending", "Retrying"].includes(row.status) && !row.attemptStatus ? [["GiveUp", "Do not deliver it"]] : [];
   const saved = noticeIn(c, notices);
   return page(c, `eSIM ${row.number} of ${row.reference}`, html`<p><a href="${area}">eSIM deliveries</a></p>
-<h1>eSIM ${row.number} of ${row.reference}</h1>
+<h1>eSIM ${row.number} of <a href="/staff/esims/orders?order=${row.reference}">${row.reference}</a></h1>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : saved ? notice(saved) : ""}
 ${table(["Delivery", "SKU", "ICCID ends in", "Paid", "Next try"], [[state(row), html`<code>${row.sku}</code>`, row.iccidEnd ?? none, time(row.createdAt), row.nextAt ? time(row.nextAt) : none]])}
 <h2>Orders at eSIM Go</h2>
