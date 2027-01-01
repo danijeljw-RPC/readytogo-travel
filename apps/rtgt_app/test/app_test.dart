@@ -6007,6 +6007,22 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    testWidgets('say before buying when it is more than one order takes', (tester) async {
+      final api = shop();
+      api.esimMatches = (asked) => {'from': '2027-03-30', 'travellers': [
+        FakeApi.esimMatch(count: 20, [
+          FakeApi.esimOption(count: 20, installations: 3, bundles: [for (final (plan, day) in [('p1', 1), ('p2', 3), ('p1', 5)]) {'planId': plan, 'firstDay': day, 'lastDay': day + 1, 'places': ['FR']}]),
+        ]),
+      ]};
+      await open(tester, api, at: '/esims', size: desktop);
+      await suggest(tester, place, 'fra', 'France');
+      await planDays(tester, '7');
+      await search(tester);
+      expect(find.text('You can buy up to 50 eSIMs at a time. This is 60.'), findsOneWidget);
+      await press(tester, 'Buy');
+      expect(api.calls, isNot(contains('POST v1/esims/quotes')));
+    });
+
     testWidgets('are bought together for devices with different needs', (tester) async {
       final api = shop();
       api.esimMatches = (asked) => {'from': '2027-03-30', 'travellers': [

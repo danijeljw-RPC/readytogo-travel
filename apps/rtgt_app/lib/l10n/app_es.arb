@@ -548,5 +548,6 @@
   "errorTotalTooSmall": "Este total es demasiado pequeño para cobrarlo.",
   "errorCurrency": "Elige otra moneda.",
   "errorPointsLeave": "Queda muy poco por cobrar. Usa menos puntos, o los suficientes para todo el precio.",
-  "errorOrderNotFound": "No encontramos ese pedido."
+  "errorOrderNotFound": "No encontramos ese pedido.",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

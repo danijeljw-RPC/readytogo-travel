@@ -548,5 +548,6 @@
   "errorTotalTooSmall": "Dieser Betrag ist zu klein, um ihn abzubuchen.",
   "errorCurrency": "Wähle eine andere Währung.",
   "errorPointsLeave": "Der Rest ist zu klein, um ihn abzubuchen. Nutze weniger Punkte oder genug für den ganzen Preis.",
-  "errorOrderNotFound": "Wir können diese Bestellung nicht finden."
+  "errorOrderNotFound": "Wir können diese Bestellung nicht finden.",
+  "mostEsims": "Sie können bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }
