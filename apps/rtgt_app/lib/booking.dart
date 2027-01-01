@@ -285,6 +285,12 @@ class Booking {
 
   Json get _chosen => (revision['components'] as List).first as Json;
 
+  /// Which travel documents the airline takes. Null when it needs none.
+  ({bool isRequired, List<String> types})? get documents => switch (_chosen['passengerRules']) {
+        {'document': final String need, 'documentTypes': final List types} when need != 'NotNeeded' && types.isNotEmpty => (isRequired: need == 'Required', types: types.cast()),
+        _ => null,
+      };
+
   /// What to show: the booking as the airline or hotel has changed it since, or else as it was accepted.
   Json get _shown => _itinerary ?? _chosen;
 

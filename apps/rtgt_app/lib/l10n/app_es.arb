@@ -628,5 +628,18 @@
   "seaDays": "{count, plural, one{1 día en el mar} other{{count} días en el mar}}",
   "roomNumber": "Habitación {number}",
   "leadGuest": "Huésped principal",
-  "errorRooms": "Cada habitación necesita un adulto y solo admite a las personas de tu búsqueda."
+  "errorRooms": "Cada habitación necesita un adulto y solo admite a las personas de tu búsqueda.",
+  "travelDocuments": "Documentos de viaje",
+  "addDocument": "Añadir pasaporte o documento de identidad (opcional)",
+  "documentType": "Documento",
+  "passport": "Pasaporte",
+  "identityCard": "Documento de identidad",
+  "issuingCountry": "País de expedición",
+  "expiryDate": "Fecha de caducidad",
+  "errorDocument": "Revisa el número, el tipo y el país de expedición de cada documento de viaje.",
+  "errorDocumentRequired": "Esta aerolínea exige un documento de viaje para cada pasajero.",
+  "errorDocumentExpired": "Un documento de viaje caduca antes del último vuelo.",
+  "errorNationality": "Esta tarifa no se vende a todas las nacionalidades indicadas. Elige otro vuelo.",
+  "passportNumber": "Número de pasaporte",
+  "identityCardNumber": "Número del documento de identidad"
 }

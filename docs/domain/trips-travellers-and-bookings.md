@@ -16,6 +16,20 @@ Booking-time traveller details are snapshotted because later profile changes mus
 
 Date of birth, passport and identity-document data is entered per booking by default. Saving any of those categories for future bookings requires a separate unchecked, affirmative and revocable opt-in. General account registration, booking acceptance or saving a low-risk traveller profile cannot imply that consent. Reusable sensitive storage and booking evidence are distinct purposes; full identity-document values do not enter the seven-year canonical evidence set by default. See [Data Retention and Legal Hold](../security/data-retention-and-legal-hold.md).
 
+### Travel documents
+
+Customers enter a passport or identity card only when the airline asks for one. The supplier says this when it is asked about the chosen flight again, as `passengerRules` on the checkout:
+
+| Rule | What the customer sees |
+| --- | --- |
+| `Required` | Fields for type, number, issuing country and expiry for every passenger. |
+| `Optional` | The supplier does not know. Fields appear only when the customer ticks a box for that passenger. |
+| `NotNeeded` | Nothing. A document sent anyway is dropped and goes no further. |
+
+The server checks each document before anything is held or paid: an accepted type, 5 to 20 letters and digits, a real country, valid on the day of the last flight, and not used for two passengers. It also refuses a nationality that the airline does not sell to. Each document belongs to one traveller, whose name comes from the accepted checkout.
+
+A document goes to the supplier once, when the flight is held. It is not in the kept booking details, the traveller profile, idempotency records or logs. Nuitée may repeat passenger details when it refuses them, so only its error code is logged. There is no saving for next time, so there is no opt-in to ask for. If the airline starts to require a document before payment, the customer has to accept the checkout again.
+
 ## Booking
 
 A booking is the platform's durable representation of an external reservation. It has a platform ID, customer and trip ownership, product category, supplier mappings, external references, current platform and supplier status, price records, cancellation/refund state, current normalised travel detail, reconciliation state and version history.

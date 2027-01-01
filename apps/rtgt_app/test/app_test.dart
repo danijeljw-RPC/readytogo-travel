@@ -2817,6 +2817,65 @@ void main() {
       expect(api.calls.where((call) => call.endsWith('/points')), isEmpty);
     });
 
+    testWidgets('asks for a travel document only as the airline says', (tester) async {
+      addTearDown(() => FakeApi.passengerRules = null);
+      final api = signedIn();
+      Future<void> pickDay(String button, String day) async {
+        await press(tester, button);
+        await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), day);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+      Map<String, Object?>? sent() => ((api.sent['POST v1/checkouts/b1/payment-session']?['passengers'] as List?)?.single as Map<String, Object?>?)?['document'] as Map<String, Object?>?;
+      FakeApi.passengerRules = {'document': 'NotNeeded', 'documentTypes': ['passport'], 'nationalities': null};
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await pickDay('Choose a date', '02/03/1990');
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Female').last);
+      await tester.pumpAndSettle();
+      await suggest(tester, field('Nationality'), 'ger', 'Germany');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      expect(find.text('Travel documents'), findsNothing);
+      await press(tester, 'Back');
+
+      FakeApi.passengerRules = {'document': 'Optional', 'documentTypes': ['passport', 'id'], 'nationalities': null};
+      await press(tester, 'Continue');
+      expect(find.text('Passport number'), findsNothing);
+      await tick(tester, 'Add a passport or ID (optional)');
+      expect(find.text('Document'), findsOneWidget);
+      await tick(tester, 'Add a passport or ID (optional)');
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      expect(api.sent['POST v1/checkouts/b1/payment-session'], isNotNull);
+      expect(sent(), isNull);
+
+      // The airline wants one after all.
+      api.sent.clear();
+      FakeApi.passengerRules = {'document': 'Required', 'documentTypes': ['passport'], 'nationalities': null};
+      api.refusals['POST v1/checkouts/b1/payment-session'] = (409, {'code': 'price_acceptance_required', 'checkout': api.bookings.last = FakeApi.booking(product: 'Flight', revision: 2)});
+      await press(tester, 'Continue to payment');
+      expect(find.text('Travel documents'), findsOneWidget);
+      expect(find.text('Add a passport or ID (optional)'), findsNothing);
+      expect(find.text('Document'), findsNothing);
+      await tick(tester, 'I accept this price and these conditions');
+      api.sent.clear();
+      await press(tester, 'Continue to payment');
+      expect(api.sent, isEmpty);
+      await type(tester, {'Passport number': 'PZ 1234567'});
+      await suggest(tester, field('Issuing country'), 'ger', 'Germany');
+      final expires = DateTime.now().year + 3;
+      await pickDay('Choose a date', '28/04/$expires');
+      await press(tester, 'Continue to payment');
+      expect(sent(), {'type': 'passport', 'number': 'PZ 1234567', 'issuingCountry': 'DE', 'expiresOn': '$expires-04-28'});
+    });
+
     testWidgets('shows a flight as the airline has it now, for the price that was accepted', (tester) async {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight', itinerary: {
         'title': 'Duffel Airways, SYD – HBA', 'lines': [{'kind': 'time', 'label': 'Outbound flight', 'values': ['SYD – HBA', '9 Jan 2027 11:05 to 12:55', 'ZZ12']}],

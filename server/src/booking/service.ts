@@ -97,11 +97,11 @@ async function verifyFlight({ db, suppliers }: BookingServices, offerId: string)
     throw error;
   });
   if (!found) return;
-  const { total, currency, terms, carrier, ways } = found;
+  const { total, currency, terms, carrier, ways, passengers } = found;
   const isSamePrice = total === offer.total && currency === offer.currency;
   await replaceOffer(db, {
     ...offer, total, currency, terms, breakdown: found.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null),
-    productDetail: describeFlight(ways, terms), facts: { product: "Flight", carrier, ways, terms }, carrierCode: ways[0]![0]!.marketingCarrier,
+    productDetail: describeFlight(ways, terms), facts: { product: "Flight", carrier, ways, terms, passengers }, carrierCode: ways[0]![0]!.marketingCarrier,
     expiresAt: found.expiresAt ? wholeSecond(found.expiresAt).toISOString() : offer.expiresAt,
   });
 }
@@ -164,9 +164,12 @@ export async function create(services: BookingServices, subject: string, request
     }
     const verified = resolved.offer.product === "Flight" ? await resolveCheckoutOffer(services, offerId) : resolved;
     if (!verified.ok) return completed(verified.status, null, verified.code);
-    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [{ ...resolved.offer, expiresAt: verified.offer.expiresAt }], inRooms.guests, services.now());
+    // What the customer chose from the results is the first revision, so that they are told when it is another one by now. The results never said what the airline needs.
+    const { facts } = verified.offer;
+    const chosen = resolved.offer.facts?.product === "Flight" && facts?.product === "Flight"
+      ? { ...resolved.offer, facts: { ...resolved.offer.facts, passengers: facts.passengers } } : resolved.offer;
+    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [{ ...chosen, expiresAt: verified.offer.expiresAt }], inRooms.guests, services.now());
     if (!created.ok) return completed(400, null, created.code);
-    // What the customer chose from the results is the first revision, so that they are told when it is another one by now.
     const code = repriceCheckout(created.checkout, [verified.offer], services.now());
     if (code) return completed(400, null, code);
     await saveCheckout(services.db, created.checkout);

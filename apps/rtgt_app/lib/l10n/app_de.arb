@@ -628,5 +628,18 @@
   "seaDays": "{count, plural, one{1 Tag auf See} other{{count} Tage auf See}}",
   "roomNumber": "Zimmer {number}",
   "leadGuest": "Hauptgast",
-  "errorRooms": "Jedes Zimmer braucht eine erwachsene Person und ist nur für die Personen, für die du gesucht hast."
+  "errorRooms": "Jedes Zimmer braucht eine erwachsene Person und ist nur für die Personen, für die du gesucht hast.",
+  "travelDocuments": "Reisedokumente",
+  "addDocument": "Reisepass oder Ausweis hinzufügen (optional)",
+  "documentType": "Dokument",
+  "passport": "Reisepass",
+  "identityCard": "Personalausweis",
+  "issuingCountry": "Ausstellendes Land",
+  "expiryDate": "Ablaufdatum",
+  "errorDocument": "Bitte Nummer, Art und ausstellendes Land aller Reisedokumente prüfen.",
+  "errorDocumentRequired": "Diese Fluglinie verlangt ein Reisedokument für alle Reisenden.",
+  "errorDocumentExpired": "Ein Reisedokument läuft vor dem letzten Flug ab.",
+  "errorNationality": "Dieser Tarif gilt nicht für alle angegebenen Staatsangehörigkeiten. Bitte anderen Flug wählen.",
+  "passportNumber": "Reisepassnummer",
+  "identityCardNumber": "Ausweisnummer"
 }

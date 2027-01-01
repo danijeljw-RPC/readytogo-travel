@@ -4,6 +4,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { at, firstItem, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext, splitLegs } from "./flights.ts";
+import type { PassengerRules } from "./facts.ts";
 import type { IssuedOffer } from "./offers.ts";
 import { type AirportCache, getAirport } from "./places.ts";
 import { type Breakdown, breakdownOf, type StatedCharges, supplierPrice } from "./price.ts";
@@ -78,6 +79,7 @@ export interface VerifiedFlight {
   terms: string;
   carrier: string;
   ways: FlightSegment[][];
+  passengers: PassengerRules;
   /** Null when the supplier does not say. */
   expiresAt: Date | null;
 }
@@ -106,8 +108,25 @@ export async function verifyLiteApiFlight(client: LiteApiClient, airports: Airpo
   if (!isSameJourney) throw new SupplierError(LITEAPI, operation, "NotFound", 200, "other_journey");
   return {
     total: fromCents(toCents(total)), currency, breakdown: breakdownOf(total, flightCharges(journey, currency)), terms: flightTerms(fareOf(journey)),
-    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways, expiresAt: instant(journey, "expiration"),
+    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways, passengers: rulesOf(journey), expiresAt: instant(journey, "expiration"),
   };
+}
+
+const strings = (value: Json, name: string): string[] => {
+  const found = at(value, name);
+  return Array.isArray(found) ? found.filter((item) => typeof item === "string") : [];
+};
+
+/** What the airline asks for. Nuitée calls a document that is not needed "optional", and one that it knows nothing about "unknown". */
+function rulesOf(journey: Json): PassengerRules {
+  const found = at(journey, "bookingRequirements");
+  const need = text(found, "document");
+  const named = strings(found, "documentTypes").map((type) => type.toLowerCase());
+  const documentTypes = (["passport", "id"] as const).filter((type) => named.length === 0 || named.includes(type) || (type === "id" && named.includes("id_card")));
+  // A document that cannot be sent would be refused, so the flight cannot be booked here.
+  if (need === "required" && documentTypes.length === 0) throw new SupplierError(LITEAPI, "flight check", "NotFound", 200, "unsupported_document");
+  const nationalities = strings(found, "nationalities").map((code) => code.toUpperCase());
+  return { document: need === "required" ? "Required" : need === "optional" ? "NotNeeded" : "Optional", documentTypes, nationalities: nationalities.length > 0 ? nationalities : null };
 }
 
 /** What an offer, or the journey of a final price check, lists as part of its price. Null when that is in another currency than the one charged. */

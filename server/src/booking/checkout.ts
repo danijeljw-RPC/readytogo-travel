@@ -575,11 +575,17 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], discou
 const flightsOf = (facts: OfferFacts | null | undefined): string[][] => facts?.product !== "Flight" ? [] : facts.ways.map((way) =>
   way.map(({ marketingCarrier, flightNumber, origin, destination, departure, arrival }) => [marketingCarrier + flightNumber, origin, destination, departure, arrival].join(" ")));
 
+/** What the airline insists on. That it may want a document, or wants none, is nothing to agree to. */
+const rulesOf = (facts: OfferFacts | null | undefined): string[][] => {
+  const rules = facts?.product === "Flight" ? facts.passengers : undefined;
+  return [rules?.document === "Required" ? rules.documentTypes : [], rules?.nationalities ?? []];
+};
+
 /** Everything the customer agreed to, for comparing two revisions. How long an offer stands is not part of it. */
 const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, flightsOf(component.facts),
+    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts),
   ]),
 ]);

@@ -11,7 +11,7 @@ import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -126,7 +126,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           terms: hotelTerms(rates.length > 0 && refundable, freeUntil, offer.timeZone ?? null, board, payAtProperty, currency),
         };
       }
-      const operation = "flight prebook";
+      const operation = flightPrebook;
       const { contact } = party;
       const data = need(firstItem(await client.postData("flights/prebooks", {
         offerId: offer.supplierOfferId,
@@ -139,6 +139,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           passengerType: { adult: 0, child: 1, infant: 2 }[passengerTypeOn(passenger.dateOfBirth, offer.travelDate)],
           firstName: passenger.givenName, lastName: passenger.familyName, birthday: passenger.dateOfBirth,
           gender: passenger.gender, nationality: passenger.nationality,
+          ...(passenger.document ? {
+            documentType: passenger.document.type, documentNumber: passenger.document.number,
+            documentIssueCountry: passenger.document.issuingCountry, documentExpiry: passenger.document.expiresOn,
+          } : {}),
         })),
       }, operation), "data"), operation);
       const total = need(number(data, "price"), operation);

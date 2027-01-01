@@ -628,5 +628,18 @@
   "seaDays": "{count, plural, zero{لا أيام في البحر} one{يوم واحد في البحر} two{يومان في البحر} few{{count} أيام في البحر} many{{count} يومًا في البحر} other{{count} يوم في البحر}}",
   "roomNumber": "الغرفة {number}",
   "leadGuest": "النزيل الرئيسي",
-  "errorRooms": "تحتاج كل غرفة إلى شخص بالغ، ولا تتسع إلا للأشخاص الذين بحثت لهم."
+  "errorRooms": "تحتاج كل غرفة إلى شخص بالغ، ولا تتسع إلا للأشخاص الذين بحثت لهم.",
+  "travelDocuments": "وثائق السفر",
+  "addDocument": "إضافة جواز سفر أو هوية (اختياري)",
+  "documentType": "الوثيقة",
+  "passport": "جواز سفر",
+  "identityCard": "بطاقة هوية",
+  "issuingCountry": "بلد الإصدار",
+  "expiryDate": "تاريخ الانتهاء",
+  "errorDocument": "راجع رقم كل وثيقة سفر ونوعها وبلد إصدارها.",
+  "errorDocumentRequired": "تطلب هذه الشركة وثيقة سفر لكل مسافر.",
+  "errorDocumentExpired": "تنتهي صلاحية إحدى وثائق السفر قبل آخر رحلة.",
+  "errorNationality": "لا يُباع هذا السعر لكل الجنسيات التي أدخلتها. اختر رحلة أخرى.",
+  "passportNumber": "رقم جواز السفر",
+  "identityCardNumber": "رقم بطاقة الهوية"
 }

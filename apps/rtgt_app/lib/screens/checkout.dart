@@ -35,6 +35,19 @@ class _Passenger {
   DateTime? born;
   String? gender;
   Country? nationality;
+
+  /// Null unless one is being entered. It goes with this payment only and is never saved.
+  _Document? document;
+}
+
+class _Document {
+  String? _type;
+  final number = TextEditingController();
+  Country? country;
+  DateTime? expires;
+
+  /// The type that was chosen, or the first while the airline takes that one.
+  String typeOf(List<String> taken) => taken.contains(_type) ? _type! : taken.first;
 }
 
 class _Checkout extends StatefulWidget {
@@ -126,6 +139,9 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
 
   @override
   void dispose() {
+    for (final passenger in _going.values) {
+      passenger.document?.number.dispose();
+    }
     for (final field in [_given, _family, _email, _dialCode, _phone, _coupon]) {
       field.dispose();
     }
@@ -250,7 +266,14 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (widget.choice.isFlight)
           'passengers': [
             for (final MapEntry(:key, :value) in _going.entries)
-              {'travellerId': key, 'dateOfBirth': dayOf(value.born!), 'gender': value.gender, 'nationality': value.nationality!.code},
+              {
+                'travellerId': key, 'dateOfBirth': dayOf(value.born!), 'gender': value.gender, 'nationality': value.nationality!.code,
+                if (value.document case final document? when _booking?.documents != null)
+                  'document': {
+                    'type': document.typeOf(_booking!.documents!.types), 'number': document.number.text.trim(),
+                    'issuingCountry': document.country!.code, 'expiresOn': dayOf(document.expires!),
+                  },
+              },
           ],
         'returnTo': 'app',
       };
@@ -283,7 +306,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
         rethrow;
       }
-    }, checksForm: false);
+    });
   }
 
   /// Whether the booking went on somewhere else, and shows it there. One that has expired fails: its offer is gone.
@@ -557,6 +580,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           ]),
         ),
         const SizedBox(height: 12),
+        if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
         if (_isChanged) ...[
           const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, texts.priceChanged].join('\n')),
         ],
@@ -574,6 +598,48 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
             onPressed: isBusy ? null : () => setState(() { _booking = null; error = null; _isDiscountError = false; }), child: Text(texts.back)),
         ]),
       ]),
+    );
+  }
+
+  Widget _documentForm(BuildContext context, ({bool isRequired, List<String> types}) asked) {
+    final texts = context.texts;
+    final now = DateTime.now();
+    final names = {for (final type in asked.types) type: type == 'passport' ? texts.passport : texts.identityCard};
+    return Padding(
+      padding: const EdgeInsets.only(top: 16, bottom: 8),
+      child: Form(
+        key: form,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Heading(texts.travelDocuments, style: context.type.headlineSmall), const SizedBox(height: 12),
+          for (final traveller in widget.travellers)
+            if (_going[traveller.id] case final passenger?) ...[
+              Text(traveller.name, style: context.type.titleMedium),
+              if (!asked.isRequired)
+                TickRow(
+                  key: ValueKey(('document', traveller.id)), label: texts.addDocument, value: passenger.document != null,
+                  onChanged: (value) => setState(() => passenger.document = value ? _Document() : null)),
+              if (asked.isRequired ? passenger.document ??= _Document() : passenger.document case final document?)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 22),
+                  child: FieldRow(key: ValueKey(('fields', traveller.id)), [
+                    if (names.length > 1)
+                      ChoiceField<String>(label: texts.documentType, value: document.typeOf(asked.types), options: names, onChanged: (type) => setState(() => document._type = type)),
+                    LabelledField(label: document.typeOf(asked.types) == 'passport' ? texts.passportNumber : texts.identityCardNumber, controller: document.number, validator: notBlank, maxLength: 30),
+                    SuggestField<Country>(
+                      label: texts.issuingCountry, show: (country) => country.name, initial: document.country,
+                      search: (text) async => [for (final country in widget.countries) if (country.name.toLowerCase().contains(text.toLowerCase())) country],
+                      minimum: 1, onChanged: (country, _) => document.country = country),
+                    PickField<DateTime>(
+                      label: texts.expiryDate, empty: texts.chooseDate, value: document.expires, error: texts.errorRequired, show: (day) => dateText(context, day),
+                      onPicked: (day) => setState(() => document.expires = day),
+                      pick: () => showDatePicker(
+                        context: context, firstDate: DateTime(now.year, now.month, now.day), lastDate: DateTime(now.year + 20, 12, 31), initialDate: document.expires,
+                        initialDatePickerMode: DatePickerMode.year, initialEntryMode: DatePickerEntryMode.input)),
+                  ]),
+                ),
+            ],
+        ]),
+      ),
     );
   }
 

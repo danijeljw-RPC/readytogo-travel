@@ -628,5 +628,18 @@
   "seaDays": "{count, plural, other{{count} ngày trên biển}}",
   "roomNumber": "Phòng {number}",
   "leadGuest": "Khách đại diện",
-  "errorRooms": "Mỗi phòng cần có một người lớn và chỉ dành cho số người bạn đã tìm kiếm."
+  "errorRooms": "Mỗi phòng cần có một người lớn và chỉ dành cho số người bạn đã tìm kiếm.",
+  "travelDocuments": "Giấy tờ đi lại",
+  "addDocument": "Thêm hộ chiếu hoặc giấy tờ tùy thân (không bắt buộc)",
+  "documentType": "Loại giấy tờ",
+  "passport": "Hộ chiếu",
+  "identityCard": "Thẻ căn cước",
+  "issuingCountry": "Nước cấp",
+  "expiryDate": "Ngày hết hạn",
+  "errorDocument": "Hãy kiểm tra số, loại và nước cấp của từng giấy tờ đi lại.",
+  "errorDocumentRequired": "Hãng này yêu cầu giấy tờ đi lại cho từng hành khách.",
+  "errorDocumentExpired": "Có giấy tờ đi lại hết hạn trước chuyến bay cuối cùng.",
+  "errorNationality": "Giá vé này không bán cho tất cả quốc tịch bạn đã nhập. Hãy chọn chuyến khác.",
+  "passportNumber": "Số hộ chiếu",
+  "identityCardNumber": "Số thẻ căn cước"
 }

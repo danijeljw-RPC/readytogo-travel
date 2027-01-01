@@ -1252,5 +1252,18 @@
     }
   },
   "leadGuest": "Lead guest",
-  "errorRooms": "Each room needs an adult, and can hold only the people you searched for."
+  "errorRooms": "Each room needs an adult, and can hold only the people you searched for.",
+  "travelDocuments": "Travel documents",
+  "addDocument": "Add a passport or ID (optional)",
+  "documentType": "Document",
+  "passport": "Passport",
+  "identityCard": "Identity card",
+  "issuingCountry": "Issuing country",
+  "expiryDate": "Expiry date",
+  "errorDocument": "Check the number, type and issuing country of each travel document.",
+  "errorDocumentRequired": "This airline needs a travel document for every passenger.",
+  "errorDocumentExpired": "A travel document expires before the last flight.",
+  "errorNationality": "This fare is not sold to every nationality you entered. Choose another flight.",
+  "passportNumber": "Passport number",
+  "identityCardNumber": "Identity card number"
 }

@@ -357,6 +357,8 @@ class FakeApi {
   final lost = <String>{};
 
   /// The next call of this kind is refused with this answer.
+  /// What the airline needs to know about those who fly. Null until it has said.
+  static Map<String, Object?>? passengerRules;
   final refusals = <String, (int, Map<String, Object?>)>{};
   Map<String, Object?> quote = {'canCancel': true, 'isEstimate': false, 'refundAmount': 400, 'cancellationFee': 50.5, 'currency': 'AUD', 'reasonCode': null};
 
@@ -374,7 +376,7 @@ class FakeApi {
         'currentRevision': {
           'number': revision, 'currency': 'AUD', 'price': total + discount, 'discount': discount, 'couponCode': coupon, 'points': points, 'total': total, 'termsHash': terms,
           'components': [{'offerId': 'o1', 'product': product, 'productDetail': 'Harbour Hotel, Queen room',
-            'flight': !isOld && product == 'Flight' ? details() : null,
+            'flight': !isOld && product == 'Flight' ? details() : null, 'passengerRules': passengerRules,
             'title': isOld ? null : product == 'Flight' ? 'Duffel Airways, SYD – HBA' : 'Harbour Hotel',
             'lines': [
               if (!isOld && product == 'Flight') ...[

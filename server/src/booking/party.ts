@@ -2,7 +2,8 @@ import { z } from "zod";
 import { occupanciesOf } from "../search/occupancy.ts";
 import type { IssuedOffer, OfferParty } from "../search/offers.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
-import type { Checkout } from "./checkout.ts";
+import { type Checkout, currentRevision } from "./checkout.ts";
+import { checkDocument, documentBody, type TravelDocument } from "./documents.ts";
 import { allocateRooms } from "./rooms.ts";
 
 export const paymentBody = z.strictObject({
@@ -11,6 +12,7 @@ export const paymentBody = z.strictObject({
   }).nullish(),
   passengers: z.array(z.strictObject({
     travellerId: z.guid().toLowerCase(), dateOfBirth: z.iso.date(), gender: z.string(), nationality: z.string(), title: z.string().nullish(),
+    document: documentBody.nullish(),
   })).nullish(),
   returnTo: z.string().nullish(),
 });
@@ -19,6 +21,8 @@ export type PaymentRequest = z.output<typeof paymentBody>;
 export interface Contact { givenName: string; familyName: string; email: string; phoneCountryCode: string; phoneNumber: string }
 export interface Passenger {
   givenName: string; familyName: string; dateOfBirth: string; gender: string; nationality: string; title: string | null;
+  /** Only on its way to the supplier. Missing on what is kept. */
+  document?: TravelDocument | null;
 }
 /**
  * Details suppliers need for one booking only. Never stored on the checkout, logged or kept in
@@ -38,6 +42,9 @@ export function leadsOf(party: KeptParty, offer: OfferParty): Party["rooms"] {
   const adults = party.guests.filter(({ isMinor }) => !isMinor);
   return occupanciesOf(offer).map((_, room) => adults[room % adults.length]!);
 }
+
+/** What may be kept until the booking is made. */
+export const withoutDocuments = (party: Party): Party => ({ ...party, passengers: party.passengers.map(({ document: _, ...passenger }) => passenger) });
 
 export type PassengerType = "adult" | "child" | "infant";
 
@@ -101,6 +108,23 @@ export function createParty(
   // Duffel accepts only M and F. Say so now: after payment it would mean a refund.
   if (offer.provider === DUFFEL && passengers.some((passenger) => passenger.gender === "X")) return fail("passenger_gender_unsupported");
   const count = (type: PassengerType) => passengers.filter((passenger) => passengerTypeOn(passenger.dateOfBirth, offer.travelDate) === type).length;
-  return count("adult") !== adults || count("child") !== childAges.length || count("infant") !== infants
-    ? fail("traveller_party_mismatch") : { ok: true, party: { contact, passengers, rooms: [] } };
+  if (count("adult") !== adults || count("child") !== childAges.length || count("infant") !== infants) return fail("traveller_party_mismatch");
+
+  // What the customer saw when they accepted. If the airline asks for something else by now, they accept again first.
+  const facts = currentRevision(checkout).components.find((component) => component.offerId === offer.offerId)?.facts;
+  const rules = facts?.product === "Flight" ? facts.passengers ?? null : null;
+  const lastDay = facts?.product === "Flight" ? facts.ways.at(-1)!.at(-1)!.departure.slice(0, 10) : offer.travelDate;
+  const documents = new Set<string>();
+  for (const [index, passenger] of passengers.entries()) {
+    const checked = checkDocument(rules, supplied[index]!, lastDay);
+    if (!checked.ok) return fail(checked.code);
+    passenger.document = checked.document;
+    if (!checked.document) continue;
+    const { type, number, issuingCountry } = checked.document;
+    const name = [type, issuingCountry, number].join(" ");
+    // A document belongs to one person.
+    if (documents.has(name)) return fail("travel_document_invalid");
+    documents.add(name);
+  }
+  return { ok: true, party: { contact, passengers, rooms: [] } };
 }
