@@ -12,10 +12,13 @@ import { describeFlight } from "../search/flights.ts";
 import { findOffer, isOnSale, type IssuedOffer, type OfferParty, offerRevision, offerTermsHash, providerBinding, replaceOffer, resolveOffer } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
+import { addOnsOf, type HotelAddOn } from "../search/facts.ts";
+import { type AddOnChoice, changeAddOns } from "./hotel-addons.ts";
 import {
-  type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, chargedWithoutExtraRefunds, type Checkout, type CheckoutOffer, type Component,
-  confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isPriceHeld, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, priceOf, recordBooking,
-  dropPayment, isDropped, type Payment, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
+  breakdownWith, type AcceptanceRequest, acceptRevision, addOnsTotal, beginBooking, beginPayment, changeDiscount, chargedFor, chargedWithoutExtraRefunds,
+  type Checkout, type CheckoutOffer, type Component, confirmPaymentCaptured, createCheckout, currentRevision, type Discount, dropPayment, isDropped,
+  isOpenToChange, isPaid, isPriceHeld, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, type Payment, priceOf, recordBooking,
+  recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment, type Revision, withAddOns,
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
@@ -97,6 +100,13 @@ function refusedOffer(checkout: Checkout | null, error: unknown): Reply {
   if (error.kind === "NotFound" || error.kind === "Conflict") return released(409, checkout, "checkout_offer_unavailable");
   return error.kind === "Rejected" ? released(400, checkout, "supplier_rejected_details") : released(502, checkout, "supplier_unavailable");
 }
+
+/** A voucher would be made for the price of the stay alone. */
+const hasAddOns = ({ components }: Revision): boolean => components.some(({ facts }) => addOnsOf(facts).length > 0);
+
+/** Replaces the eSIM and the rides that are sold with a stay. */
+export const changeStayAddOns = (services: BookingServices, checkout: Checkout, revisionNumber: number, choice: AddOnChoice, key: string): Promise<CheckoutResult> =>
+  changeAddOns(services, checkout, revisionNumber, choice, key, resolveCheckoutOffer);
 
 const resolveOnSale = async ({ db, suppliers }: BookingServices, checkout: Checkout): Promise<boolean> => {
   const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
@@ -199,6 +209,7 @@ export async function changeCoupon(services: BookingServices, checkout: Checkout
       let discount: Discount | null = null;
       if (code !== null) {
         if (revision.points !== null) return completed(409, current, "coupon_with_points");
+        if (hasAddOns(revision)) return completed(409, current, "coupon_with_add_ons");
         const coupon = await findByEnteredCode(db, code);
         if (coupon && coupon.id === revision.couponId) return completed(200, current);
         const checked = await checkCoupon(services, current, offersOf(revision), coupon);
@@ -232,6 +243,7 @@ export async function changePoints(services: BookingServices, checkout: Checkout
       const revision = currentRevision(current);
       let discount: Discount | null = null;
       if (points !== null) {
+        if (hasAddOns(revision)) return completed(409, current, "points_with_add_ons");
         const checked = await checkPoints(services, current, points);
         if (!checked.ok) return completed(checked.code === "points_off" ? 404 : checked.code === "points_invalid" ? 400 : 409, current, checked.code);
         discount = checked.discount;
@@ -301,12 +313,14 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
   let party: Party;
   const accepted = currentRevision(checkout);
   const component = accepted.components[0]!;
-  const reprice = async (): Promise<Reply | null> => {
+  const addOns = addOnsOf(component.facts);
+  const reprice = async (kept: readonly HotelAddOn[] = addOns): Promise<Reply | null> => {
     const resolved = await resolveCheckoutOffer(services, component.offerId);
     // What is stopped may be sold again while the price stands, so that answer is not kept.
     if (!resolved.ok) return resolved.status === 503 ? released(503, checkout, resolved.code) : completed(resolved.status, null, resolved.code);
-    const discount = accepted.points === null ? await discountFor(services, checkout, [resolved.offer]) : await pointsFitting(services, checkout, [resolved.offer]);
-    const code = repriceCheckout(checkout, [resolved.offer], now(), discount);
+    const offer = withAddOns(resolved.offer, kept);
+    const discount = accepted.points === null ? await discountFor(services, checkout, [offer]) : await pointsFitting(services, checkout, [offer]);
+    const code = repriceCheckout(checkout, [offer], now(), discount);
     if (code) return completed(409, checkout, code);
     return checkout.acceptance ? null : askAgain();
   };
@@ -323,21 +337,24 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
     let prepared: Awaited<ReturnType<typeof preparePayment>>;
     try {
       prepared = await preparePayment(services, checkout.id, component, party, returnTo, paymentOperation(checkout.id, accepted.number, redemption?.id),
-        { voucherCode, total: accepted.total });
+        { voucherCode, total: accepted.total, addOns });
     } catch (error) {
       return refusedOffer(checkout, error);
     }
     if (prepared === "search_used") return released(409, checkout, "flight_search_already_used");
     if (prepared === "voucher_refused") return dropDiscount();
+    // The customer decides about the stay without them. Nothing else is sold in their place.
+    if (prepared === "add_ons_refused") return await reprice([]) ?? released(502, checkout, "supplier_unavailable");
+    if (typeof prepared === "object" && "addOns" in prepared) return await reprice(prepared.addOns) ?? released(502, checkout, "supplier_unavailable");
     if (prepared === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
     const { session, breakdown } = prepared;
     const offered = await findOffer(db, component.offerId);
     // What the hotel said at the final price check, which the payment page shows.
     if (component.facts?.product === "Hotel" && offered?.facts?.product === "Hotel" && offered.facts.stay) component.facts = { ...component.facts, stay: offered.facts.stay };
     // The final price check may have had a new breakdown of the same price. An earlier attempt left its own with the offer.
-    if (breakdown !== undefined) component.breakdown = breakdown;
+    if (breakdown !== undefined) component.breakdown = breakdownWith(breakdown, component.facts);
     else {
-      if (offered?.total === component.minimumTotal) component.breakdown = offered.breakdown ?? null;
+      if (offered && toCents(offered.total) + toCents(addOnsTotal(component.facts)) === toCents(component.minimumTotal)) component.breakdown = breakdownWith(offered.breakdown ?? null, component.facts);
     }
     const prebook = await findPrebookByPayment(db, session.paymentReference);
     const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;
@@ -732,7 +749,22 @@ function lessDiscount(checkout: Checkout, component: Component, quote: Cancellat
 /** What a supplier gives back to us is not the customer's when they were never charged. */
 const forCustomer = (checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote =>
   quote.canCancel && lastPayment(checkout)?.isCollected === false
-    ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessExtras(checkout, component, lessDiscount(checkout, component, quote));
+    ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessExtras(checkout, component, lessAddOns(checkout, component, lessDiscount(checkout, component, quote)));
+
+/**
+ * An eSIM or a ride voucher never comes back with the stay, whether it was delivered or not: one that was not has a refund of its own. The supplier's price
+ * may or may not have them in it, so what it says it would return and keep tells. They are never combined with a discount.
+ */
+function lessAddOns(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
+  const revision = currentRevision(checkout);
+  const addOns = toCents(addOnsTotal(revision.components.find(({ offerId }) => offerId === component.offerId)?.facts));
+  if (addOns === 0 || !quote.canCancel || quote.refundAmount === null) return quote;
+  if (quote.currency !== null && quote.currency !== revision.transactionCurrency) return notCancellable("refund_currency_differs");
+  const charged = toCents(chargedFor(checkout, component.id));
+  const isIncluded = quote.cancellationFee === null || toCents(quote.refundAmount) + toCents(quote.cancellationFee) >= charged;
+  const refund = Math.min(Math.max(toCents(quote.refundAmount) - (isIncluded ? addOns : 0), 0), charged - addOns);
+  return { ...quote, refundAmount: fromCents(refund), cancellationFee: quote.cancellationFee === null ? null : fromCents(Math.max(toCents(chargedWithoutExtraRefunds(checkout, component.id)) - refund, 0)) };
+}
 
 /** A seat or bag that was not delivered is refunded by itself, so it cannot be refunded again with the booking. */
 function lessExtras(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {

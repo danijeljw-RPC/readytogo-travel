@@ -2,7 +2,7 @@ import type { Extra, OfferedExtras } from "./extras.ts";
 import type { FlightSegment } from "../search/flights.ts";
 import type { VerifiedFlight } from "../search/liteapi-flights.ts";
 import type { IssuedOffer } from "../search/offers.ts";
-import type { StayDetails } from "../search/facts.ts";
+import type { HotelAddOn, StayDetails } from "../search/facts.ts";
 import type { Breakdown } from "../search/price.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -13,6 +13,7 @@ import { duffelCheckout } from "./duffel.ts";
 import { liteApiCheckout } from "./liteapi.ts";
 import type { SupplierAmounts } from "../margin/amounts.ts";
 import type { BookedService } from "./extra-sales.ts";
+import type { BookedAddOn, EsimPackage } from "./liteapi-addons.ts";
 import type { HotelEvents } from "./hotel-events.ts";
 import type { KeptParty, PassengerType, Party } from "./party.ts";
 import type { Prebook } from "./prebooks.ts";
@@ -23,7 +24,7 @@ export interface Hold {
   transactionId: string | null;
   /** Null when the supplier has no payment form of its own. */
   paymentSecret: string | null;
-  /** The supplier's price, before any voucher. */
+  /** The supplier's price, before any voucher and without add-ons. */
   total: number;
   /** Of the total. Null when the final price check gave none that can be used. */
   breakdown: Breakdown | null;
@@ -35,6 +36,8 @@ export interface Hold {
   isPrivate?: boolean;
   /** What the hotel says now. Only for stays. */
   stay?: StayDetails;
+  /** What is sold with a stay, with its price now. */
+  addOns?: HotelAddOn[];
 }
 
 export interface BookingSegment {
@@ -72,6 +75,8 @@ export type Execution = BookingReport & {
   hotel?: HotelEvents;
   /** Its seats and bags. Missing when the supplier says nothing of them. */
   services?: BookedService[];
+  /** What was sold with a stay. Missing when the supplier says nothing of it. Never logged. */
+  addOns?: BookedAddOn[];
   /** For our accounts. Missing when the supplier says nothing of it. */
   amounts?: SupplierAmounts;
   /** Only from a supplier that does not repeat our reference. Never stored or logged. */
@@ -144,7 +149,15 @@ export interface LaterCheckout {
   /** Null when the booking does not list it. */
   look(reference: string, batchId: string): Promise<LaterSale | null>;
 }
+export interface AddOnShop {
+  /** The eSIMs for a country, by its two letters. None when it has none. */
+  packages(country: string): Promise<EsimPackage[]>;
+  /** What a stay costs with these. Reserves nothing, and may be asked again and again. */
+  price(offer: IssuedOffer, addOns: readonly HotelAddOn[], now: Date): Promise<Hold | "add_ons_refused">;
+}
 export interface SupplierCheckout {
+  /** What can be sold with a stay. */
+  addOns?: AddOnShop;
   /** Seats and bags after ticketing. */
   later?: LaterCheckout;
   /** Replaces all seats and bags of a held flight, and with them its payment. Safe to repeat. */
@@ -153,8 +166,8 @@ export interface SupplierCheckout {
   heldPrice?(prebookId: string): Promise<HeldPrice>;
   /** The price, flights and conditions as they are now, for a supplier whose hold does not show them all. Holds nothing. */
   verify?(offer: IssuedOffer): Promise<VerifiedFlight>;
-  /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
-  hold(offer: IssuedOffer, party: Party, voucherCode: string | null, now: Date): Promise<Hold | "voucher_refused">;
+  /** The voucher, if any, pays for part of the price. A supplier that will not take it, or not sell the add-ons, holds nothing. */
+  hold(offer: IssuedOffer, party: Party, voucherCode: string | null, now: Date, addOns: readonly HotelAddOn[]): Promise<Hold | "voucher_refused" | "add_ons_refused">;
   /** Only for a booking that has certainly not been sent before. */
   book(request: BookingRequest): Promise<Execution>;
   /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one, or cannot be asked. */

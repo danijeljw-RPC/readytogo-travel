@@ -8,6 +8,7 @@ import '../booking.dart';
 import '../extras.dart';
 import '../fields.dart';
 import '../flight_view.dart';
+import '../hotel_addons.dart';
 import '../rewards.dart';
 import '../stay_requests.dart';
 import '../theme.dart';
@@ -124,6 +125,12 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   /// What can be added to the flight, while the customer chooses. They are asked once before they pay.
   OfferedExtras? _extras;
   bool _hasExtras = false;
+
+  /// What can be added to a stay at the price that is shown. Null while nobody knows.
+  OfferedAddOns? _addOns;
+  bool _areAddOnsLost = false;
+  final _esimFocus = FocusNode();
+  final _rideFocus = FocusNode();
   Uri? _page;
 
   /// The API has the customer's yes to this price.
@@ -154,6 +161,8 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     }
     _couponButton.dispose();
     _pointsButton.dispose();
+    _esimFocus.dispose();
+    _rideFocus.dispose();
     _errorFocus.dispose();
     _totalFocus.dispose();
     _askAgain?.cancel();
@@ -194,6 +203,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     if (isBusy) return;
     _showChanged(latest);
     unawaited(_findPoints());
+    unawaited(_findAddOns());
   }
 
   Future<void> _review() async {
@@ -221,9 +231,11 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         // The supplier was asked again, and it is no longer what the results showed.
         _isChanged = booking.number > 1;
         _usable = _entered = null;
-        _hasExtras = false;
+        _addOns = null;
+        _hasExtras = _areAddOnsLost = false;
       });
       unawaited(_findPoints());
+      unawaited(_findAddOns());
     });
   }
 
@@ -311,6 +323,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (latest.number != _booking!.number) {
           _showChanged(latest, isCouponDropped: failure.code == 'price_acceptance_required');
           unawaited(_findPoints());
+          unawaited(_findAddOns());
           return;
         }
         if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
@@ -385,6 +398,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   /// [isCouponDropped] when the API may have taken the coupon off, not the customer in another window.
   void _showChanged(Booking latest, {bool isCouponDropped = false}) => setState(() {
         _arePointsChanged = _booking!.points != latest.points;
+        _areAddOnsLost = _booking!.addOns.difference(latest.addOns).isNotEmpty;
         _isCouponLost = isCouponDropped && _booking!.couponCode != null && latest.couponCode == null;
         _booking = latest;
         _isAccepted = _isPriceSettled = false;
@@ -427,7 +441,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
       final api = context.session.api;
       final shown = _booking!;
       _isDiscountError = true;
-      _isChanged = _isCouponLost = _arePointsChanged = false;
+      _isChanged = _isCouponLost = _arePointsChanged = _areAddOnsLost = false;
       Booking latest;
       try {
         latest = await change(shown);
@@ -461,8 +475,25 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     }, checksForm: false);
     if (!mounted) return;
     unawaited(_findPoints());
+    unawaited(_findAddOns());
     _focusOn(button);
   }
+
+  /// Asks what can be added to the stay as it is now. It can be booked without, so a failure is not shown.
+  Future<void> _findAddOns() async {
+    final booking = _booking;
+    if (booking == null || booking.isFlight) return;
+    OfferedAddOns? offered;
+    try {
+      offered = await context.session.api.offeredAddOns(booking);
+    } on ApiFailure {
+      offered = null;
+    }
+    if (mounted && _booking?.id == booking.id && _booking?.number == booking.number) setState(() => _addOns = offered);
+  }
+
+  Future<void> _changeAddOns(AddOnChoice choice, FocusNode focus) => _changeDiscount(focus, (shown) => context.session.api.changeAddOns(shown, choice),
+      (latest) => latest.addOns.contains('esim') == (choice.esim != null) && latest.addOns.contains('ride') == (choice.ride != null), () {});
 
   /// Not the box, which would open the keyboard. The button can take the focus once it is enabled again.
   void _focusOn(FocusNode button) => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -632,8 +663,10 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
             const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider()),
             if (_isDiscountError && error != null) Landing(_errorFocus, child: ErrorNote(error)),
             for (final row in [
-              if (context.session.couponsEnabled && !widget.choice.isFlight && booking.points == null) _couponRow(context, booking),
-              if (booking.couponCode == null) ?_pointsRow(context, booking),
+              if (_addOns case final offered? when offered.esims.isNotEmpty || offered.rides.isNotEmpty)
+                AddOnFields(offered: offered, isBusy: isBusy, onChanged: (choice, focus) => unawaited(_changeAddOns(choice, focus)), esimFocus: _esimFocus, rideFocus: _rideFocus),
+              if (context.session.couponsEnabled && !widget.choice.isFlight && booking.points == null && booking.addOns.isEmpty) _couponRow(context, booking),
+              if (booking.couponCode == null && booking.addOns.isEmpty) ?_pointsRow(context, booking),
             ]) ...[row, const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider())],
             BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true, focus: _totalFocus),
           ]),
@@ -643,7 +676,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (_hasExtras) OutlinedButton(onPressed: isBusy ? null : _changeExtras, child: Text(texts.changeExtras)),
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
         if (_isChanged) ...[
-          const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, texts.priceChanged].join('\n')),
+          const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, if (_areAddOnsLost) texts.addOnsLost, texts.priceChanged].join('\n')),
         ],
         TickRow(
           label: texts.acceptConditions, value: _isAccepted,

@@ -110,6 +110,24 @@ From Nuitée's pages "Complete a booking" and "Amend holder or room guest name o
 - **Privacy.** A request can say something about a guest's health. It is stored encrypted, kept out of logs, and deleted when the stay is cancelled or 7 days after it ends.
 - **Not confirmed.** Whether a real booking shows the remarks of each room after an amendment. If it does not, every later request ends with staff. Try it in the sandbox before switching this on.
 
+### eSIMs and Uber vouchers with a stay (documentation and sandbox, 2027-01-02)
+
+Nuitée sells an eSIM and an Uber voucher together with a hotel. They are part of the hotel's prebook and of its one payment.
+
+- **Switches.** "eSIMs from the supplier with hotels" and "Uber vouchers with hotels" on the staff page "Suppliers" are both off. They have nothing to do with our own eSIM shop: an eSIM that Nuitée cannot sell is never replaced by one from eSIM Go.
+- **Packages.** `GET /addons/esimply/packages/{country}` lists them in US dollars. The sandbox gave packages for Australia, Spain and the United States, and an empty list for a country without any.
+- **Price.** The sandbox's prebook `price` includes the add-ons, and `addonsTotalAmount` states their part in the currency of the booking. We take the supplier's amounts as they are and never convert one ourselves. The customer sees the price in US dollars, the amount in the booking's currency, the activation dates and that it is non-refundable, and accepts all of that with the terms.
+- **Checks.** Activation dates must be from the day before the stay to the day after it, and not in the past. The sandbox refuses a date in the past and an unknown package with status 400 and code 4000. It corrects a wrong price by itself, so we compare what it returns with the package. It does not check that the package is for the hotel's country, so we do.
+- **Limits of ours.** At most one of each per stay, not together with a coupon or points, and no points are earned on them.
+- **Delivery.** The retrieved booking states `addonVoucherCode` and the status of each. Codes are encrypted, shown only to the buyer on the booking's page, left out of emails, logs and staff pages, and deleted 30 days after their last use. Only Uber links on `uber.com` over HTTPS are shown.
+- **Failure and cancellation.** One that is not delivered is owed back in full and reported to staff. Cancelling the stay refunds no add-on, and the cancellation fee that the customer sees includes them.
+
+Not confirmed, and to be settled before either switch is turned on:
+
+- The sandbox refused every Uber voucher, whatever its value, in Madrid and in Las Vegas, with code 4000. Uber may have to be enabled for our account.
+- No real answer with a delivered add-on has been seen. Its fields come from the documentation.
+- Whether the `price` of a booking, and the refund of a cancelled one, include the add-ons.
+
 ### Perks from hotels (documentation read on 2027-01-02)
 
 From Nuitée's pages "Exclusive Rates & Perks", "Prebook" and "Retrieve booking". All 477 sandbox offers and eight final price checks had an empty `perks` list, so this was only tested with made-up replies.

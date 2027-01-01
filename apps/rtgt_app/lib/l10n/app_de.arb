@@ -749,5 +749,9 @@
   "addSeatsOrBags": "Sitzplätze oder Gepäck hinzufügen",
   "removeExtras": "Entfernen",
   "errorExtraTaken": "Diese Person hat auf diesem Flug schon eins.",
-  "errorExtrasClosed": "Zu diesem Flug kann nichts mehr hinzugefügt werden."
+  "errorExtrasClosed": "Zu diesem Flug kann nichts mehr hinzugefügt werden.",
+  "uberVoucher": "Uber-Gutschein",
+  "noAddOn": "Keine",
+  "openVoucher": "Gutschein öffnen",
+  "addOnsLost": "Extras nicht mehr verfügbar"
 }

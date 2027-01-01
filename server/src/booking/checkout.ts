@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "./cancellations.ts";
 import type { CheckedTrip } from "./itinerary.ts";
-import type { OfferFacts, SelectedService } from "../search/facts.ts";
+import { addOnsKey, addOnsOf, type HotelAddOn, type OfferFacts, type SelectedService } from "../search/facts.ts";
 import type { Breakdown } from "../search/price.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -237,6 +237,22 @@ export const priceOf = ({ total, discount }: Revision): number => fromCents(toCe
 /** The offers behind a revision, as they were accepted. */
 export const offersOf = ({ components, transactionCurrency }: Revision): CheckoutOffer[] =>
   components.map(({ id: _, resolvedAt: __, ...offer }) => ({ ...offer, currency: transactionCurrency }));
+/** An offer with what is sold beside it. Its conditions are then others too, because none of that is refundable. Takes an offer that has none yet. */
+export function withAddOns(offer: CheckoutOffer, addOns: readonly HotelAddOn[]): CheckoutOffer {
+  if (addOns.length === 0 || offer.facts?.product !== "Hotel") return offer;
+  const facts = { ...offer.facts, addOns: [...addOns] };
+  return {
+    ...offer, facts, breakdown: breakdownWith(offer.breakdown ?? null, facts), minimumTotal: fromCents(toCents(offer.minimumTotal) + addOnCents(addOns)),
+    termsHash: sha256Hex(`${offer.termsHash}|non-refundable|${addOnsKey(addOns)}`).toUpperCase(),
+  };
+}
+/** The breakdown of a stay, with what is sold beside it. */
+export const breakdownWith = (breakdown: Breakdown | null, facts: OfferFacts | null | undefined): Breakdown | null =>
+  (breakdown && addOnsOf(facts).length > 0 ? { ...breakdown, addOns: addOnsTotal(facts) } : breakdown);
+const addOnCents = (addOns: readonly HotelAddOn[]): number => addOns.reduce((sum, { amount }) => sum + toCents(amount), 0);
+/** What the eSIM and rides in the price of a booking cost. */
+export const addOnsTotal = (facts: OfferFacts | null | undefined): number => fromCents(addOnCents(addOnsOf(facts)));
+
 /** Whether its price, its coupon or its points may still change. */
 export const isOpenToChange = ({ status }: Checkout): boolean => status === "AwaitingAcceptance" || status === "ReadyForPayment";
 /** Whether points were ever on it, so that some may be held for it. */

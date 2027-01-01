@@ -390,6 +390,18 @@ class FakeApi {
         'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
       };
 
+  /// The same booking with an eSIM for AUD 6 and a ride voucher in the price.
+  static Map<String, Object?> withAddOns(Map<String, Object?> booking, {bool esim = false, num? ride}) {
+    final component = ((booking['currentRevision']! as Map)['components'] as List).first as Map<String, Object?>;
+    component['addOns'] = [if (esim) {'kind': 'esim', 'price': 4, 'currency': 'USD', 'amount': 6}, if (ride != null) {'kind': 'ride', 'price': ride, 'currency': 'USD', 'amount': ride * 1.5}];
+    component['lines'] = <Map<String, Object?>>[
+      ...(component['lines']! as List).cast(),
+      if (esim) {'kind': 'terms', 'label': 'eSIM', 'values': ['Australia · 1 GB', 'USD 4.00 (AUD 6.00)', 'Non-refundable, also if you cancel the stay.']},
+      if (ride != null) {'kind': 'terms', 'label': 'Uber voucher', 'values': ['USD $ride.00', 'Non-refundable, also if you cancel the stay.']},
+    ];
+    return booking;
+  }
+
   static Map<String, Object?> acceptance(Object? revision, Object? total) =>
       {'revisionNumber': revision, 'acceptedTotal': total, 'currency': 'AUD', 'termsHash': 'hash', 'policyVersion': 'checkout-v1'};
 
@@ -484,6 +496,15 @@ class FakeApi {
   Map<String, Object?> flightRequests = {'flights': <Object>[], 'requests': <Object>[]};
   static Map<String, Object?> requestedFlight(String number, String origin, String destination, String date) =>
       {'id': '$number-$origin-$destination', 'number': number, 'origin': origin, 'destination': destination, 'date': date};
+  /// What can be added to a stay before it is paid for. Nothing unless a test says so.
+  List<Map<String, Object?>> esimPackages = [];
+  List<num> rides = [];
+  Map<String, Object?> _addOnChoice = {'esimPackageId': null, 'rideValue': null};
+  List<Map<String, Object?>> deliveredAddOns = [];
+
+  /// The supplier stops selling them once the customer wants to pay.
+  bool areAddOnsGone = false;
+
   Map<String, Object?> stayRequests = {'canAsk': false, 'roomCount': 1, 'requests': <Object>[]};
   static Map<String, Object?> stayRequest(String id, String kind, {int room = 1, String? time, String? note, String status = 'Requested', Object? charge, bool canWithdraw = false}) =>
       {'id': id, 'roomNumber': room, 'kind': kind, 'arrivalTime': time, 'note': note, 'status': status, 'charge': charge, 'canWithdraw': canWithdraw, 'createdAt': '2027-01-01T00:00:00.000Z'};
@@ -717,6 +738,21 @@ class FakeApi {
         final next = ((bookings.last['currentRevision']! as Map)['number'] as int) + 1;
         bookings.last = entered == null ? booking(revision: next) : booking(total: 430.5, discount: 20, coupon: couponCode, revision: next);
         return (200, bookings.last);
+      case ['GET v1', 'checkouts', _, 'add-ons']:
+        if (bookings.isEmpty) return (404, {'code': 'checkout_not_found'});
+        final revision = bookings.last['currentRevision']! as Map;
+        final isOpen = revision['discount'] == 0;
+        return (200, {'revisionNumber': revision['number'], 'currency': 'USD', 'esims': isOpen ? esimPackages : <Object>[], 'rides': isOpen ? rides : <Object>[], 'chosen': _addOnChoice});
+      case ['PUT v1', 'checkouts', _, 'add-ons']:
+        final revision = bookings.last['currentRevision']! as Map;
+        if (body['revisionNumber'] != revision['number']) return refusedWith(409, 'checkout_revision_changed');
+        if (areAddOnsGone) return refusedWith(409, 'add_on_unavailable');
+        _addOnChoice = {'esimPackageId': body['esimPackageId'], 'rideValue': body['rideValue']};
+        final (esim, ride) = (body['esimPackageId'] != null, body['rideValue'] as num?);
+        bookings.last = withAddOns(booking(revision: (revision['number'] as int) + 1, total: 450.5 + (esim ? 6 : 0) + (ride ?? 0) * 1.5), esim: esim, ride: ride);
+        return (200, bookings.last);
+      case ['GET v1', 'checkouts', _, 'components', _, 'add-ons']:
+        return (200, {'addOns': deliveredAddOns});
       case ['GET v1', 'checkouts', _, 'extras']:
         return (200, {
           'isOpen': extras.isNotEmpty, 'revisionNumber': 1, 'currency': 'AUD', 'chosen': chosenExtras,

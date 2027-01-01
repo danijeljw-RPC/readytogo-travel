@@ -470,7 +470,7 @@ describe("a coupon at checkout", () => {
       const checkout = await app.acceptOffer(true);
       const { offerId } = (await app.get(checkout)).components[0];
       const offer = (await findOffer(database.db, offerId))!;
-      const hold = (code: string | null) => supplierCheckout(app.services.suppliers, "LiteAPI").hold(offer, {} as Party, code, app.services.now()).catch((error: unknown) => error);
+      const hold = (code: string | null) => supplierCheckout(app.services.suppliers, "LiteAPI").hold(offer, {} as Party, code, app.services.now(), []).catch((error: unknown) => error);
       app.supplier.reply(prebook, { error: { code: 4002, description: "voucher is not active" } }, 400);
       expect(await hold("RTGT-2222222222")).toBe("voucher_refused");
       expect(await hold(null)).toMatchObject({ kind: "Rejected", supplierCode: "4002" });

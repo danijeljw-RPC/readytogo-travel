@@ -11,6 +11,7 @@ import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, crea
 import { setDeadlineReminder } from "./deadline-reminders.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { extrasBody } from "./extras.ts";
+import { addOnsBody, offeredAddOns, shownAddOns } from "./hotel-addons.ts";
 import { changeServices, offeredExtras } from "./flight-services.ts";
 import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./stay-requests.ts";
 import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightRequest } from "./flight-requests.ts";
@@ -94,6 +95,20 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const [key, { revisionNumber, extras }] = [idempotencyKey(c), await readBody(c, extrasBody)];
     return respond(c, await changeServices(c.get("services"), await owned(c), revisionNumber, extras, key));
   })
+  .get("/:checkoutId/add-ons", async (c) => {
+    const checkout = await owned(c);
+    try {
+      return c.json(await offeredAddOns(c.get("services"), checkout), 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+      throw problem(c, failure(502, "supplier_unavailable"));
+    }
+  })
+  .put("/:checkoutId/add-ons", async (c) => {
+    const [key, { revisionNumber, ...choice }] = [idempotencyKey(c), await readBody(c, addOnsBody)];
+    return respond(c, await service.changeStayAddOns(c.get("services"), await owned(c), revisionNumber, choice, key));
+  })
   .post("/:checkoutId/payment-session", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, paymentBody)];
     return respond(c, await service.openPayment(c.get("services"), await owned(c), body, key));
@@ -126,6 +141,10 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/:checkoutId/components/:componentId/arrival", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     return c.json(await arrivalOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/add-ons", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await shownAddOns(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/requests", async (c) => {
     const { checkout, component } = await ownedComponent(c);

@@ -3367,6 +3367,239 @@
         ]
       }
     },
+    "/api/v1/checkouts/{checkoutId}/add-ons": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "The eSIMs and ride vouchers that can be added to a stay before it is paid for",
+        "operationId": "GetCheckoutAddOns",
+        "description": "Both lists are empty when nothing can be added, such as for a flight, with a coupon or points, or once payment is open.",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutAddOns"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "supplier_unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "Changes the eSIM and the ride voucher that are sold with a stay.",
+        "description": "Takes the whole choice. Null takes that one off. Both are sold by the supplier of the stay, charged with it in one payment, and never refundable once delivered. The new total is a new revision that must be accepted. Nothing is ordered before the stay is booked.",
+        "operationId": "ChangeCheckoutAddOns",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutAddOnsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "request_failed, or idempotency_key_required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "add_on_unavailable when it is not offered for this stay, add_ons_with_discount, add_ons_not_possible, checkout_revision_changed, checkout_offer_unavailable, or idempotency_conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "supplier_unavailable. Nothing has changed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "booking_capability_unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/payment-session": {
       "post": {
         "tags": [
@@ -4117,6 +4350,93 @@
           }
         ],
         "summary": "What a guest takes to the hotel"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/add-ons": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "What a customer needs to use the eSIM and the ride voucher of a stay",
+        "operationId": "GetBookingAddOns",
+        "description": "Whoever has these codes can use them, so keep them off notifications and logs.",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookingAddOns"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
       }
     },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/requests": {
@@ -11228,7 +11548,8 @@
           "flight",
           "passengerRules",
           "payAtProperty",
-          "extras"
+          "extras",
+          "addOns"
         ],
         "type": "object",
         "properties": {
@@ -11329,6 +11650,13 @@
               "$ref": "#/components/schemas/CheckoutExtra"
             },
             "description": "The seats and bags in the price. Null for a stay."
+          },
+          "addOns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckoutAddOn"
+            },
+            "description": "The eSIM and ride voucher in the price of a stay. Empty when there are none."
           }
         },
         "additionalProperties": false
@@ -19192,6 +19520,304 @@
               "null"
             ],
             "description": "Null when there is nothing to pay for."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutAddOnsRequest": {
+        "type": "object",
+        "required": [
+          "revisionNumber",
+          "esimPackageId",
+          "rideValue"
+        ],
+        "properties": {
+          "revisionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The revision that the customer was looking at."
+          },
+          "esimPackageId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "One of those offered."
+          },
+          "rideValue": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "One of those offered."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AddOnChoice": {
+        "type": "object",
+        "required": [
+          "esimPackageId",
+          "rideValue"
+        ],
+        "properties": {
+          "esimPackageId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "The eSIM that is in the price now."
+          },
+          "rideValue": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "The ride voucher that is in the price now."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPackage": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "dataMb",
+          "validityDays",
+          "price"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "dataMb": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "Null when the supplier does not say."
+          },
+          "validityDays": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "How many days it works for. Null when the supplier does not say."
+          },
+          "price": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutAddOns": {
+        "type": "object",
+        "required": [
+          "revisionNumber",
+          "currency",
+          "country",
+          "activateFrom",
+          "activateUntil",
+          "esims",
+          "rides",
+          "chosen"
+        ],
+        "properties": {
+          "revisionNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currency": {
+            "type": "string",
+            "description": "Of the prices here. What they cost in the currency of the booking is known once they are chosen."
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The two letters of the country that the eSIMs are for."
+          },
+          "activateFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date",
+            "description": "The first day on which an eSIM can be activated."
+          },
+          "activateUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date",
+            "description": "The last one."
+          },
+          "esims": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimPackage"
+            }
+          },
+          "rides": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "What a ride voucher can be worth, which is also its price."
+          },
+          "chosen": {
+            "$ref": "#/components/schemas/AddOnChoice"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AddOnInstallation": {
+        "type": "object",
+        "required": [
+          "smdpAddress",
+          "activationCode",
+          "qr",
+          "appleUrl",
+          "androidUrl",
+          "iccid"
+        ],
+        "properties": {
+          "smdpAddress": {
+            "type": "string"
+          },
+          "activationCode": {
+            "type": "string"
+          },
+          "qr": {
+            "type": "string",
+            "description": "What a QR code for it holds."
+          },
+          "appleUrl": {
+            "type": "string",
+            "description": "Installs it on an iPhone with iOS 17.4 or later."
+          },
+          "androidUrl": {
+            "type": "string",
+            "description": "Installs it on Android phones that know this address."
+          },
+          "iccid": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The number of the eSIM, which support may ask for."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookingAddOn": {
+        "type": "object",
+        "required": [
+          "kind",
+          "name",
+          "status",
+          "installation",
+          "url"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "esim",
+              "ride"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Waiting",
+              "Confirmed",
+              "Failed"
+            ]
+          },
+          "installation": {
+            "description": "Only for an eSIM that was delivered.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddOnInstallation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Where a delivered ride voucher is claimed."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookingAddOns": {
+        "type": "object",
+        "required": [
+          "addOns"
+        ],
+        "properties": {
+          "addOns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookingAddOn"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutAddOn": {
+        "type": "object",
+        "required": [
+          "kind",
+          "price",
+          "currency",
+          "amount"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "esim",
+              "ride"
+            ]
+          },
+          "price": {
+            "type": "number",
+            "format": "double",
+            "description": "What the supplier asks for it."
+          },
+          "currency": {
+            "type": "string",
+            "description": "Of that."
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "Its part of the total, in the currency of the checkout."
           }
         },
         "additionalProperties": false

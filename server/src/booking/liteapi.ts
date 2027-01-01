@@ -5,6 +5,8 @@ import { perksOf } from "../search/perks.ts";
 import type { AirportCache } from "../search/places.ts";
 import { breakdownOf } from "../search/price.ts";
 import { readFlightAmounts, readHotelAmounts } from "../margin/amounts.ts";
+import type { HotelAddOn } from "../search/facts.ts";
+import type { IssuedOffer } from "../search/offers.ts";
 import { hotelTerms } from "../search/terms.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -14,9 +16,10 @@ import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { readHotelEvents } from "./hotel-events.ts";
 import { liteApiAttached, liteApiBooked, liteApiLater, liteApiOffered, liteApiSale } from "./liteapi-extras.ts";
+import { bookedAddOns, isAddOnRefusal, pricedAddOns, readPackages, toRequest } from "./liteapi-addons.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, type HeldService, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, type HeldService, type Hold, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -117,7 +120,54 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     return mapFlight(flightBooking(reply, "flight booking"));
   };
 
+  const holdHotel = async (offer: IssuedOffer, voucherCode: string | null, now: Date, addOns: readonly HotelAddOn[]): Promise<Hold | "voucher_refused" | "add_ons_refused"> => {
+    const operation = "hotel prebook";
+    const reply = await client.postBooking("rates/prebook",
+      { offerId: offer.supplierOfferId, usePaymentSdk: true, ...(voucherCode === null ? {} : { voucherCode }), ...(addOns.length === 0 ? {} : { addons: toRequest(addOns) }) }, operation,
+    ).catch((error: unknown) => {
+      if (!(error instanceof SupplierError)) throw error;
+      const refused = voucherCode !== null && isVoucherRefusal(error) ? "voucher_refused" as const : addOns.length > 0 && isAddOnRefusal(error) ? "add_ons_refused" as const : null;
+      if (!refused) throw error;
+      logSupplierFailure(error);
+      return refused;
+    });
+    if (reply === "voucher_refused" || reply === "add_ons_refused") return reply;
+    const data = need(at(reply, "data"), operation);
+    const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
+    const currency = text(data, "currency") ?? offer.currency;
+    const price = need(number(data, "price"), operation);
+    const priced = pricedAddOns(data, addOns);
+    const total = priced.reduce((cents, { amount }) => cents - toCents(amount), toCents(price)) / 100;
+    const read = readRates(rates, currency, total, now);
+    const searched = offer.facts?.product === "Hotel" ? offer.facts.stay : undefined;
+    const before = searched?.saving ?? null;
+    // Only when the customer was shown perks. One that is not confirmed here is lost.
+    const perks = searched?.perks && perksOf(rates);
+    // The final price check often says nothing about the usual price. For the same price, the saving is then the same.
+    const isSamePrice = toCents(total) === toCents(offer.total) && currency === offer.currency;
+    const saving = !before ? null : hasUsualPrice(rates) ? savingOf(undefined, rates, total, currency, now) : isSamePrice ? before : null;
+    const suggested = number(data, "suggestedSellingPrice") ?? suggestedPrice(undefined, rates, currency);
+    const isPackage = at(data, "isPackageRate") === true;
+    return {
+      prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
+      paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, read.stated),
+      charged: voucherCode === null ? price : need(number(data, "sellingPriceToUser"), operation), currency,
+      terms: hotelTerms({ ...read, perks, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving, ...(perks ? { perks } : {}) }, ...(addOns.length > 0 ? { addOns: priced } : {}),
+      // When it says nothing about the same price, what the search said still holds.
+      ...(suggested === null && !isPackage && isSamePrice ? {} : { isPrivate: isPrivatePrice(total, suggested, isPackage) }),
+    };
+  };
+
   return {
+    addOns: {
+      packages: async (country) => readPackages(await client.getData(`addons/esimply/packages/${encodeURIComponent(country)}`, "eSIM packages", 8_000)),
+      // Nobody is asked to pay for this one. The one that opens payment is made again.
+      price: async (offer, addOns, now) => {
+        const hold = await holdHotel(offer, null, now, addOns);
+        if (hold === "voucher_refused") throw incomplete(LITEAPI, "hotel prebook");
+        return hold;
+      },
+    },
     later: {
       async catalogue(reference, isFresh) {
         const booking = await getFlight(reference);
@@ -159,40 +209,8 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
 
     verify: (offer) => verifyLiteApiFlight(client, airports, offer),
 
-    async hold(offer, party, voucherCode, now) {
-      if (offer.product === "Hotel") {
-        const operation = "hotel prebook";
-        const reply = await client.postBooking("rates/prebook",
-          { offerId: offer.supplierOfferId, usePaymentSdk: true, ...(voucherCode === null ? {} : { voucherCode }) }, operation,
-        ).catch((error: unknown) => {
-          if (voucherCode === null || !(error instanceof SupplierError) || !isVoucherRefusal(error)) throw error;
-          logSupplierFailure(error);
-          return "voucher_refused" as const;
-        });
-        if (reply === "voucher_refused") return reply;
-        const data = need(at(reply, "data"), operation);
-        const rates = items(data, "roomTypes").flatMap((room) => items(room, "rates"));
-        const currency = text(data, "currency") ?? offer.currency;
-        const total = need(number(data, "price"), operation);
-        const read = readRates(rates, currency, total, now);
-        const searched = offer.facts?.product === "Hotel" ? offer.facts.stay : undefined;
-        const before = searched?.saving ?? null;
-        // Only when the customer was shown perks. One that is not confirmed here is lost.
-        const perks = searched?.perks && perksOf(rates);
-        // The final price check often says nothing about the usual price. For the same price, the saving is then the same.
-        const isSamePrice = toCents(total) === toCents(offer.total) && currency === offer.currency;
-        const saving = !before ? null : hasUsualPrice(rates) ? savingOf(undefined, rates, total, currency, now) : isSamePrice ? before : null;
-        const suggested = number(data, "suggestedSellingPrice") ?? suggestedPrice(undefined, rates, currency);
-        const isPackage = at(data, "isPackageRate") === true;
-        return {
-          prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
-          paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, read.stated),
-          charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
-          terms: hotelTerms({ ...read, perks, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving, ...(perks ? { perks } : {}) },
-          // When it says nothing about the same price, what the search said still holds.
-          ...(suggested === null && !isPackage && isSamePrice ? {} : { isPrivate: isPrivatePrice(total, suggested, isPackage) }),
-        };
-      }
+    async hold(offer, party, voucherCode, now, addOns) {
+      if (offer.product === "Hotel") return holdHotel(offer, voucherCode, now, addOns);
       const operation = flightPrebook;
       const { contact } = party;
       const data = need(firstItem(await client.postData("flights/prebooks", {
@@ -331,7 +349,8 @@ function mapHotel(data: Json): Execution {
   const clientReference = text(data, "clientReference");
   const confirmation = text(data, "hotelConfirmationCode");
   const amounts = readHotelAmounts(data);
-  return { ...(clientReference === null ? {} : { clientReference }), hotel: readHotelEvents(data), ...(amounts ? { amounts } : {}), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
+  const addOns = bookedAddOns(data);
+  return { ...(addOns ? { addOns, services: addOns.map(({ service }) => service) } : {}), ...(clientReference === null ? {} : { clientReference }), hotel: readHotelEvents(data), ...(amounts ? { amounts } : {}), ...executionOf(reference, isCharged(text(data, "status")) ? "charged" : status, !checkIn || !checkOut ? null : {
     product: "Hotel", status, customerConfirmation: confirmation ?? reference,
     // Nuitée asks the hotel for its number later, and may repeat its own until then.
     hotelConfirmation: confirmation === reference ? null : confirmation,

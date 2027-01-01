@@ -2,7 +2,7 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { openCase } from "./cases.ts";
-import type { SelectedService } from "../search/facts.ts";
+import { addOnsOf, type SelectedService } from "../search/facts.ts";
 import { type Checkout, type Component, currentRevision, isPaidWithBooking, type ExtraRefund, type ExtraSale, type ExtraStatus, hasPaid, lastPayment, refundableLeft } from "./checkout.ts";
 
 // Seats and bags that were paid for. A confirmed flight says nothing about them, so each has a state and a refund of its own.
@@ -28,8 +28,14 @@ export function sellExtras(checkout: Checkout, now: Date): void {
   if (!payment?.isCollected || !hasPaid(payment)) return;
   for (const component of checkout.components) {
     const facts = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)?.facts;
-    if (!began(component.status) || facts?.product !== "Flight") continue;
-    for (const service of facts.services ?? []) {
+    if (!began(component.status) || !facts) continue;
+    // Whoever travels first stands for the whole stay.
+    const guest = checkout.travellers.find(({ offerId, isLead }) => offerId === component.offerId && isLead) ?? checkout.travellers.find(({ offerId }) => offerId === component.offerId);
+    const sold: readonly SelectedService[] = facts.product === "Flight" ? facts.services ?? [] : !guest ? [] : addOnsOf(facts).map(({ kind, value, currency, amount, esim }) => ({
+      travellerId: guest.travellerId, passengerIndex: 0, extraId: kind, serviceId: kind, quantity: 1, category: kind, name: esim ? `${esim.country} ${esim.name}` : `${currency} ${value}`,
+      seat: null, amount, origin: null, destination: null,
+    }));
+    for (const service of sold) {
       const requestKey = `${component.id}:${service.travellerId}:${service.extraId}`;
       if (service.passengerIndex === undefined || checkout.extraSales.some((sale) => sale.requestKey === requestKey)) continue;
       const { travellerId, passengerIndex, extraId, category, name, seat, origin, destination, quantity } = service;
@@ -66,8 +72,10 @@ export function oweLaterExtras(checkout: Checkout, now: Date): string[] {
 const addEvent = (checkout: Checkout, extraSaleId: string, status: ExtraStatus, supplierStatus: string | null, actor: string, now: Date) =>
   checkout.extraEvents.push({ id: uuidv7(now), extraSaleId, status, supplierStatus, actor, createdAt: now.toISOString() });
 
+/** A stay has at most one of each. The supplier has other names for them. */
+const isAddOn = (category: string): boolean => category === "esim" || category === "ride";
 const isSame = (sale: ExtraSale, service: BookedService): boolean => sale.passengerIndex === service.passengerIndex && sale.category === service.category
-  && (sale.seat === null ? sale.name === service.name : sale.seat === service.seat) && sale.origin === service.origin && sale.destination === service.destination;
+  && (sale.seat === null ? isAddOn(sale.category) || sale.name === service.name : sale.seat === service.seat) && sale.origin === service.origin && sale.destination === service.destination;
 
 /** How one stands among everything that the supplier lists. It can be there more than once, such as after a second attempt. */
 function stateOf(sale: ExtraSale, services: readonly BookedService[]): { status: ExtraStatus; supplierStatus: string | null } {

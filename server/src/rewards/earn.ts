@@ -1,6 +1,6 @@
 import { readCancellation } from "../booking/cancellations.ts";
 import { pointsCheckCategory } from "../booking/cases.ts";
-import { chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
+import { addOnsTotal, chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
 import { isBooked, isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import { isUnfinished } from "../booking/unfinished-cancellations.ts";
@@ -110,8 +110,10 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   const rule = await ruleAt(tx, component.product, provider, at);
   const settings = await earningSettingsAt(tx, component.product, provider, at);
   const value = await pointValueAt(tx, at);
-  const paid = chargedFor(checkout, componentId);
-  const { minimumTotal: price, breakdown = null } = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)!;
+  // An eSIM or a voucher sold with a stay earns nothing.
+  const { minimumTotal, breakdown = null, facts } = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)!;
+  const addOns = toCents(addOnsTotal(facts));
+  const [price, paid] = [minimumTotal, chargedFor(checkout, componentId)].map((amount) => fromCents(toCents(amount) - addOns)) as [number, number];
   const discount = fromCents(toCents(price) - toCents(paid));
   const [coupon, pointsValue] = currentRevision(checkout).points === null ? [discount, 0] : [0, discount];
   let points = 0;

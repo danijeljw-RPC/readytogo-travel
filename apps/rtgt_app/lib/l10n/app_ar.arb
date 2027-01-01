@@ -749,5 +749,9 @@
   "addSeatsOrBags": "أضف مقاعد أو أمتعة",
   "removeExtras": "إزالة",
   "errorExtraTaken": "لدى هذا المسافر واحد بالفعل على هذه الرحلة.",
-  "errorExtrasClosed": "لم يعد بالإمكان إضافة أي شيء إلى هذه الرحلة."
+  "errorExtrasClosed": "لم يعد بالإمكان إضافة أي شيء إلى هذه الرحلة.",
+  "uberVoucher": "قسيمة أوبر",
+  "noAddOn": "بدون",
+  "openVoucher": "فتح القسيمة",
+  "addOnsLost": "الخدمات الإضافية لم تعد متاحة"
 }

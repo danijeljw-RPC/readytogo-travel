@@ -3,9 +3,10 @@ import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { mayUseVouchers } from "../search/launch.ts";
-import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replaceStay } from "../search/offers.ts";
+import { addOnsKey, type HotelAddOn } from "../search/facts.ts";
+import { findOffer, type IssuedOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replaceStay } from "../search/offers.ts";
 import type { Breakdown } from "../search/price.ts";
-import { hasFeature, sellingNow } from "../search/selling.ts";
+import { type Feature, hasFeature, sellingNow } from "../search/selling.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
@@ -13,7 +14,8 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { BookingReport, Payment, PaymentFate, PaymentReport, RevisionComponent } from "./checkout.ts";
 import { type Party, withoutDocuments } from "./party.ts";
 import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, paymentWindowMs, type Prebook, protect, readDetails } from "./prebooks.ts";
-import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
+import type { AddOnKind } from "./liteapi-addons.ts";
+import { type Hold, logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 /** What booking code needs from outside. */
 export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled" | "rewardsEnabled" | "pointsAtCheckoutEnabled">;
@@ -36,16 +38,55 @@ export const sessionOf = ({ dataKeys, baseUrl }: BookingServices["payments"], pr
   } : null;
 };
 
+const addOnSwitches: Record<AddOnKind, Feature> = { esim: "HotelEsims", ride: "HotelRides" };
+/** Which of them may be sold with a stay right now. */
+export async function soldWithStay({ db, suppliers }: Pick<BookingServices, "db" | "suppliers">, { provider, pointOfSale }: Pick<IssuedOffer, "provider" | "pointOfSale">): Promise<Set<AddOnKind>> {
+  const selling = await sellingNow(db, suppliers);
+  return new Set((Object.keys(addOnSwitches) as AddOnKind[]).filter((kind) => hasFeature(selling, addOnSwitches[kind], provider, pointOfSale)));
+}
+
+/** Asks the supplier for its final price of an offer, and keeps what is new in it with the offer. It is changed when it is not what the customer saw. */
+export async function holdAsOffered<Refused extends string>(
+  { db, suppliers }: BookingServices, offer: IssuedOffer, ask: () => Promise<Hold | Refused>,
+): Promise<{ hold: Hold; breakdown: Breakdown | null; isChanged: boolean } | Refused> {
+  const hold = await ask().catch((error: unknown) => {
+    if (error instanceof SupplierError) logSupplierFailure(error);
+    throw error;
+  });
+  if (typeof hold === "string") return hold;
+  // It may have been for everyone when the customer found it.
+  const isPrivate = hold.isPrivate ?? offer.isPrivate ?? false;
+  if (isPrivate && !hasFeature(await sellingNow(db, suppliers), "PrivateRates", offer.provider, offer.pointOfSale)) throw new SupplierError(offer.provider, "hotel prebook", "Conflict", null, "private_rate");
+  const total = fromCents(toCents(hold.total));
+  const isSamePrice = total === offer.total && hold.currency === offer.currency;
+  const breakdown = hold.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null);
+  if (!isSamePrice || hold.terms !== offer.terms) {
+    await replaceOffer(db, {
+      ...offer, total, currency: hold.currency, breakdown, terms: hold.terms, ...(hold.isPrivate === undefined ? {} : { isPrivate }),
+      productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
+      ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms, ...(offer.facts.product === "Hotel" && hold.stay ? { stay: hold.stay } : {}) } } : {}),
+    });
+    return { hold, breakdown, isChanged: true };
+  }
+  // House rules come only now. The payment page shows them, and the booking keeps them.
+  const stay = offer.facts?.product === "Hotel" ? hold.stay : undefined;
+  if (stay && offer.facts?.product === "Hotel" && JSON.stringify(stay) !== JSON.stringify(offer.facts.stay)) await replaceStay(db, offer, stay);
+  // The customer never saw it, so a new one is not another price to accept.
+  if (JSON.stringify(breakdown) !== JSON.stringify(offer.breakdown ?? null)) await replaceBreakdown(db, offer, breakdown);
+  return { hold, breakdown, isChanged: false };
+}
+
 /**
  * Holds the offer with its supplier and opens our payment page for it. Returns "offer_changed",
  * after saving the supplier's new price, when that is not what the customer accepted,
  * "search_used" when the supplier would refuse the order because another was made from the same search, and
- * "voucher_refused" when the voucher would not bring the charge down to exactly what the customer accepted.
+ * "voucher_refused" when the voucher would not bring the charge down to exactly what the customer accepted, and "add_ons_refused" when
+ * the supplier would not sell what was chosen with a stay. Add-ons that cost something else by now are returned with their new price.
  */
 export async function preparePayment(
   services: BookingServices, checkoutId: string, component: RevisionComponent, party: Party, returnTo: string, operationKey: string,
-  { voucherCode, total: accepted }: { voucherCode: string | null; total: number },
-): Promise<PreparedPayment | "offer_changed" | "search_used" | "voucher_refused"> {
+  { voucherCode, total: accepted, addOns }: { voucherCode: string | null; total: number; addOns: readonly HotelAddOn[] },
+): Promise<PreparedPayment | { addOns: HotelAddOn[] } | "offer_changed" | "search_used" | "voucher_refused" | "add_ons_refused"> {
   const { db, suppliers, payments } = services;
   const sessionFor = (prebook: Prebook) => sessionOf(payments, prebook);
   const existing = await findPrebookByOperation(db, operationKey);
@@ -58,30 +99,14 @@ export async function preparePayment(
   const supplierSearchId = offer.supplierSearchId ?? null;
   if (supplierSearchId && await isSearchUsed(db, provider, supplierSearchId)) return "search_used";
   if (voucherCode !== null && !(await mayUseVouchers(db, suppliers))) return "voucher_refused";
-  const hold = await supplierCheckout(suppliers, provider).hold(offer, party, voucherCode, services.now()).catch((error: unknown) => {
-    if (error instanceof SupplierError) logSupplierFailure(error);
-    throw error;
-  });
-  if (hold === "voucher_refused") return hold;
-  // It may have been for everyone when the customer found it.
-  const isPrivate = hold.isPrivate ?? offer.isPrivate ?? false;
-  if (isPrivate && !hasFeature(await sellingNow(db, suppliers), "PrivateRates", provider, offer.pointOfSale)) throw new SupplierError(provider, "hotel prebook", "Conflict", null, "private_rate");
-  const total = fromCents(toCents(hold.total));
-  const isSamePrice = total === offer.total && hold.currency === offer.currency;
-  const breakdown = hold.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null);
-  if (!isSamePrice || hold.terms !== offer.terms) {
-    await replaceOffer(db, {
-      ...offer, total, currency: hold.currency, breakdown, terms: hold.terms, ...(hold.isPrivate === undefined ? {} : { isPrivate }),
-      productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
-      ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms, ...(offer.facts.product === "Hotel" && hold.stay ? { stay: hold.stay } : {}) } } : {}),
-    });
-    return "offer_changed";
-  }
-  // House rules come only now. The payment page shows them, and the booking keeps them.
-  const stay = offer.facts?.product === "Hotel" ? hold.stay : undefined;
-  if (stay && offer.facts?.product === "Hotel" && JSON.stringify(stay) !== JSON.stringify(offer.facts.stay)) await replaceStay(db, offer, stay);
-  // The customer never saw it, so a new one is not another price to accept.
-  if (JSON.stringify(breakdown) !== JSON.stringify(offer.breakdown ?? null)) await replaceBreakdown(db, offer, breakdown);
+  const isSold = addOns.length === 0 || await soldWithStay(services, offer).then((sold) => addOns.every(({ kind }) => sold.has(kind)));
+  if (!isSold) return "add_ons_refused";
+  const held = await holdAsOffered(services, offer, () => supplierCheckout(suppliers, provider).hold(offer, party, voucherCode, services.now(), addOns));
+  if (typeof held === "string") return held;
+  const { hold, breakdown, isChanged } = held;
+  // Dollars may be worth something else by now, or an eSIM may cost more.
+  if (hold.addOns && (isChanged || addOnsKey(hold.addOns) !== addOnsKey(addOns))) return { addOns: hold.addOns };
+  if (isChanged) return "offer_changed";
   if (toCents(hold.charged) !== toCents(accepted)) {
     console.error(JSON.stringify({ message: "supplier would charge another total", checkoutId, accepted, charged: hold.charged }));
     // Without a voucher, another checkout has just been given a new price for this offer.

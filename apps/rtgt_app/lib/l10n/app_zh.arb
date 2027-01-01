@@ -749,5 +749,9 @@
   "addSeatsOrBags": "添加座位或行李",
   "removeExtras": "移除",
   "errorExtraTaken": "该旅客在此航班上已有一项。",
-  "errorExtrasClosed": "此航班已无法再添加任何服务。"
+  "errorExtrasClosed": "此航班已无法再添加任何服务。",
+  "uberVoucher": "Uber 代金券",
+  "noAddOn": "无",
+  "openVoucher": "打开代金券",
+  "addOnsLost": "附加服务已不可用"
 }

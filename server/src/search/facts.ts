@@ -5,7 +5,7 @@ import { isPerksSentence, type Perk } from "./perks.ts";
 
 /** What was chosen, as separate details. The conditions are the same English ones the customer accepts. */
 export type OfferFacts =
-  | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string; timeZone?: string | null; /** Missing on what was chosen before these were kept. */ stay?: StayDetails }
+  | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string; timeZone?: string | null; /** Missing on what was chosen before these were kept. */ stay?: StayDetails; /** What the supplier sells with the stay, apart from its own conditions and price. */ addOns?: HotelAddOn[] }
   | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string; /** Missing until the supplier has been asked, and for one that is not. */ passengers?: PassengerRules; /** Seats and bags that the price includes. */ services?: SelectedService[] };
 
 /** What a price for a stay is for, and what the hotel itself asks for. Its names and notes stay as the hotel wrote them. */
@@ -25,6 +25,22 @@ export interface StayDetails {
   /** House rules, such as the lowest age at check-in. Suppliers may give them only with the final price check. */
   notes: string[];
 }
+/** An eSIM or a voucher for rides that is sold with a stay. Neither is ever refundable once delivered. */
+export interface HotelAddOn {
+  kind: "esim" | "ride";
+  /** What the supplier asks, and for rides what the voucher is worth. */
+  value: number;
+  currency: "USD";
+  /** Its part of the price, in the currency of the booking. Nothing until the supplier has converted it. */
+  amount: number;
+  esim: { packageId: number; name: string; dataMb: number | null; validityDays: number | null; country: string; /** When it can be activated. */ startsOn: string; endsOn: string } | null;
+}
+export const addOnsOf = (facts: OfferFacts | null | undefined): readonly HotelAddOn[] => (facts?.product === "Hotel" ? facts.addOns : undefined) ?? [];
+
+/** The same for the same ones, whatever became of the order of their details in between. */
+export const addOnsKey = (addOns: readonly HotelAddOn[]): string => JSON.stringify(addOns.map(({ kind, value, currency, amount, esim }) =>
+  [kind, value, currency, amount, esim && [esim.packageId, esim.name, esim.country, esim.startsOn, esim.endsOn, esim.validityDays, esim.dataMb]]));
+
 /** The name is null when nobody says what it is. */
 export interface Charge { name: string | null; amount: number }
 
@@ -88,6 +104,17 @@ export const extraLines = ({ t }: Words, services: readonly SelectedService[]): 
   ];
 };
 
+/** Each with its price in the supplier's currency, and that it cannot be given back. */
+const addOnLines = ({ t, date, money, locale }: Words, addOns: readonly HotelAddOn[], currency: string | undefined): Line[] => addOns.map(({ kind, value, currency: own, amount, esim }) => ({
+  kind: "terms", label: esim ? t`eSIM` : t`Uber voucher`,
+  values: [
+    ...(esim ? [[new Intl.DisplayNames([locale], { type: "region" }).of(esim.country) ?? esim.country, esim.name, ...(esim.validityDays ? [t`Days: ${esim.validityDays}`] : [])].join(" · ")] : []),
+    currency && currency !== own ? `${money(own, value)} (${money(currency, amount)})` : money(own, value),
+    ...(esim ? [t`Can be activated from ${date(esim.startsOn)} to ${date(esim.endsOn)}`] : []),
+    t`Non-refundable, also if you cancel the stay.`,
+  ],
+}));
+
 /** Reads the sentence of a booking made before its facts were stored. It never held arrival times or the airline's name. */
 function describeSentence(words: Words, detail: string): Description {
   const { t, dateTime } = words;
@@ -143,6 +170,7 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
         ...(saved.length > 0 ? [{ kind: "terms" as const, label: t`Savings`, values: [...saved.map((sentence) => phrase(words, sentence)), ...(stay?.saving?.promotions ?? [])] }] : []),
         ...(stay?.perks?.length ? [{ kind: "terms" as const, label: t`Perks from the hotel`, values: stay.perks.map(perk) }] : []),
         ...(stay && stay.included.length > 0 ? [{ kind: "terms" as const, label: t`Included taxes and fees`, values: stay.included.map(charge) }] : []),
+        ...addOnLines(words, addOnsOf(facts), stay?.currency),
         ...(stay && stay.notes.length > 0 ? [{ kind: "notes" as const, label: t`Notes from the hotel`, values: stay.notes }] : []),
       ],
     };

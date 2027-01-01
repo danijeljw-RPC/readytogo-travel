@@ -351,6 +351,9 @@ class Booking {
   /// Seats and bags in the price, and what became of each once it was paid for.
   List<BookedExtra> get extras => _sold.isNotEmpty ? _sold : [for (final extra in _chosen['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)];
 
+  /// What is in the price of a stay besides the stay: esim, ride.
+  Set<String> get addOns => {for (final each in _chosen['addOns'] as List? ?? const []) (each as Json)['kind'] as String};
+
   /// Which travel documents the airline takes. Null when it needs none.
   ({bool isRequired, List<String> types})? get documents => switch (_chosen['passengerRules']) {
         {'document': final String need, 'documentTypes': final List types} when need != 'NotNeeded' && types.isNotEmpty => (isRequired: need == 'Required', types: types.cast()),

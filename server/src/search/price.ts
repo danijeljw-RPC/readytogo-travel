@@ -11,7 +11,7 @@ export interface OfferPrice {
 }
 
 /** What a price is made of, in its currency. Without charges paid on arrival. */
-export interface Breakdown { base: number; taxes: number; fees: number }
+export interface Breakdown { base: number; taxes: number; fees: number; /** What is sold beside a stay. Missing when there is none. */ addOns?: number }
 /** What a supplier itself calls taxes and fees. Null when it does not say. */
 export interface StatedCharges { taxes: number | null; fees: number | null }
 

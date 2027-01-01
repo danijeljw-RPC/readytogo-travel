@@ -749,5 +749,9 @@
   "addSeatsOrBags": "Thêm chỗ ngồi hoặc hành lý",
   "removeExtras": "Xóa",
   "errorExtraTaken": "Hành khách này đã có một mục trên chuyến bay này.",
-  "errorExtrasClosed": "Không thể thêm gì vào chuyến bay này nữa."
+  "errorExtrasClosed": "Không thể thêm gì vào chuyến bay này nữa.",
+  "uberVoucher": "Phiếu Uber",
+  "noAddOn": "Không",
+  "openVoucher": "Mở phiếu",
+  "addOnsLost": "Dịch vụ bổ sung không còn nữa"
 }

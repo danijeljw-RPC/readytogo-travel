@@ -7,7 +7,7 @@ import type { PaymentSession } from "./payment.ts";
 import { extraSalesOf } from "./extra-sales.ts";
 import { lastAccepted } from "./cancellations.ts";
 import { isUnfinished } from "./unfinished-cancellations.ts";
-import { describe, type OfferFacts } from "../search/facts.ts";
+import { addOnsOf, describe, type OfferFacts } from "../search/facts.ts";
 import { fareOf } from "../search/terms.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { localDetail, type Words, wordsFor } from "../lib/words.ts";
@@ -130,7 +130,7 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, extras: extrasOf(facts), minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), addOns: addOnsOf(facts).map(({ kind, value, currency: own, amount }) => ({ kind, price: value, currency: own, amount })), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, extras: extrasOf(facts), minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (

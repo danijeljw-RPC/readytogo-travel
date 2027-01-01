@@ -2821,6 +2821,86 @@ void main() {
       links.clear();
     });
 
+    group('an eSIM and rides with a stay', () {
+      Future<void> choose(WidgetTester tester, String label, String option) async {
+        final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+        await tester.ensureVisible(box);
+        await tester.pumpAndSettle();
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      Future<FakeApi> review(WidgetTester tester) async {
+        final api = signedIn()
+          ..esimPackages = [{'id': 1, 'name': '1 GB', 'dataMb': 1024, 'validityDays': 7, 'price': 4}, {'id': 2, 'name': '5 GB', 'dataMb': null, 'validityDays': null, 'price': 11.5}]
+          ..rides = [10, 20];
+        await open(tester, api, at: '/trips/a', size: desktop);
+        for (final button in ['Find a stay', 'Search', 'See rooms', 'Choose']) { await press(tester, button); }
+        await tick(tester, 'Sam Taylor');
+        await type(tester, {'Mobile number': '0400 000 000'});
+        await press(tester, 'Continue');
+        return api;
+      }
+
+      testWidgets('are chosen before payment, and change the total and its conditions', (tester) async {
+        final api = await review(tester);
+        await choose(tester, 'eSIM', '1 GB · 7 days · USD 4.00');
+        expect(api.sent['PUT v1/checkouts/b1/add-ons'], {'revisionNumber': 1, 'esimPackageId': 1, 'rideValue': null});
+        expect(find.text('AUD 456.50'), findsWidgets);
+        expect(find.text('Non-refundable, also if you cancel the stay.'), findsOneWidget);
+        await choose(tester, 'Uber voucher', 'USD 20.00');
+        expect(api.sent['PUT v1/checkouts/b1/add-ons'], {'revisionNumber': 2, 'esimPackageId': 1, 'rideValue': 20});
+        expect(find.text('AUD 486.50'), findsWidgets);
+        await choose(tester, 'eSIM', 'None');
+        expect(api.sent['PUT v1/checkouts/b1/add-ons'], {'revisionNumber': 3, 'esimPackageId': null, 'rideValue': 20});
+        expect(find.text('AUD 480.50'), findsWidgets);
+      });
+
+      testWidgets('leave the price alone when one is no longer sold', (tester) async {
+        final api = await review(tester)..areAddOnsGone = true;
+        await choose(tester, 'eSIM', '5 GB · USD 11.50');
+        expect(find.textContaining('This is no longer available.'), findsOneWidget);
+        expect(find.text('AUD 450.50'), findsWidgets);
+        expect(api.calls.where((call) => call.startsWith('PUT v1/checkouts/b1/add-ons')), hasLength(1));
+      });
+
+      testWidgets('are found with the booking once they are delivered, also after the stay was cancelled', (tester) async {
+        Map<String, Object?> sale(String kind, String name, String status, {Map<String, Object?>? refund}) => {
+              'id': kind, 'travellerId': 't1', 'category': kind, 'name': name, 'seat': null, 'origin': null, 'destination': null, 'quantity': 1, 'amount': 6, 'currency': 'AUD', 'status': status, 'refund': refund,
+            };
+        for (final status in ['Completed', 'Cancelled']) {
+          final booking = FakeApi.withAddOns(FakeApi.booking(status: status), esim: true, ride: 20);
+          ((booking['components']! as List).first as Map)['extras'] = [sale('esim', 'AU 1 GB', 'Confirmed'), sale('ride', 'USD 20', 'Confirmed')];
+          final api = signedIn()
+            ..bookings.add(booking)
+            ..deliveredAddOns = [
+              {'kind': 'esim', 'name': 'AU 1 GB', 'status': 'Confirmed', 'url': null, 'installation': {
+                'iccid': null, 'smdpAddress': 'lpa.example.com', 'activationCode': 'TEST-1', 'qr': r'LPA:1$lpa.example.com$TEST-1', 'appleUrl': 'https://esimsetup.apple.com/x', 'androidUrl': 'https://esimsetup.android.com/x'}},
+              {'kind': 'ride', 'name': 'USD 20', 'status': 'Confirmed', 'url': 'https://r.uber.com/abc', 'installation': null},
+            ];
+          links.clear();
+          await open(tester, api, at: '/bookings/b1');
+          expect(find.textContaining(r'LPA:1$lpa.example.com$TEST-1'), findsOneWidget);
+          expect(find.text('ICCID'), findsNothing);
+          await press(tester, 'Open voucher');
+          expect(links, [Uri.parse('https://r.uber.com/abc')]);
+          links.clear();
+          await tester.pumpWidget(const SizedBox());
+        }
+
+        final booking = FakeApi.withAddOns(FakeApi.booking(status: 'Completed'), esim: true, ride: 20);
+        ((booking['components']! as List).first as Map)['extras'] = [
+          sale('esim', 'AU 1 GB', 'Failed', refund: {'amount': 6, 'currency': 'AUD', 'createdAt': '2027-01-02T00:00:00Z', 'paidAmount': null, 'paidAt': null}), sale('ride', 'USD 20', 'Waiting'),
+        ];
+        await open(tester, signedIn()..bookings.add(booking), at: '/bookings/b1');
+        expect(find.textContaining('Refund owed: AUD 6.00'), findsOneWidget);
+        expect(find.text('USD 20 · Being confirmed'), findsOneWidget);
+        expect(find.text('Open voucher'), findsNothing);
+      });
+    });
+
     group('requests to the hotel', () {
       Future<void> choose(WidgetTester tester, String label, String option) async {
         final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));

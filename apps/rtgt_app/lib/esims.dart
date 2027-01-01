@@ -452,10 +452,11 @@ class MyEsim {
 /// What puts an eSIM on a phone. Whoever has it can use the eSIM.
 class EsimInstallation {
   EsimInstallation.fromJson(Json json)
-      : iccid = json['iccid'] as String, address = json['smdpAddress'] as String, code = json['activationCode'] as String, qr = json['qr'] as String,
+      : iccid = json['iccid'] as String?, address = json['smdpAddress'] as String, code = json['activationCode'] as String, qr = json['qr'] as String,
         appleUrl = Uri.parse(json['appleUrl'] as String), androidUrl = Uri.parse(json['androidUrl'] as String);
 
-  final String iccid;
+  /// Null when the supplier does not say.
+  final String? iccid;
   final String address;
   final String code;
 
