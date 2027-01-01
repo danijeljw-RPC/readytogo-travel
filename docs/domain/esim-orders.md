@@ -82,6 +82,8 @@ Only answers that say no (400, 401, 403, 404, 422, 429) count as not ordered. Af
 
 Customers see `delivery` at each unit: `Preparing`, `Ready` or `Failed`. Installation details are encrypted with `DATA_KEY`, tied to their unit, and encrypted again by a job after that key was changed. They are in no answer, page or log.
 
+Points that the money earns are given for each delivered eSIM: see [Points From eSIMs](../operations/points.md#points-from-esims).
+
 ## Supplier Cost and Balance
 
 We pay eSIM Go in advance, so an order is only made when it can be delivered from what we have there. `server/src/esim/funds.ts` does this before an order is made, also when points pay for everything.

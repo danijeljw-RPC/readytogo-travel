@@ -34,6 +34,8 @@ export interface Entry {
   payoutId?: string;
   redemptionId?: string;
   esimUnitId?: string;
+  /** The eSIM that earned them. */
+  earnedUnitId?: string;
   componentBookingId?: string | null;
   reason?: string;
   actorSubject?: string;
@@ -52,7 +54,7 @@ export interface Activity {
   isFromCancelledBooking: boolean;
   createdAt: Date;
   booking: { checkoutId: string; title: string } | null;
-  /** The eSIM that the points were for. */
+  /** The eSIM that the points were for, or that earned them. */
   esim: { orderId: string; name: string } | null;
 }
 export interface Adjustment {
@@ -89,7 +91,7 @@ const heldKinds: readonly EntryKind[] = ["Reserved", "Released", "Redeemed", "Re
  * is for the caller to say. Held points never go below zero.
  */
 export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => {
-  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, redemptionId = null, esimUnitId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
+  const { customerId, kind, pending = 0, available = 0, reserved = 0, awardId = null, payoutId = null, redemptionId = null, esimUnitId = null, earnedUnitId = null, componentBookingId = null, reason = null, actorSubject = null, dedupeKey, createdAt } = entry;
   const parts = [pending, available, reserved];
   if (parts.map(exactPoints).every((part) => part === 0)) throw new RangeError("not a change in points");
   const isHeld = payoutId !== null || redemptionId !== null || esimUnitId !== null;
@@ -101,9 +103,9 @@ export const addEntry = async (tx: Db, entry: Entry): Promise<number | null> => 
   }
   // The lock makes entries of one customer take turns, so no two get the same number.
   return (await tx.one<{ id: number }>(
-    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, redemption_id, component_booking_id, reason, actor_subject, dedupe_key, created_at, esim_unit_id)
-     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (dedupe_key) do nothing returning id`,
-    [customerId, kind, pending, available, reserved, awardId, payoutId, redemptionId, componentBookingId, reason, actorSubject, dedupeKey, createdAt, esimUnitId]))?.id ?? null;
+    `insert into rewards.entries (customer_id, number, kind, pending, available, reserved, award_id, payout_id, redemption_id, component_booking_id, reason, actor_subject, dedupe_key, created_at, esim_unit_id, earned_unit_id)
+     values ($1, (select coalesce(max(number), 0) + 1 from rewards.entries where customer_id = $1), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) on conflict (dedupe_key) do nothing returning id`,
+    [customerId, kind, pending, available, reserved, awardId, payoutId, redemptionId, componentBookingId, reason, actorSubject, dedupeKey, createdAt, esimUnitId, earnedUnitId]))?.id ?? null;
 };
 
 /**
@@ -133,7 +135,7 @@ export const activityOf = async (db: Db, customerId: string, before: number | nu
        cross join lateral (select case when e.kind = 'Pending' then e.pending when e.kind in ('Reversed', 'Adjusted', 'Forfeited') then e.pending + e.available else e.available end as change) changed
        left join booking.component_bookings c on c.id = e.component_booking_id
        left join booking.checkout_sessions s on s.id = c.checkout_session_id and s.customer_id = e.customer_id
-       left join esim.order_units n on n.id = e.esim_unit_id left join esim.orders o on o.id = n.order_id left join esim.quote_units q on q.quote_id = o.quote_id and q.number = n.number
+       left join esim.order_units n on n.id = coalesce(e.esim_unit_id, e.earned_unit_id) left join esim.orders o on o.id = n.order_id left join esim.quote_units q on q.quote_id = o.quote_id and q.number = n.number
       where e.customer_id = $1 and ($2::bigint is null or e.number < $2) order by e.number desc limit $3`, [customerId, before, limit + 1]);
   const page = rows.slice(0, limit);
   const checkouts = await loadCheckouts(db, "where s.id = any($1::uuid[])", [page.flatMap(({ checkoutId }) => checkoutId ?? [])]);

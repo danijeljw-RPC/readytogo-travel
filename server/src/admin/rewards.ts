@@ -23,12 +23,13 @@ import {
   runningProblem, setRunning, type SettingsTable, type TermsInput, termsProblem, valueAt, type ValueInput, valueProblem,
 } from "../rewards/settings.ts";
 import {
-  bookingNames, type Customer, findCustomer, judgedBookings, listRules, lookUpCustomer, memberEntries, membershipHistory, type SettingsChange, settingsHistory,
+  bookingNames, type Customer, findCustomer, judgedBookings, judgedEsims, listRules, lookUpCustomer, memberEntries, membershipHistory, type SettingsChange, settingsHistory,
   upcomingRunning, upcomingSmallestUse, upcomingValue,
 } from "../rewards/staff.ts";
 import { paidSellersOf } from "../search/capabilities.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
+import { ESIM_GO } from "../esim/esim-go.ts";
 import { amountOf, readForm, requestIdFor, textField } from "./forms.ts";
 import { code, empty, facts, type Html, isAgent, isRewardsManager, lines, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 
@@ -134,9 +135,9 @@ export const messages: Record<string, string> = {
   rewards_off: "Points are switched off", payouts_off: "Payouts are switched off",
   rewards_reason_required: "Enter the reason.", rewards_reason_too_long: "Shorten the reason to 500 characters.", rewards_reason_invalid: "Type the reason again.",
   rewards_terms_required: "Enter the terms.", rewards_terms_too_long: "Shorten the terms to 10,000 characters.", rewards_terms_invalid: "Type the terms again.",
-  rewards_action_required: "Choose to set or withdraw the rule.", rewards_product_unknown: "Choose hotels or flights.", rewards_provider_unknown: "Choose a provider.",
+  rewards_action_required: "Choose to set or withdraw the rule.", rewards_product_unknown: "Choose hotels, flights or eSIMs.", rewards_provider_unknown: "Choose a provider.",
   rewards_percentage_invalid: "Enter a percentage from 0 to 100, such as 2.5.", rewards_maximum_invalid: "Enter a whole number of points above zero, or leave it empty.",
-  rewards_settings_action_required: "Choose to set or withdraw the settings.", rewards_scope_unknown: "Choose all products, hotels or flights.",
+  rewards_settings_action_required: "Choose to set or withdraw the settings.", rewards_scope_unknown: "Choose all products, hotels, flights or eSIMs.",
   rewards_provider_needs_product: "Choose a product for this provider.", rewards_basis_unknown: "Choose what earns points.", rewards_rounding_unknown: "Choose the rounding.",
   rewards_without_breakdown_unknown: "Choose what counts without a breakdown.", rewards_paid_with_points_unknown: "Choose whether the part paid with points counts.",
   rewards_settings_not_needed: "Remove the choices, or set the settings.",
@@ -307,9 +308,10 @@ const savedNotices: Record<string, Notice> = {
 
 const parts: Record<Part, string> = { value: "point value", terms: "terms", rule: "rule" };
 const partsText = (missing: Part[]): string => missing.map((part) => parts[part]).join(", ");
-const products: Record<Product, string> = { Hotel: "Hotels", Flight: "Flights" };
+const products: Record<Product, string> = { Hotel: "Hotels", Flight: "Flights", Esim: "eSIMs" };
+const isProduct = (value: string | undefined): value is Product => value !== undefined && Object.hasOwn(products, value);
 /** Suppliers by the names staff know. */
-const providers: Record<string, string> = { [LITEAPI]: "Nuitée", [DUFFEL]: "Duffel" };
+const providers: Record<string, string> = { [LITEAPI]: "Nuitée", [DUFFEL]: "Duffel", [ESIM_GO]: "eSIM Go" };
 const payable = new Set((Object.keys(products) as Product[]).flatMap(paidSellersOf));
 const providerText = (provider: string | null): string => (provider === null ? "Any provider" : providers[provider] ?? provider);
 const rateText = (percentage: number | null, maximumPoints: number | null): string =>
@@ -342,7 +344,7 @@ ${startFields(form)}
 ${reasonField(form)}`,
   read(form) {
     if (form.action !== "set" && form.action !== "withdraw") return "rewards_action_required";
-    if (form.product !== "Hotel" && form.product !== "Flight") return "rewards_product_unknown";
+    if (!isProduct(form.product)) return "rewards_product_unknown";
     if (form.provider !== "any" && !Object.hasOwn(providers, form.provider!)) return "rewards_provider_unknown";
     if (form.action === "withdraw" && (form.percentage || form.maximumPoints)) return "rewards_percentage_not_needed";
     const start = readStart(form);
@@ -417,7 +419,7 @@ ${startFields(form)}
 ${reasonField(form)}`,
   read(form) {
     if (form.action !== "set" && form.action !== "withdraw") return "rewards_settings_action_required";
-    if (form.product !== "all" && form.product !== "Hotel" && form.product !== "Flight") return "rewards_scope_unknown";
+    if (form.product !== "all" && !isProduct(form.product)) return "rewards_scope_unknown";
     if (form.provider !== "any" && !Object.hasOwn(providers, form.provider!)) return "rewards_provider_unknown";
     if (form.action === "withdraw" && (form.basis || form.rounding || form.withoutBreakdown || form.paidWithPoints)) return "rewards_settings_not_needed";
     const start = readStart(form);
@@ -758,11 +760,11 @@ async function showMember(c: Ctx, shown = noticeIn(c, memberNotices), status: 20
   const { id, email, hasJoined, isClosed } = await customerIn(c);
   console.info(JSON.stringify({ message: "staff member viewed points member", subject: signedIn(c).subject, customerId: id }));
   const [entriesPage, bookingsPage, redemptionsPage] = [numberIn(c, "entries") ?? 1, numberIn(c, "bookings") ?? 1, numberIn(c, "redemptions") ?? 1];
-  const [balance, reservedAud, pointsPerAud, { total, events }, entries, redemptions, bookings] = await Promise.all([
+  const [balance, reservedAud, pointsPerAud, { total, events }, entries, redemptions, bookings, esims] = await Promise.all([
     balanceOf(db, id), reservedAudOf(db, id), valueAt(db, now()), membershipHistory(db, id, pageSize), memberEntries(db, id, (entriesPage - 1) * pageSize, pageSize + 1),
     listRedemptions(db, now(), { customerId: id }, (redemptionsPage - 1) * pageSize, pageSize + 1),
     // What somebody booked who never joined is no business of the programme.
-    hasJoined ? judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1) : []]);
+    hasJoined ? judgedBookings(db, id, (bookingsPage - 1) * pageSize, pageSize + 1) : [], hasJoined ? judgedEsims(db, id, pageSize) : []]);
   const [shownEntries, shownRedemptions, shownBookings] = [entries.slice(0, pageSize), redemptions.slice(0, pageSize), bookings.slice(0, pageSize)];
   const names = await bookingNames(db, id, [...shownEntries, ...shownRedemptions, ...shownBookings].flatMap(({ componentId }) => componentId ?? []));
   const newest = events[0];
@@ -799,7 +801,9 @@ ${shownBookings.length === 0 ? html`<p>No paid bookings.</p>` : table(["Booking"
     return [name ? bookingLink(componentId) : none, code(componentId), money(amounts.price), money(amounts.taxes), money(amounts.fees), money(amounts.coupon), money(amounts.pointsValue), money(amounts.paid), money(amounts.counted),
       percentage === null ? none : `${percentage}%`, points === null ? none : pointsText(points), outcomes[outcome], time(createdAt)];
   }))}
-${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.length > pageSize)}`}
+${pageLinks((number) => `${path}?bookings=${number}`, bookingsPage, bookings.length > pageSize)}
+${esims.length === 0 ? "" : html`<h2>Paid eSIMs</h2>${table(["Order", "Paid", "Counted", "Percentage", "Points", "For each eSIM", "Result", "Time"], esims.map(({ reference, paid, counted, percentage, points, shares, outcome, createdAt }) =>
+    [reference, paid === null ? none : aud(paid), counted === null ? none : aud(counted), percentage === null ? none : `${percentage}%`, points === null ? none : pointsText(points), points ? shares!.map(pointsText).join(", ") : none, outcomes[outcome], time(createdAt)]))}`}`}
 <h2>Membership</h2>
 ${total > events.length ? html`<p class="meta">Newest ${events.length} of ${total}</p>` : ""}
 ${events.length === 0 ? html`<p>No changes.</p>` : table(["Change", "Terms", "Time"], events.map(({ action, termsVersion, createdAt }) =>

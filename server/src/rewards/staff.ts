@@ -6,6 +6,7 @@ import { isStopped } from "../booking/customer-messages.ts";
 import { loadCheckouts } from "../booking/store.ts";
 import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
+import type { EsimAwardOutcome } from "../esim/awards.ts";
 import type { AwardOutcome } from "./earn.ts";
 import type { Basis, EarningChoices, Rounding } from "./earning-settings.ts";
 import { type EntryKind, isGoing } from "./ledger.ts";
@@ -94,17 +95,27 @@ export interface StaffEntry {
   counted: number | null;
   /** What its points are worth by the price of the checkout, where the entry is about those. */
   usedAud: number | null;
-  /** The reference of the eSIM order that the points were for. */
+  /** The reference of the eSIM order that the points were for, or that earned them. */
   esimOrder: string | null;
 }
 /** Awards from before it was kept were taken of all that was paid. */
 const countedSql = (award: string) => `case when ${award}.price is null and ${award}.outcome = 'Earned' then ${award}.paid else ${award}.counted end`;
 export const memberEntries = (db: Db, customerId: string, offset: number, limit: number): Promise<StaffEntry[]> => db.query<StaffEntry>(
   `select e.number, e.kind, e.pending, e.available, e.reserved, e.component_booking_id as "componentId", e.reason, ${actorSql("e.actor_subject")} as actor,
-          e.created_at as "createdAt", r.percentage, ${countedSql("a")} as counted, case e.kind when 'Returned' then round(coalesce(d.amount, n.points_aud) * e.available / coalesce(d.points, n.points), 2) else coalesce(d.amount, n.points_aud) end as "usedAud", o.reference as "esimOrder"
+          e.created_at as "createdAt", r.percentage, coalesce(${countedSql("a")}, round(g.counted * w.points / nullif(g.points, 0), 2)) as counted, case e.kind when 'Returned' then round(coalesce(d.amount, n.points_aud) * e.available / coalesce(d.points, n.points), 2) else coalesce(d.amount, n.points_aud) end as "usedAud", coalesce(o.reference, k.reference) as "esimOrder"
      from rewards.entries e left join rewards.redemptions d on d.id = e.redemption_id left join esim.order_units n on n.id = e.esim_unit_id left join esim.orders o on o.id = n.order_id left join auth."user" u on u.id = e.actor_subject
-     left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = a.rule_id
+     left join rewards.awards a on a.id = e.award_id and a.outcome <> 'NotMember'
+     left join rewards.esim_award_units w on w.unit_id = e.earned_unit_id left join rewards.esim_awards g on g.id = w.award_id left join esim.orders k on k.id = g.order_id
+     left join rewards.earning_rules r on r.id = coalesce(a.rule_id, g.rule_id)
     where e.customer_id = $1 order by e.number desc offset $2 limit $3`, [customerId, offset, limit]);
+
+export interface JudgedEsims { reference: string; outcome: EsimAwardOutcome; percentage: number | null; paid: number | null; counted: number | null; points: number | null; shares: number[] | null; createdAt: Date }
+/** The paid eSIM orders of a customer and what each earned, in AUD, with the share of each eSIM. What was paid while they were no member stays unread. */
+export const judgedEsims = (db: Db, customerId: string, limit: number): Promise<JudgedEsims[]> => db.query<JudgedEsims>(
+  `select o.reference, a.outcome, a.created_at as "createdAt", r.percentage, m.paid_aud as paid, m.counted, m.points,
+          case when m.id is not null then (select json_agg(w.points order by u.number) from rewards.esim_award_units w join esim.order_units u on u.id = w.unit_id where w.award_id = m.id) end as shares
+     from rewards.esim_awards a join esim.orders o on o.id = a.order_id left join rewards.esim_awards m on m.id = a.id and m.outcome <> 'NotMember' left join rewards.earning_rules r on r.id = m.rule_id
+    where a.customer_id = $1 order by a.id desc limit $2`, [customerId, limit]);
 
 export interface JudgedBooking {
   componentId: string; outcome: AwardOutcome; percentage: number | null; points: number | null; createdAt: Date;

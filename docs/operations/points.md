@@ -35,7 +35,7 @@ To roll back to the code from before points, set `PAYOUTS_ENABLED` and `REWARDS_
 ## What Earns Points
 
 - Hotels and flights booked with Nuitée, by the rule for the product or the provider's own rule. Duffel collects no payment from customers, so its flights earn nothing and it takes no rules.
-- Only what was paid in AUD.
+- Only what was paid in AUD. eSIMs are the exception: see [Points From eSIMs](#points-from-esims).
 - Only the travel itself, unless the earning settings say otherwise. Taxes and fees that the supplier lists apart earn nothing, a coupon comes off what counts, in full, and charges paid at the hotel never count. The part paid with points earns nothing either, unless the settings count it.
 - Points are kept to a thousandth. Customers see whole points as their balance, rounded down, and only whole points can be paid out. The rest stays and adds up.
 
@@ -72,6 +72,20 @@ Only the supplier's own list is used, and nothing is estimated. It is saved with
 - There is none when a room has no list, a charge has no amount or another currency, or the list comes to more than the price. A booking accepted before migration 0033 has none either, unless its payment was opened after it and the final price check had one.
 
 **Price**, **Taxes**, **Fees** and what counted are shown with the booking, and under **Paid bookings** on the member's page.
+
+### Points From eSIMs
+
+Publish a rule for **eSIMs** first. Without one they earn nothing. `server/src/esim/awards.ts` gives the points.
+
+- The money that the buyer paid counts, whoever uses the eSIM. What points paid for never earns points, also when the settings count it for hotels.
+- It is converted to AUD at the rate that was saved with the quote. The rule, the settings, the point value and whether the programme was running are those of the quote's time. The buyer has to be a member when ordering.
+- Our prices do not say which part is tax, so **Without a breakdown** decides.
+- An order is counted and rounded once. The points are shared out over its eSIMs by what was paid for each. What is left over goes to the largest remainders, and among equals to the first eSIM.
+- An eSIM gets its share, as pending, once it is delivered. One that is never delivered gets none. The points are available 30 days after the delivery, and wait longer while the payment is disputed or partly refunded.
+
+Example with AUD 1 for 100 points and a rule of 5%: two eSIMs for AUD 30 each, with 1,000 points used. AUD 50 is paid and earns 250 points, 125 for each eSIM. Without points it is 300. When the money for one of them goes back, its 125 points do too.
+
+The member's page shows this under **Paid eSIMs**.
 
 ## How Points Move
 
