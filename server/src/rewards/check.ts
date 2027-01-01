@@ -63,12 +63,12 @@ async function problemOf(tx: Db, award: HeldAward, checkout: Checkout, now: Date
   const isOld = (since: Date, ms = settledAfterMs) => now.getTime() - since.getTime() >= ms;
   if (award.given !== award.points) return "points_do_not_match_award";
   if (isStopped(status)) return (pending !== 0 || available !== 0) && isOld(award.updatedAt) ? "points_left_on_ended_booking" : null;
-  // Staff already have the others.
   if (pending === 0 || !isBooked(status) || !isOld(award.createdAt)) return null;
   const releasedAt = availableAt(endOfTrip(checkout, componentId));
-  if (Number.isNaN(releasedAt)) return "trip_end_unknown_for_points";
-  if (award.isWaiting && !isOld(new Date(releasedAt), lateReleaseMs)) return null;
-  return await hasOpenCase(tx, checkout, componentId) || isUnfinished(status, award.request) ? null : "points_pending_after_trip";
+  const reason = Number.isNaN(releasedAt) ? "trip_end_unknown_for_points"
+    : award.isWaiting && !isOld(new Date(releasedAt), lateReleaseMs) ? null : "points_pending_after_trip";
+  // Staff already have the others.
+  return reason === null || isUnfinished(status, award.request) || await hasOpenCase(tx, checkout, componentId) ? null : reason;
 }
 
 /** Paid bookings that a look through all payments has passed over, which only happens when they cannot be judged. */

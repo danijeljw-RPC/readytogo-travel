@@ -1351,6 +1351,13 @@ describe("points for bookings", () => {
       expect(await balance(customerId)).toEqual(released);
     });
 
+    it.each(["a case", "an accepted cancellation"])("are not reported for an unknown end while staff already have the booking through %s", async (through) => {
+      const { componentId } = await awarded({ facts: null });
+      if (through === "a case") await openCase(database.db, now, { scope: "test", key: [componentId], componentId, category: "Test", reason: "test" });
+      else await database.db.run("update booking.component_bookings set cancellation_request = $2 where id = $1", [componentId, JSON.stringify({ acceptedAt: now.toISOString() })]);
+      expect(await checkAt("2027-01-02T00:00:00Z")).toEqual([]);
+    });
+
     it("are reported when they are still pending days after the trip, unless staff already have the booking", async () => {
       const [stuck, held] = [await awarded(), await awarded()];
       const other = (await openCase(database.db, now, { scope: "test", key: [held.componentId], componentId: held.componentId, category: "Test", reason: "test" }))!;
