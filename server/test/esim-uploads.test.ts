@@ -165,18 +165,26 @@ describe("eSIM uploads", () => {
     services = { ...testServices(database.db), now: () => now, files };
   });
   const run = () => runImports(services, async () => {});
+  /** A run stops after 25 seconds and the next one goes on, so a large file on a slow computer takes several. */
+  const runAll = async (id: string) => {
+    for (let times = 0; times < 10; times += 1) {
+      await run();
+      const { status, failure } = (await findImport(database.db, id))!;
+      if (failure || !["Reading", "Comparing", "Approved"].includes(status)) return;
+    }
+  };
   const send = async (kind: UploadKind, file: string | Uint8Array, change: Partial<Upload> = {}) =>
     startUpload(services, "staff-1", { kind, format: typeof file === "string" ? "csv" : "xlsx", fileName: "test", currency: typeof file === "string" ? null : "USD", families: null, file: typeof file === "string" ? bytes(file) : file, ...change });
   const upload = async (...sent: Parameters<typeof send>) => {
     const started = await send(...sent);
     if (typeof started === "string") throw new Error(started);
-    await run();
+    await runAll(started.id);
     return (await findImport(database.db, started.id))!;
   };
   const load = async (...sent: Parameters<typeof send>) => {
     const { id } = await upload(...sent);
     expect(await approveImport(services, "staff-2", id, { reason: "Test", key: await previewKey(database.db, id) })).toBeNull();
-    await run();
+    await runAll(id);
     now = new Date(now.getTime() + 60_000);
     return (await findImport(database.db, id))!;
   };
