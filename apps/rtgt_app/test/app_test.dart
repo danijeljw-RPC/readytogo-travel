@@ -722,6 +722,18 @@ void main() {
       expect(find.textContaining(RegExp(r'^Hobart · .* · 1 adult, 2 children, 2 rooms$')), findsOneWidget);
     });
 
+    testWidgets('stacks the flight filters without gaps on a phone, each still tall enough to tap', (tester) async {
+      await open(tester, signedIn(), at: '/trips/a/flights');
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      final boxes = [for (final label in ['Direct flights only', 'Checked bag included only', 'Refundable only']) tester.getRect(find.widgetWithText(TickRow, label))];
+      for (final (index, box) in boxes.indexed) {
+        expect(box.height, greaterThanOrEqualTo(48));
+        if (index > 0) expect(box.top, moreOrLessEquals(boxes[index - 1].bottom));
+      }
+    });
+
     testWidgets('sorts and filters flights', (tester) async {
       final api = signedIn()..flights = [
         FakeApi.flight(id: 'a', carrier: 'Late', price: 300, leaves: '18:00', isRefundable: true, bags: [FakeApi.bag('cabin', weight: 7)]),

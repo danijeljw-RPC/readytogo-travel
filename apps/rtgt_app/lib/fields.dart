@@ -196,23 +196,30 @@ class CountField extends StatelessWidget {
 
 /// Puts fields side by side when there is room, and below each other when there is not.
 class FieldRow extends StatelessWidget {
-  const FieldRow(this.children, {super.key}) : least = 242, align = WrapCrossAlignment.start;
+  const FieldRow(this.children, {super.key}) : least = 242, lineGap = _gap, align = WrapCrossAlignment.start;
 
   /// Two to a line on most phones, for short fields only. A count needs 132: two 48 wide touch areas and its number.
-  const FieldRow.short(this.children, {super.key, this.align = WrapCrossAlignment.end}) : least = 132;
+  const FieldRow.short(this.children, {super.key, this.align = WrapCrossAlignment.end}) : least = 132, lineGap = _gap;
+
+  /// For boxes to tick, which have room above and below of their own.
+  const FieldRow.ticks(this.children, {super.key}) : least = 242, lineGap = 0, align = WrapCrossAlignment.start;
+
+  static const _gap = 18.0;
 
   final List<Widget> children;
 
   /// The narrowest a field may be.
   final double least;
+
+  /// Between one line and the next.
+  final double lineGap;
   final WrapCrossAlignment align;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, size) {
-        const gap = 18.0;
-        final columns = ((size.maxWidth + gap) / (least + gap)).floor().clamp(1, children.length);
-        return Wrap(spacing: gap, runSpacing: gap, crossAxisAlignment: align, children: [
-          for (final child in children) SizedBox(width: (size.maxWidth - gap * (columns - 1)) / columns, child: child),
+        final columns = ((size.maxWidth + _gap) / (least + _gap)).floor().clamp(1, children.length);
+        return Wrap(spacing: _gap, runSpacing: lineGap, crossAxisAlignment: align, children: [
+          for (final child in children) SizedBox(width: (size.maxWidth - _gap * (columns - 1)) / columns, child: child),
         ]);
       });
 }

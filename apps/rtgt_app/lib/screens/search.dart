@@ -423,7 +423,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
               options: {'': texts.anyAirline, for (final name in airlines) name: name}),
         ]),
         const SizedBox(height: 8),
-        FieldRow([
+        FieldRow.ticks([
           TickRow(label: texts.directOnly, value: _isDirectOnly, onChanged: (value) => setState(() => _isDirectOnly = value)),
           TickRow(label: texts.checkedBagOnly, value: _hasCheckedBagOnly, onChanged: (value) => setState(() => _hasCheckedBagOnly = value)),
           TickRow(label: texts.refundableOnly, value: _isRefundableOnly, onChanged: (value) => setState(() => _isRefundableOnly = value)),
