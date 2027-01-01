@@ -87,19 +87,22 @@ function itemIn(raw: Json, sku: string): Pick<Read, "item" | "problems"> {
   const networksIn = (value: Json, field: string, certainty: Network["certainty"]) => items(value, field).map((network): Network => ({
     name: text(network, "name") ?? "", brand: text(network, "brandName"), tadig: text(network, "tadig"), mccMnc: list(network, "mccMnc") ?? [], technologies: upper(list(network, "speeds")), certainty,
   }));
-  // One bundle by itself has the networks inside its countries. The list has them next to them.
-  const isNested = items(raw, "countries").some((entry) => typeof entry === "object" && entry !== null && "country" in entry);
-  const base = items(raw, "countries").map((entry) => ["Base", isNested ? (entry as { country: Json } | null)?.country : entry] as const);
-  const roaming = items(raw, "roamingEnabled").map((entry) => ["Roaming", entry] as const);
-  const countries = new Map([...base, ...roaming].map(read).map((country) => [`${country.code} ${country.kind}`, country]));
-  for (const entry of items(raw, isNested ? "countries" : "countryNetworks")) {
-    const { code } = read(["Base", (entry as { country: Json } | null)?.country]);
+  // One bundle by itself has each country inside an entry with its networks. The list has the countries alone, and the networks next to them.
+  const listed = (["countries", "roamingEnabled"] as const).flatMap((field) => items(raw, field).map((entry) => {
+    const isNested = typeof entry === "object" && entry !== null && "country" in entry;
+    return { entry, isNested, country: read([field === "countries" ? "Base" : "Roaming", isNested ? entry.country as Json : entry]) };
+  }));
+  const countries = new Map(listed.map(({ country }) => [`${country.code} ${country.kind}`, country]));
+  const addNetworks = (entry: Json, covered: CoveredCountry[]) => {
+    if (list(entry, "networks") === null && list(entry, "potentialNetworks") === null) return;
+    for (const country of covered) country.networks = [...country.networks ?? [], ...networksIn(entry, "networks", "Confirmed"), ...networksIn(entry, "potentialNetworks", "Possible")];
+  };
+  for (const { entry, isNested, country } of listed) if (isNested) addNetworks(entry, [countries.get(`${country.code} ${country.kind}`)!]);
+  for (const entry of items(raw, "countryNetworks")) {
+    const { code } = read(["Base", (entry as { country: Json } | null)?.country ?? null]);
     const covered = [...countries.values()].filter((country) => country.code === code);
     if (covered.length === 0) problems.add("network_country_unknown");
-    const hasNetworks = list(entry, "networks") !== null || list(entry, "potentialNetworks") !== null;
-    for (const country of covered) {
-      if (hasNetworks) country.networks = [...country.networks ?? [], ...networksIn(entry, "networks", "Confirmed"), ...networksIn(entry, "potentialNetworks", "Possible")];
-    }
+    addNetworks(entry, covered);
   }
 
   const description = text(raw, "description")?.trim() ?? null;

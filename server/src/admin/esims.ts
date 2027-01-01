@@ -6,7 +6,7 @@ import {
 } from "../esim/imports.ts";
 import { families, type Family } from "../esim/items.ts";
 import { formats, kinds, templates, type UploadFormat, type UploadKind } from "../esim/uploads.ts";
-import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
+import { type AppEnv, type Ctx, pathId, readFile, signedIn } from "../lib/api.ts";
 import { csv } from "../lib/csv.ts";
 import { time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
@@ -116,14 +116,15 @@ ${problem ? notice([messages[problem] ?? words(problem), true]) : ""}
 
 async function uploadFromForm(c: Ctx) {
   // A little more than the file, for the rest of the form.
-  if (Number(c.req.header("content-length") ?? Number.NaN) > mostBytes.csv + 10_000) return showUpload(c, "upload_too_large");
-  const body = await c.req.parseBody({ all: true });
-  const { file, kind, currency } = body;
+  const sent = await readFile(c, mostBytes.csv + 10_000);
+  if (!sent) return showUpload(c, "upload_too_large");
+  const form = await new Response(sent, { headers: { "content-type": c.req.header("content-type") ?? "" } }).formData().catch(() => { throw requestFailed(400); });
+  const [file, kind, currency] = [form.get("file"), form.get("kind"), form.get("currency")];
   if (!(file instanceof File) || file.size === 0) return showUpload(c, "upload_empty");
   const format = /\.(\w+)$/.exec(file.name.toLowerCase())?.[1] as UploadFormat;
   if (!formats.includes(format)) return showUpload(c, "upload_format_unknown");
   if (!kinds.includes(kind as UploadKind)) return showUpload(c, "upload_kind_required");
-  const chosen = [body.families ?? []].flat();
+  const chosen = form.getAll("families");
   if (chosen.some((family) => !families.includes(family as Family))) return showUpload(c, "upload_invalid");
   const started = await startUpload(c.get("services"), signedIn(c).subject, {
     kind: kind as UploadKind, format, fileName: file.name, currency: typeof currency === "string" ? currency.trim().toUpperCase() || null : null,

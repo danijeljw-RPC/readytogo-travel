@@ -193,6 +193,22 @@ describe("eSIM prices and margins", () => {
     expect(await countMargins(database.db, now, null)).toMatchObject({ low: 1, accepted: 0 });
   });
 
+  it("have to be looked at again before publishing when a rule changed what is left", async () => {
+    await pay("a", "AUD", 10);
+    await rule({ minimumMarginPercent: 50 });
+    const draftId = randomUUID();
+    await database.db.run("insert into esim.price_drafts (id, name, created_by, created_at) values ($1, 'x', 'x', $2)", [draftId, now]);
+    await database.db.run("insert into esim.price_draft_items (draft_id, product_id, currency, amount_minor) values ($1, $2, 'AUD', 1400)", [draftId, ids.a]);
+    const proposal: Proposal = { draftId, mode: "Replace", currencies: null, regions: null };
+    const seen = await previewPrices(services, proposal);
+    if (typeof seen === "string") throw new Error(seen);
+    expect(seen.breaches).toBe(1);
+    later(1);
+    await rule({ minimumMarginPercent: 50, feePercent: 40 });
+    later(1);
+    expect(await publishPrices(services, "staff-2", proposal, { requestId: randomUUID(), key: seen.key, startsAt: null, reason: "x", acceptsRemovals: true, acceptsBreaches: true })).toBe("prices_changed");
+  });
+
   it("refuse rules that make no sense", () => {
     const of = (change: Partial<RuleInput>) => ruleProblem({ ...plain, ...change });
     expect([of({}), of({ currency: "XXQ" }), of({ markupPercent: -1 }), of({ markupPercent: 1.005 }), of({ markupPercent: Number.NaN }), of({ minimumMarginPercent: 60, feePercent: 40 }), of({ rewardPercent: 51 }),
