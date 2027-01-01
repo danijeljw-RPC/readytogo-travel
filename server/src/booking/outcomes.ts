@@ -137,9 +137,9 @@ async function settleAsBooked(services: BookingServices, staff: string, checkout
   });
 }
 
-/** Nuitée can only be asked about a flight by its own reference, which never arrived. */
+/** Nuitée can only be asked about a flight or an experience by its own reference, which never arrived. */
 export const cannotBeLookedUp = ({ product, providerBinding, providerBookingReference }: Component): boolean =>
-  product === "Flight" && providerBookingReference === null && parseBinding(providerBinding)?.provider === LITEAPI;
+  product !== "Hotel" && providerBookingReference === null && parseBinding(providerBinding)?.provider === LITEAPI;
 
 async function settleAsNotBooked(services: BookingServices, staff: string, checkout: Checkout, componentId: string, note: string): Promise<string | null> {
   const { db, suppliers } = services;

@@ -5347,6 +5347,102 @@
         "summary": "Emails the itinerary as it stands now"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/voucher": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetExperienceVoucher",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceVoucher"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The supplier does not answer.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "The tickets of a tour or activity, read from the organiser and not kept"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/add-ons": {
       "get": {
         "tags": [
@@ -13217,7 +13313,8 @@
                 "required": [
                   "title",
                   "lines",
-                  "flight"
+                  "flight",
+                  "experience"
                 ],
                 "properties": {
                   "title": {
@@ -13272,6 +13369,17 @@
                       },
                       {
                         "$ref": "#/components/schemas/FlightDetails"
+                      }
+                    ]
+                  },
+                  "experience": {
+                    "description": "Null for anything but tours and activities.",
+                    "oneOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ExperienceDetails"
                       }
                     ]
                   }
@@ -13606,7 +13714,8 @@
           "passengerRules",
           "payAtProperty",
           "extras",
-          "addOns"
+          "addOns",
+          "experience"
         ],
         "type": "object",
         "properties": {
@@ -13714,6 +13823,17 @@
               "$ref": "#/components/schemas/CheckoutAddOn"
             },
             "description": "The eSIM and ride voucher in the price of a stay. Empty when there are none."
+          },
+          "experience": {
+            "description": "Null for anything but tours and activities.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExperienceDetails"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -15080,6 +15200,17 @@
             "description": "At most one for each traveller, of an airline for flights and of a hotel programme for stays. Kept with this booking alone.",
             "items": {
               "$ref": "#/components/schemas/MembershipChoiceRequest"
+            }
+          },
+          "answers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "maxItems": 500,
+            "description": "What the organiser of a tour or activity wants to know. Passed on and not kept, so they are sent again with each attempt.",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceAnswerRequest"
             }
           }
         },
@@ -24086,7 +24217,8 @@
           "startsAt",
           "startsAtZoned",
           "isAvailable",
-          "price"
+          "price",
+          "offerId"
         ],
         "type": "object",
         "properties": {
@@ -24114,6 +24246,13 @@
               }
             ],
             "description": "For everybody together. Null when it is sold out."
+          },
+          "offerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What to start a checkout with. Null when it cannot be bought."
           }
         },
         "additionalProperties": false
@@ -24199,6 +24338,223 @@
             "items": {
               "$ref": "#/components/schemas/ExperienceOption"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceDetails": {
+        "required": [
+          "title",
+          "option",
+          "startsAt",
+          "startsAtZoned",
+          "duration",
+          "meetingPoint",
+          "participants",
+          "questions"
+        ],
+        "type": "object",
+        "description": "A tour or activity, in the organiser's words.",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "option": {
+            "type": "string",
+            "description": "Empty when there is only one way to take it."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "On a clock there, such as 2027-02-11T09:30:00."
+          },
+          "startsAtZoned": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The same with the offset from UTC. Null when it is not certain which time zone that is."
+          },
+          "duration": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "In minutes."
+          },
+          "meetingPoint": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "required": [
+                "name",
+                "count",
+                "minAge",
+                "maxAge"
+              ],
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "minAge": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ],
+                  "format": "int32"
+                },
+                "maxAge": {
+                  "type": [
+                    "null",
+                    "integer"
+                  ],
+                  "format": "int32"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExperienceQuestion"
+            },
+            "description": "What the organiser wants to know. The answers go with the payment request."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceAnswerRequest": {
+        "required": [
+          "questionId",
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "questionId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "travellerId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid",
+            "description": "Who it is about. Left out for a question about the whole booking."
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "A date as yyyy-MM-dd, or the value of a choice."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExperienceVoucher": {
+        "required": [
+          "reference",
+          "ticketUrl",
+          "codes",
+          "meetingPoint",
+          "instructions",
+          "itemsToBring",
+          "notAllowed",
+          "phone",
+          "email"
+        ],
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ticketUrl": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Opens the ticket for whoever has it."
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "required": [
+                "label",
+                "type",
+                "code"
+              ],
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "type": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "Such as QR_CODE."
+                },
+                "code": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "meetingPoint": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "instructions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "itemsToBring": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "notAllowed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Of the organiser, for emergencies."
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "additionalProperties": false

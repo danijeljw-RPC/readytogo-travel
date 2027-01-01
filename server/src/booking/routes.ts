@@ -27,7 +27,9 @@ import * as service from "./service.ts";
 import { programmesFor } from "../loyalty/eligibility.ts";
 import { choicesOf } from "../loyalty/memberships.ts";
 import { listProblemCases } from "./cases.ts";
-import { logSupplierFailure } from "./suppliers.ts";
+import { parseBinding } from "../search/offers.ts";
+import { isBooked } from "./customer-messages.ts";
+import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 import { findBookings, getBooking, getHistory } from "./views.ts";
 
 const titles: Record<string, string> = {
@@ -150,6 +152,20 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/:checkoutId/components/:componentId/arrival", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     return c.json(await arrivalOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/voucher", async (c) => {
+    const { component } = await ownedComponent(c);
+    if (component.product !== "Experience" || !isBooked(component.status) || !component.providerBookingReference) throw new Problem(404, "voucher_not_available", "Voucher not available");
+    const { suppliers } = c.get("services");
+    try {
+      const voucher = await supplierCheckout(suppliers, parseBinding(component.providerBinding)?.provider ?? "").voucher?.(component.providerBookingReference);
+      if (!voucher) throw new Problem(404, "voucher_not_available", "Voucher not available");
+      return c.json(voucher, 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+      throw problem(c, failure(502, "supplier_unavailable"));
+    }
   })
   .get("/:checkoutId/components/:componentId/ticket", async (c) => {
     const { checkout, component } = await ownedComponent(c);

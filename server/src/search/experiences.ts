@@ -47,7 +47,7 @@ export const checkExperienceId = (id: string): string => {
 };
 
 /** Nuitée writes in all of our languages but Vietnamese, for which it has English. */
-const contentLanguage = (locale: string): string => {
+export const languageOf = (locale: string): string => {
   const language = locale.split("-")[0]!;
   return ["en", "zh", "ar", "es", "pt", "it", "de"].includes(language) ? language : "en";
 };
@@ -89,7 +89,7 @@ function cardOf(tour: Json, currency: string): ExperienceCard | null {
 /** What can be done around a place on these days, in the supplier's own order. */
 export async function searchExperiences(client: LiteApiClient, search: ExperienceSearch, centre: Point | null, locale: string): Promise<ExperienceCard[]> {
   const query = new URLSearchParams({
-    language: contentLanguage(locale), currency: search.requestedCurrency,
+    language: languageOf(locale), currency: search.requestedCurrency,
     ...(centre ? { "location[latitude]": String(centre.latitude), "location[longitude]": String(centre.longitude), "location[radiusKm]": String(radiusKm) } : { textSearch: search.destination }),
     "dateRange[from]": search.from, "dateRange[to]": search.to, "sort[field]": "popularity", "pagination[limit]": String(mostFound),
   });
@@ -122,7 +122,7 @@ function cancellationOf(tour: Json): string | null {
 
 /** An experience with the days on which it can be booked. */
 export async function readExperience(client: LiteApiClient, id: string, currency: string, locale: string, now: Date): Promise<ExperienceFile> {
-  const language = contentLanguage(locale);
+  const language = languageOf(locale);
   const [detail, availability] = await Promise.all([
     client.getData(`experiences/tours/${id}?${new URLSearchParams({ language, currency })}`, "experience details", 20_000),
     client.getData(`experiences/tours/${id}/availability?${new URLSearchParams({ language })}`, "experience dates", 20_000),
@@ -197,7 +197,7 @@ function questionsOf(option: Json): BookingQuestion[] | null {
 export async function findTimes(client: LiteApiClient, id: string, { country }: ExperienceFile, asked: ExperienceTimesRequest, locale: string, now: Date): Promise<ExperienceOption[]> {
   const currency = asked.requestedCurrency;
   const reply = await client.postData(`experiences/tours/${id}/booking-options`, {
-    language: contentLanguage(locale), currency, date: asked.date, participants: Object.fromEntries(asked.participants.map(({ category, count }) => [category, count])),
+    language: languageOf(locale), currency, date: asked.date, participants: Object.fromEntries(asked.participants.map(({ category, count }) => [category, count])),
   }, "experience times");
   return items(reply, "data", "options").flatMap((option): ExperienceOption[] => {
     const [optionId, questions] = [text(option, "optionId"), questionsOf(option)];

@@ -78,6 +78,13 @@ const flightOf = (facts: OfferFacts | null | undefined) => facts?.product !== "F
   ways: facts.ways.map((way) => way.map((segment) => ({ ...segment, originName: segment.originName ?? null, destinationName: segment.destinationName ?? null, operatedBy: segment.operatedBy ?? null, onboard: segment.onboard ?? null, cabin: segment.cabin ?? null, stopsAt: segment.stopsAt ?? [] }))),
 };
 
+/** An experience as separate details. Null for anything else. */
+const experienceOf = (facts: OfferFacts | null | undefined) => {
+  if (facts?.product !== "Experience") return null;
+  const { title, option, startsAt, startsAtZoned, duration, meetingPoint, participants, questions } = facts;
+  return { title, option, startsAt, startsAtZoned, duration, meetingPoint, participants: participants.map(({ name, count, minAge, maxAge }) => ({ name, count, minAge, maxAge })), questions };
+};
+
 /** The hotel, or the airline and route, as the booking stands now. */
 export const titleOf = (checkout: Checkout, componentId: string, words: Words): string => {
   const offerId = checkout.components.find(({ id }) => id === componentId)?.offerId;
@@ -142,12 +149,12 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), addOns: addOnsOf(facts).map(({ kind, value, currency: own, amount }) => ({ kind, price: value, currency: own, amount })), passengerRules: rulesShown(facts), extras: extrasOf(facts), minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), experience: experienceOf(facts), payAtProperty: arrivalSum(facts), addOns: addOnsOf(facts).map(({ kind, value, currency: own, amount }) => ({ kind, price: value, currency: own, amount })), passengerRules: rulesShown(facts), extras: extrasOf(facts), minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (
       // An answer that was kept before cancellations were part of it has none.
-      { ...component, extras: component.extras ?? [], cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...sent(words, itinerary), flight: flightOf(itinerary) }) })),
+      { ...component, extras: component.extras ?? [], cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...sent(words, itinerary), flight: flightOf(itinerary), experience: experienceOf(itinerary) }) })),
   };
 }
 export type CheckoutResponse = ReturnType<typeof worded>;

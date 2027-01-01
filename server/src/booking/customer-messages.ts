@@ -1,3 +1,4 @@
+import type { BookedExperience } from "./experience-trip.ts";
 import type { Services } from "../lib/api.ts";
 import { withOffset } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
@@ -17,7 +18,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "stay-news-v1" | "ticket-news-v1" | "itinerary-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "refund-known-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
+  | "booking-change-v1" | "stay-news-v1" | "ticket-news-v1" | "voucher-news-v1" | "itinerary-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "refund-known-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -158,13 +159,15 @@ async function enqueueNotPaid(db: Db, now: Date, checkout: Checkout, componentId
   if (isTold) await enqueue(db, now, { ...about(checkout, componentId), occasion: "not-paid", template: "booking-failed-v1", payload: { isUnpaid: true } satisfies UnpaidBooking });
 }
 
-/** When the trip begins: the first flight, or the morning of check-in. */
+/** When the trip begins: the first flight, the morning of check-in, or an experience, by its own clock where that is known. */
 export const startOf = (
-  { flights, hotel }: { flights: readonly Pick<Trip["flights"][number], "scheduledDeparture">[]; hotel: Pick<NonNullable<Trip["hotel"]>, "checkIn"> | null }, timeZone: string,
+  { flights, hotel, experience }: { flights: readonly Pick<Trip["flights"][number], "scheduledDeparture">[]; hotel: Pick<NonNullable<Trip["hotel"]>, "checkIn"> | null; experience?: Pick<BookedExperience, "startsAt" | "startsAtZoned"> }, timeZone: string,
 ): Date | null => {
   const starts = flights.map((flight) => Date.parse(flight.scheduledDeparture));
   const checkIn = hotel && withOffset(`${hotel.checkIn}T09:00:00`, timeZone);
   if (checkIn) starts.push(Date.parse(checkIn));
+  const begins = experience && (experience.startsAtZoned ?? withOffset(experience.startsAt, timeZone));
+  if (begins) starts.push(Date.parse(begins));
   return starts.length > 0 ? new Date(Math.min(...starts)) : null;
 };
 
@@ -187,6 +190,15 @@ export async function enqueueTicketNews(db: Db, now: Date, checkout: Checkout, c
   // Check-in often opens two days before.
   const isSoon = start !== null && start.getTime() - now.getTime() < reminderLeadMs;
   await enqueue(db, now, { ...about(checkout, componentId), occasion: `version ${version}`, template: "ticket-news-v1", payload, dueAt: notBefore(isSoon ? "Material" : "Minor", checkout.notificationTimeZoneId, now) });
+}
+
+/** The tickets of an experience are there. The email says so, and never holds them. */
+export async function enqueueVoucherNews(db: Db, now: Date, checkout: Checkout, componentId: string, trip: Trip): Promise<void> {
+  // A confirmation that is still to be sent will say it itself.
+  if (await db.one(`select 1 from ${table} where component_booking_id = $1 and template = 'booking-confirmed-v1' and status = 'Pending'`, [componentId])) return;
+  const start = startOf(trip, checkout.notificationTimeZoneId);
+  const isSoon = start !== null && start.getTime() - now.getTime() < reminderLeadMs;
+  await enqueue(db, now, { ...about(checkout, componentId), template: "voucher-news-v1", dueAt: notBefore(isSoon ? "Material" : "Minor", checkout.notificationTimeZoneId, now) });
 }
 
 const itineraryEveryMs = 10 * minute;
@@ -261,7 +273,7 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
   "refund-known-v1": ["Cancelled"],
-  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "ticket-news-v1": booked, "itinerary-v1": booked, "extras-failed-v1": booked, "booking-pending-v1": unsettled,
+  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "ticket-news-v1": booked, "voucher-news-v1": booked, "itinerary-v1": booked, "extras-failed-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
   if (template === "points-terms-v1") {

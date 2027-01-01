@@ -123,6 +123,6 @@ function startOfTrip(checkout: Checkout, componentId: string): Date | null {
   const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
   const booked = currentRevision(checkout).components.find((item) => item.offerId === offerId)?.facts;
   const start = (trip: Parameters<typeof startOf>[0]) => startOf(trip, (booked?.product === "Hotel" && booked.timeZone) || earliestZone) ?? startOf(trip, earliestZone);
-  return (latest && start(latest)) ?? (booked ? start(booked.product === "Hotel" ? { flights: [], hotel: booked }
+  return (latest && start(latest)) ?? (booked ? start(booked.product === "Hotel" ? { flights: [], hotel: booked } : booked.product === "Experience" ? { flights: [], hotel: null, experience: booked }
     : { flights: booked.ways.flat().map(({ departure }) => ({ scheduledDeparture: departure })), hotel: null }) : null);
 }

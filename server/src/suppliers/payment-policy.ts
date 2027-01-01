@@ -36,14 +36,21 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
   ["POST", /^experiences\/tours\/\d+\/booking-options$/, (body) => isObject(body) && Object.keys(body).sort().join() === "currency,date,language,participants" && !mentionsPayment(body)],
   // Asks about a price. Nothing is held.
   ["POST", /^flights\/verify$/, (body) => isObject(body) && Object.keys(body).join() === "offerId"],
-  ["POST", /^(rates\/prebook|flights\/prebooks)$/, isHeldForCustomer],
+  ["POST", /^(rates\/prebook|flights\/prebooks|experiences\/tours\/\d+\/prebooks)$/, isHeldForCustomer],
   // Makes a new payment for the customer, in the same form as the prebook. The server never asks for another way to pay.
   ["POST", /^flights\/prebooks\/[^/?]+\/services$/, (body) => isObject(body) && Object.keys(body).join() === "selectedServices" && !mentionsPayment(body)],
   // After ticketing. Selecting makes a payment for the customer, or is refused by the code that reads the answer. Only a selection whose payment the customer made is confirmed.
   ["POST", /^flights\/bookings\/[^/?]+\/services$/, (body) => isObject(body) && Object.keys(body).join() === "selectedServices" && !mentionsPayment(body)],
   ["POST", /^flights\/bookings\/[^/?]+\/services\/confirm$/, (body) => isObject(body) && Object.keys(body).join() === "batchId" && typeof body["batchId"] === "string"],
   ["POST", /^(rates\/book|flights\/bookings\/)$/, isPaidByCustomer],
+  // Who pays is written beside the payment here, and may say nothing else.
+  ["POST", /^experiences\/bookings$/, (body) => {
+    if (!isObject(body)) return false;
+    const { billing, ...rest } = body;
+    return isPaidByCustomer(rest) && isObject(billing) && Object.keys(billing).sort().join() === "email,firstName,lastName,phoneNumber";
+  }],
   // Cancelling gives money back to whoever paid.
+  ["POST", /^experiences\/bookings\/[^/?]+\/cancel$/, saysNothing],
   ["PUT", /^bookings\/[^/?]+$/, saysNothing],
   ["POST", /^flights\/bookings\/[^/?]+\/cancellations$/, saysNothing],
   // Remarks for the hotel, or names that the customer corrected. Never both at once.
@@ -54,7 +61,7 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
  * What may be read from Nuitée's catalogue. Some of its addresses cost us money for each request, such as the price index, so a new one has to be added here
  * by somebody who has looked at the price. Of these, only the search for places costs something.
  */
-const readable = [/^addons\/esimply\/packages\/[A-Z]{2}$/, /^data\/(hotel|reviews|places)\?/, /^data\/hotels\?(hotelIds|placeId)=/, /^data\/flights\/airports\//, /^experiences\/tours\?/, /^experiences\/tours\/\d+(\/availability)?\?/, /^flights\/(bookings|prebooks)\/[^/?]+$/, /^flights\/bookings\/[^/?]+\/cancellations$/, /^flights\/bookings\/[^/?]+\/services(\?forceRefresh=true)?$/];
+const readable = [/^addons\/esimply\/packages\/[A-Z]{2}$/, /^data\/(hotel|reviews|places)\?/, /^data\/hotels\?(hotelIds|placeId)=/, /^data\/flights\/airports\//, /^experiences\/tours\?/, /^experiences\/tours\/\d+(\/availability)?\?/, /^experiences\/bookings\/[^/?]+(\/cancel-preview)?$/, /^flights\/(bookings|prebooks)\/[^/?]+$/, /^flights\/bookings\/[^/?]+\/cancellations$/, /^flights\/bookings\/[^/?]+\/services(\?forceRefresh=true)?$/];
 /** Stops a read that could be charged to us and that nobody has approved. */
 export function requireApprovedRead(provider: string, operation: string, path: string): void {
   if (!readable.some((address) => address.test(path))) throw new SupplierError(provider, operation, "Rejected", null, "read_not_approved");

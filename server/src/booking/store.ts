@@ -19,7 +19,7 @@ const remember = (checkout: Checkout) => saved.set(checkout, {
 
 /** Database times arrive in the server's own format; everything here compares ISO strings in UTC. */
 const parse = <T>(json: string): T => JSON.parse(json, (name, value: unknown) =>
-  name.endsWith("At") && typeof value === "string" ? new Date(value).toISOString() : value) as T;
+  name.endsWith("At") && typeof value === "string" && /(Z|[+-]\d\d(:?\d\d)?)$/.test(value) ? new Date(value).toISOString() : value) as T;
 
 const rows = (columns: string, from: string, order: string) =>
   `(select coalesce(json_agg(json_build_object(${columns.split(" ").map((name) => `'${name}', x.${snake(name)}`).join(", ")}) order by ${order}), '[]')

@@ -400,7 +400,7 @@ From "Flexible-date price matrix". After a flight search, customers can see the 
 
 ### Tours and activities (documentation read, and sandbox tried, on 2027-01-02)
 
-Nuitée calls them Experiences. `server/src/search/experiences.ts` finds them around a place, shows one with its days, and asks for the start times and prices of one day. They cannot be booked yet.
+Nuitée calls them Experiences. `server/src/search/experiences.ts` finds them around a place, shows one with its days, and asks for the start times and prices of one day. `server/src/booking/liteapi-experiences.ts` books and cancels them.
 
 - **Access.** Our sandbox account gets `403`, code `40301`: "Experiences API access is not enabled for this account". Nuitée has to enable it, for the sandbox and for live. So all of this comes from the documentation, and no real answer has been seen.
 - **Search.** 25 km around the destination, or by its name when nobody knows where it is. The 30 most popular.
@@ -409,8 +409,17 @@ Nuitée calls them Experiences. `server/src/search/experiences.ts` finds them ar
 - **Questions.** Text, a date and a choice from a list can be asked. An option that needs another kind of answer, such as a place to be picked up, is left out.
 - **Times.** Nuitée gives the time on a clock there and no time zone. We work it out from the country. In a country with several, or for a tour through more than one, it stays unknown, and a time counts as passed only once it has passed in all of them.
 - **Cancellation.** In the supplier's words. One without any cannot be booked.
+- **Who goes.** Each traveller gets a ticket for their age. An adult may leave their age unsaid. Anyone under 18 needs one unless the ticket has no age limits.
+- **Before acceptance and payment** we read the tour and its times again. Another price or other terms need a new acceptance. A time that is sold out ends the checkout.
+- **Payment.** `POST /experiences/tours/{id}/prebooks` with `usePaymentSdk: true` holds the time for about 10 minutes. Our payment page closes a minute before that. An answer without a payment secret is refused, so nothing is ever booked on our account.
+- **Answers** to the organiser's questions go into that request and are not kept or logged. A second attempt needs them again.
+- **Booking.** `POST /experiences/bookings` is sent once and never repeated. Only codes that say that nothing was booked make it fail. After any other error the outcome is unknown, and staff get a case, because there is no way to find a booking without its number.
+- **Start time.** Nuitée gives a slot on a clock there and writes the same time on the booking with a `Z`. We keep the accepted time, and move it by as much as Nuitée's own value moves later. When its first value fits neither reading, staff get a case.
+- **Tickets.** Read from Nuitée when the customer opens them, and never kept, logged or emailed. The email only says that they are there.
+- **Cancelling.** The preview is always shown as an estimate. `CANCELLATION_REQUESTED` still counts as booked. The refund is known once the booking names it. We look daily for 30 days.
+- **Events.** All of `experience.book.*` make us read the booking again. A changed price opens a case for staff. Messages from organisers (`experience.supplier.message`) are not handled yet.
 - **Switch.** "Tours and activities" on the staff page "Suppliers" is off. Live it also needs the answer about access.
-- **Ask Nuitée.** In which form a date is answered. Whether a slot ever has a time zone. Whether prices always include all taxes and fees. Whether searches count towards a limit.
+- **Ask Nuitée.** In which form a date is answered. Whether a slot ever has a time zone. Whether prices always include all taxes and fees. Whether searches count towards a limit. Whether `dateTime` on a booking is local time or UTC. Whether a payment is released when the booking fails. Whether an event is sent when only the tickets change.
 
 ### Membership numbers (documentation read on 2027-01-02)
 
