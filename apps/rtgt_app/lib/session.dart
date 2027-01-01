@@ -63,6 +63,7 @@ class Session extends ChangeNotifier {
   bool esimTopUpsEnabled = false;
   bool hotelsEnabled = true;
   bool flightsEnabled = true;
+  bool flightDatesEnabled = false;
 
   /// What eSIMs are shown in, for as long as the app is open.
   String shopCurrency = 'AUD';
@@ -87,6 +88,7 @@ class Session extends ChangeNotifier {
       esimTopUpsEnabled = platform['esimTopUpsEnabled'] == true;
       hotelsEnabled = platform['hotelsEnabled'] != false;
       flightsEnabled = platform['flightsEnabled'] != false;
+      flightDatesEnabled = platform['flightDatesEnabled'] == true;
       await _load();
     } on ApiFailure {
       status = SessionStatus.unavailable;

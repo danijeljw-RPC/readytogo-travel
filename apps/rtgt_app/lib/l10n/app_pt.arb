@@ -880,5 +880,10 @@
   "bothStaysBooked": "As duas estadias estão reservadas. Cancele a que não precisa mais.",
   "newStay": "Ver a nova estadia",
   "earlierStay": "Ver a estadia anterior",
-  "errorStayChange": "Esta estadia não pode ser alterada aqui agora."
+  "errorStayChange": "Esta estadia não pode ser alterada aqui agora.",
+  "nearbyDates": "Preços de datas próximas",
+  "noPrice": "Sem preço",
+  "noDatePrices": "Não há preços para datas próximas.",
+  "datePricesFor": "A partir de, no total para {party}. Os preços podem mudar.",
+  "searchTheseDates": "Pesquisar estas datas"
 }

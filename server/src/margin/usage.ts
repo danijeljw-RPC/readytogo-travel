@@ -4,12 +4,12 @@ import type { Environment } from "../search/capabilities.ts";
 // How much we ask suppliers. Searching far more than is booked can cost money, and so does each look for a place.
 
 export type UsageKind = "HotelSearch" | "FlightSearch" | "PlaceSearch";
-export interface Use { environment: Environment; provider: string; kind: UsageKind; isRefused: boolean }
+export interface Use { environment: Environment; provider: string; kind: UsageKind; isRefused: boolean; /** One request can be many searches. */ searches?: number }
 
-export const countUse = (db: Db, now: Date, { environment, provider, kind, isRefused }: Use): Promise<number> => db.run(
-  `insert into booking.supplier_usage as u (environment, provider, day, kind, count, refused) values ($1, $2, $3, $4, 1, $5)
-   on conflict (environment, provider, day, kind) do update set count = u.count + 1, refused = u.refused + excluded.refused`,
-  [environment, provider, now.toISOString().slice(0, 10), kind, isRefused ? 1 : 0]);
+export const countUse = (db: Db, now: Date, { environment, provider, kind, isRefused, searches = 1 }: Use): Promise<number> => db.run(
+  `insert into booking.supplier_usage as u (environment, provider, day, kind, count, refused) values ($1, $2, $3, $4, $6, $5)
+   on conflict (environment, provider, day, kind) do update set count = u.count + excluded.count, refused = u.refused + excluded.refused`,
+  [environment, provider, now.toISOString().slice(0, 10), kind, isRefused ? 1 : 0, searches]);
 
 export interface UsageMonth { month: string; kind: UsageKind; count: number; refused: number; bookings: number }
 /** By UTC, as suppliers count. Bookings are those that the supplier made, also if they were cancelled later. */

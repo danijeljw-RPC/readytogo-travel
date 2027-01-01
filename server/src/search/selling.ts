@@ -30,7 +30,7 @@ export const features = {
   HotelRides: { name: "Uber vouchers with hotels", providers: [LITEAPI], isBuilt: true },
   FlightRequests: { name: "Assistance, meal and equipment requests on flights", providers: [LITEAPI], isBuilt: true },
   LoyaltyNumbers: { name: "Loyalty numbers sent to airlines", providers: [LITEAPI], isBuilt: true },
-  FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
+  FlexibleDates: { name: "Flight prices for nearby dates", providers: [LITEAPI], isBuilt: true },
   SeatMaps: { name: "Seats on flights", providers: [LITEAPI], isBuilt: true },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: true },
   Extras: { name: "Extra bags on flights", providers: [LITEAPI], isBuilt: true },

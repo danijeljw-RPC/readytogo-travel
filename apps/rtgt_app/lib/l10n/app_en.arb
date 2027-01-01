@@ -1560,5 +1560,11 @@
   "bothStaysBooked": "Both stays are booked. Cancel the one you no longer need.",
   "newStay": "Show the new stay",
   "earlierStay": "Show the earlier stay",
-  "errorStayChange": "This stay cannot be changed here now."
+  "errorStayChange": "This stay cannot be changed here now.",
+  "nearbyDates": "Prices for nearby dates",
+  "noPrice": "No price",
+  "noDatePrices": "No prices for nearby dates.",
+  "datePricesFor": "From, in total for {party}. Prices can change.",
+  "@datePricesFor": {"placeholders": {"party": {"type": "String"}}},
+  "searchTheseDates": "Search these dates"
 }

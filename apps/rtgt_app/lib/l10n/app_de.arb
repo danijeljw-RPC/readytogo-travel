@@ -880,5 +880,10 @@
   "bothStaysBooked": "Beide Aufenthalte sind gebucht. Stornieren Sie den, den Sie nicht mehr brauchen.",
   "newStay": "Neuen Aufenthalt anzeigen",
   "earlierStay": "Früheren Aufenthalt anzeigen",
-  "errorStayChange": "Dieser Aufenthalt kann hier jetzt nicht geändert werden."
+  "errorStayChange": "Dieser Aufenthalt kann hier jetzt nicht geändert werden.",
+  "nearbyDates": "Preise für Tage davor und danach",
+  "noPrice": "Kein Preis",
+  "noDatePrices": "Keine Preise für Tage davor und danach.",
+  "datePricesFor": "Ab, insgesamt für {party}. Preise können sich ändern.",
+  "searchTheseDates": "Diese Tage suchen"
 }

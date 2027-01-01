@@ -295,6 +295,9 @@ class FlightOffer {
   bool get hasCheckedBag => shown.hasCheckedBag;
 }
 
+/// What a flight search was for.
+typedef FlightAsk = ({String from, String to, DateTime leaves, DateTime? returns, int adults, int children, int infants, String cabin});
+
 typedef RoomFor = ({int adults, int children});
 
 /// Somebody on a booking. Without a room on a flight, and on a stay booked before rooms were asked about.
@@ -736,16 +739,14 @@ extension BookingApi on Api {
   /// The hotel behind one of the offers above, with its other rooms.
   Future<HotelDetails> hotelPage(String offerId, String locale) async => HotelDetails.fromJson(await get('v1/search/hotels/$offerId?locale=$locale') as Json);
 
-  Future<List<FlightOffer>> searchFlights({
-    required String from, required String to, required DateTime leaves, DateTime? returns, required int adults, required int children, required int infants,
-    required String cabin,
-  }) async => _offers(await post('v1/search/flights', {
+  Json flightSearch(FlightAsk ask) => {
         'legs': [
-          {'origin': from, 'destination': to, 'departureDate': dayOf(leaves)},
-          if (returns != null) {'origin': to, 'destination': from, 'departureDate': dayOf(returns)},
+          {'origin': ask.from, 'destination': ask.to, 'departureDate': dayOf(ask.leaves)},
+          if (ask.returns case final day?) {'origin': ask.to, 'destination': ask.from, 'departureDate': dayOf(day)},
         ],
-        'adults': adults, 'children': children, 'infants': infants, 'cabinClass': cabin, ..._market,
-      }), FlightOffer.fromJson);
+        'adults': ask.adults, 'children': ask.children, 'infants': ask.infants, 'cabinClass': ask.cabin, ..._market,
+      };
+  Future<List<FlightOffer>> searchFlights(FlightAsk ask) async => _offers(await post('v1/search/flights', flightSearch(ask)), FlightOffer.fromJson);
 
   Future<List<Booking>> bookings(String tripId) => _list('v1/checkouts?tripId=$tripId', Booking.fromJson);
   Future<Booking> booking(String id) async => Booking.fromJson(await get('v1/checkouts/$id') as Json);

@@ -28,6 +28,8 @@ class FakeApi {
   bool esimTopUpsEnabled = true;
   bool hotelsEnabled = true;
   bool flightsEnabled = true;
+  bool flightDatesEnabled = false;
+  List<Map<String, Object?>> datePrices = [];
   bool isOffline = false;
   bool isClosed = false;
   bool isVerified = true;
@@ -585,7 +587,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !call.contains('/esims/claims/') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled, 'esimCruisesEnabled': esimsEnabled && esimCruisesEnabled, 'esimTopUpsEnabled': esimsEnabled && esimTopUpsEnabled, 'hotelsEnabled': hotelsEnabled, 'flightsEnabled': flightsEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled, 'esimCruisesEnabled': esimsEnabled && esimCruisesEnabled, 'esimTopUpsEnabled': esimsEnabled && esimTopUpsEnabled, 'hotelsEnabled': hotelsEnabled, 'flightsEnabled': flightsEnabled, 'flightDatesEnabled': flightDatesEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -744,6 +746,8 @@ class FakeApi {
       case ['GET v1', 'search', 'hotels', final id]:
         final offer = stays.where((stay) => stay['offerId'] == id).firstOrNull;
         return offer == null ? refused(404, 'checkout_offer_not_found') : (200, hotelPage ?? hotelWith([room([offer])], name: offer['propertyName']! as String, adults: _adults, children: _children));
+      case ['POST v1', 'search', 'flights', 'dates']:
+        return (200, {'currency': 'AUD', 'adults': body['adults'], 'children': body['children'], 'infants': body['infants'], 'prices': datePrices});
       case ['POST v1', 'search', 'flights']:
         return (200, {'offers': flights});
       case ['GET v1', 'checkouts']:

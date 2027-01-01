@@ -6,6 +6,7 @@ import '../api.dart';
 import '../booking.dart';
 import '../fields.dart';
 import '../flight_view.dart';
+import '../flight_dates.dart';
 import '../hotel_view.dart';
 import '../photos.dart';
 import '../theme.dart';
@@ -376,18 +377,33 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   /// What is being searched for now.
   late _FlightDetails _asking;
 
+  /// The last search that was answered.
+  FlightAsk? _last;
+
   Future<void> _search() async {
     if (_from != null && _from?.code == _to?.code) return setState(() => error = context.texts.errorSameAirport);
-    await send(() async {
+    await _find(() => (from: _from!.code, to: _to!.code, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin));
+  }
+
+  /// The same journey, people and cabin as the last search, whatever has been changed in the form since.
+  Future<void> _searchDates(DateTime leaves, DateTime? returns) async {
+    final (:from, :to, leaves: _, returns: _, :adults, :children, :infants, :cabin) = _last!;
+    setState(() { _leaves = leaves; _returns = returns ?? _returns; });
+    await _find(() => (from: from, to: to, leaves: leaves, returns: returns, adults: adults, children: children, infants: infants, cabin: cabin), checksForm: false);
+  }
+
+  Future<void> _find(FlightAsk Function() wanted, {bool checksForm = true}) async {
+    await send(checksForm: checksForm, () async {
+      final ask = wanted();
       final asked = (
-        route: '${_from!.code} – ${_to!.code}', leaves: _leaves, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants);
+        route: '${ask.from} – ${ask.to}', leaves: ask.leaves, returns: ask.returns, adults: ask.adults, children: ask.children, infants: ask.infants);
       setState(() => _asking = asked);
-      final found = await context.session.api.searchFlights(
-        from: _from!.code, to: _to!.code, leaves: _leaves!, returns: _isReturn ? _returns : null, adults: _adults, children: _children, infants: _infants, cabin: _cabin);
+      final found = await context.session.api.searchFlights(ask);
       if (!mounted) return;
       setState(() {
         _found = found;
         _asked = asked;
+        _last = ask;
         if (!found.any((offer) => offer.carrier == _airline)) _airline = '';
       });
     });
@@ -456,6 +472,8 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
           ],
         ),
       ),
+      if (_last case final last? when !isBusy && context.session.flightDatesEnabled)
+        Padding(key: ValueKey(last), padding: const EdgeInsets.only(bottom: 16), child: FlightDates(last, onSearch: _searchDates)),
       _Results(isBusy: isBusy, count: _found?.length, children: [
         FieldRow([
           ChoiceField<FlightSort>(

@@ -72,6 +72,7 @@ export async function sweepCheckouts(services: BookingServices): Promise<void> {
   const cutoff = new Date(now - detailRetentionMs);
   await db.run("update booking.supplier_prebooks set protected_details = null where expires_at < $1 and protected_details is not null", [cutoff]);
   await db.run("delete from booking.supplier_offers where expires_at < $1", [cutoff]);
+  await db.run("delete from booking.flight_date_prices where expires_at < $1", [new Date(now)]);
   await db.run("delete from booking.idempotency_records where expires_at < $1", [new Date(now)]);
 }
 
