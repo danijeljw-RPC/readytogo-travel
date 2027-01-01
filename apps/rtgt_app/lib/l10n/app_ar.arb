@@ -801,5 +801,22 @@
   "separateBeds": "أسرّة منفصلة",
   "highFloor": "طابق مرتفع",
   "lowFloor": "طابق منخفض",
-  "errorRequestConflict": "يتعارض هذا مع طلب آخر للغرفة نفسها."
+  "errorRequestConflict": "يتعارض هذا مع طلب آخر للغرفة نفسها.",
+  "onBoard": "على متن الطائرة · قد يتغير",
+  "operatedBy": "تشغّلها {airline}",
+  "plannedAircraft": "الطائرة المقررة: {aircraft}",
+  "wifi": "Wi-Fi",
+  "powerSockets": "الطاقة",
+  "entertainment": "الترفيه",
+  "food": "الطعام",
+  "notKnown": "غير معروف",
+  "notOnBoard": "لا يوجد",
+  "forAFee": "مقابل رسوم",
+  "costNotKnown": "التكلفة غير معروفة",
+  "optionStreaming": "على جهازك",
+  "optionSeatback": "شاشة في مقعدك",
+  "optionOverhead": "شاشات مشتركة",
+  "optionLightMeal": "وجبة خفيفة",
+  "optionSnack": "سناك",
+  "seatPitch": "المسافة بين المقاعد: {centimetres} سم ({inches} بوصة)"
 }

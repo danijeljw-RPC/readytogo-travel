@@ -273,6 +273,18 @@ Nuitée's pages list the categories "meal", "pet" and "assistance" among a booki
 - **Staff.** The first request opens a case. Staff take it to the airline or to Nuitée, and record an answer for each flight: confirmed or declined. They get another case when a request is withdrawn, or when its flight is no longer on the booking.
 - **Privacy.** These requests often say something about health or faith. They are stored encrypted, shown only to support staff and the customer, kept out of logs, and deleted when they are withdrawn, when the flight is cancelled, or 7 days after the trip.
 
+### What is on board (documentation and sandbox read on 2027-01-02)
+
+`server/src/search/onboard.ts` reads `segmentAmenities` of an offer and links each entry to its flight by `segmentKey`.
+
+- **Only in a search.** The documentation describes it for `POST /flights/rates`. Neither the sandbox's final check nor the pages for prebooks and bookings have it. We keep what the search said for as long as the flight has the same airline, number, route and times. After a change it is unknown, since another aircraft may fly.
+- **Kinds.** Wi-Fi, power, entertainment and food, each with `available` and `chargeable`. A kind that is left out is "not known", which is not the same as "none". A fee that is missing or contradictory is "cost not known".
+- **Details.** Sockets are named only when Nuitée names them, such as "AC Power, USB-A". The seat pitch comes from texts like `29" pitch`. No answer of the sandbox had a seat's width or recline.
+- **Aircraft.** Mostly IATA codes, such as `73H`. The names in our list come from general knowledge. Codes that are not in it are left out.
+- **Nothing is derived** from the aircraft or the cabin, and results cannot be filtered by any of this.
+
+In three searches in the sandbox (Sydney to Melbourne, Sydney to Singapore, New York to London), nearly every flight had such an entry.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

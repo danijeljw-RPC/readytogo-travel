@@ -2,7 +2,9 @@ import type { Db } from "../lib/db.ts";
 import { isUuid } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
 import type { CancellationRequest } from "./cancellations.ts";
-import { type Checkout, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
+import type { FlightSegment } from "../search/flights.ts";
+import { changedFacts } from "./itinerary.ts";
+import { type Checkout, type Component, currentRevision, refundedPayment, refundOf } from "./checkout.ts";
 import { costsOf, pricesOf } from "./costs.ts";
 import { listProblemCases } from "./cases.ts";
 import { extraSalesOf } from "./extra-sales.ts";
@@ -65,6 +67,12 @@ const cancellationsOf = async (db: Db, checkout: Checkout) => (await db.query<{ 
   "select id, cancellation_request as request from booking.component_bookings where checkout_session_id = $1", [checkout.id]))
   .flatMap(({ id, request }) => (isUnfinished(checkout.components.find((component) => component.id === id)!.status, request) ? [{ id, request }] : []));
 
+const flightsNow = (checkout: Checkout, { id, offerId }: Component): FlightSegment[] => {
+  const facts = currentRevision(checkout).components.find((item) => item.offerId === offerId)?.facts;
+  const now = changedFacts(checkout, id, facts) ?? facts;
+  return now?.product === "Flight" ? now.ways.flat() : [];
+};
+
 export async function getBooking(db: Db, checkoutId: string) {
   const checkout = await loadCheckout(db, checkoutId);
   if (!checkout) return null;
@@ -78,6 +86,8 @@ export async function getBooking(db: Db, checkoutId: string) {
     components: checkout.components.map((component) => ({
       componentBookingId: component.id, product: component.product,
       detail: revision.components.find((item) => item.offerId === component.offerId)?.productDetail ?? "",
+      /** As it stands now. Empty for a stay. */
+      flights: flightsNow(checkout, component),
       status: component.status, supplier: parseBinding(component.providerBinding)?.provider ?? "",
       supplierReference: component.providerBookingReference, failureCode: component.failureCode, lastCheckedAt: component.lastReconciledAt,
       refund: refundResponse(refundOf(checkout, component.id)), extras: extraSalesOf(checkout, component.id),

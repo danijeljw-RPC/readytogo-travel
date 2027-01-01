@@ -1,7 +1,7 @@
 import { withOffset } from "../lib/dates.ts";
 import { DUFFEL, type DuffelClient } from "../suppliers/duffel.ts";
 import { at, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
-import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext } from "./flights.ts";
+import { type FlightSegment, type IssuedFlight, issueFlight, otherName, type SearchContext } from "./flights.ts";
 import { type StatedCharges, supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
 import { type Bag, type FlightFare, fareRule, listBags } from "./terms.ts";
@@ -73,6 +73,7 @@ export function duffelSegment(segment: Json): FlightSegment | null {
     origin, destination, departure, arrival, marketingCarrier: carrier,
     operatingCarrier: text(segment, "operating_carrier", "iata_code") ?? carrier,
     flightNumber: text(segment, "marketing_carrier_flight_number") ?? "", originName: text(segment, "origin", "name"), destinationName: text(segment, "destination", "name"),
+    operatedBy: otherName(text(segment, "operating_carrier", "name"), text(segment, "marketing_carrier", "name")), onboard: null,
   };
 }
 

@@ -1,3 +1,4 @@
+import type { Onboard } from "./onboard.ts";
 import type { Margins } from "../margin/margins.ts";
 import { formatDateTime, wholeSecond } from "../lib/dates.ts";
 import { type Environment } from "./capabilities.ts";
@@ -17,6 +18,10 @@ export interface FlightSegment {
   /** Missing on flights kept before we stored them. */
   originName?: string | null;
   destinationName?: string | null;
+  /** The airline that flies it, when the supplier says that it is another one than the one that sells it. */
+  operatedBy?: string | null;
+  /** Null when the supplier says nothing about it. */
+  onboard?: Onboard | null;
 }
 
 export interface FlightOffer {
@@ -69,6 +74,9 @@ export function splitLegs(segments: readonly FlightSegment[], legs: FlightSearch
   }
   return [...ways, segments.slice(start)];
 }
+
+/** Nothing to tell when it is the same airline. */
+export const otherName = (operating: string | null, marketing: string | null): string | null => operating?.trim().toLowerCase() === marketing?.trim().toLowerCase() ? null : operating;
 
 export const describeFlight = (ways: readonly (readonly FlightSegment[])[], terms: string): string => {
   const flights = ways.map((way) => {

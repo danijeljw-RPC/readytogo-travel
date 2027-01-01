@@ -3623,6 +3623,39 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('says what is on board each flight, and what nobody knows', (tester) async {
+      final handle = tester.ensureSemantics();
+      Map<String, Object?> item(String kind, {bool isAvailable = true, bool? isPaid, List<String> options = const []}) => {'kind': kind, 'isAvailable': isAvailable, 'isPaid': isPaid, 'options': options};
+      final found = FakeApi.flight();
+      final [out as Map<String, Object?>, _] = found['segments']! as List;
+      out.addAll({
+        'operatedBy': 'Regional Wings',
+        'onboard': {
+          'aircraft': 'Airbus A320', 'seatPitchInches': 29,
+          'items': [item('Wifi', isAvailable: false), item('Power', isPaid: false, options: ['AC', 'USB-A']), item('Food', options: ['LightMeal'])],
+        },
+      });
+      final api = signedIn()..flights = [found, FakeApi.flight(id: 'f2', isDirect: false)];
+      await open(tester, api, at: '/trips/a/flights', size: phone);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      // Nothing is said about the other one, so there is nothing to open.
+      expect(find.text('On board · may change'), findsOneWidget);
+      expect(find.textContaining('Planned aircraft'), findsNothing);
+      await press(tester, 'On board · may change');
+      // Without the marks that keep names in their own direction.
+      final shown = [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')];
+      for (final text in [
+        'Operated by Regional Wings', 'Planned aircraft: Airbus A320', 'Wi-Fi: None', 'Power: AC, USB-A · Free', 'Entertainment: Not known', 'Food: Light meal · Cost not known', 'Seat pitch: 74 cm (29 in)',
+      ]) { expect(shown.where((each) => each == text), hasLength(1), reason: text); }
+      // The flight back.
+      expect(find.text('Not known'), findsOneWidget);
+      await press(tester, 'On board · may change');
+      expect(find.text('Wi-Fi: None'), findsNothing);
+      handle.dispose();
+    });
+
     testWidgets('marks the seats that a traveller prefers, and chooses none', (tester) async {
       final handle = tester.ensureSemantics();
       final api = signedIn()

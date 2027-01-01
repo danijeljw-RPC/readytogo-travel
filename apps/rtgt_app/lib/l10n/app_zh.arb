@@ -801,5 +801,22 @@
   "separateBeds": "分开的床",
   "highFloor": "高楼层",
   "lowFloor": "低楼层",
-  "errorRequestConflict": "这与同一房间的另一项请求相矛盾。"
+  "errorRequestConflict": "这与同一房间的另一项请求相矛盾。",
+  "onBoard": "机上服务 · 可能变更",
+  "operatedBy": "由{airline}执飞",
+  "plannedAircraft": "计划机型：{aircraft}",
+  "wifi": "Wi-Fi",
+  "powerSockets": "电源",
+  "entertainment": "娱乐",
+  "food": "餐食",
+  "notKnown": "未知",
+  "notOnBoard": "无",
+  "forAFee": "收费",
+  "costNotKnown": "费用未知",
+  "optionStreaming": "自带设备观看",
+  "optionSeatback": "座椅屏幕",
+  "optionOverhead": "公共屏幕",
+  "optionLightMeal": "简餐",
+  "optionSnack": "小食",
+  "seatPitch": "座椅间距：{centimetres} 厘米（{inches} 英寸）"
 }

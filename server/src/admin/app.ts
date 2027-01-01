@@ -28,6 +28,8 @@ import { revokeGuestLink } from "../support/guest-links.ts";
 import { linkParts } from "../support/links.ts";
 import { replaceGuestLink, undeliveredEmails } from "../support/notifications.ts";
 import { describe } from "../search/facts.ts";
+import type { FlightSegment } from "../search/flights.ts";
+import { describeOnboard } from "../search/onboard.ts";
 import type { HotelContent } from "../search/hotel-content.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
@@ -308,6 +310,10 @@ const stayFacts = (stay: StaffComponent["stay"]): [string, Html | string][] => {
   ];
 };
 
+const flightsTable = (flights: readonly FlightSegment[]) => html`<h3>Flights</h3>${table(["Flight", "Route", "Leaves", "Operated by", "Planned aircraft", "On board"], flights.map((flight) => [
+  `${flight.marketingCarrier}${flight.flightNumber}`, `${flight.origin} – ${flight.destination}`, flight.departure.slice(0, 16).replace("T", " "), flight.operatedBy ?? none, flight.onboard?.aircraft ?? none,
+  flight.onboard ? describeOnboard(flight.onboard) : "Not known"]))}`;
+
 async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
@@ -331,6 +337,7 @@ ${facts([
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),
   ])}
+${component.flights.length === 0 ? "" : flightsTable(component.flights)}
 ${hotelSection(hotels[index]!)}
 ${((asked) => (asked.length === 0 ? "" : flightRequestsTable(booking, asked)))(flightRequests.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : requestsTable(booking.checkoutId, asked)))(requests.filter(({ componentId }) => componentId === component.componentBookingId))}

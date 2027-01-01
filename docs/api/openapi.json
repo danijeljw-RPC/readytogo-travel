@@ -13080,7 +13080,9 @@
           "operatingCarrier",
           "flightNumber",
           "originName",
-          "destinationName"
+          "destinationName",
+          "operatedBy",
+          "onboard"
         ],
         "type": "object",
         "properties": {
@@ -13118,6 +13120,24 @@
               "null",
               "string"
             ]
+          },
+          "operatedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The airline that flies it, when that is known to be another one than the one that sells it."
+          },
+          "onboard": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Onboard"
+              }
+            ],
+            "description": "Null when nothing is known. The airline can change the aircraft."
           }
         },
         "additionalProperties": false
@@ -21344,6 +21364,86 @@
               ]
             },
             "description": "Opposites, such as HighFloor and LowFloor, exclude each other."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Onboard": {
+        "type": "object",
+        "required": [
+          "aircraft",
+          "seatPitchInches",
+          "items"
+        ],
+        "properties": {
+          "aircraft": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "seatPitchInches": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OnboardItem"
+            },
+            "description": "A kind that is not listed is not known."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OnboardItem": {
+        "type": "object",
+        "required": [
+          "kind",
+          "isAvailable",
+          "isPaid",
+          "options"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "x-extensible-enum": [
+              "Wifi",
+              "Power",
+              "Entertainment",
+              "Food"
+            ]
+          },
+          "isAvailable": {
+            "type": "boolean"
+          },
+          "isPaid": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when it is not known."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-extensible-enum": [
+                "AC",
+                "USB",
+                "USB-A",
+                "USB-C",
+                "Streaming",
+                "Seatback",
+                "Overhead",
+                "Meal",
+                "LightMeal",
+                "Snack"
+              ]
+            }
           }
         },
         "additionalProperties": false

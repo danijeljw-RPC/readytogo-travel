@@ -801,5 +801,22 @@
   "separateBeds": "Giường riêng",
   "highFloor": "Tầng cao",
   "lowFloor": "Tầng thấp",
-  "errorRequestConflict": "Yêu cầu này trái với một yêu cầu khác cho cùng phòng."
+  "errorRequestConflict": "Yêu cầu này trái với một yêu cầu khác cho cùng phòng.",
+  "onBoard": "Trên máy bay · có thể thay đổi",
+  "operatedBy": "Khai thác bởi {airline}",
+  "plannedAircraft": "Máy bay dự kiến: {aircraft}",
+  "wifi": "Wi-Fi",
+  "powerSockets": "Nguồn điện",
+  "entertainment": "Giải trí",
+  "food": "Đồ ăn",
+  "notKnown": "Chưa rõ",
+  "notOnBoard": "Không có",
+  "forAFee": "Có tính phí",
+  "costNotKnown": "Chưa rõ chi phí",
+  "optionStreaming": "Trên thiết bị của bạn",
+  "optionSeatback": "Màn hình tại ghế",
+  "optionOverhead": "Màn hình chung",
+  "optionLightMeal": "Bữa nhẹ",
+  "optionSnack": "Đồ ăn vặt",
+  "seatPitch": "Khoảng cách ghế: {centimetres} cm ({inches} in)"
 }
