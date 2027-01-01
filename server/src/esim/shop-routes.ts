@@ -1,7 +1,10 @@
 import { Hono } from "hono";
-import { type AppEnv, type Ctx, pathId, readBody } from "../lib/api.ts";
+import { activeCustomer } from "../consumer/routes.ts";
+import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody } from "../lib/api.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
+import { findOrders, findQuote, makeQuote, orderBody, placeOrder, quoteBody, type Refusal } from "./orders.ts";
+import { isPayable } from "./payable.ts";
 import { listGroups, listPlaces, placeName, placesForSale } from "./places.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
 import { browsePlans, currenciesForSale, planDetails } from "./shop-plans.ts";
@@ -12,8 +15,17 @@ import { searchForTrip, tripSearch } from "./trip-search.ts";
 const currencyInvalid = () => new Problem(400, "currency_invalid", "Bad Request");
 const currencyIn = (c: Ctx): string => {
   const currency = c.req.query("currency") ?? "";
-  if (!isCurrency(currency)) throw currencyInvalid();
+  if (!isCurrency(currency) || !isPayable(currency)) throw currencyInvalid();
   return currency;
+};
+
+const titles = { 400: "Bad Request", 404: "Not Found", 409: "Conflict" } as const;
+const refusal = ({ status, code }: Refusal) => new Problem(status, code, titles[status]);
+const localeOf = (c: Ctx) => wordsFor(c.req.raw.headers).locale;
+const oneOrder = async (c: Ctx, customerId: string, id: string) => {
+  const [order] = await findOrders(c.get("services").db, customerId, localeOf(c), id);
+  if (!order) throw new Problem(404, "order_not_found", "Not Found");
+  return order;
 };
 
 export const esimRoutes = new Hono<AppEnv>()
@@ -58,7 +70,27 @@ export const esimRoutes = new Hono<AppEnv>()
   .post("/search", async (c) => {
     const { db, now } = c.get("services");
     const search = await readBody(c, tripSearch);
-    if (!isCurrency(search.currency)) throw currencyInvalid();
+    if (!isCurrency(search.currency) || !isPayable(search.currency)) throw currencyInvalid();
     c.header("vary", "accept-language", { append: true });
     return c.json(await searchForTrip(db, search, now(), wordsFor(c.req.raw.headers).locale));
-  });
+  })
+  .post("/quotes", async (c) => {
+    const services = c.get("services");
+    const { id: customerId } = await activeCustomer(c);
+    const made = await makeQuote(services, customerId, await readBody(c, quoteBody), idempotencyKey(c));
+    if (!made.ok) throw refusal(made);
+    return c.json(await findQuote(services.db, customerId, made.id, localeOf(c)), made.isNew ? 201 : 200, { location: `/api/v1/esims/quotes/${made.id}` });
+  })
+  .get("/quotes/:id", async (c) => {
+    const quote = await findQuote(c.get("services").db, (await activeCustomer(c)).id, pathId(c, "id"), localeOf(c));
+    if (!quote) throw new Problem(404, "quote_not_found", "Not Found");
+    return c.json(quote);
+  })
+  .post("/orders", async (c) => {
+    const { id: customerId } = await activeCustomer(c);
+    const made = await placeOrder(c.get("services"), customerId, await readBody(c, orderBody), localeOf(c));
+    if (!made.ok) throw refusal(made);
+    return c.json(await oneOrder(c, customerId, made.id), made.isNew ? 201 : 200, { location: `/api/v1/esims/orders/${made.id}` });
+  })
+  .get("/orders", async (c) => c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c)) }))
+  .get("/orders/:id", async (c) => c.json(await oneOrder(c, (await activeCustomer(c)).id, pathId(c, "id"))));

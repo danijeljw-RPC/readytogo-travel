@@ -7115,6 +7115,441 @@
           }
         }
       }
+    },
+    "/api/v1/esims/quotes": {
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Offers plans at today's prices, for a short while.",
+        "operationId": "CreateEsimQuote",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEsimQuoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The quote that the same key made before.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimQuote"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid, `currency_invalid`, `place_not_covered` or `idempotency_key_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`checkout_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`plan_unavailable`, `plan_changed` when it is no longer what the customer saw, `amount_not_payable` when the total is too small, `currency_unavailable`, `idempotency_conflict` or `profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/quotes/{id}": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "One of the customer's own quotes.",
+        "operationId": "GetEsimQuote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimQuote"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`quote_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/orders": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "The customer's own 50 newest orders.",
+        "operationId": "ListEsimOrders",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimOrdersResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Orders what a quote offers. A quote has one order, so sending it again gives the same one.",
+        "operationId": "CreateEsimOrder",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEsimOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The order that the quote already has.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimOrder"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimOrder"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`quote_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed` or `profile_required`. A new quote has what is for sale now.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/orders/{id}": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "One of the customer's own orders.",
+        "operationId": "GetEsimOrder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimOrder"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`order_not_found`, or `esims_off` while the shop is closed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12500,6 +12935,599 @@
             "items": {
               "$ref": "#/components/schemas/EsimPlanCountry"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimQuoteUnit": {
+        "required": [
+          "number",
+          "device",
+          "planId",
+          "versionId",
+          "places",
+          "from",
+          "to",
+          "amount",
+          "name",
+          "family",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Counts from 1 within the quote."
+          },
+          "device": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which device it is for. Plans with the same number go together."
+          },
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validityDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Null when the supplier does not say.",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimQuote": {
+        "required": [
+          "id",
+          "currency",
+          "total",
+          "createdAt",
+          "expiresAt",
+          "checkoutId",
+          "orderId",
+          "units"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The prices stand until then."
+          },
+          "checkoutId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "orderId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid",
+            "description": "The order that was made from it."
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimQuoteUnit"
+            },
+            "description": "One for each plan on each device."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimOrderUnit": {
+        "required": [
+          "id",
+          "number",
+          "device",
+          "planId",
+          "versionId",
+          "places",
+          "from",
+          "to",
+          "amount",
+          "name",
+          "family",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies",
+          "money",
+          "pointsValue",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Counts from 1 within the quote."
+          },
+          "device": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which device it is for. Plans with the same number go together."
+          },
+          "planId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validityDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Null when the supplier does not say.",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "money": {
+            "type": "number",
+            "description": "The part that is paid with money."
+          },
+          "pointsValue": {
+            "type": "number",
+            "description": "The part that is paid with points."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimOrder": {
+        "required": [
+          "id",
+          "reference",
+          "status",
+          "createdAt",
+          "payUntil",
+          "currency",
+          "total",
+          "checkoutId",
+          "units"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "AwaitingPayment",
+              "Paid",
+              "Cancelled",
+              "Expired"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "payUntil": {
+            "type": "string",
+            "format": "date-time",
+            "description": "The order waits for its payment until then."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "total": {
+            "type": "number"
+          },
+          "checkoutId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimOrderUnit"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimOrdersResponse": {
+        "required": [
+          "orders"
+        ],
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimOrder"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateEsimQuoteRequest": {
+        "required": [
+          "currency",
+          "devices"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "Up to 50 eSIMs in all.",
+            "items": {
+              "required": [
+                "count",
+                "plans"
+              ],
+              "type": "object",
+              "properties": {
+                "count": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "How many devices get these plans.",
+                  "minimum": 1,
+                  "maximum": 50
+                },
+                "plans": {
+                  "type": "array",
+                  "items": {
+                    "required": [
+                      "planId",
+                      "versionId"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "planId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "versionId": {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "Of the plan that the customer saw."
+                      },
+                      "places": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "maxItems": 300
+                      },
+                      "from": {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      "to": {
+                        "type": "string",
+                        "format": "date"
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "minItems": 1,
+                  "maxItems": 50
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "checkoutId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The trip that it is for. It changes nothing about the order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreateEsimOrderRequest": {
+        "required": [
+          "quoteId",
+          "total",
+          "devicesAreReady"
+        ],
+        "type": "object",
+        "properties": {
+          "quoteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "type": "number",
+            "description": "What the customer saw and agrees to."
+          },
+          "devicesAreReady": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "The customer confirms that the devices can use eSIMs and are not locked to a provider."
           }
         },
         "additionalProperties": false

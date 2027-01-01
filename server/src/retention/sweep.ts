@@ -80,6 +80,11 @@ const sweeps: Sweep[] = [
     act: (db, id) => db.run(`delete from booking.checkout_sessions s where id = $1 and status in ('AwaitingAcceptance', 'ReadyForPayment') and ${holdsNoPoints}`, [id]),
   },
   {
+    recordClass: "AbandonedCheckoutState", scope: "abandoned-esim-quote", failure: "delete_failed",
+    candidates: "select id, customer_id as subject, created_at as trigger_at from esim.quotes q where not exists (select 1 from esim.orders o where o.quote_id = q.id)",
+    act: (db, id) => db.run("delete from esim.quotes q where id = $1 and not exists (select 1 from esim.orders o where o.quote_id = q.id)", [id]),
+  },
+  {
     recordClass: "PayoutRecipient", scope: "payout-recipient", failure: "minimise_failed",
     candidates: "select id, customer_id as subject, ended_at as trigger_at from rewards.payouts where recipient is not null",
     lock: lockOwner,
@@ -92,6 +97,7 @@ const sweeps: Sweep[] = [
                   where status = 'Closed' and closed_at is not null and (preferred_locale <> 'en-AU' or display_currency <> 'AUD')
                     and not exists (select 1 from booking.checkout_sessions s join booking.component_bookings b on b.checkout_session_id = s.id
                                      where s.customer_id = u.id and b.status <> 'OfferSelected')
+                    and not exists (select 1 from esim.orders o where o.customer_id = u.id)
                     and not exists (select 1 from support.support_tickets t where t.customer_subject = u.subject)`,
     act: (db, id, now) => db.run(
       "update consumer.customers set preferred_locale = 'en-AU', display_currency = 'AUD', updated_at = $2 where id = $1", [id, now]),

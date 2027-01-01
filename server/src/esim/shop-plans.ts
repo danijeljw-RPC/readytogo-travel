@@ -2,13 +2,23 @@ import { digitsOf } from "../lib/currencies.ts";
 import type { Db } from "../lib/db.ts";
 import type { Activation, Family, Item, Network } from "./items.ts";
 import type { Amount, Plan } from "./matching.ts";
+import { payableCurrencies } from "./payable.ts";
 
 // The plans as customers see them. Costs, suppliers and the supplier's names for its products stay out of it.
 
-export interface PlanRow {
-  productId: string; versionId: number; accountId: number; listId: number | null; name: string; family: Family | null; tier: string | null; profile: string | null;
-  validityDays: number | null; activation: Activation | null; highSpeedMb: number | null; highSpeedPer: "24 hours" | "Plan" | null; throttleKbps: number | null; hotspot: boolean | null; technologies: string[] | null;
-  amountMinor: number | null; isStopped: boolean; base: string[]; roaming: string[]; baseCount: number; roamingCount: number; placeCount: number; allowances: Item["allowances"];
+/** What a version of a plan is. */
+export interface VersionRow {
+  versionId: number; name: string; family: Family | null; validityDays: number | null; activation: Activation | null; highSpeedMb: number | null; highSpeedPer: "24 hours" | "Plan" | null; throttleKbps: number | null;
+  hotspot: boolean | null; technologies: string[] | null; allowances: Item["allowances"];
+}
+/** Of the version v, with the language as a parameter. */
+const versionColumns = (locale: string) => `v.id as "versionId",
+          coalesce((select t.name from esim.version_translations t where t.version_id = v.id and t.locale in (${locale}::text, split_part(${locale}::text, '-', 1)) order by length(t.locale) desc limit 1), v.name) as name,
+          v.family, v.validity_days as "validityDays", v.activation, v.high_speed_mb as "highSpeedMb", v.high_speed_per as "highSpeedPer", v.throttle_kbps as "throttleKbps", v.hotspot, v.technologies,
+          (select coalesce(json_agg(json_build_object('service', a.service, 'usedIn', a.used_in, 'amount', a.amount, 'isUnlimited', a.is_unlimited)), '[]') from esim.version_allowances a where a.version_id = v.id) as allowances`;
+export interface PlanRow extends VersionRow {
+  productId: string; accountId: number; listId: number | null; tier: string | null; profile: string | null;
+  amountMinor: number | null; isStopped: boolean; base: string[]; roaming: string[]; baseCount: number; roamingCount: number; placeCount: number;
 }
 /** Every published plan that works in one of the places, also those that cannot be bought now. */
 export const plansIn = (db: Db, at: Date, currency: string, places: string[], locale: string): Promise<PlanRow[]> => db.query(
@@ -20,11 +30,8 @@ export const plansIn = (db: Db, at: Date, currency: string, places: string[], lo
        from reach group by coverage_id having bool_or(place = any($3))),
    offers as materialized (select * from esim.offers_at($1, $2)),
    prices as materialized (select product_id from esim.prices_at($1) where currency = $2)
-   select p.product_id as "productId", v.id as "versionId", e.account_id as "accountId", o.list_id as "listId",
-          coalesce((select t.name from esim.version_translations t where t.version_id = v.id and t.locale in ($4::text, split_part($4::text, '-', 1)) order by length(t.locale) desc limit 1), v.name) as name,
-          v.family, v.tier, v.profile, v.validity_days as "validityDays", v.activation, v.high_speed_mb as "highSpeedMb", v.high_speed_per as "highSpeedPer", v.throttle_kbps as "throttleKbps", v.hotspot, v.technologies,
-          o.amount_minor as "amountMinor", o.product_id is null and q.product_id is not null as "isStopped", n.base, n.roaming, n.at_home as "baseCount", n.away as "roamingCount", n.places as "placeCount",
-          (select coalesce(json_agg(json_build_object('service', a.service, 'usedIn', a.used_in, 'amount', a.amount, 'isUnlimited', a.is_unlimited)), '[]') from esim.version_allowances a where a.version_id = v.id) as allowances
+   select p.product_id as "productId", e.account_id as "accountId", o.list_id as "listId", v.tier, v.profile, ${versionColumns("$4")},
+          o.amount_minor as "amountMinor", o.product_id is null and q.product_id is not null as "isStopped", n.base, n.roaming, n.at_home as "baseCount", n.away as "roamingCount", n.places as "placeCount"
      from esim.products_at($1) p join esim.product_versions v on v.id = p.version_id join near n on n.coverage_id = v.coverage_id join esim.products e on e.id = p.product_id
      left join offers o on o.product_id = p.product_id left join prices q on q.product_id = p.product_id`, [at, currency, places, locale]);
 
@@ -43,14 +50,19 @@ export const planFrom = (row: PlanRow): Plan => ({
 export const amountOut = (amount: Amount) => (amount === null ? null : { megabytes: amount === "Unlimited" ? null : amount, isUnlimited: amount === "Unlimited" });
 
 const isUsable = (amount: Amount): boolean => amount === "Unlimited" || (amount !== null && amount > 0);
+/** What customers are told that a version is, also long after it was sold. */
+export const factsOut = (row: VersionRow) => ({
+  name: row.name, family: row.family, validityDays: row.validityDays, activation: row.activation, data: amountOut(dataIn(row.allowances, false)), roamingData: amountOut(dataIn(row.allowances, true)),
+  highSpeed: row.highSpeedMb !== null && row.highSpeedPer !== null ? { megabytes: row.highSpeedMb, per: row.highSpeedPer } : null, throttleKbps: row.throttleKbps, hotspot: row.hotspot, technologies: row.technologies,
+});
+export const versionsOf = (db: Db, ids: number[], locale: string): Promise<VersionRow[]> => db.query(`select ${versionColumns("$2")} from esim.product_versions v where v.id = any($1::bigint[])`, [ids, locale]);
 /** As customers see it. A place counts only when the plan has data there. */
 export function planOut(row: PlanRow, currency: string) {
   const plan = planFrom(row);
   const [atHome, away] = [isUsable(plan.dataAtHome), isUsable(plan.dataRoaming)];
   const places = [...new Set([...(atHome ? row.base : []), ...(away ? row.roaming : [])])].sort();
   return {
-    id: row.productId, versionId: row.versionId, name: row.name, family: row.family, amount: row.amountMinor! / 10 ** digitsOf(currency), validityDays: row.validityDays, activation: row.activation,
-    data: amountOut(plan.dataAtHome), roamingData: amountOut(plan.dataRoaming), highSpeed: plan.highSpeed, throttleKbps: row.throttleKbps, hotspot: row.hotspot, technologies: row.technologies,
+    id: row.productId, versionId: row.versionId, amount: row.amountMinor! / 10 ** digitsOf(currency), ...factsOut(row),
     // Of the places asked about, and of everywhere.
     places, roamingPlaces: places.filter((place) => !atHome || !row.base.includes(place)), placeCount: atHome && away ? row.placeCount : atHome ? row.baseCount : away ? row.roamingCount : 0,
   };
@@ -88,4 +100,4 @@ export async function planDetails(db: Db, at: Date, id: string, currency: string
 
 /** In which something can be bought now. */
 export const currenciesForSale = async (db: Db, at: Date): Promise<string[]> => (await db.query<{ currency: string }>(
-  "select distinct i.currency from esim.products_at($1) p join esim.prices_at($1) i on i.product_id = p.product_id where not esim.is_stopped(p.product_id, $1) order by i.currency", [at])).map(({ currency }) => currency);
+  "select distinct i.currency from esim.products_at($1) p join esim.prices_at($1) i on i.product_id = p.product_id where not esim.is_stopped(p.product_id, $1) and i.currency = any($2) order by i.currency", [at, payableCurrencies])).map(({ currency }) => currency);
