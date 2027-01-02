@@ -629,5 +629,18 @@
   "roomNumber": "الغرفة {number}",
   "leadGuest": "النزيل الرئيسي",
   "errorRooms": "تحتاج كل غرفة إلى شخص بالغ، ولا تتسع إلا للأشخاص الذين بحثت لهم.",
+  "travelDocuments": "وثائق السفر",
+  "addDocument": "إضافة جواز سفر أو هوية (اختياري)",
+  "documentType": "الوثيقة",
+  "passport": "جواز سفر",
+  "identityCard": "بطاقة هوية",
+  "issuingCountry": "بلد الإصدار",
+  "expiryDate": "تاريخ الانتهاء",
+  "errorDocument": "راجع رقم كل وثيقة سفر ونوعها وبلد إصدارها.",
+  "errorDocumentRequired": "تطلب هذه الشركة وثيقة سفر لكل مسافر.",
+  "errorDocumentExpired": "تنتهي صلاحية إحدى وثائق السفر قبل آخر رحلة.",
+  "errorNationality": "لا يُباع هذا السعر لكل الجنسيات التي أدخلتها. اختر رحلة أخرى.",
+  "passportNumber": "رقم جواز السفر",
+  "identityCardNumber": "رقم بطاقة الهوية",
   "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

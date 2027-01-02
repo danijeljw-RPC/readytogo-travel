@@ -629,5 +629,18 @@
   "roomNumber": "Camera {number}",
   "leadGuest": "Ospite principale",
   "errorRooms": "Ogni camera richiede un adulto e può ospitare solo le persone indicate nella ricerca.",
+  "travelDocuments": "Documenti di viaggio",
+  "addDocument": "Aggiungi passaporto o carta d’identità (facoltativo)",
+  "documentType": "Documento",
+  "passport": "Passaporto",
+  "identityCard": "Carta d’identità",
+  "issuingCountry": "Paese di rilascio",
+  "expiryDate": "Data di scadenza",
+  "errorDocument": "Controlla numero, tipo e paese di rilascio di ogni documento di viaggio.",
+  "errorDocumentRequired": "Questa compagnia richiede un documento di viaggio per ogni passeggero.",
+  "errorDocumentExpired": "Un documento di viaggio scade prima dell’ultimo volo.",
+  "errorNationality": "Questa tariffa non è disponibile per tutte le nazionalità indicate. Scegli un altro volo.",
+  "passportNumber": "Numero del passaporto",
+  "identityCardNumber": "Numero della carta d’identità",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

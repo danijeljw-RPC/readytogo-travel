@@ -4,7 +4,16 @@ import type { FlightSegment } from "./flights.ts";
 /** What was chosen, as separate details. The conditions are the same English ones the customer accepts. */
 export type OfferFacts =
   | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string; timeZone?: string | null }
-  | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string };
+  | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string; /** Missing until the supplier has been asked, and for one that is not. */ passengers?: PassengerRules };
+
+/** What the airline needs to know about the people who fly. */
+export interface PassengerRules {
+  /** "Optional" when the supplier does not know, so that the airline may still refuse a booking without one. */
+  document: "Required" | "Optional" | "NotNeeded";
+  documentTypes: ("passport" | "id")[];
+  /** The only nationalities that may book, or null for any. */
+  nationalities: string[] | null;
+}
 
 /** Which details belong together: the room, when it happens, and the conditions. */
 export interface Line { kind: "room" | "time" | "terms"; label: string; values: string[] }

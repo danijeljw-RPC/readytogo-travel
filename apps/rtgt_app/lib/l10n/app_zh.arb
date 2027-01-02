@@ -629,5 +629,18 @@
   "roomNumber": "房间 {number}",
   "leadGuest": "主要住客",
   "errorRooms": "每间房需要一名成人，且只能入住您搜索时填写的人数。",
+  "travelDocuments": "旅行证件",
+  "addDocument": "添加护照或身份证（选填）",
+  "documentType": "证件类型",
+  "passport": "护照",
+  "identityCard": "身份证",
+  "issuingCountry": "签发国家/地区",
+  "expiryDate": "有效期至",
+  "errorDocument": "请核对每份旅行证件的号码、类型和签发国家/地区。",
+  "errorDocumentRequired": "该航空公司要求每位旅客提供旅行证件。",
+  "errorDocumentExpired": "有旅行证件在最后一段航班前到期。",
+  "errorNationality": "此票价不适用于您填写的所有国籍。请选择其他航班。",
+  "passportNumber": "护照号码",
+  "identityCardNumber": "身份证号码",
   "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

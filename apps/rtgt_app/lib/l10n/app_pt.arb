@@ -629,5 +629,18 @@
   "roomNumber": "Quarto {number}",
   "leadGuest": "Hóspede principal",
   "errorRooms": "Cada quarto precisa de um adulto e comporta apenas as pessoas da sua busca.",
+  "travelDocuments": "Documentos de viagem",
+  "addDocument": "Adicionar passaporte ou documento de identidade (opcional)",
+  "documentType": "Documento",
+  "passport": "Passaporte",
+  "identityCard": "Documento de identidade",
+  "issuingCountry": "País emissor",
+  "expiryDate": "Data de validade",
+  "errorDocument": "Confira o número, o tipo e o país emissor de cada documento de viagem.",
+  "errorDocumentRequired": "Esta companhia exige um documento de viagem para cada passageiro.",
+  "errorDocumentExpired": "Um documento de viagem vence antes do último voo.",
+  "errorNationality": "Esta tarifa não é vendida para todas as nacionalidades informadas. Escolha outro voo.",
+  "passportNumber": "Número do passaporte",
+  "identityCardNumber": "Número do documento de identidade",
   "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

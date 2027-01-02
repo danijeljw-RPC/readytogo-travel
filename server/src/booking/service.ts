@@ -97,11 +97,11 @@ async function verifyFlight({ db, suppliers }: BookingServices, offerId: string)
     throw error;
   });
   if (!found) return;
-  const { total, currency, terms, carrier, ways } = found;
+  const { total, currency, terms, carrier, ways, passengers } = found;
   const isSamePrice = total === offer.total && currency === offer.currency;
   await replaceOffer(db, {
     ...offer, total, currency, terms, breakdown: found.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null),
-    productDetail: describeFlight(ways, terms), facts: { product: "Flight", carrier, ways, terms }, carrierCode: ways[0]![0]!.marketingCarrier,
+    productDetail: describeFlight(ways, terms), facts: { product: "Flight", carrier, ways, terms, passengers }, carrierCode: ways[0]![0]!.marketingCarrier,
     expiresAt: found.expiresAt ? wholeSecond(found.expiresAt).toISOString() : offer.expiresAt,
   });
 }
@@ -164,9 +164,12 @@ export async function create(services: BookingServices, subject: string, request
     }
     const verified = resolved.offer.product === "Flight" ? await resolveCheckoutOffer(services, offerId) : resolved;
     if (!verified.ok) return completed(verified.status, null, verified.code);
-    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [{ ...resolved.offer, expiresAt: verified.offer.expiresAt }], inRooms.guests, services.now());
+    // What the customer chose from the results is the first revision, so that they are told when it is another one by now. The results never said what the airline needs.
+    const { facts } = verified.offer;
+    const chosen = resolved.offer.facts?.product === "Flight" && facts?.product === "Flight"
+      ? { ...resolved.offer, facts: { ...resolved.offer.facts, passengers: facts.passengers } } : resolved.offer;
+    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [{ ...chosen, expiresAt: verified.offer.expiresAt }], inRooms.guests, services.now());
     if (!created.ok) return completed(400, null, created.code);
-    // What the customer chose from the results is the first revision, so that they are told when it is another one by now.
     const code = repriceCheckout(created.checkout, [verified.offer], services.now());
     if (code) return completed(400, null, code);
     await saveCheckout(services.db, created.checkout);
@@ -266,14 +269,14 @@ export async function changePoints(services: BookingServices, checkout: Checkout
 /** Holds the accepted price with the supplier and opens the payment page. */
 export async function openPayment(services: BookingServices, checkout: Checkout, request: PaymentRequest, key: string): Promise<CheckoutResult> {
   const { db, now, payments } = services;
-  let party: Party | null = null;
+  let makeParty: (() => ReturnType<typeof createParty>) | null = null;
   if (checkout.status === "ReadyForPayment") {
     if (request.returnTo != null && !Object.hasOwn(payments.returnTargets, request.returnTo)) return failure(400, "return_target_invalid");
     const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
     if (!offer) return failure(400, "checkout_offer_not_found");
-    const created = createParty(checkout, offer, request, now().toISOString().slice(0, 10));
-    if (!created.ok) return failure(400, created.code);
-    party = created.party;
+    makeParty = () => createParty(checkout, offer, request, now().toISOString().slice(0, 10));
+    const created = makeParty();
+    if (!created.ok) return { ...failure(400, created.code), value: toResponse(checkout, null) };
   }
   const pending = { status: 202, value: waitingValue(checkout) };
   const { customerId } = checkout;
@@ -291,7 +294,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
       fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: points === null ? holdLeaseMs : pointsLeaseMs,
     }, async () => {
       try {
-        return await holdAndPay(services, checkout, party, request.returnTo ?? "");
+        return await holdAndPay(services, checkout, makeParty, request.returnTo ?? "");
       } catch (error) {
         if (!(error instanceof StaleCheckout)) throw error;
         // The price, the coupon or the points changed meanwhile, so what was held is not what the customer wants now.
@@ -306,9 +309,10 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
   }));
 }
 
-async function holdAndPay(services: BookingServices, checkout: Checkout, party: Party | null, returnTo: string): Promise<Reply> {
+async function holdAndPay(services: BookingServices, checkout: Checkout, makeParty: (() => ReturnType<typeof createParty>) | null, returnTo: string): Promise<Reply> {
   const { db, now } = services;
-  if (!party) return completed(409, checkout, "checkout_not_ready_for_payment");
+  if (!makeParty) return completed(409, checkout, "checkout_not_ready_for_payment");
+  let party: Party;
   const accepted = currentRevision(checkout);
   const component = accepted.components[0]!;
   const reprice = async (): Promise<Reply | null> => {
@@ -386,6 +390,14 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   }
   const changed = await reprice();
   if (changed) return changed;
+  // By what the airline asks for now. That may have changed without anything to accept again.
+  const made = makeParty();
+  if (!made.ok) {
+    // The customer has to see what is asked for.
+    await saveCheckout(db, checkout);
+    return released(400, checkout, made.code);
+  }
+  party = made.party;
   if (accepted.points !== null) return payWithPoints();
   if (accepted.couponId === null) return open(null);
   const use = await reserveUse(services, checkout);

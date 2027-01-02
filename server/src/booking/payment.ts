@@ -10,7 +10,7 @@ import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { BookingReport, Payment, PaymentFate, PaymentReport, RevisionComponent } from "./checkout.ts";
-import type { Party } from "./party.ts";
+import { type Party, withoutDocuments } from "./party.ts";
 import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, isSearchUsed, paymentWindowMs, type Prebook, protect, readDetails } from "./prebooks.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
@@ -89,7 +89,7 @@ export async function preparePayment(
   const prebook: Prebook = {
     id: uuidv7(now), operationKey, paymentReference, checkoutId, offerId, supplierSearchId, provider, product: component.product,
     supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
-    protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party }),
+    protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party: withoutDocuments(party) }),
     browserTokenHash: hashToken(browserToken), returnTo, amount: fromCents(toCents(hold.charged)), currency: hold.currency, status: "AwaitingPayment",
     bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
   };

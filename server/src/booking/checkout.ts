@@ -253,8 +253,12 @@ function revise(checkout: Checkout, offers: readonly CheckoutOffer[], discount: 
   const current = currentRevision(checkout);
   const candidate = createRevision(current.number + 1, offers, discount, now);
   if (essence(candidate) === essence(current)) {
-    // Nothing to accept again. How long it stands is taken over all the same.
-    for (const component of current.components) component.expiresAt = candidate.components.find(({ offerId }) => offerId === component.offerId)!.expiresAt;
+    // Nothing to accept again. How long it stands and whether a document may be given are taken over all the same.
+    for (const component of current.components) {
+      const { expiresAt, facts } = candidate.components.find(({ offerId }) => offerId === component.offerId)!;
+      component.expiresAt = expiresAt;
+      if (component.facts?.product === "Flight" && facts?.product === "Flight" && facts.passengers) component.facts = { ...component.facts, passengers: facts.passengers };
+    }
     current.expiresAt = candidate.expiresAt;
     checkout.expiresAt = candidate.expiresAt;
     return;
@@ -581,11 +585,17 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], discou
 const flightsOf = (facts: OfferFacts | null | undefined): string[][] => facts?.product !== "Flight" ? [] : facts.ways.map((way) =>
   way.map(({ marketingCarrier, flightNumber, origin, destination, departure, arrival }) => [marketingCarrier + flightNumber, origin, destination, departure, arrival].join(" ")));
 
+/** What the airline insists on. That it may want a document, or wants none, is nothing to agree to. */
+const rulesOf = (facts: OfferFacts | null | undefined): string[][] => {
+  const rules = facts?.product === "Flight" ? facts.passengers : undefined;
+  return [rules?.document === "Required" ? rules.documentTypes : [], rules?.nationalities ?? []];
+};
+
 /** Everything the customer agreed to, for comparing two revisions. How long an offer stands is not part of it. */
 const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, flightsOf(component.facts),
+    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts),
   ]),
 ]);

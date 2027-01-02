@@ -106,7 +106,7 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...describe(words, facts, productDetail), flight: flightOf(facts), minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...describe(words, facts, productDetail), flight: flightOf(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (

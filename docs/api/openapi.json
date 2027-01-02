@@ -9836,7 +9836,8 @@
           "currency",
           "title",
           "lines",
-          "flight"
+          "flight",
+          "passengerRules"
         ],
         "type": "object",
         "properties": {
@@ -9904,6 +9905,17 @@
               },
               {
                 "$ref": "#/components/schemas/FlightDetails"
+              }
+            ]
+          },
+          "passengerRules": {
+            "description": "What the airline needs from the people who fly. Null for hotels, and until the supplier has said.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PassengerRules"
               }
             ]
           }
@@ -10936,6 +10948,17 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "document": {
+            "description": "Sent to the airline's supplier for this booking only. It is never kept.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TravelDocumentRequest"
+              }
             ]
           }
         },
@@ -16409,6 +16432,76 @@
             "items": {
               "type": "integer"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "PassengerRules": {
+        "type": "object",
+        "required": [
+          "document",
+          "documentTypes",
+          "nationalities"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "enum": [
+              "Required",
+              "Optional",
+              "NotNeeded"
+            ],
+            "description": "Whether each passenger needs a travel document. Optional means that the supplier does not know, so the airline may refuse a booking without one. A document that is not needed is ignored."
+          },
+          "documentTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "passport",
+                "id"
+              ]
+            },
+            "description": "Which documents the airline takes."
+          },
+          "nationalities": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The only nationalities that may book, as ISO 3166-1 alpha-2 codes. Null when any may."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TravelDocumentRequest": {
+        "type": "object",
+        "required": [
+          "type",
+          "number",
+          "issuingCountry",
+          "expiresOn"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "One of the passengerRules' documentTypes."
+          },
+          "number": {
+            "type": "string",
+            "description": "5 to 20 letters and digits. Spaces and hyphens are ignored."
+          },
+          "issuingCountry": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2."
+          },
+          "expiresOn": {
+            "type": "string",
+            "format": "date",
+            "description": "Not before the day of the last flight."
           }
         },
         "additionalProperties": false
