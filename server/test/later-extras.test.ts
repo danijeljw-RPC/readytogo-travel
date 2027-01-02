@@ -196,6 +196,47 @@ describe("seats and bags after ticketing", () => {
     expect((await bought()).map(([name, status]: any) => [name, status])).toEqual([["Checked bag 23kg", "Confirmed"], ["Seat 7A", "Confirmed"], ["Seat 7A", "Failed"]]);
   });
 
+  it("stay one at a time until the supplier has let go of the ones that were taken off", async () => {
+    await choose(["Seat 7A"]);
+    let meanwhile: any;
+    const usual = select;
+    app.supplier.answer(usual, async () => {
+      meanwhile = await choose(["Checked bag 23kg"]);
+      return Response.json({ data: {} });
+    });
+    await app.ok("PUT", path(), { returnTo: "app", extras: [] });
+    expect([meanwhile.status, meanwhile.body.code, app.supplier.count(select)]).toEqual([409, "flight_services_changing", 2]);
+    expect(await rows()).toEqual(["Cancelled"]);
+  });
+
+  it("are let go of by the job when a run that took them off ended in the middle", async () => {
+    const answer = await choose(["Seat 7A"]);
+    await database.db.run("update booking.later_extras set status = 'Clearing', due_at = $1", [app.services.now()]);
+    expect((await choose(["Checked bag 23kg"])).body.code).toBe("flight_services_changing");
+    expect([(await shown()).pending, (await app.ok("POST", `${pageOf(answer)}/complete`)).status]).toEqual([null, "cancelled"]);
+    await followUp(1);
+    expect([await rows(), app.supplier.last(select).body]).toEqual([["Cancelled"], { selectedServices: [] }]);
+    expect((await choose(["Checked bag 23kg"])).status).toBe(200);
+  });
+
+  describe("once part of them is sold", () => {
+    const taken = async (received: number | undefined, status = "partially_sold") => {
+      const answer = await choose(["Checked bag 23kg", "Seat 7A"]);
+      pay();
+      sells(status, status === "sold" ? undefined : [{ serviceId: "s-bag", passengerIndex: 0 }]);
+      await app.ok("POST", `${pageOf(answer)}/complete`);
+      Object.assign(intents["pi_later1"]!, { status: "succeeded", amount_received: received });
+      await database.db.run("delete from booking.operational_cases");
+      await followUp(1);
+      return [await cases(), (await database.db.query("select 1 from booking.later_extras where due_at is not null")).length];
+    };
+    it("are right when just that was taken", async () => expect(await taken(4500)).toEqual([[], 0]));
+    it("go to staff when all of it was taken", async () => expect(await taken(5750)).toEqual([["later_extras_amount_differs"], 0]));
+    it("go to staff when nobody says how much was taken", async () => expect(await taken(undefined)).toEqual([["later_extras_amount_not_stated"], 0]));
+    it("need no such answer when all of them were sold", async () => expect(await taken(undefined, "sold")).toEqual([[], 0]));
+    it("go to staff when too little was taken for all of them", async () => expect(await taken(4500, "sold")).toEqual([["later_extras_amount_differs"], 0]));
+  });
+
   it.each([[409, 44115], [409, 44108], [502, 54105]])("end without a sale when the airline refuses them (%i, %i)", async (status, code) => {
     const answer = await choose(["Seat 7A"]);
     pay();
