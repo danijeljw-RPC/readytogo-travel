@@ -47,6 +47,10 @@ describe("the countries of a booked trip", () => {
     expect(shown([first, way("SG 03-01 23:00, GB 03-02 05:00")])).toEqual(["SG 03-01 03-01 optional", "GB 03-02 03-02"]);
     // A night at the airport's hotel is a stay.
     expect(shown([out], [stay("SG", "03-01", "03-02")])[0]).toBe("SG 03-01 03-02");
+    // The flights say that they are there for longer than the hotel.
+    const long = way("AU 03-01 08:00, SG 03-01 13:00 03-04 23:00, GB 03-05 05:00");
+    expect(shown([long], [stay("SG", "03-02", "03-03")])).toEqual(["SG 03-01 03-04", "GB 03-05 03-05"]);
+    expect(shown([long], [stay("SG", "03-01", "03-02"), stay("MY", "03-02", "03-03"), stay("SG", "03-03", "03-04")])).toEqual(["SG 03-01 03-02", "MY 03-02 03-03", "SG 03-03 03-04", "GB 03-05 03-05"]);
   });
 
   it("count a second visit by itself", () => {

@@ -67,8 +67,16 @@ export function stopsOf(booked: readonly (readonly Point[])[], stays: readonly S
   const last = visits.at(-1);
   if (last && before === "land" && tripEnd) last.to = later(last.to, tripEnd);
 
-  const transits = ways.flatMap((way) => way.slice(1, -1).flatMap(({ country, arrival, departure }): Stop[] =>
-    (country && !visits.some((visit) => visit.place === country && visit.from <= dateOf(departure!) && visit.to >= dateOf(arrival!))
-      ? [{ place: country, from: dateOf(arrival!), to: later(dateOf(arrival!), dateOf(departure!)), isOptional: true }] : [])));
+  const transits = ways.flatMap((way) => way.slice(1, -1).flatMap(({ country, arrival, departure }): Stop[] => {
+    if (!country) return [];
+    const [from, to] = [dateOf(arrival!), later(dateOf(arrival!), dateOf(departure!))];
+    const stayed = visits.filter((visit) => visit.place === country && visit.from <= to && visit.to >= from);
+    if (stayed.length === 0) return [{ place: country, from, to, isOptional: true }];
+    // A hotel for some of the nights. They are there on the other days too.
+    const [first, last] = [stayed[0]!, stayed.at(-1)!];
+    if (from < first.from) first.from = from;
+    last.to = later(last.to, to);
+    return [];
+  }));
   return [...visits.map(({ hasStay: _, ...stop }) => stop), ...transits].filter(({ place }) => place !== home).sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : a.to < b.to ? -1 : 1));
 }
