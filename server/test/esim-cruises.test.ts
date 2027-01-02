@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { seaDaysOf, shipKey } from "../src/esim/cruises.ts";
+import { unmetSearches } from "../src/esim/unmet.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
 import { clearShop, country, sell } from "./esim-shop.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
@@ -175,6 +176,46 @@ describe("eSIMs for a cruise", () => {
     expect((await staff("/ports/new", port, ["esim-editor"])).status).toBe(409);
     expect((await staff("/ports/test-port", { ...port, name: "Other" }, ["esim-editor"])).status).toBe(409);
     expect((await client().send("GET", "/esims/ports")).body.ports.find(({ key }: { key: string }) => key === "test-port")).toMatchObject({ name: "Test Port", aliases: ["Old Town"], place: "MT", country: "Malta" });
+  });
+
+  it("record the product on sale when two accounts have its SKU", async () => {
+    const sold = await plan(["MT"]);
+    const other = (await database.db.one<{ id: number }>("insert into esim.supplier_accounts (issuer, account, environment, created_at) values ('eSIM Go', 'second', 'Test', $1) returning id", [start]))!.id;
+    const twin = async (id: string) => database.db.run("insert into esim.products (id, account_id, sku, created_at) values ($1, $2, $3, $4)", [id, other, sold.sku, start]);
+    await twin("00000000-0000-4000-8000-000000000001");
+    expect((await record(sold.sku)).status).toBe(303);
+    expect(await database.db.query(`select product_id as id from esim.ship_services`)).toEqual([{ id: sold.productId }]);
+    // Neither is on sale, so nobody can say which one is meant.
+    const third = (await database.db.one<{ id: number }>("insert into esim.supplier_accounts (issuer, account, environment, created_at) values ('eSIM Go', 'third', 'Test', $1) returning id", [start]))!.id;
+    for (const [id, account] of [["00000000-0000-4000-8000-000000000002", other], ["00000000-0000-4000-8000-000000000003", third]]) await database.db.run("insert into esim.products (id, account_id, sku, created_at) values ($1, $2, 'twin', $3)", [id, account, start]);
+    const unclear = await record("twin");
+    expect(unclear.status).toBe(400);
+    expect(unclear.text).toContain("more than one supplier account");
+  });
+
+  it("can be verified today, wherever staff are", async () => {
+    const sold = await plan(["MT"]);
+    now = new Date("2027-02-01T22:00:00.000Z");
+    expect((await record(sold.sku, { verifiedOn: "2027-02-03" })).status).toBe(400);
+    expect((await record(sold.sku, { verifiedOn: "2027-02-02" })).status).toBe(303);
+    expect((await atSea()).status).toBe("Confirmed");
+  });
+
+  it("do not count a plan for a ship as one that staff have for those countries", async () => {
+    const sold = await plan(["MT", "ES"]);
+    await record(sold.sku);
+    await database.db.run("truncate esim.unmet_searches");
+    await search([{ place: "MT" }, { place: "ES" }]);
+    const rows = await unmetSearches(database.db, now, { months: 1, kind: null, place: null }, 0, null);
+    expect(rows).toMatchObject([{ kind: "NoPlan", places: ["ES", "MT"], plans: 0 }]);
+  });
+
+  it("are no longer than a year", async () => {
+    const sold = await plan(["MT"]);
+    const calls = [{ port: "valletta" }];
+    expect((await quote(sold, { from: "2027-03-01", to: "2028-02-28", calls })).status).toBe(201);
+    expect((await quote(sold, { from: "2027-03-01", to: "2028-02-29", calls })).status).toBe(400);
+    expect((await quote(sold, { from: "2027-03-01", to: "2999-12-31", calls })).status).toBe(400);
   });
 
   it("count days at sea and compare names without signs", () => {
