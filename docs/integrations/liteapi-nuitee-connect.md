@@ -110,6 +110,29 @@ From Nuitée's pages "Exclusive Rates & Perks", "Prebook" and "Retrieve booking"
 
 Questions for Nuitée: are perks switched on for our account, for which guest levels, and who settles a perk that a hotel does not give?
 
+### After a hotel is booked (documentation read on 2027-01-02)
+
+From Nuitée's pages "Webhooks", "Retrieve booking" and "Booking flow recipes". The sandbox sent none of these events to us, so all of it was only tested with made-up replies.
+
+An event only says that something happened. What the customer sees always comes from the booking that we then retrieve.
+
+- **Hotel's confirmation number.** Hotels often give it days later. It is saved when the booking shows it, and is then the number in the app and in emails. Nuitée's sandbox may repeat its own booking number there, which is left out.
+- **Arrival instructions.** They may hold door codes. They are encrypted, shown only to the customer on the booking's page, and left out of emails, logs, staff pages and the stored event. Older instructions never replace newer ones. They are deleted when the stay is cancelled and 7 days after it ends.
+- **Emails.** One email says that the number or instructions have come. It is sent in the daytime, or at once within 24 hours of arrival. What is known before the booking confirmation goes out is part of that email.
+- **Moved to another hotel.** The customer is emailed what changed, and staff get a case. A move that is only mentioned in the answer to our booking request is kept from there.
+- **Replaced booking.** When Nuitée books the stay again under a new number, we follow it only if the new booking names ours in `rebookFrom`, carries our `clientReference` when it has one, and is confirmed. Otherwise staff get a case and nothing changes. We never book again ourselves.
+- **Refunds and compensation.** What Nuitée reports is a record for staff with a case. It pays the customer nothing and is not promised to them.
+- **Receipt.** "Receipts for hotel stays" on the staff page "Suppliers" is off. The address that Nuitée documents takes our key in the link, so our server fetches the file and the link is never given out or logged.
+- **Signatures.** Nuitée signs events once its support turns that on. Until `LITEAPI_WEBHOOK_SIGNING_SECRET` is set, only the shared token is checked.
+
+Questions for Nuitée:
+
+- What do the events for a rebooking, relocation, refund and compensation look like? Only their names are documented.
+- Does the cancellation of the old booking arrive before the event about the new one? If it does, the customer is first told of a cancellation.
+- Who pays a refund or compensation out, to whom, and when?
+- May customers be given Nuitée's receipt, and whose name is on it?
+- Please turn on signatures for our address.
+
 ### Seats and bags while a flight is held (documentation read on 2027-01-02)
 
 `POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).

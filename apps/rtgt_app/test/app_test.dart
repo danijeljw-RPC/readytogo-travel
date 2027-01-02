@@ -2763,6 +2763,59 @@ void main() {
       expect(find.text('Email me a day before free cancellation ends'), findsNothing);
     });
 
+    testWidgets('show what the hotel has sent, and the receipt', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      await open(tester, api, at: '/bookings/b1');
+      expect(api.calls, contains('GET v1/checkouts/b1/components/c1/arrival'));
+      for (final text in ['Your arrival', 'Receipt']) { expect(find.text(text), findsNothing); }
+      api.arrival = {
+        'confirmationNumber': '48213077', 'hasReceipt': true,
+        'notes': {
+          'instructions': ['Door code 4711', 'Use the side entrance.'], 'needsId': true, 'contactFirst': false, 'tellArrivalTime': true,
+          'phones': ['+61 3 5550 0100'], 'email': 'desk@example.com', 'changedAt': '2026-12-28T09:00:00Z',
+        },
+      };
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1');
+      for (final text in ['Your arrival', '48213077', 'Door code 4711', 'Use the side entrance.', 'Bring identification', 'Tell the hotel when you will arrive']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Contact the hotel before you come'), findsNothing);
+      links.clear();
+      for (final text in ['+61 3 5550 0100', 'desk@example.com']) {
+        await tester.ensureVisible(find.text(text));
+        await tester.tap(find.text(text));
+      }
+      await press(tester, 'Receipt');
+      expect(links.map((link) => '$link'), ['tel:+61355500100', 'mailto:desk@example.com', 'https://app.example.com/api/v1/checkouts/b1/components/c1/receipt']);
+      links.clear();
+    });
+
+    testWidgets('have no arrival details once cancelled', (tester) async {
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Cancelled'));
+      await open(tester, api, at: '/bookings/b1');
+      expect(api.calls, isNot(contains('GET v1/checkouts/b1/components/c1/arrival')));
+      expect(find.text('Your arrival'), findsNothing);
+    });
+
+    testWidgets('keep no arrival details that come after they were cancelled', (tester) async {
+      const reading = 'GET v1/checkouts/b1/components/c1/arrival';
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      api.arrival = {
+        'confirmationNumber': '48213077', 'hasReceipt': true,
+        'notes': {'instructions': ['Door code 4711'], 'needsId': false, 'contactFirst': false, 'tellArrivalTime': false, 'phones': <String>[], 'email': null, 'changedAt': '2026-12-28T09:00:00Z'},
+      };
+      final wait = api.waits[reading] = Completer<void>();
+      await open(tester, api, at: '/bookings/b1');
+      expect(api.calls, contains(reading));
+      await press(tester, 'Cancel booking');
+      await press(tester, 'Cancel booking');
+      expect(find.text('Cancelled'), findsWidgets);
+      wait.complete();
+      await tester.pumpAndSettle();
+      for (final text in ['Your arrival', 'Door code 4711', 'Receipt']) { expect(find.text(text), findsNothing, reason: text); }
+    });
+
     testWidgets('follow a language chosen while a checkout is being changed', (tester) async {
       const reading = 'GET v1/checkouts/b1';
       Map<String, Object?> german(Map<String, Object?> booking) => jsonDecode(jsonEncode(booking).replaceAll('Check-in', 'Anreise')) as Map<String, Object?>;

@@ -17,7 +17,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
+  | "booking-change-v1" | "stay-news-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -77,9 +77,9 @@ const about = (checkout: Checkout, componentId: string) => ({
 });
 
 export const enqueueBookingChange = (
-  db: Db, now: Date, checkout: Checkout, componentId: string, versionId: string, severity: Severity, payload: object,
+  db: Db, now: Date, checkout: Checkout, componentId: string, versionId: string | null, severity: Severity, payload: object,
 ): Promise<number> => enqueue(db, now, {
-  ...about(checkout, componentId), versionId, template: "booking-change-v1", severity, payload,
+  ...about(checkout, componentId), ...(versionId ? { versionId } : {}), template: "booking-change-v1", severity, payload,
   dueAt: notBefore(severity, checkout.notificationTimeZoneId, now),
 });
 
@@ -143,6 +143,16 @@ export const startOf = (
   if (checkIn) starts.push(Date.parse(checkIn));
   return starts.length > 0 ? new Date(Math.min(...starts)) : null;
 };
+
+export interface StayNews { hasNumber: boolean; hasNotes: boolean }
+/** The hotel has given its number, or has written to its guest. The email says that there are instructions, and never repeats them. */
+export async function enqueueStayNews(db: Db, now: Date, checkout: Checkout, componentId: string, trip: Trip, payload: StayNews): Promise<void> {
+  // A confirmation that is still to be sent will say it itself.
+  if (await db.one(`select 1 from ${table} where component_booking_id = $1 and template = 'booking-confirmed-v1' and status = 'Pending'`, [componentId])) return;
+  const start = startOf(trip, checkout.notificationTimeZoneId);
+  const isSoon = start !== null && start.getTime() - now.getTime() < 24 * 60 * minute;
+  await enqueue(db, now, { ...about(checkout, componentId), occasion: now.toISOString(), template: "stay-news-v1", payload, dueAt: notBefore(isSoon ? "Material" : "Minor", checkout.notificationTimeZoneId, now) });
+}
 
 /** Called with every check of a booking, so the reminder moves with the trip. A trip that starts sooner needs none. */
 export async function scheduleReminder(db: Db, now: Date, checkout: Checkout, componentId: string, trip: Trip): Promise<void> {
@@ -210,7 +220,7 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
-  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "booking-pending-v1": unsettled,
+  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
   if (template === "points-terms-v1") {

@@ -5,6 +5,7 @@ import { pointsOptions } from "../rewards/checkout-points.ts";
 import { Problem } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
+import { arrivalOf, receiptOf } from "./arrival.ts";
 import type { Checkout, Component } from "./checkout.ts";
 import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, reminderBody, returnBody, toResponse, worded } from "./contracts.ts";
 import { setDeadlineReminder } from "./deadline-reminders.ts";
@@ -97,6 +98,22 @@ export const checkoutRoutes = new Hono<AppEnv>()
       const hotel = await bookedHotel(c.get("services").suppliers, stayOf(component), wordsFor(c.req.raw.headers, checkout.customerLocale));
       if (!hotel) throw new Problem(404, "hotel_details_not_found", "Hotel details not found");
       return c.json(hotel);
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+      throw problem(c, failure(502, "supplier_unavailable"));
+    }
+  })
+  .get("/:checkoutId/components/:componentId/arrival", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await arrivalOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/receipt", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    try {
+      const file = await receiptOf(c.get("services"), checkout, component);
+      if (!file) throw new Problem(404, "receipt_not_available", "Receipt not available");
+      return c.body(new Uint8Array(file), 200, { "content-type": "application/pdf", "content-disposition": 'attachment; filename="receipt.pdf"', "cache-control": "private, no-store", "x-content-type-options": "nosniff" });
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
       logSupplierFailure(error);

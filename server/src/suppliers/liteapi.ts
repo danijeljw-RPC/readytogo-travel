@@ -1,4 +1,4 @@
-import { callSupplier, type Fetcher, type SupplierFailureKind } from "./http.ts";
+import { callSupplier, type Fetcher, SupplierError, type SupplierFailureKind } from "./http.ts";
 import { at, type Json, text } from "./json.ts";
 import { requireCustomerFunded } from "./payment-policy.ts";
 
@@ -7,6 +7,10 @@ const DATA = "https://api.liteapi.travel/v3.0/";
 const BOOKING = "https://book.liteapi.travel/v3.0/";
 // Vouchers are on their own host; the other two answer 404 for them.
 const VOUCHERS = "https://da.liteapi.travel/vouchers";
+
+// Receipts are on a host of their own too, which takes the key only as part of the address.
+const INVOICES = "https://api.wlbl.cloud/v1/invoices/";
+const mostInvoiceBytes = 5_000_000;
 
 const classify = (status: number): SupplierFailureKind => {
   if (status === 401 || status === 403) return "Unauthorised";
@@ -43,6 +47,23 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
     putBooking: (path: string, operation: string) => write("PUT", BOOKING, path, operation),
     getVouchers: (page: number, operation: string) => send("GET", `${VOUCHERS}?page=${page}&limit=100`, operation),
     postVouchers: (body: unknown, operation: string) => send("POST", VOUCHERS, operation, body),
+    /** The receipt for a stay that was paid on Nuitée's form, as a PDF. */
+    async getInvoice(reference: string): Promise<Uint8Array> {
+      const operation = "hotel receipt";
+      // Never with its cause, which could repeat the address and so our key.
+      const failed = (kind: SupplierFailureKind, status: number | null = null, code: string | null = null) => new SupplierError(LITEAPI, operation, kind, status, code);
+      let file: Uint8Array;
+      try {
+        const response = await fetcher(`${INVOICES}${encodeURIComponent(reference)}?attachment&key=${encodeURIComponent(privateKey)}`,
+          { method: "GET", headers: { accept: "application/pdf" }, redirect: "manual", signal: AbortSignal.timeout(20_000) });
+        if (!response.ok) throw failed(classify(response.status), response.status);
+        file = new Uint8Array(await response.arrayBuffer());
+      } catch (error) {
+        throw error instanceof SupplierError ? error : failed("Unavailable");
+      }
+      if (file.length > mostInvoiceBytes || new TextDecoder().decode(file.subarray(0, 5)) !== "%PDF-") throw failed("Unavailable", 200, "not_a_receipt");
+      return file;
+    },
     putVoucherStatus: (id: number, body: unknown, operation: string) => send("PUT", `${VOUCHERS}/${id}/status`, operation, body),
   };
 };

@@ -23,6 +23,7 @@ export const policies = {
   ExceptionalSupplierPayload: { period: "1 year", action: "Delete", subject: null },
   TravellerSensitiveFieldMinimisation: { period: "90 days", action: "Delete", subject: null },
   PayoutRecipient: { period: "90 days", action: "DeIdentify", subject: "customer" },
+  ArrivalNotes: { period: "7 days", action: "Delete", subject: "componentBooking" },
   CustomerAccountClosure: { period: "90 days", action: "DeIdentify", subject: "customer" },
 } as const satisfies Record<string, Policy>;
 

@@ -54,7 +54,7 @@ export const testServices = (db: Db): Services => ({
   sendCustomerMessage: null,
   sendPayoutCode: null,
   sendAlert: null,
-  webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] },
+  webhooks: { isLive: false, liteApiSecrets: [], liteApiSigningSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] },
 });
 
 export interface TestClient {

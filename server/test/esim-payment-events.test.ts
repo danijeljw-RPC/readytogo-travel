@@ -30,7 +30,7 @@ describe("what Stripe tells us about eSIMs", () => {
        values ($1, 'ann', 'Active', 'en-AU', 'AUD', $2, 'x', $2, $2)`, [randomUUID(), start]);
   });
   const settings = (change: object = {}) => ({
-    now: () => now, esims: supplier.settings, esimPayments: stripe.settings, webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [secret, "whsec_before"], esimGoKeys: [] }, ...change,
+    now: () => now, esims: supplier.settings, esimPayments: stripe.settings, webhooks: { isLive: false, liteApiSecrets: [], liteApiSigningSecrets: [], duffelSecret: null, stripeSecrets: [secret, "whsec_before"], esimGoKeys: [] }, ...change,
   });
   const services = (change: object = {}) => ({ ...testServices(database.db), ...settings(change) });
   const client = () => testClient(database.db, settings()).as("ann");
@@ -67,7 +67,7 @@ describe("what Stripe tells us about eSIMs", () => {
     }
     expect((await send({ ...told, livemode: true })).body.code).toBe("webhook_environment_mismatch");
     expect((await send({ id: "x" })).body.code).toBe("webhook_envelope_invalid");
-    for (const change of [{ webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] } }, { esimPayments: { ...stripe.settings, stripe: null } }]) expect((await send(told, { change })).status).toBe(404);
+    for (const change of [{ webhooks: { isLive: false, liteApiSecrets: [], liteApiSigningSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] } }, { esimPayments: { ...stripe.settings, stripe: null } }]) expect((await send(told, { change })).status).toBe(404);
     expect(await events()).toEqual([]);
     // Both secrets count while one is changed, and Stripe may sign with each.
     expect((await send(told, { signature: sign(body, "whsec_before") })).status).toBe(200);

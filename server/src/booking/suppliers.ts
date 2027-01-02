@@ -11,6 +11,7 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { BookingReport, Product, RetrievedStatus } from "./checkout.ts";
 import { duffelCheckout } from "./duffel.ts";
 import { liteApiCheckout } from "./liteapi.ts";
+import type { HotelEvents } from "./hotel-events.ts";
 import type { KeptParty, Party } from "./party.ts";
 import type { Prebook } from "./prebooks.ts";
 
@@ -49,6 +50,8 @@ export interface RetrievedState {
   product: Product;
   status: RetrievedStatus;
   customerConfirmation: string | null;
+  /** The hotel's own number, once it has given one. Never for flights, and missing in versions kept before it was read apart. */
+  hotelConfirmation?: string | null;
   hotel: {
     propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string; /** Null when the supplier does not say, and missing in versions kept before they were read. */ perks?: BookedPerk[] | null;
   } | null;
@@ -63,6 +66,8 @@ export type Execution = BookingReport & {
   isCharged?: boolean;
   /** Our own reference, when the supplier repeats it. */
   clientReference?: string;
+  /** Only for stays. */
+  hotel?: HotelEvents;
   /** Only from a supplier that does not repeat our reference. Never stored or logged. */
   travellers?: { givenName: string; familyName: string }[];
 };

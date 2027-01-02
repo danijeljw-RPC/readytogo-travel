@@ -25,7 +25,7 @@ class HotelView extends StatelessWidget {
         FactGrid(minimumWidth: 220, [
           if (arrive != null) Fact(texts.checkIn, [arrive]),
           if (checkOutBy != null) Fact(texts.checkOut, [texts.timeBy(checkOutBy)]),
-          if (phone != null) Fact.link(texts.phone, phone, Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^+\d]'), ''))),
+          if (phone != null) Fact.link(texts.phone, phone, telephone(phone)),
           if (email != null) Fact.link(texts.email, email, Uri(scheme: 'mailto', path: email)),
         ]),
       if (hotel.notes.isNotEmpty) Folded(texts.goodToKnow, [for (final note in hotel.notes) Text(ownDirection(context, note))]),
@@ -34,6 +34,38 @@ class HotelView extends StatelessWidget {
     ]);
   }
 }
+
+/// The hotel's own number, and what it wrote to its guest.
+class ArrivalView extends StatelessWidget {
+  const ArrivalView(this.arrival, {super.key});
+
+  final Arrival arrival;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final Arrival(:number, :notes) = arrival;
+    return SelectionArea(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 14, children: [
+        Heading(texts.yourArrival, style: context.type.titleLarge),
+        if (number != null) Fact(texts.hotelNumber, [number]),
+        if (notes != null) ...[
+          for (final line in notes.instructions) Text(ownDirection(context, line)),
+          if (notes.needsId) TickedLine(texts.bringId),
+          if (notes.contactFirst) TickedLine(texts.contactHotelFirst),
+          if (notes.tellArrivalTime) TickedLine(texts.tellArrivalTime),
+          if (notes.phones.isNotEmpty || notes.email != null)
+            FactGrid(minimumWidth: 220, [
+              for (final phone in notes.phones) Fact.link(texts.phone, phone, telephone(phone)),
+              if (notes.email case final email?) Fact.link(texts.email, email, Uri(scheme: 'mailto', path: email)),
+            ]),
+        ],
+      ]),
+    );
+  }
+}
+
+Uri telephone(String phone) => Uri(scheme: 'tel', path: phone.replaceAll(RegExp(r'[^+\d]'), ''));
 
 class TickedLine extends StatelessWidget {
   const TickedLine(this.text, {super.key});

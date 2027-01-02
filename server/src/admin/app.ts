@@ -195,6 +195,20 @@ const priceFacts = (found: BookedPrice | undefined, currency: string): [string, 
     ...(found.points === null ? [] : [["Counted for points", money(found.counted)], ["Points", pointsText(found.points)]] as [string, string][])];
 };
 
+const stayFacts = (stay: StaffComponent["stay"]): [string, Html | string][] => {
+  if (!stay) return [];
+  const { hotelConfirmation, arrivalNotesAt, moves, refunded, currency, refundType, compensationReason } = stay;
+  return [
+    ...(hotelConfirmation ? [["Hotel confirmation number", code(hotelConfirmation)] as [string, Html]] : []),
+    ...(arrivalNotesAt ? [["Arrival instructions", html`Sent to the customer, ${time(arrivalNotesAt)}`] as [string, Html]] : []),
+    ...moves.map(({ kind, fromReference, toReference, hotelName, distanceMetres, foundAt }): [string, Html] => (kind === "BookOut"
+      ? ["Moved when booked", html`${hotelName ?? "Another hotel"}${distanceMetres === null ? "" : `, ${distanceMetres} m away`}, ${time(foundAt)}`]
+      : ["Replaced by the supplier", html`${code(fromReference ?? "")} → ${code(toReference)}, ${time(foundAt)}`])),
+    ...(refunded === null ? [] : [["Refunded, says the supplier", `${currency ? displayMoney(currency, refunded) : refunded}${refundType ? ` (${refundType})` : ""}`] as [string, string]]),
+    ...(compensationReason ? [["Compensation, says the supplier", compensationReason] as [string, string]] : []),
+  ];
+};
+
 async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 200 | 400 | 409 = 200) {
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
@@ -212,7 +226,7 @@ ${booking.components.map((component, index) => html`<section class="panel">
 <p>${component.detail}</p>
 ${facts([
     ["Supplier", component.supplier], ["Supplier reference", supplierReference(component)],
-    ["Booking ID", code(component.componentBookingId)], ...priceFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
+    ["Booking ID", code(component.componentBookingId)], ...stayFacts(component.stay), ...priceFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),
@@ -481,7 +495,7 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
+  ArrivalNotes: "Arrival instructions for a stay", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
 const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }

@@ -1305,6 +1305,12 @@
   "paidAtProperty": "Paid at the property",
   "stayTotal": "Total for the stay",
   "remindDeadline": "Email me a day before free cancellation ends",
+  "yourArrival": "Your arrival",
+  "hotelNumber": "Hotel confirmation number",
+  "bringId": "Bring identification",
+  "contactHotelFirst": "Contact the hotel before you come",
+  "tellArrivalTime": "Tell the hotel when you will arrive",
+  "receipt": "Receipt",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

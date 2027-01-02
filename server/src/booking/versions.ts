@@ -14,9 +14,9 @@ const utc = (value: string): string => new Date(value).toISOString();
 const ascending = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A booking as we describe it to the customer, with each airport's own local times. */
-export interface Trip { confirmation: string | null; hotel: RetrievedState["hotel"]; flights: BookingSegment[] }
+export interface Trip { confirmation: string | null; hotelConfirmation?: string | null; hotel: RetrievedState["hotel"]; flights: BookingSegment[] }
 export const tripOf = (state: RetrievedState): Trip => ({
-  confirmation: optional(state.customerConfirmation), hotel: state.hotel,
+  confirmation: optional(state.customerConfirmation), ...(state.hotelConfirmation ? { hotelConfirmation: state.hotelConfirmation } : {}), hotel: state.hotel,
   flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)),
 });
 

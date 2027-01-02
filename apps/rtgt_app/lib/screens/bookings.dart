@@ -292,6 +292,8 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
   int _checks = 0;
   Hotel? _hotel;
   bool _isHotelAsked = false;
+  Arrival? _arrival;
+  int _arrivalReadings = 0;
 
   /// Count the questions, because an earlier answer may be in another language.
   int _hotelReadings = 0;
@@ -303,7 +305,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
   void initState() {
     super.initState();
     _watch();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _findRest());
+    WidgetsBinding.instance.addPostFrameCallback((_) { unawaited(_findRest()); unawaited(_findArrival()); });
   }
 
   @override
@@ -324,7 +326,10 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
     super.didUpdateWidget(old);
     _watch();
     unawaited(_findHotel());
-    if (old.booking.state != widget.booking.state) unawaited(_findRest());
+    if (old.booking.state != widget.booking.state) {
+      unawaited(_findRest());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _findArrival());
+    }
   }
 
   @override
@@ -343,6 +348,20 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       if (mounted && reading == _hotelReadings) setState(() => _hotel = hotel);
     } on ApiFailure {
       if (reading == _hotelReadings) _isHotelAsked = false;
+    }
+  }
+
+  /// What the hotel has sent since. A cancelled stay has none of it any more.
+  Future<void> _findArrival() async {
+    if (!mounted || widget.booking.isFlight) return;
+    // Whatever was asked for before may be about a booking that no longer stands.
+    final reading = ++_arrivalReadings;
+    if (!const {BookingState.booked, BookingState.cancelling}.contains(widget.booking.state)) return setState(() => _arrival = null);
+    try {
+      final arrival = await context.session.api.arrival(widget.booking);
+      if (mounted && reading == _arrivalReadings) setState(() => _arrival = arrival);
+    } on ApiFailure {
+      return;
     }
   }
 
@@ -483,6 +502,9 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
           ]),
         ),
       ),
+      if (_arrival case final arrival? when arrival.number != null || arrival.notes != null) ...[
+        const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: ArrivalView(arrival))),
+      ],
       if (_hotel case final hotel? when !hotel.isEmpty) ...[
         const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: HotelView(hotel))),
       ],
@@ -499,6 +521,9 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
         if (state == BookingState.unpaid) SunButton(label: texts.payNow, onPressed: _payNow, isBusy: isBusy),
         if (state == BookingState.booked && context.session.esimsEnabled && _trip != null && !_trip!.isArchived && !_isOver)
           OutlinedButton(onPressed: () => context.go(tripEsimsPath(booking.tripId)), child: Text(texts.findEsims)),
+        if (_arrival?.hasReceipt ?? false)
+          OutlinedButton.icon(
+            onPressed: () => context.session.openLink(context.session.api.receiptAddress(booking)), icon: const Icon(Icons.download), label: Text(texts.receipt)),
         OutlinedButton(onPressed: () => context.go('/help/new?booking=${booking.id}'), child: Text(texts.getHelp)),
         if (state == BookingState.booked)
           OutlinedButton(

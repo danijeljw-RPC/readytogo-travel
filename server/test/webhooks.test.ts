@@ -1,5 +1,6 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
+import { connectSuppliers } from "../src/suppliers/index.ts";
 import { processEvents } from "../src/webhooks/inbox.ts";
 import { testClient, useDatabase } from "./harness.ts";
 
@@ -18,7 +19,7 @@ describe("webhooks", () => {
     now = new Date("2026-12-28T08:00:00Z");
     await database.db.run("truncate booking.webhook_inbox, booking.checkout_sessions, booking.operational_cases cascade");
   });
-  const webhooks = { isLive: false, liteApiSecrets: [secret, "previous-secret"], duffelSecret: secret, stripeSecrets: [], esimGoKeys: [] };
+  const webhooks = { isLive: false, liteApiSecrets: [secret, "previous-secret"], liteApiSigningSecrets: [], duffelSecret: secret, stripeSecrets: [], esimGoKeys: [] };
   const client = (overrides = {}) => testClient(database.db, { now: () => now, webhooks, ...overrides });
   const sendLiteApi = (event: unknown = liteApiEvent(), authorization = secret, environment = "sandbox") =>
     client().send("POST", `/webhooks/liteapi/${environment}`, event, { authorization });
@@ -29,7 +30,7 @@ describe("webhooks", () => {
   };
   const stored = () => database.db.query<any>("select * from booking.webhook_inbox order by received_at, event_id");
   const cases = () => database.db.query<{ category: string; reason: string }>("select category, reason from booking.operational_cases");
-  const process = () => processEvents({ db: database.db, now: () => now });
+  const process = () => processEvents({ db: database.db, now: () => now, suppliers: connectSuppliers({}) });
   const booking = async (provider: string, reference: string) => {
     const [checkout, component] = [randomUUID(), randomUUID()];
     await database.db.run(
@@ -43,7 +44,7 @@ describe("webhooks", () => {
   };
 
   it("does not exist until its secret is set", async () => {
-    const closed = client({ webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] } });
+    const closed = client({ webhooks: { isLive: false, liteApiSecrets: [], liteApiSigningSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] } });
     for (const path of ["/webhooks/liteapi/sandbox", "/webhooks/duffel"]) expect((await closed.send("POST", path, {})).status).toBe(404);
   });
 
@@ -72,6 +73,21 @@ describe("webhooks", () => {
       const reply = await sendLiteApi(undefined, authorization);
       expect([reply.status, reply.body.code]).toEqual([401, "webhook_authentication_failed"]);
       expect(await stored()).toEqual([]);
+    });
+
+    it("must be signed, once Nuitée signs them", async () => {
+      // The example in Nuitée's own guide.
+      expect(createHash("sha512").update('{"sample":"payload"}').update("testSharedSecret1602838959").digest("hex"))
+        .toBe("6854adcc0fbd9b4216bcbc5dd0742fb83929a8151cfc8bd37ecb41a4a0ebb9c0abdafee11d7e5e9fc25aedff922c5b124daafc0e30e1e93a98472630d274b016");
+      const body = JSON.stringify(liteApiEvent());
+      const send = (key: string, time = "1798444800", authorization = secret, signed = body) => client({ webhooks: { ...webhooks, liteApiSigningSecrets: ["new-key", "old-key"] } }).send("POST", "/webhooks/liteapi/sandbox", body,
+        { authorization, "x-request-timestamp": time, "x-request-signature": createHash("sha512").update(signed + key + time).digest("hex") });
+      for (const refused of [send("another"), send("new-key", ""), send("new-key", "x"), send("new-key", "1798444800", "wrong"), send("new-key", "1798444800", secret, `${body} `), sendUnsigned()]) expect((await refused).status).toBe(401);
+      expect(await stored()).toEqual([]);
+      for (const key of ["new-key", "old-key"]) expect((await send(key)).status).toBe(202);
+      function sendUnsigned() {
+        return client({ webhooks: { ...webhooks, liteApiSigningSecrets: ["new-key"] } }).send("POST", "/webhooks/liteapi/sandbox", body, { authorization: secret });
+      }
     });
 
     it("are set aside when the same event comes back different", async () => {

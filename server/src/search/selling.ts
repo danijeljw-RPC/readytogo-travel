@@ -22,6 +22,7 @@ export const features = {
   FlightPayLater: { name: "Flights, paid later by card", providers: [LITEAPI], isBuilt: false },
   PrivateRates: { name: "Private rates for signed-in customers, and savings", providers: [LITEAPI], isBuilt: true },
   Perks: { name: "Perks at hotels", providers: [LITEAPI], isBuilt: true },
+  Receipts: { name: "Receipts from the supplier for hotel payments", providers: [LITEAPI], isBuilt: true },
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
   SeatMaps: { name: "Seat maps", providers: [LITEAPI], isBuilt: false },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: false },

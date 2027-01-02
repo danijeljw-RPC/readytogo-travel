@@ -654,5 +654,11 @@
   "paidAtProperty": "Se paga en el alojamiento",
   "stayTotal": "Total de la estancia",
   "remindDeadline": "Avisarme por correo un día antes de que termine la cancelación gratuita",
+  "yourArrival": "Tu llegada",
+  "hotelNumber": "Número de confirmación del hotel",
+  "bringId": "Lleva un documento de identidad",
+  "contactHotelFirst": "Ponte en contacto con el hotel antes de ir",
+  "tellArrivalTime": "Di al hotel a qué hora llegarás",
+  "receipt": "Recibo",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

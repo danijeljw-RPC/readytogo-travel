@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import { type AccountClosedPayload, type CheckedPayment, type Deadline, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type Template, type UsagePayload } from "../booking/customer-messages.ts";
+import { type AccountClosedPayload, type CheckedPayment, type Deadline, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
@@ -26,6 +26,8 @@ export interface Booked {
   refundPaid: number | null;
   /** As the supplier last described it. */
   trip: Trip | null;
+  /** The hotel has written to its guest. What it wrote is only shown after signing in. */
+  hasArrivalNotes: boolean;
 }
 export interface SupplierChange { flags: string[]; diff: Difference[]; before?: Trip | null; after?: Trip | null }
 
@@ -43,13 +45,16 @@ const hotelFacts = ({ t, date }: Words, { propertyName, checkIn, checkOut, room,
   { label: t`Hotel`, value: propertyName }, { label: t`Check-in`, value: date(checkIn) }, { label: t`Check-out`, value: date(checkOut) },
   { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []), ...(perks?.length ? [{ label: t`Perks from the hotel`, value: perks.map(({ name, rooms }) => [name, ...rooms.map((number) => t`Room ${number}`)].join(" · ")) }] : []),
 ];
-const tripFacts = (words: Words, { confirmation, hotel, flights }: Trip): Fact[] => [
-  ...(confirmation ? [{ label: words.t`Booking reference`, value: confirmation }] : []),
+const numberOf = ({ t }: Words, { confirmation, hotelConfirmation }: Trip): Fact[] => (hotelConfirmation ? [{ label: t`Hotel confirmation number`, value: hotelConfirmation }]
+  : confirmation ? [{ label: t`Booking reference`, value: confirmation }] : []);
+const arrivalLine = ({ t }: Words, { hasArrivalNotes }: Booked): string[] => (hasArrivalNotes ? [t`The hotel has sent arrival instructions. Sign in to read them.`] : []);
+const tripFacts = (words: Words, { hotel, flights, ...trip }: Trip): Fact[] => [
+  ...numberOf(words, { ...trip, hotel, flights }),
   ...(hotel ? hotelFacts(words, hotel) : []),
   ...(flights.length > 0 ? [{ label: flights.length > 1 ? words.t`Flights` : words.t`Flight`, value: flights.map(flightLine(words)) }] : []),
 ];
 const paid = ({ t, money }: Words, { currency, amount, isCollected }: Booked): Fact => ({ label: isCollected ? t`Total paid` : t`Total`, value: money(currency, amount) });
-const referenceOf = ({ t }: Words, { trip }: Booked): Fact[] => (trip?.confirmation ? [{ label: t`Booking reference`, value: trip.confirmation }] : []);
+const referenceOf = (words: Words, { trip }: Booked): Fact[] => (trip ? numberOf(words, trip) : []);
 const people = ({ t }: Words, { product, travellers }: Booked): Fact => ({ label: choose(product, t`Guests`, t`Travellers`), value: travellers });
 /** The conditions follow the date, or the date and time, in what the customer chose. */
 const splitDetail = (detail: string): { trip: string; conditions: string | null } => {
@@ -80,7 +85,7 @@ export function bookingConfirmedEmail(to: string, booked: Booked, words = englis
       ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), paid(words, booked),
       ...(conditions ? [{ label: t`Conditions`, value: localDetail(words, conditions) }] : []),
     ],
-    closing: [t`Check that these details are right.`, ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
+    closing: [t`Check that these details are right.`, ...arrivalLine(words, booked), ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
   };
 }
 
@@ -209,7 +214,10 @@ export function bookingChangeEmail(to: string, booked: Booked, { flags, diff, be
       ...referenceOf(words, booked), ...(added.length > 0 ? [] : [chosen(words, booked)]),
       ...(gone.length > 0 ? [{ label: t`Before`, value: gone }] : []), ...(added.length > 0 ? [{ label: t`Now`, value: added }] : []),
     ],
-    closing: [...(booked.product === "Flight" && added.length > 0 ? [localTimes(words)] : []), seeBooking(words)],
+    closing: [
+      ...(booked.product === "Flight" && added.length > 0 ? [localTimes(words)] : []),
+      ...(flags.includes("relocation") ? [t`Reply to this email if you need help now, or if the new hotel does not suit you.`, t`Sign in to Ready To Go Travel to see your booking.`] : [seeBooking(words)]),
+    ],
   };
 }
 
@@ -222,7 +230,16 @@ export function bookingReminderEmail(to: string, booked: Booked & { trip: Trip }
   return {
     to, words, subject: choose(product, t`Your stay is coming up`, t`Your flight is coming up`), paragraphs: [starts],
     facts: [...tripFacts(words, trip), people(words, booked)],
-    closing: [...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
+    closing: [...arrivalLine(words, booked), ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
+  };
+}
+
+export function stayNewsEmail(to: string, booked: Booked, { hasNumber, hasNotes }: StayNews, words = english): Email {
+  const { t } = words;
+  return {
+    to, words, subject: t`Details for your stay`,
+    paragraphs: [...(hasNumber ? [booked.trip?.hotelConfirmation ? t`The hotel has sent its confirmation number.` : t`Your booking reference has changed.`] : []), ...(hasNotes ? arrivalLine(words, { ...booked, hasArrivalNotes: true }) : [])],
+    facts: [...referenceOf(words, booked), chosen(words, booked)], closing: [seeBooking(words)],
   };
 }
 
@@ -277,7 +294,8 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
             array(select t.given_name || ' ' || t.family_name from booking.traveller_snapshots t
                    where t.checkout_session_id = c.checkout_session_id and t.offer_id = c.offer_id order by t.id) as travellers,
             (select b.metadata_json from booking.booking_versions b where b.component_booking_id = c.id
-              order by b.version_number desc limit 1) as metadata
+              order by b.version_number desc limit 1) as metadata,
+            exists (select 1 from booking.arrival_notes n where n.component_booking_id = c.id) as "hasArrivalNotes"
        from booking.component_bookings c
        join booking.checkout_revisions v on v.checkout_session_id = c.checkout_session_id
        join booking.checkout_revision_components r on r.checkout_revision_id = v.id and r.offer_id = c.offer_id
@@ -300,6 +318,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
     case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);
+    case "stay-news-v1": return stayNewsEmail(to, booked, payload as StayNews, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
 }

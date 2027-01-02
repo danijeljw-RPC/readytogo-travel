@@ -19,10 +19,12 @@ import {
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
+import { forgetArrivalNotes } from "./hotel-events.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
+import { keepBookOut } from "./hotel-events.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
@@ -533,6 +535,7 @@ async function bookComponents(services: BookingServices, checkout: Checkout): Pr
     await db.transaction(async (tx) => {
       await saveAndCheckSoon({ ...services, db: tx }, checkout, component, "Booking");
       if (fate) await releaseOrder(tx, payment.providerPaymentReference, fate !== "Unknown");
+      if (execution.hotel?.bookOut && component.providerBookingReference) await keepBookOut(tx, now(), checkout, component.id, component.providerBookingReference, execution.hotel.bookOut, execution.state);
     });
   }
   return settled(checkout, checkout.status === "BookingPending");
@@ -783,7 +786,7 @@ export async function cancel(
     if (component.status === "Cancelled") return completed(200, checkout);
     if (component.status !== "Confirmed" || !reference) return released(409, checkout, "booking_not_cancellable");
     const checkSoon = (tx = db) => enqueueCheck(tx, component, "CustomerCancellation", `checkout:${compact(checkout.id)}`, now());
-    let asked: Awaited<ReturnType<typeof askCancellation>> | undefined;
+    let asked: Awaited<ReturnType<typeof askCancellation>> = null;
     let finished: boolean;
     try {
       const { supplier, product } = await bookedWith(services, reference);
@@ -791,11 +794,12 @@ export async function cancel(
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.
-      asked = await askCancellation(db, component.id, {
+      asked = await askCancellation(db, component.id, reference, {
         requestedAt: now().toISOString(), refundAmount: quote.refundAmount,
         cancellationFee: quote.cancellationFee, currency: quote.currency, isEstimate: quote.isEstimate,
         ...(quote.pointsReturned === undefined ? {} : { pointsReturned: quote.pointsReturned }),
       });
+      if (!asked) return released(409, (await loadCheckout(db, checkout.id))!, "cancellation_quote_changed");
       finished = await supplier.cancel(product, reference);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
@@ -804,8 +808,9 @@ export async function cancel(
       return released(502, checkout, "supplier_unavailable");
     }
     if (!finished) {
+      const request = asked;
       await db.transaction(async (tx) => {
-        const accepted = await acceptCancellation(tx, component.id, asked, now());
+        const accepted = await acceptCancellation(tx, component.id, request, now());
         // The customer already knows of a refund that was accepted before.
         if (accepted.refundAcceptedAt === accepted.lastAcceptedAt) await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
         await checkSoon(tx);
@@ -825,7 +830,10 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
     const component = current.components.find((item) => item.id === componentId)!;
     recordCancellation(current, component, now());
     try {
-      await saveCheckout(db, current);
+      await db.transaction(async (tx) => {
+        await saveCheckout(tx, current);
+        await forgetArrivalNotes(tx, componentId);
+      });
       return current;
     } catch (error) {
       if (!(error instanceof StaleCheckout) || attempt === 5) throw error;

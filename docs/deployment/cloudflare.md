@@ -81,6 +81,8 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | `STRIPE_WEBHOOK_PREVIOUS_SECRET` | Optional. Still accepted while the secret is being changed. |
 | `ESIM_GO_API_KEY` | Reads the eSIM catalogue, and orders paid eSIMs once `ESIM_BUYING_ENABLED` is `true`. Until it is set, nothing can be read from eSIM Go. |
 | `LITEAPI_WEBHOOK_SECRET` | Checks LiteAPI events. Until it is set, that address answers 404. |
+| `LITEAPI_WEBHOOK_SIGNING_SECRET` | Optional. Checks the signature that Nuitée adds once its support turns that on. As soon as this is set, unsigned events are refused. |
+| `LITEAPI_WEBHOOK_PREVIOUS_SIGNING_SECRET` | Optional. Still accepted while the signing secret is being changed. |
 
 ## Accounts
 

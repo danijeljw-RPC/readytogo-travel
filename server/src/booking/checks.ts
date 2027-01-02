@@ -8,7 +8,8 @@ import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
-import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { enqueueBookingChange, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { forgetArrivalNotes, keepArrivalNotes, keepNotesUntil, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
@@ -100,6 +101,8 @@ async function check(services: BookingServices, work: Work): Promise<void> {
 
   await db.transaction(async (tx) => {
     const { checkout, component } = await load(tx, componentId);
+    // The supplier has replaced the booking since it was asked. What it says about the old one is not about ours any more.
+    if (component.providerBookingReference !== reference) return finish(tx, "IgnoredStale", "booking_reference_changed", services.now());
     const previous = await tx.one<Previous>(
       `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
@@ -134,12 +137,14 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     const payment = lastPayment(checkout);
     if (payment && component.status !== "BookingPending" && payment.status !== "OutcomeUnknown") await forgetDetails(tx, payment.providerPaymentReference);
 
+    const trip = tripOf(state);
+    let isToldOfChange = false;
     if (isChanged) {
       const versionId = uuidv7(now);
       const change = describeChange(previous?.canonical_snapshot_json ?? null, snapshot);
       const metadata = {
         status: state.status, flightSegmentCount: state.flightSegments.length, hasHotel: state.hotel !== null, hasMeaningfulChange: change.flags.length > 0,
-        trip: tripOf(state),
+        trip,
       };
       await tx.run(
         `insert into booking.booking_versions
@@ -153,12 +158,14 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       const hasStopped = isStopped(component.status) && !isStopped(before);
       const statusDiff: Difference[] = [{ path: "status", changeType: "replaced", oldValue: before, newValue: state.status }];
       if (!isOwnCancellation && !isNeverMade && (isBooked(before) || hasStopped) && (previous ? change.tellCustomer : hasStopped)) {
+        isToldOfChange = true;
         await enqueueBookingChange(tx, now, checkout, componentId, versionId, previous ? change.severity : "TravelBlocking", {
           componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous?.id ?? null, versionId,
           flags: previous ? change.flags : ["status"], diff: previous ? change.diff : statusDiff,
-          before: tripBefore, after: tripOf(state),
+          before: tripBefore, after: trip,
         });
       }
+      if (!previous && !isToldOfChange && isBooked(component.status)) isToldOfChange = await tellOfReplacement(tx, now, checkout, componentId, versionId, trip);
       // One that was never made has a case about its payment, if there is anything left to do.
       if (!isOwnCancellation && !isNeverMade && checkout.status !== "Cancelled" && (hasStopped || (previous && change.severity === "TravelBlocking"))) {
         await openCase(tx, now, {
@@ -179,8 +186,22 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         || !(await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and reason = $2", [componentId, perksMissing]));
       if (isNews) await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: perksMissing });
     }
-    if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, tripOf(state));
-    if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
+    if (found.hotel) {
+      await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
+      if (isStopped(component.status)) await forgetArrivalNotes(tx, componentId);
+      // Those of the hotel before open nothing at this one, and may be newer.
+      else if (trip.hotel && tripBefore?.hotel && trip.hotel.propertyName !== tripBefore.hotel.propertyName) await forgetArrivalNotes(tx, componentId);
+      if (isBooked(component.status) && state.hotel) await keepNotesUntil(tx, componentId, state.hotel.checkOut);
+      // Nothing that comes after the stay is of use, and its door codes should not come back.
+      if (isBooked(component.status) && state.hotel && !hasLongEnded("Hotel", state.hotel.checkOut, now)) {
+        const hasNotes = found.hotel.arrival !== null && await keepArrivalNotes(tx, now, services.payments.dataKeys, componentId, found.hotel.arrival, state.hotel.checkOut);
+        // An email about a change shows the number too.
+        const hasNumber = isChanged && !isToldOfChange && tripBefore !== null && trip.confirmation !== tripBefore.confirmation;
+        if (hasNumber || hasNotes) await enqueueStayNews(tx, now, checkout, componentId, trip, { hasNumber, hasNotes });
+      }
+    }
+    if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, trip);
+    if (trip.confirmation) await releaseConfirmation(tx, componentId, now);
     const next = nextCheck(component, work.created_at, now);
     const isNeverConfirmed = component.status === "BookingPending" && (next === null || (component.product === "Hotel" && hasLongEnded("Hotel", state.hotel?.checkOut ?? endOfTrip(checkout, componentId), now)));
     await finish(tx, "Succeeded", null, isNeverConfirmed ? null : next);
