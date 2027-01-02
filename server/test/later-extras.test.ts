@@ -369,6 +369,19 @@ describe("seats and bags after ticketing", () => {
     expect(await cases()).toEqual(["later_extras_payment_not_released"]);
   });
 
+  it.each(["has another amount", "cannot be read"])("do not keep others out for ever when their payment %s, and staff hear of it", async (what) => {
+    await choose(["Seat 7A"]);
+    if (what === "cannot be read") app.supplier.answer("GET /v1/payment_intents/pi_later1", async () => new Response("", { status: 503 }));
+    else Object.assign(intents["pi_later1"]!, { status: "requires_capture", amount: 999 });
+    for (let i = 0; i < 12; i++) await followUp(10);
+    expect([await rows(), await cases()]).toEqual([["AwaitingPayment"], []]);
+    for (let i = 0; i < 12; i++) await followUp(10);
+    expect([await rows(), app.supplier.count(confirm)]).toEqual([["Cancelled"], 0]);
+    for (let i = 0; i < 20; i++) await followUp(20);
+    expect(await cases()).toEqual(["later_extras_payment_not_released"]);
+    expect((await choose(["Checked bag 23kg"])).status).toBe(200);
+  });
+
   it("have a refund of their own when the booking is cancelled", async () => {
     const answer = await choose(["Checked bag 23kg"]);
     pay();
