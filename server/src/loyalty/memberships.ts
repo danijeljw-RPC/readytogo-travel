@@ -139,7 +139,7 @@ export async function choicesOf(db: Db, keys: DataKeys, components: readonly Pic
 /** What the supplier or the airline told staff. It can only be refused by somebody who got it. */
 export const recordRefusal = (db: Db, checkoutId: string, componentId: string, travellerId: string): Promise<number> => db.run(
   `update booking.membership_choices m set outcome = 'Rejected' from booking.component_bookings c
-    where c.id = m.component_booking_id and c.checkout_session_id = $1 and c.id = $2 and m.traveller_id = $3 and m.outcome in ('Submitted', 'Unknown')`, [checkoutId, componentId, travellerId]);
+    where c.id = m.component_booking_id and c.checkout_session_id = $1 and c.id = $2 and m.traveller_id = $3 and m.withdrawn_at is null and m.outcome in ('Submitted', 'Unknown')`, [checkoutId, componentId, travellerId]);
 
 /** Encrypts with the newest key what an older one still protects, so that the older one can go. */
 export async function sealMembershipsAgain({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">): Promise<void> {
