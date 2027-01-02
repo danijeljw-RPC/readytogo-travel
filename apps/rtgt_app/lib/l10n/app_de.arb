@@ -759,5 +759,6 @@
   "fees": "Gebühren",
   "boughtLater": "Später gekauft",
   "paidAmount": "Bezahlt",
-  "dueNow": "Jetzt fällig"
+  "dueNow": "Jetzt fällig",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

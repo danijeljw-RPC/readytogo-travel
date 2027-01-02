@@ -759,5 +759,6 @@
   "fees": "Phí",
   "boughtLater": "Mua sau",
   "paidAmount": "Đã trả",
-  "dueNow": "Cần trả ngay"
+  "dueNow": "Cần trả ngay",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }
