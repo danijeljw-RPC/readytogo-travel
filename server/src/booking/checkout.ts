@@ -133,6 +133,44 @@ export interface Refund {
   paidBy: string | null;
   paidAt: string | null;
 }
+export type ExtraStatus = "Waiting" | "Confirmed" | "Failed";
+/** A seat or bag for one traveller on one flight that was paid for with a booking. */
+export interface ExtraSale {
+  id: string;
+  componentBookingId: string;
+  /** The same however often the sale is saved. */
+  requestKey: string;
+  paymentReference: string;
+  travellerId: string;
+  passengerIndex: number;
+  extraId: string;
+  category: string;
+  name: string;
+  seat: string | null;
+  origin: string | null;
+  destination: string | null;
+  quantity: number;
+  /** For all of them together. */
+  amount: number;
+  currency: string;
+  status: ExtraStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+/** What is owed for one that was not delivered. */
+export interface ExtraRefund {
+  id: string;
+  extraSaleId: string;
+  /** Null while nobody knows. */
+  amount: number | null;
+  currency: string;
+  createdAt: string;
+  withdrawnAt: string | null;
+  paidAmount: number | null;
+  paidBy: string | null;
+  paidAt: string | null;
+}
+export interface ExtraEvent { id: string; extraSaleId: string; status: ExtraStatus; supplierStatus: string | null; actor: string; createdAt: string }
 /** Points that paid for part of a booking, and what they were worth in AUD. */
 export interface UsedPoints {
   used: number; value: number;
@@ -158,6 +196,10 @@ export interface Checkout {
   payments: Payment[];
   recoveryCases: RecoveryCase[];
   refunds: Refund[];
+  extraSales: ExtraSale[];
+  extraRefunds: ExtraRefund[];
+  /** Only the new ones, to be saved with the checkout. */
+  extraEvents: ExtraEvent[];
   /** How the supplier describes each booking, once it has been checked. Only read here. */
   trips: CheckedTrip[];
   /** What came of the points of the newest payment attempt that held some. Only read here. */
@@ -229,7 +271,7 @@ export function createCheckout(
         status: "OfferSelected", providerBookingReference: null, failureCode: null, createdAt: at, updatedAt: at,
         currentCanonicalHash: null, currentVersionNumber: 0, lastReconciledAt: null, nextDepartureAt: null, remindsOfDeadline: false,
       })),
-      payments: [], recoveryCases: [], refunds: [], trips: [], redemption: null, cancellations: [],
+      payments: [], recoveryCases: [], refunds: [], extraSales: [], extraRefunds: [], extraEvents: [], trips: [], redemption: null, cancellations: [],
     },
   };
 }
@@ -534,12 +576,27 @@ export function chargedFor(checkout: Checkout, componentId: string): number {
   return fromCents(Math.max(toCents(price) - toCents(discount), 0));
 }
 
+/** What is owed or was paid back for single seats and bags of a booking. In cents. */
+const extraRefundCents = (checkout: Checkout, componentId: string, isPaidOnly: boolean): number => checkout.extraRefunds.reduce((sum, { extraSaleId, amount, paidAmount, withdrawnAt }) =>
+  (withdrawnAt || checkout.extraSales.find(({ id }) => id === extraSaleId)?.componentBookingId !== componentId ? sum : sum + toCents(paidAmount ?? (isPaidOnly ? 0 : amount ?? 0))), 0);
+/** What was charged for a booking without what goes back for single seats and bags anyway. */
+export const chargedWithoutExtraRefunds = (checkout: Checkout, componentId: string): number =>
+  fromCents(Math.max(toCents(chargedFor(checkout, componentId)) - extraRefundCents(checkout, componentId, false), 0));
+/** What the refund of a booking, owed or paid, leaves for another seat or bag that was not delivered. */
+export function leftForExtras(checkout: Checkout, componentId: string): number {
+  const refund = refundOf(checkout, componentId);
+  return fromCents(Math.max(toCents(chargedWithoutExtraRefunds(checkout, componentId)) - toCents(refund?.paidAmount ?? refund?.amount ?? 0), 0));
+}
+/** What was charged for a booking and has not gone back yet. Nobody is ever paid back more. */
+export const refundableLeft = (checkout: Checkout, componentId: string): number =>
+  fromCents(Math.max(toCents(chargedFor(checkout, componentId)) - toCents(refundOf(checkout, componentId)?.paidAmount ?? 0) - extraRefundCents(checkout, componentId, true), 0));
+
 /** Records money already sent back. It never moves any. */
 export function recordRefundPaid(checkout: Checkout, componentBookingId: string, amount: number, paidBy: string, now: Date): string | null {
   const refund = refundOf(checkout, componentBookingId);
   if (!refund || refund.amount === 0) return "refund_not_owed";
   if (refund.paidAt) return "refund_already_paid";
-  const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(chargedFor(checkout, componentBookingId));
+  const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(chargedWithoutExtraRefunds(checkout, componentBookingId));
   // Nothing at all may have come back when nobody knew how much would.
   const isEnough = amount > 0 || (amount === 0 && (refund.amount === null || refund.isEstimate));
   if (!isEnough || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
@@ -551,7 +608,7 @@ export function recordRefundPaid(checkout: Checkout, componentBookingId: string,
 /** A payment as people see it, with what has gone back to the customer. */
 export function refundedPayment(checkout: Checkout, payment: Payment): { status: PaymentStatus | "PartlyRefunded" | "Refunded"; refundedAmount: number } {
   const cents = payment !== lastPayment(checkout) ? 0
-    : checkout.refunds.reduce((sum, refund) => sum + (refund.currency === payment.currency ? toCents(refund.paidAmount ?? 0) : 0), 0);
+    : [...checkout.refunds, ...checkout.extraRefunds].reduce((sum, refund) => sum + (refund.currency === payment.currency ? toCents(refund.paidAmount ?? 0) : 0), 0);
   const status = cents === 0 ? payment.status : cents >= toCents(payment.amount) ? "Refunded" : "PartlyRefunded";
   return { status, refundedAmount: fromCents(cents) };
 }

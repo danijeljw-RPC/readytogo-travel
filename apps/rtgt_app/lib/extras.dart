@@ -16,7 +16,9 @@ typedef ChosenExtra = ({String travellerId, String extraId, int quantity});
 class BookedExtra {
   BookedExtra.fromJson(Json json)
       : travellerId = json['travellerId'] as String, name = json['name'] as String, seat = json['seat'] as String?, quantity = json['quantity'] as int,
-        origin = json['origin'] as String?, destination = json['destination'] as String?;
+        origin = json['origin'] as String?, destination = json['destination'] as String?, status = json['status'] as String?,
+        refund = json['refund'] == null ? null : (
+          owed: ((json['refund'] as Json)['amount'] as num?)?.toDouble(), paid: ((json['refund'] as Json)['paidAmount'] as num?)?.toDouble(), currency: (json['refund'] as Json)['currency'] as String);
 
   final String travellerId;
 
@@ -28,6 +30,22 @@ class BookedExtra {
   final int quantity;
   final String? origin;
   final String? destination;
+
+  /// Waiting, Confirmed or Failed, apart from the flight. Null until the booking was sent to the airline.
+  final String? status;
+
+  /// For one that the airline did not add.
+  final ({double? owed, double? paid, String currency})? refund;
+
+  /// With what became of it, unless it is simply there.
+  String textFor(BuildContext context, {required bool isBooked}) {
+    final texts = context.texts;
+    return [
+      text, if (status == 'Waiting' && isBooked) texts.statusConfirming, if (status == 'Failed') texts.notAdded,
+      if (refund case (:final owed, :final paid, :final currency))
+        if (paid ?? owed case final amount?) ...[if (amount > 0) '${paid == null ? texts.refundOwed : texts.refundPaid}: ${moneyText(context, Money(currency, amount))}'] else texts.refundNotKnown,
+    ].join(' · ');
+  }
 
   String get text => [seat ?? (quantity > 1 ? '$quantity × $name' : name), if (origin != null && destination != null) '$origin – $destination'].join(' · ');
 }

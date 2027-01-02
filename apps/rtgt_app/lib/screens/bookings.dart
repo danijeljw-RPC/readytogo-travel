@@ -70,7 +70,7 @@ class BookingDetails extends StatelessWidget {
         if (booking.extras case final extras when extras.isNotEmpty)
           FactGrid(minimumWidth: 220, [
             for (final MapEntry(key: id, value: name) in booking.names.entries)
-              if (extras.any((extra) => extra.travellerId == id)) Fact('${texts.extras} · $name', [for (final extra in extras) if (extra.travellerId == id) extra.text]),
+              if (extras.any((extra) => extra.travellerId == id)) Fact('${texts.extras} · $name', [for (final extra in extras) if (extra.travellerId == id) extra.textFor(context, isBooked: booking.state == BookingState.booked)]),
           ]),
       ]);
     }

@@ -8,7 +8,7 @@ import { acceptedTermsOf } from "../rewards/members.ts";
 import { currentTerms } from "../rewards/settings.ts";
 import { type AcceptedCancellation, isCustomersOwn, readCancellation, refundAcceptedAt } from "./cancellations.ts";
 import { openCase } from "./cases.ts";
-import { type Checkout, type Component, type ComponentStatus, hasPaid, lastPayment, refundOf } from "./checkout.ts";
+import { type Checkout, type Component, type ComponentStatus, type ExtraSale, hasPaid, lastPayment, refundOf } from "./checkout.ts";
 import type { Severity, Trip } from "./versions.ts";
 
 // Everything we tell customers about their bookings and account waits here. Each message is saved
@@ -17,7 +17,7 @@ import type { Severity, Trip } from "./versions.ts";
 export type PayoutTemplate = "payout-requested-v1" | "payout-paid-v1" | "payout-rejected-v1" | "payout-failed-v1";
 export type Template =
   | "booking-confirmed-v1" | "booking-pending-v1" | "booking-failed-v1" | "booking-cancelled-v1" | "cancellation-requested-v1" | "cancellation-declined-v1"
-  | "booking-change-v1" | "stay-news-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
+  | "booking-change-v1" | "stay-news-v1" | "extras-failed-v1" | "booking-reminder-v1" | "cancellation-deadline-v1" | "refund-paid-v1" | "refund-none-v1" | "payment-checked-v1" | "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate;
 export interface CustomerMessage {
   /** The same for every attempt at one message, so the sender can drop repeats. */
   dedupeKey: string;
@@ -113,6 +113,25 @@ export const isUsage = (template: Template): template is UsageTemplate => Object
 export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, componentId: string): Promise<number> => {
   const { paidAmount: amount, currency } = refundOf(checkout, componentId)!;
   return enqueue(db, now, { ...about(checkout, componentId), template: "refund-paid-v1", payload: { amount, currency } });
+};
+
+export interface FailedExtras { extras: { name: string; flight: string | null; refund: number | null }[]; currency: string }
+/** As it waits to be sent. Another time means that it has changed since. */
+type QueuedExtra = FailedExtras["extras"][number] & { id: string; changedAt: string };
+type QueuedExtras = Omit<FailedExtras, "extras"> & { extras: QueuedExtra[] };
+/** Seats and bags that the airline did not add. They were paid for, so the email says what goes back. */
+export const enqueueExtrasFailed = (db: Db, now: Date, checkout: Checkout, componentId: string, failed: readonly ExtraSale[]): Promise<number> => enqueue(db, now, {
+  ...about(checkout, componentId), template: "extras-failed-v1", occasion: failed.map(({ id, updatedAt }) => `${id} ${updatedAt}`).join(),
+  payload: {
+    currency: failed[0]!.currency, extras: failed.map(({ id, updatedAt: changedAt, name, seat, quantity, origin, destination, amount }) => ({
+      id, changedAt, name: seat ?? (quantity > 1 ? `${quantity} × ${name}` : name), flight: origin && destination ? `${origin} – ${destination}` : null,
+      refund: amount === 0 ? 0 : checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)?.amount ?? null,
+    })),
+  } satisfies QueuedExtras,
+});
+export const enqueueExtraRefundPaid = (db: Db, now: Date, checkout: Checkout, { componentBookingId, id }: ExtraSale): Promise<number> => {
+  const { paidAmount: amount, currency } = checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)!;
+  return enqueue(db, now, { ...about(checkout, componentBookingId), occasion: id, template: "refund-paid-v1", payload: { amount, currency } });
 };
 
 export interface NoRefund { arePointsKept: boolean }
@@ -220,7 +239,7 @@ const latestTrip = async (db: Db, componentId: string): Promise<Trip | null> => 
 
 /** Messages that are only worth sending while the booking still stands as they say. */
 const requiredStatus: Partial<Record<Template, ComponentStatus[]>> = {
-  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "booking-pending-v1": unsettled,
+  "booking-confirmed-v1": booked, "cancellation-requested-v1": booked, "cancellation-declined-v1": booked, "booking-reminder-v1": booked, "cancellation-deadline-v1": booked, "stay-news-v1": booked, "extras-failed-v1": booked, "booking-pending-v1": unsettled,
 };
 async function isStillTrue(db: Db, now: Date, { template, component_booking_id: componentId, time_zone_id: timeZone, payload_json: payload, customer_id: customerId }: Item): Promise<boolean> {
   if (template === "points-terms-v1") {
@@ -264,7 +283,18 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
     // A cancellation under way needs no reminder, and a stay that was moved has another deadline.
     return Date.parse(until) > now.getTime() && !(await readCancellation(db, componentId!))?.acceptedAt && ((await latestTrip(db, componentId!))?.hotel?.checkIn ?? checkIn) === checkIn;
   }
+  if (template === "extras-failed-v1") return (JSON.parse(payload) as FailedExtras).extras.length > 0;
   return template !== "booking-pending-v1" || ["Authorised", "Captured", "OutcomeUnknown"].includes(found.payment ?? "");
+}
+
+/** What is left to say when the email is sent. The airline may have added some of the extras after all. */
+async function asItStands(db: Db, item: Item): Promise<Item> {
+  if (item.template !== "extras-failed-v1") return item;
+  const { extras, ...rest } = JSON.parse(item.payload_json) as QueuedExtras;
+  const failed = await db.query<{ id: string; changedAt: Date }>(
+    `select id, updated_at as "changedAt" from booking.extra_sales where id = any($1::uuid[]) and status = 'Failed'`, [extras.map(({ id }) => id)]);
+  const isStill = (extra: QueuedExtra) => failed.some(({ id, changedAt }) => id === extra.id && changedAt.getTime() === Date.parse(extra.changedAt));
+  return { ...item, payload_json: JSON.stringify({ ...rest, extras: extras.filter(isStill) } satisfies QueuedExtras) };
 }
 
 interface Item {
@@ -278,8 +308,9 @@ export async function deliverCustomerMessages(
 ): Promise<void> {
   if (!send) return;
   for (let count = 0; count < limit; count++) {
-    const item = await claimNext<Item>(db, table, "not_before", now());
-    if (!item) return;
+    const claimed = await claimNext<Item>(db, table, "not_before", now());
+    if (!claimed) return;
+    const item = await asItStands(db, claimed);
     if (!(await isStillTrue(db, now(), item))) {
       // Removed, not marked, so the same message can be asked for again if it becomes true later.
       await db.transaction(async (tx) => {

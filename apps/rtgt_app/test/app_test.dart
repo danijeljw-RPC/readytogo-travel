@@ -3158,6 +3158,24 @@ void main() {
       expect(find.text('Continue to payment'), findsOneWidget);
     });
 
+    testWidgets('says what became of each seat and bag that was paid for', (tester) async {
+      Map<String, Object?> sold(String name, String status, {String? seat, Object? refund}) => {
+            'id': name, 'travellerId': 't1', 'category': seat == null ? 'bag' : 'seat', 'name': name, 'seat': seat, 'origin': 'SYD', 'destination': 'HBA', 'quantity': 1, 'amount': 50, 'currency': 'AUD', 'status': status, 'refund': refund,
+          };
+      Map<String, Object?> back(num? amount, [num? paid]) => {'amount': amount, 'currency': 'AUD', 'createdAt': '2027-01-01T00:00:00.000Z', 'paidAmount': paid, 'paidAt': paid == null ? null : '2027-01-02T00:00:00.000Z'};
+      final booking = FakeApi.booking(id: 'b9', status: 'Completed', product: 'Flight');
+      ((booking['components']! as List).first as Map)['extras'] = [
+        sold('Seat 3A', 'Confirmed', seat: '3A'), sold('First bag', 'Waiting'), sold('Second bag', 'Failed', refund: back(50)), sold('Skis', 'Failed', refund: back(50, 50)), sold('Bike', 'Failed', refund: back(null)),
+      ];
+      await open(tester, signedIn()..bookings.add(booking), at: '/bookings/b9');
+      for (final text in [
+        '3A · SYD – HBA', 'First bag · SYD – HBA · Being confirmed', 'Second bag · SYD – HBA · Not added · Refund owed: AUD 50.00', 'Skis · SYD – HBA · Not added · Refund paid: AUD 50.00',
+        'Bike · SYD – HBA · Not added · The refund amount is not known yet.',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+    });
+
     testWidgets('lets the customer pay without extras', (tester) async {
       final api = signedIn()..extras = [FakeApi.extraBag('e1', 'First bag')];
       await acceptFlight(tester, api);

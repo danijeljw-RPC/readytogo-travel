@@ -163,7 +163,8 @@ async function replaceHeld(services: BookingServices, asked: Prebook, found: Hel
   }
   const passengers = details.party.passengers.map(({ travellerId }) => travellerId);
   // What the supplier says is attached counts. Only when it does not say is it what was asked for.
-  const attached = found.services?.map(({ passengerIndex, extra, quantity }) => selected(extra, found.offered.segments, passengers[passengerIndex] ?? "", quantity)) ?? asked.askedServices!;
+  const attached = (found.services?.map(({ passengerIndex, extra, quantity }) => selected(extra, found.offered.segments, passengers[passengerIndex] ?? "", quantity)) ?? asked.askedServices!)
+    .map((service) => ({ ...service, passengerIndex: passengers.indexOf(service.travellerId) })).filter(({ passengerIndex }) => passengerIndex >= 0);
   const now = services.now();
   const total = fromCents(toCents(found.total));
   for (;;) {

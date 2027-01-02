@@ -98,7 +98,7 @@ describe("who sleeps in which room", () => {
       expect(Object.keys(shown.travellers[0]).sort()).toEqual(schemas["CheckoutTravellerResponse"]!.required!.toSorted());
       const staff = app.everyone.as("staff", ["support-agent"]);
       const forStaff = await staff.send("GET", `/staff/bookings/${checkout.id}`);
-      expect(forStaff.body.travellers).toContainEqual({ name: "Bob Example", isMinor: false, roomNumber: 1, isLead: true });
+      expect(forStaff.body.travellers).toContainEqual(expect.objectContaining({ name: "Bob Example", isMinor: false, roomNumber: 1, isLead: true }));
       const admin = createAdminApp({ ...testServices(database.db), authenticate: async () => ({ subject: "s", email: "s@example.com", roles: ["support-agent"], needsTwoStep: false }) }, {} as StaffSignIn);
       expect(await (await admin.request(`/staff/bookings/${checkout.id}`)).text()).toContain("Kim Example (child), room 1");
     });

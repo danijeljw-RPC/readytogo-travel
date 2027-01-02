@@ -1,8 +1,9 @@
 import type { Db } from "../lib/db.ts";
 import type { Services } from "../lib/api.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { chargedFor, type Checkout, type ComponentStatus, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid, refundOf } from "./checkout.ts";
-import { enqueuePaymentChecked, enqueueRefundNone, enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
+import { chargedWithoutExtraRefunds, type Checkout, type ComponentStatus, type ExtraSale, currentRevision, hasPaid, lastPayment, oweRefund, recordRefundPaid, refundOf } from "./checkout.ts";
+import { recordExtraFailed, recordExtraRefundPaid } from "./extra-sales.ts";
+import { enqueueExtraRefundPaid, enqueueExtrasFailed, enqueuePaymentChecked, enqueueRefundNone, enqueueRefundPaid, isBooked, isStopped } from "./customer-messages.ts";
 import { arePointsKept } from "../rewards/redemptions.ts";
 import { StaleCheckout } from "./stale.ts";
 import { loadCheckout, saveCheckout } from "./store.ts";
@@ -25,7 +26,7 @@ export async function oweRefunds(db: Db, checkout: Checkout, before: ReadonlyMap
     } else {
       // A booking that was never made is owed in full, once the money is known to be taken. What a supplier's own cancellation gives back is not known yet.
       const isTaken = payment.status === "Captured" || payment.status === "RefundRequired";
-      oweRefund(checkout, component.id, { amount: isBooked(earlier) || component.status === "Cancelled" || !isTaken ? null : chargedFor(checkout, component.id) || null, fee: null, currency, isEstimate: false }, now);
+      oweRefund(checkout, component.id, { amount: isBooked(earlier) || component.status === "Cancelled" || !isTaken ? null : chargedWithoutExtraRefunds(checkout, component.id) || null, fee: null, currency, isEstimate: false }, now);
     }
   }
 }
@@ -56,3 +57,30 @@ export async function payRefund(
     }
   }
 }
+
+/** Changes one seat or bag for staff, and tells the customer. Returns the code of what stopped it, or null. */
+async function changeExtra({ db, now }: Pick<Services, "db" | "now">, checkoutId: string, saleId: string, change: (checkout: Checkout) => string | null, tell: (tx: Db, checkout: Checkout, sale: ExtraSale) => Promise<unknown>) {
+  for (let attempt = 1; ; attempt++) {
+    const checkout = await loadCheckout(db, checkoutId);
+    const sale = checkout?.extraSales.find(({ id }) => id === saleId);
+    if (!checkout || !sale) return "extra_not_found";
+    const refused = change(checkout);
+    if (refused) return refused;
+    checkout.updatedAt = now().toISOString();
+    try {
+      await db.transaction(async (tx) => {
+        await saveCheckout(tx, checkout);
+        await tell(tx, checkout, sale);
+      });
+      return null;
+    } catch (error) {
+      if (!(error instanceof StaleCheckout) || attempt === 5) throw error;
+    }
+  }
+}
+export const payExtraRefund = (services: Pick<Services, "db" | "now">, checkoutId: string, saleId: string, amount: number, staffSubject: string): Promise<string | null> => changeExtra(
+  services, checkoutId, saleId, (checkout) => recordExtraRefundPaid(checkout, saleId, amount, staffSubject, services.now()),
+  async (tx, checkout, sale) => { if (amount > 0) await enqueueExtraRefundPaid(tx, services.now(), checkout, sale); });
+export const failExtra = (services: Pick<Services, "db" | "now">, checkoutId: string, saleId: string, staffSubject: string): Promise<string | null> => changeExtra(
+  services, checkoutId, saleId, (checkout) => recordExtraFailed(checkout, saleId, staffSubject, services.now()),
+  (tx, checkout, sale) => enqueueExtrasFailed(tx, services.now(), checkout, sale.componentBookingId, [sale]));

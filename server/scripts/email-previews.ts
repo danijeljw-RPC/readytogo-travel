@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, deadlineEmail, paymentCheckedEmail, refundNoneEmail, refundPaidEmail, stayNewsEmail, type Booked,
+  extrasFailedEmail, bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, deadlineEmail, paymentCheckedEmail, refundNoneEmail, refundPaidEmail, stayNewsEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -81,6 +81,7 @@ export const samples: Sample[] = [
     "Cancelled, refund not known": bookingCancelledEmail(to, flight, { ...flightRequest, refundAmount: null, cancellationFee: null }),
     "Cancelled, no refund": bookingCancelledEmail(to, stay, { ...request, refundAmount: 0, cancellationFee: 734.81 }),
     "Refund paid": refundPaidEmail(to, stay, { amount: 634.81, currency: "AUD" }),
+    "Extras not added": extrasFailedEmail(to, flight, { currency: "AUD", extras: [{ name: "12A", flight: "SYD – MEL", refund: 30 }, { name: "1st additional bag prepaid", flight: "SYD – MEL", refund: 81.44 }] }),
     "Nothing refunded": refundNoneEmail(to, flight, { arePointsKept: false }),
     "Nothing refunded, points kept": refundNoneEmail(to, stay, { arePointsKept: true }),
     "Cancelled by the airline": bookingChangeEmail(to, flight, cancelled),

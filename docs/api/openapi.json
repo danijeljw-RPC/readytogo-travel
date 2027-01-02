@@ -9953,7 +9953,8 @@
           "points",
           "itinerary",
           "cancellation",
-          "deadline"
+          "deadline",
+          "extras"
         ],
         "type": "object",
         "properties": {
@@ -10092,6 +10093,13 @@
                 "$ref": "#/components/schemas/CancellationDeadline"
               }
             ]
+          },
+          "extras": {
+            "type": "array",
+            "description": "Empty until the booking was sent to the airline.",
+            "items": {
+              "$ref": "#/components/schemas/BookedExtra"
+            }
           }
         },
         "additionalProperties": false
@@ -11990,7 +11998,8 @@
           "lastCheckedAt",
           "changes",
           "refund",
-          "stay"
+          "stay",
+          "extras"
         ],
         "type": "object",
         "properties": {
@@ -12055,6 +12064,12 @@
                 "$ref": "#/components/schemas/StaffStay"
               }
             ]
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookedExtra"
+            }
           }
         },
         "additionalProperties": false
@@ -12224,6 +12239,7 @@
       },
       "StaffBookingTraveller": {
         "required": [
+          "travellerId",
           "name",
           "isMinor",
           "roomNumber",
@@ -12231,6 +12247,10 @@
         ],
         "type": "object",
         "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "name": {
             "type": "string"
           },
@@ -17827,6 +17847,129 @@
             "items": {
               "$ref": "#/components/schemas/OfferedExtra"
             }
+          }
+        },
+        "additionalProperties": false
+      },
+      "BookedExtra": {
+        "type": "object",
+        "description": "A seat or bag that was paid for. A confirmed flight says nothing about it, so it has a state of its own.",
+        "required": [
+          "id",
+          "travellerId",
+          "category",
+          "name",
+          "seat",
+          "origin",
+          "destination",
+          "quantity",
+          "amount",
+          "currency",
+          "status",
+          "refund"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "category": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the airline calls it."
+          },
+          "seat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as 12A."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "For all of them together."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "Waiting, Confirmed or Failed."
+          },
+          "refund": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExtraRefund"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExtraRefund": {
+        "type": "object",
+        "required": [
+          "amount",
+          "currency",
+          "createdAt",
+          "paidAmount",
+          "paidAt"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Null while nobody knows."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paidAmount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false

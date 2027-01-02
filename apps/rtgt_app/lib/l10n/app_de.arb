@@ -700,5 +700,6 @@
   "free": "Kostenlos",
   "includedBags": "Inklusivgepäck",
   "mostBags": "Bis zu {count} pro Reisenden",
+  "notAdded": "Nicht hinzugefügt",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }
