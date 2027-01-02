@@ -101,6 +101,8 @@ async function check(services: BookingServices, work: Work): Promise<void> {
 
   await db.transaction(async (tx) => {
     const { checkout, component } = await load(tx, componentId);
+    // The supplier has replaced the booking since it was asked. What it says about the old one is not about ours any more.
+    if (component.providerBookingReference !== reference) return finish(tx, "IgnoredStale", "booking_reference_changed", services.now());
     const previous = await tx.one<Previous>(
       `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
