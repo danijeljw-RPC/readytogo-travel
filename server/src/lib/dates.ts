@@ -4,6 +4,9 @@ const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const isDate = (value: string): boolean =>
   /^2\d{3}-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 
+/** The furthest that any calendar is. Staff are ahead of UTC, so for them it can be tomorrow already. */
+export const latestDay = (now: Date): string => new Date(now.getTime() + 14 * 60 * 60_000).toISOString().slice(0, 10);
+
 /** "2027-02-11" becomes "11 Feb 2027". */
 export const formatDate = (isoDate: string): string =>
   `${Number(isoDate.slice(8, 10))} ${months[Number(isoDate.slice(5, 7)) - 1]} ${isoDate.slice(0, 4)}`;
