@@ -10062,6 +10062,13 @@
             }
           },
           {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
             "name": "Accept-Language",
             "in": "header",
             "schema": {
@@ -18132,7 +18139,8 @@
       "EsimTopUpsResponse": {
         "required": [
           "currency",
-          "plans"
+          "plans",
+          "hasMore"
         ],
         "type": "object",
         "properties": {
@@ -18144,6 +18152,10 @@
             "items": {
               "$ref": "#/components/schemas/EsimPlan"
             }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether there is a page after this one. This one can be empty all the same, when none of its plans fits."
           }
         },
         "additionalProperties": false
