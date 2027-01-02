@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -71,7 +72,7 @@ class FakeApi {
     List<String>? technologies,
   }) => {
         'id': id, 'versionId': 1, 'name': name, 'family': 'Fixed', 'amount': amount, 'validityDays': days, 'activation': activation, 'data': {'megabytes': megabytes, 'isUnlimited': megabytes == null}, 'roamingData': null,
-        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'placeCount': places.length,
+        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'roamingPlaces': <String>[], 'placeCount': places.length,
       };
   static Map<String, Object?> esimOption({num amount = 12.5, int count = 1, int installations = 1, List<Map<String, Object?>>? bundles, List<Map<String, Object?>> gaps = const [], int days = 7}) => {
         'coversTrip': gaps.isEmpty, 'amount': amount, 'totalAmount': amount * count, 'bundleCount': bundles?.length ?? 1, 'installationCount': installations, 'fastMegabytes': 5000, 'amountPerGigabyte': 2.5,
@@ -81,6 +82,9 @@ class FakeApi {
     final all = [for (var index = 0; index < options.length; index++) index];
     return {'count': count, 'data': data, 'isComplete': isComplete, 'gaps': gaps, 'ranking': {'cheapest': all, 'fewestInstallations': fewest ?? all, 'bestValue': value ?? all}, 'options': options};
   }
+
+  /// What the server says about a unit, so that the app is never tested with more than it gets.
+  static final _unitFields = ((((jsonDecode(File('../../docs/api/openapi.json').readAsStringSync()) as Map)['components'] as Map)['schemas'] as Map)['EsimQuoteUnit'] as Map)['required'] as List;
 
   /// What was quoted and ordered last.
   Map<String, Object?>? esimQuote;
@@ -107,7 +111,7 @@ class FakeApi {
               if (device++ >= 0)
                 for (final asked in (wish['plans'] as List).cast<Map<String, dynamic>>())
                   {
-                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (key != 'id' && key != 'placeCount') key: value,
+                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (_unitFields.contains(key)) key: value,
                     'planId': asked['planId'], 'device': device, 'places': asked['places'] ?? const <String>[], 'from': asked['from'], 'to': asked['to'],
                   },
             ],

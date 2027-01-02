@@ -63,7 +63,13 @@ describe("delivering eSIMs", () => {
   const after = (minutes: number) => { now = new Date(now.getTime() + minutes * 60_000); return run(); };
   const states = async () => (await database.db.query<{ status: string; reason: string | null }>("select f.status, f.reason from esim.fulfilments f join esim.order_units u on u.id = f.id order by f.created_at, u.number")).map(({ status, reason }) => (reason ? `${status}: ${reason}` : status));
   const attempts = async () => (await database.db.query<{ status: string }>("select status from esim.supplier_orders order by id")).map(({ status }) => status);
-  const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where resolved_at is null order by created_at, reason")).map(({ reason }) => reason);
+  const cases = async () => {
+    const found = await database.db.query<{ reason: string; isOfOrder: boolean }>(
+      `select reason, esim_order_id is not null as "isOfOrder" from booking.operational_cases where resolved_at is null order by created_at, reason`);
+    // Staff have to see which order each is about.
+    expect(found.filter(({ isOfOrder }) => !isOfOrder)).toEqual([]);
+    return found.map(({ reason }) => reason);
+  };
   const pointsNow = async () => (await database.db.one("select sum(available)::int as available, sum(reserved)::int as reserved from rewards.entries where customer_id = $1", [ann]))!;
   const by = () => ({ id: randomUUID(), reason: "Looked in the portal", by: "staff-1" });
   const choose = (unit: string, asked: StaffAction) => decide(services(), unit, asked, by());

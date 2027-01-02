@@ -1106,5 +1106,7 @@
   "errorTotalTooSmall": "This total is too small to charge.",
   "errorCurrency": "Choose another currency.",
   "errorPointsLeave": "That leaves too little to charge. Use fewer points, or enough for the whole price.",
-  "errorOrderNotFound": "We can't find that order."
+  "errorOrderNotFound": "We can't find that order.",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

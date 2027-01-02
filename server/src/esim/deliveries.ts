@@ -53,8 +53,8 @@ export async function deliverEsims(services: DeliveryServices, limit = 50): Prom
   await sealAgain(services);
   if (!esims.client || !esims.isBuyingOn) {
     // Customers have paid all the same.
-    for (const { id } of await db.query<{ id: string }>("select id from esim.fulfilments where ended_at is null and created_at <= $1 order by created_at limit 100", [new Date(now().getTime() - tellAfterMs)])) {
-      await openCase(db, now(), unitCase(id, "esim_delivery_waiting"));
+    for (const unit of await db.query<{ id: string; order_id: string }>("select id, order_id from esim.fulfilments where ended_at is null and created_at <= $1 order by created_at limit 100", [new Date(now().getTime() - tellAfterMs)])) {
+      await openCase(db, now(), unitCase(unit, "esim_delivery_waiting"));
     }
     return;
   }
@@ -68,13 +68,14 @@ export async function deliverEsims(services: DeliveryServices, limit = 50): Prom
   }
 }
 
-const unitCase = (id: string, reason: string) => ({ scope: "esim-unit", key: [id], componentId: null, category: "EsimDelivery", reason });
+const sameCase = (unitId: string, reason: string) => ({ scope: "esim-unit", key: [unitId], reason });
+const unitCase = ({ id, order_id }: Pick<Unit, "id" | "order_id">, reason: string) => ({ ...sameCase(id, reason), componentId: null, esimOrderId: order_id, category: "EsimDelivery" });
 /** Tries again later. */
 async function wait({ db, now }: DeliveryServices, unit: Unit, reason: string, at: Date = retryAt(unit.attempts, now())): Promise<void> {
   await db.transaction(async (tx) => {
     const isOurs = await tx.run(
       "update esim.fulfilments set status = 'Retrying', reason = $3, next_attempt_at = $4, lease_owner = null, lease_expires_at = null where id = $1 and status = 'Processing' and attempts = $2", [unit.id, unit.attempts, reason, at]) > 0;
-    if (isOurs && now().getTime() - unit.created_at.getTime() >= tellAfterMs) await openCase(tx, now(), unitCase(unit.id, "esim_delivery_waiting"));
+    if (isOurs && now().getTime() - unit.created_at.getTime() >= tellAfterMs) await openCase(tx, now(), unitCase(unit, "esim_delivery_waiting"));
   });
 }
 /** Waits for something that has nothing to do with this eSIM, such as money at the supplier. */
@@ -85,7 +86,7 @@ async function hold({ db, now }: DeliveryServices, unit: Unit, reason: string): 
   await db.transaction(async (tx) => {
     const isOurs = await tx.run(
       "update esim.fulfilments set status = 'Held', reason = $3, next_attempt_at = null, lease_owner = null, lease_expires_at = null where id = $1 and status = 'Processing' and attempts = $2", [unit.id, unit.attempts, reason]) > 0;
-    if (isOurs) await openCase(tx, now(), unitCase(unit.id, reason));
+    if (isOurs) await openCase(tx, now(), unitCase(unit, reason));
   });
 }
 
@@ -271,7 +272,7 @@ async function giveUp(tx: Db, unitId: string, reason: string, at: Date): Promise
   await releaseUnits(tx, unit.customerId, [{ unitId, points: unit.points }], at);
   await settleFunds(tx, unit.order_id, at);
   await endCases(tx, unitId, at);
-  await openCase(tx, at, unitCase(unitId, "esim_not_delivered"));
+  await openCase(tx, at, unitCase(unit, "esim_not_delivered"));
 }
 async function lockUnit(tx: Db, unitId: string): Promise<Unit & { endedAt: Date | null }> {
   const { customerId, order_id } = (await findUnit(tx, unitId))!;
@@ -288,7 +289,7 @@ const settleFunds = (tx: Db, orderId: string, at: Date) => tx.run(
 /** What staff were told about a delivery no longer needs them. */
 const endCases = (tx: Db, unitId: string, at: Date) => tx.run(
   "update booking.operational_cases set resolved_at = $2 where category = 'EsimDelivery' and resolved_at is null and dedupe_key = any($1)",
-  [["esim_delivery_waiting", "esim_order_unclear", "esim_details_missing", "esim_payment_reversed", "esim_given_twice"].map((reason) => caseKey(unitCase(unitId, reason))), at]);
+  [["esim_delivery_waiting", "esim_order_unclear", "esim_details_missing", "esim_payment_reversed", "esim_given_twice"].map((reason) => caseKey(sameCase(unitId, reason))), at]);
 
 /** Encrypts with the newest key what an older one still protects, so that the older one can go. */
 async function sealAgain({ db, payments: { dataKeys } }: DeliveryServices): Promise<void> {
