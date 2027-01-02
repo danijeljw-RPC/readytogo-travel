@@ -69,7 +69,16 @@ export interface PassengerRules {
   documentTypes: ("passport" | "id")[];
   /** The only nationalities that may book, or null for any. */
   nationalities: string[] | null;
+  /** Missing until a supplier that says something about it has been asked. */
+  loyalty?: {
+    /** Whether the supplier passes membership numbers on to the airline. Null when it does not say. */
+    isForwarded: boolean | null;
+    /** In the order of the flights. */
+    flights: FlownBy[];
+  };
 }
+/** What decides where points can be earned. Null for what the supplier does not say. */
+export interface FlownBy { marketing: string; operating: string | null; bookingCode: string | null; fareFamily: string | null }
 
 /** Which details belong together: the room, when it happens, and the conditions. */
 export interface Line { kind: "room" | "time" | "terms" | "notes"; label: string; values: string[] }

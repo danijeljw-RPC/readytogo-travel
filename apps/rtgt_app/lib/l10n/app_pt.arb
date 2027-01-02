@@ -783,5 +783,9 @@
   "errorMembership": "Confira o programa e o número de associado.",
   "errorMembershipExists": "Este programa já está salvo.",
   "errorMembershipLimit": "Não é possível salvar mais programas.",
+  "fitsAllFlights": "Elegível em todos os voos",
+  "fitsSomeFlights": "Elegível em alguns voos",
+  "fitsNoFlight": "Não elegível nestes voos",
+  "fitUnknown": "Elegibilidade desconhecida",
   "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

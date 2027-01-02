@@ -783,5 +783,9 @@
   "errorMembership": "Revisa el programa y el número de socio.",
   "errorMembershipExists": "Este programa ya está guardado.",
   "errorMembershipLimit": "No se pueden guardar más programas.",
+  "fitsAllFlights": "Válido en todos los vuelos",
+  "fitsSomeFlights": "Válido en algunos vuelos",
+  "fitsNoFlight": "No válido en estos vuelos",
+  "fitUnknown": "Validez desconocida",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

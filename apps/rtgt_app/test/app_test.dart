@@ -3401,6 +3401,46 @@ void main() {
       opened.clear();
     }
 
+    testWidgets('suggests the programme that fits all flights, which can be changed or left out', (tester) async {
+      Finder list(String name) => find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == name), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+      Future<void> choose(String name, String option) async {
+        await tester.ensureVisible(list(name));
+        await tester.pumpAndSettle();
+        await tester.tap(list(name));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      const path = 'POST v1/checkouts/b1/payment-session';
+      Map<String, Object?> programme(String key, String name) => {'key': key, 'kind': 'Airline', 'name': name};
+      Map<String, Object?> saved(String id, Map<String, Object?> programme, String number) => {'id': id, 'travellerId': 't1', 'programme': programme, 'isRetired': false, 'number': number};
+      final [qantas, velocity, other, none] = [programme('q', 'Qantas Frequent Flyer'), programme('v', 'Velocity'), programme('k', 'KrisFlyer'), programme('n', 'Skywards')];
+      final api = signedIn()
+        ..memberships = [saved('m1', velocity, '22'), saved('m2', qantas, '0011'), saved('m3', none, '33')]
+        ..fittingProgrammes = [for (final (programme, fit) in [(qantas, 'All'), (other, 'Some'), (velocity, 'Unknown'), (none, 'None')]) {'programme': programme, 'fit': fit}];
+      await acceptFlight(tester, api);
+      expect(find.text('Eligible on all flights'), findsOneWidget);
+      await choose('Sam Taylor', 'Velocity · \u206622\u2069');
+      expect(find.text('Eligibility not known'), findsOneWidget);
+      await choose('Sam Taylor', 'Skywards · \u206633\u2069');
+      expect(find.text('Not eligible on these flights'), findsOneWidget);
+      // One that nobody has saved yet only needs a number.
+      await choose('Sam Taylor', 'KrisFlyer');
+      await type(tester, {'Membership number': '44'});
+      await press(tester, 'Choose');
+      expect(find.text('Eligible on some flights'), findsOneWidget);
+      await choose('Sam Taylor', 'None');
+      expect(find.textContaining('ligib'), findsNothing);
+      // Leaving it out stays so, also after going back.
+      await press(tester, 'Back');
+      await press(tester, 'Continue');
+      expect(find.text('Eligible on all flights'), findsNothing);
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      expect(api.sent[path]!.containsKey('memberships'), isFalse);
+    });
+
     testWidgets('takes the number of a loyalty programme for one flight, and saves it only when asked', (tester) async {
       Finder list() => find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == 'Sam Taylor'), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
       Future<void> choose(String option) async {

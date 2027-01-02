@@ -1443,6 +1443,10 @@
   "errorMembershipExists": "This programme is already saved.",
   "errorMembershipLimit": "No more programmes can be saved.",
   "@saveFor": {"placeholders": {"name": {"type": "String"}}},
+  "fitsAllFlights": "Eligible on all flights",
+  "fitsSomeFlights": "Eligible on some flights",
+  "fitsNoFlight": "Not eligible on these flights",
+  "fitUnknown": "Eligibility not known",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

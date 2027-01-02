@@ -39,6 +39,7 @@ class FakeApi {
   final travellers = <Map<String, Object?>>[];
   List<Map<String, Object?>> memberships = [];
   List<Map<String, Object?>> bookedMemberships = [];
+  List<Map<String, Object?>> fittingProgrammes = [];
   static const programmes = [
     {'key': 'qantas-frequent-flyer', 'kind': 'Airline', 'name': 'Qantas Frequent Flyer'}, {'key': 'hilton-honors', 'kind': 'Hotel', 'name': 'Hilton Honors'},
   ];
@@ -840,6 +841,8 @@ class FakeApi {
       case ['DELETE v1', 'memberships', final id]:
         memberships = [for (final saved in memberships) if (saved['id'] != id) saved];
         return (200, memberships);
+      case ['GET v1', 'checkouts', _, 'components', _, 'programmes']:
+        return (200, fittingProgrammes);
       case ['GET v1', 'checkouts', _, 'components', _, 'memberships']:
         return (200, bookedMemberships);
       case ['GET v1', 'checkouts', _, 'components', _, 'flight-requests']:

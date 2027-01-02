@@ -172,6 +172,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
 
   /// For this booking alone, by the travellers' IDs.
   final _memberships = <String, ChosenMembership>{};
+  final _decided = <String>{};
 
   /// Counts these questions, because an earlier answer may be in another language.
   int _readings = 0;
@@ -251,6 +252,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (!isGoing) {
           _going.remove(traveller.id);
           _memberships.remove(traveller.id);
+          _decided.remove(traveller.id);
           _rooms.remove(traveller.id);
           _leads.removeWhere((_, id) => id == traveller.id);
           return;
@@ -700,9 +702,12 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (_hasExtras) OutlinedButton(onPressed: isBusy ? null : _changeExtras, child: Text(texts.changeExtras)),
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
         MembershipChoices(
-          travellers: [for (final traveller in widget.travellers) if (_going.containsKey(traveller.id)) traveller], kind: widget.choice.isFlight ? 'Airline' : 'Hotel',
-          chosen: _memberships, isBusy: isBusy,
-          onChanged: (id, chosen) => setState(() => chosen == null ? _memberships.remove(id) : _memberships[id] = chosen)),
+          booking: booking, travellers: [for (final traveller in widget.travellers) if (_going.containsKey(traveller.id)) traveller],
+          chosen: _memberships, decided: _decided, isBusy: isBusy,
+          onChanged: (id, chosen) => setState(() {
+            _decided.add(id);
+            chosen == null ? _memberships.remove(id) : _memberships[id] = chosen;
+          })),
         if (_isChanged) ...[
           const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, if (_areAddOnsLost) texts.addOnsLost, texts.priceChanged].join('\n')),
         ],

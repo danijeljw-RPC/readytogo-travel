@@ -23,6 +23,17 @@ describe("what a flight supplier says when it is asked again", () => {
     return stub;
   };
 
+  it("says who sells and flies it, on which fare, and whether membership numbers are passed on", async () => {
+    const loyalty = async (change?: (journey: any) => void) => (await ask(reply(change))).passengers.loyalty;
+    expect(await loyalty()).toEqual({ isForwarded: true, flights: [{ marketing: "JQ", operating: "JQ", bookingCode: null, fareFamily: "Starter" }] });
+    expect(await loyalty((journey) => {
+      delete journey.loyaltyProgramsSupported;
+      delete journey.segments[0].carrier.operatingCode;
+      journey.segmentFares = [{ segmentKey: "other", bookingCode: "J", fareFamily: "Max" }, { segmentKey: journey.segments[0].segmentKey, bookingCode: "K", fareFamily: "Flex" }];
+    })).toEqual({ isForwarded: null, flights: [{ marketing: "JQ", operating: null, bookingCode: "K", fareFamily: "Flex" }] });
+    expect(await loyalty((journey) => { journey.fare.mixedFareFamily = true; })).toMatchObject({ flights: [{ fareFamily: null }] });
+  });
+
   it("is read from a real answer of its sandbox", async () => {
     const stub = reply();
     expect(await ask(stub)).toMatchObject({

@@ -116,7 +116,7 @@ export async function verifyLiteApiFlight(client: LiteApiClient, airports: Airpo
   if (!isSameJourney) throw new SupplierError(LITEAPI, operation, "NotFound", 200, "other_journey");
   return {
     total: fromCents(toCents(total)), currency, breakdown: breakdownOf(total, flightCharges(journey, currency)), terms: flightTerms(fareOf(journey)),
-    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways, passengers: rulesOf(journey), expiresAt: instant(journey, "expiration"),
+    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways, passengers: { ...rulesOf(journey), loyalty: loyaltyOf(journey) }, expiresAt: instant(journey, "expiration"),
   };
 }
 
@@ -124,6 +124,24 @@ const strings = (value: Json, name: string): string[] => {
   const found = at(value, name);
   return Array.isArray(found) ? found.filter((item) => typeof item === "string") : [];
 };
+
+/** Who sells and who flies each flight, and on which fare. */
+function loyaltyOf(journey: Json): PassengerRules["loyalty"] {
+  const forwarded = at(journey, "loyaltyProgramsSupported");
+  const fares = items(journey, "segmentFares");
+  const shared = at(journey, "fare", "mixedFareFamily") === false ? text(journey, "fare", "family") : null;
+  return {
+    isForwarded: typeof forwarded === "boolean" ? forwarded : null,
+    flights: items(journey, "segments").map((segment) => {
+      const key = text(segment, "segmentKey");
+      const fare = key === null ? undefined : fares.find((each) => text(each, "segmentKey") === key);
+      return {
+        marketing: text(segment, "carrier", "marketingCode") ?? "", operating: text(segment, "carrier", "operatingCode"),
+        bookingCode: text(fare, "bookingCode"), fareFamily: text(fare, "fareFamily") ?? shared,
+      };
+    }),
+  };
+}
 
 /** What the airline asks for. Nuitée calls a document that is not needed "optional", and one that it knows nothing about "unknown". */
 function rulesOf(journey: Json): PassengerRules {
