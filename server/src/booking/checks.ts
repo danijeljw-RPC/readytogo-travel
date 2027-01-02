@@ -10,7 +10,7 @@ import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { applyExtras, isWaitingForExtras, nextExtraDeadline, openExtraCases } from "./extra-sales.ts";
-import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, enqueueTicketNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { checkFlightRequests, forgetFlightRequests } from "./flight-requests.ts";
 import { keepAddOnCodes } from "./hotel-addons.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
@@ -19,8 +19,8 @@ import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { enqueueCheck, loadCheckouts, saveCheckout } from "./store.ts";
+import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf, withEarlierPerks, withEarlierTicket } from "./versions.ts";
 import { keepUntilTripEnds } from "./trip-end.ts";
-import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf, withEarlierPerks } from "./versions.ts";
 
 // Asks suppliers how our bookings stand, on a schedule and whenever something suggests a change.
 // A webhook only triggers a check: what is stored always comes from the supplier's own answer.
@@ -113,15 +113,15 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
     const tripBefore = previous ? (JSON.parse(previous.metadata_json) as { trip?: Trip }).trip ?? null : null;
-    const state = withEarlierPerks(answered, tripBefore);
+    const state = withEarlierTicket(withEarlierPerks(answered, tripBefore), tripBefore);
     const now = services.now();
     const isNotMade = isRecordedAsNotMade(component);
     // It stands or was charged, although the customer was told that it was not made.
     const wasMade = (component.status === "Failed" || component.status === "RefundRequired")
-      && (isCharged || (state.status === "Confirmed" && (isNotMade || state.supplierObservedAt === null)));
-    if (wasMade || isNotMade || isStale(state, component, previous?.effective_at ?? null)) {
+      && (isCharged || (answered.status === "Confirmed" && (isNotMade || answered.supplierObservedAt === null)));
+    if (wasMade || isNotMade || isStale(answered, component, previous?.effective_at ?? null)) {
       if (wasMade) await openCase(tx, now, { scope: "reconciliation", key: [componentId], componentId, category: gaveUpCategory, reason: "booking_confirmed_after_it_ended" });
-      const next = isNotMade && state.status === "Pending" ? untilEnded(checkout, component, now) : nextCheck(component, work.created_at, now);
+      const next = isNotMade && answered.status === "Pending" ? untilEnded(checkout, component, now) : nextCheck(component, work.created_at, now);
       return finish(tx, "IgnoredStale", "supplier_state_stale", next);
     }
 
@@ -223,13 +223,20 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         if (hasNumber || hasNotes) await enqueueStayNews(tx, now, checkout, componentId, trip, { hasNumber, hasNotes });
       }
     }
+    // An email about a change shows them too.
+    if (trip.airlineReferences && isBooked(component.status) && isChanged && !isToldOfChange && tripBefore !== null && JSON.stringify(trip.airlineReferences) !== JSON.stringify(tripBefore.airlineReferences)) {
+      await enqueueTicketNews(tx, now, checkout, componentId, trip, component.currentVersionNumber, { isNew: !tripBefore.airlineReferences });
+    }
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, trip);
-    if (trip.confirmation) await releaseConfirmation(tx, componentId, now);
+    // Travellers check in with the airline's own reference, which may follow a little later.
+    const lacksReference = state.airlineReferences?.length === 0;
+    if (trip.confirmation && !lacksReference) await releaseConfirmation(tx, componentId, now);
     const usual = nextCheck(component, work.created_at, now);
     // A bag may be confirmed after its flight, and once the flight has left, staff still have to hear of one that is not.
     const latest = usual ?? nextExtraDeadline(checkout, componentId, now);
-    const next = latest && isBooked(component.status) && isWaitingForExtras(checkout, componentId)
-      ? new Date(Math.min(latest.getTime(), now.getTime() + pendingInterval(now.getTime() - work.created_at.getTime()))) : usual;
+    const waited = now.getTime() - work.created_at.getTime();
+    const next = latest && isBooked(component.status) && (isWaitingForExtras(checkout, componentId) || (lacksReference && waited < day))
+      ? new Date(Math.min(latest.getTime(), now.getTime() + pendingInterval(waited))) : usual;
     const isNeverConfirmed = component.status === "BookingPending" && (next === null || (component.product === "Hotel" && hasLongEnded("Hotel", state.hotel?.checkOut ?? endOfTrip(checkout, componentId), now)));
     await finish(tx, "Succeeded", null, isNeverConfirmed ? null : next);
     // Staff are told once, however often a customer or the supplier has it checked again.

@@ -4824,6 +4824,200 @@
         "summary": "What a guest takes to the hotel"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/ticket": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetTicket",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ticket"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a traveller takes to the airport, and how the flights have changed"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/ticket/email": {
+      "post": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "EmailItinerary",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "On its way to the address of the account. Asking again within ten minutes sends nothing new."
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Emails the itinerary as it stands now"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/add-ons": {
       "get": {
         "tags": [
@@ -13115,7 +13309,8 @@
           "destinationName",
           "operatedBy",
           "onboard",
-          "cabin"
+          "cabin",
+          "stopsAt"
         ],
         "type": "object",
         "properties": {
@@ -13184,6 +13379,13 @@
               "First"
             ],
             "description": "Null when it is not known. Flights of one fare can have different ones."
+          },
+          "stopsAt": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Airports where it lands on the way, under the same flight number."
           }
         },
         "additionalProperties": false
@@ -14086,7 +14288,8 @@
           "changes",
           "refund",
           "stay",
-          "extras"
+          "extras",
+          "ticket"
         ],
         "type": "object",
         "properties": {
@@ -14157,6 +14360,17 @@
             "items": {
               "$ref": "#/components/schemas/BookedExtra"
             }
+          },
+          "ticket": {
+            "description": "Null for a stay.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StaffTicket"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -21781,6 +21995,170 @@
               ]
             },
             "description": "Of each flight, in order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AirlineReference": {
+        "type": "object",
+        "required": [
+          "airline",
+          "reference",
+          "flights"
+        ],
+        "properties": {
+          "airline": {
+            "type": "string",
+            "description": "Its IATA code."
+          },
+          "reference": {
+            "type": "string",
+            "description": "With a surname it opens the booking, so keep it off notifications and logs."
+          },
+          "flights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Such as QF1. Empty when it sells none of them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TicketFlight": {
+        "type": "object",
+        "required": [
+          "flight",
+          "origin",
+          "destination",
+          "departure",
+          "arrival"
+        ],
+        "properties": {
+          "flight": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "departure": {
+            "type": "string",
+            "description": "Local time at the airport, with its offset."
+          },
+          "arrival": {
+            "type": "string",
+            "description": "Local time at the airport, with its offset."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TicketChange": {
+        "type": "object",
+        "description": "Only the flights that are not as they were.",
+        "required": [
+          "observedAt",
+          "before",
+          "after"
+        ],
+        "properties": {
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "before": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketFlight"
+            }
+          },
+          "after": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketFlight"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Ticket": {
+        "type": "object",
+        "required": [
+          "bookingReference",
+          "airlineReferences",
+          "ticketedAt",
+          "changes"
+        ],
+        "properties": {
+          "bookingReference": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Ours with the supplier. Airlines do not know it."
+          },
+          "airlineReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AirlineReference"
+            },
+            "description": "Empty until an airline has given one."
+          },
+          "ticketedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "When the ticket was issued. Null when the supplier does not say, which does not mean that there is none."
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketChange"
+            },
+            "description": "The latest first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StaffTicket": {
+        "type": "object",
+        "required": [
+          "airlineReferences",
+          "ticketedAt"
+        ],
+        "properties": {
+          "airlineReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StaffAirlineReference"
+            }
+          },
+          "ticketedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StaffAirlineReference": {
+        "type": "object",
+        "required": [
+          "airline",
+          "reference"
+        ],
+        "properties": {
+          "airline": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
           }
         },
         "additionalProperties": false

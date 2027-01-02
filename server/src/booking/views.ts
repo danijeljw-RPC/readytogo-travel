@@ -73,6 +73,11 @@ const flightsNow = (checkout: Checkout, { id, offerId }: Component): FlightSegme
   return now?.product === "Flight" ? now.ways.flat() : [];
 };
 
+const ticketNow = (checkout: Checkout, { id }: Component) => {
+  const latest = checkout.trips.find(({ componentId }) => componentId === id)?.latest;
+  return { airlineReferences: latest?.airlineReferences ?? [], ticketedAt: latest?.ticketedAt ?? null };
+};
+
 export async function getBooking(db: Db, checkoutId: string) {
   const checkout = await loadCheckout(db, checkoutId);
   if (!checkout) return null;
@@ -91,6 +96,8 @@ export async function getBooking(db: Db, checkoutId: string) {
       status: component.status, supplier: parseBinding(component.providerBinding)?.provider ?? "",
       supplierReference: component.providerBookingReference, failureCode: component.failureCode, lastCheckedAt: component.lastReconciledAt,
       refund: refundResponse(refundOf(checkout, component.id)), extras: extraSalesOf(checkout, component.id),
+      /** Null for a stay. */
+      ticket: component.product === "Flight" ? ticketNow(checkout, component) : null,
       /** Null for a flight. */
       stay: stays.has(component.id) ? { hotelConfirmation: checkout.trips.find(({ componentId }) => componentId === component.id)?.latest?.hotelConfirmation ?? null, ...stays.get(component.id)! } : null,
       /** What the supplier has accepted and not finished. */

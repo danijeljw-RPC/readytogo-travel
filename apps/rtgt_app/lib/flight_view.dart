@@ -15,6 +15,12 @@ String cabinText(BuildContext context, String cabin) {
   return switch (cabin) { 'Economy' => texts.economy, 'PremiumEconomy' => texts.premiumEconomy, 'Business' => texts.business, 'First' => texts.first, _ => cabin };
 }
 
+/// Changes of plane and landings under one flight number alike.
+String stopsText(BuildContext context, List<Segment> flights) {
+  final stops = flights.length - 1 + flights.fold<int>(0, (sum, flight) => sum + flight.stopsAt.length);
+  return stops == 0 ? context.texts.direct : context.texts.stops(stops);
+}
+
 String bagText(BuildContext context, Bag bag) {
   final texts = context.texts;
   final name = switch (bag.kind) {
@@ -95,7 +101,6 @@ class ShortWay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final texts = context.texts;
     final (leaves, lands) = timesOf(context, flights);
     // Codes and times read from left to right in every language.
     return MergeSemantics(
@@ -104,7 +109,7 @@ class ShortWay extends StatelessWidget {
           Text(asWritten(context, '${flights.first.origin} – ${flights.last.destination}'), style: context.font(17, weight: 700)),
           Text(shortDate(context, flights.first.departure, withWeekday: true), style: context.font(17)),
         ]),
-        Text('${asWritten(context, '$leaves – $lands')} · ${flights.length == 1 ? texts.direct : texts.stops(flights.length - 1)}', style: context.font(16, color: Brand.muted)),
+        Text('${asWritten(context, '$leaves – $lands')} · ${stopsText(context, flights)}', style: context.font(16, color: Brand.muted)),
       ]),
     );
   }
@@ -197,7 +202,7 @@ class _Way extends StatelessWidget {
       Text(dateText(context, flights.first.departure), style: context.font(17)),
       Text([
         texts.totalTravelTime(durationText(context, FlightDetails.lengthOf(flights))),
-        flights.length == 1 ? texts.direct : texts.stops(flights.length - 1),
+        stopsText(context, flights),
       ].join(' · '), style: context.font(16, color: Brand.muted)),
       const SizedBox(height: 12),
       for (final (index, flight) in flights.indexed) ...[
@@ -237,10 +242,11 @@ class _FlightFactsState extends State<FlightFacts> {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final Segment(:operatedBy, :onboard, :flight, :cabin) = widget.flight;
+    final Segment(:operatedBy, :onboard, :flight, :cabin, :stopsAt) = widget.flight;
     final small = context.font(16, color: Brand.muted);
     final hasMore = onboard != null && (onboard.items.isNotEmpty || onboard.pitch != null);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (stopsAt.isNotEmpty) Text(texts.stopsAt(asWritten(context, stopsAt.join(', '))), style: small),
       if (cabin != null) Text(cabinText(context, cabin), style: small),
       if (operatedBy != null) Text(texts.operatedBy(ownDirection(context, operatedBy)), style: small),
       if (onboard?.aircraft case final aircraft?) Text(texts.plannedAircraft(ownDirection(context, aircraft)), style: small),

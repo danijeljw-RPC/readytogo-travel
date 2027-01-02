@@ -832,5 +832,17 @@
   "chauffeur": "سيارة مع سائق",
   "included": "مشمول",
   "notOffered": "غير متاح",
+  "yourReferences": "مراجعك",
+  "airlineReference": "مرجع شركة الطيران",
+  "notGivenYet": "لم يُقدَّم بعد",
+  "bookingReference": "مرجع الحجز",
+  "ticketIssued": "تاريخ إصدار التذكرة",
+  "changedOn": "تغيّرت الرحلات في {date}",
+  "before": "قبل",
+  "now": "الآن",
+  "noFlights": "لا توجد رحلة",
+  "emailItinerary": "أرسل خط سير رحلتي بالبريد",
+  "itinerarySent": "خط سير رحلتك في طريقه إلى {email}",
+  "stopsAt": "تهبط في الطريق في {airports}",
   "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

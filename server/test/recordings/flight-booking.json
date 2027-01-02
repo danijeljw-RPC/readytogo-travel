@@ -5,6 +5,7 @@
         "bookingId": "flight-booking-1",
         "status": "PENDING_CONFIRMATION",
         "bookingRef": "TESTREF",
+        "airlineLocators": [{ "airlineCode": "JQ", "airlinePnr": "AB12CD" }],
         "pricing": {
           "totalAmount": 119.36,
           "currency": "AUD"

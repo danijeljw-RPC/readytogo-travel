@@ -2,7 +2,7 @@ import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
 import { type CostItem, type Costs, costsOf } from "../booking/costs.ts";
 import { loadCheckout } from "../booking/store.ts";
-import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type UsagePayload } from "../booking/customer-messages.ts";
+import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type TicketNews, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
@@ -31,6 +31,8 @@ export interface Booked {
   trip: Trip | null;
   /** The hotel has written to its guest. What it wrote is only shown after signing in. */
   hasArrivalNotes: boolean;
+  /** Seats and bags that the airline has confirmed. */
+  extras?: Omit<CostItem, "amount">[];
   /** What the amount is made of. Only needed where it is listed. */
   costs?: Costs;
 }
@@ -50,7 +52,9 @@ const hotelFacts = ({ t, date }: Words, { propertyName, checkIn, checkOut, room,
   { label: t`Hotel`, value: propertyName }, { label: t`Check-in`, value: date(checkIn) }, { label: t`Check-out`, value: date(checkOut) },
   { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []), ...(perks?.length ? [{ label: t`Perks from the hotel`, value: perks.map(({ name, rooms }) => [name, ...rooms.map((number) => t`Room ${number}`)].join(" · ")) }] : []),
 ];
-const numberOf = ({ t }: Words, { confirmation, hotelConfirmation }: Trip): Fact[] => (hotelConfirmation ? [{ label: t`Hotel confirmation number`, value: hotelConfirmation }]
+const airlineNumbers = ({ t }: Words, { airlineReferences = [] }: Trip): Fact[] => airlineReferences.map(({ airline, reference }) => ({ label: t`Airline reference, ${airline}`, value: reference }));
+const numberOf = (words: Words, trip: Trip): Fact[] => [...airlineNumbers(words, trip), ...ourNumber(words, trip)];
+const ourNumber = ({ t }: Words, { confirmation, hotelConfirmation }: Trip): Fact[] => (hotelConfirmation ? [{ label: t`Hotel confirmation number`, value: hotelConfirmation }]
   : confirmation ? [{ label: t`Booking reference`, value: confirmation }] : []);
 const arrivalLine = ({ t }: Words, { hasArrivalNotes }: Booked): string[] => (hasArrivalNotes ? [t`The hotel has sent arrival instructions. Sign in to read them.`] : []);
 const tripFacts = (words: Words, { hotel, flights, ...trip }: Trip): Fact[] => [
@@ -59,7 +63,7 @@ const tripFacts = (words: Words, { hotel, flights, ...trip }: Trip): Fact[] => [
   ...(flights.length > 0 ? [{ label: flights.length > 1 ? words.t`Flights` : words.t`Flight`, value: flights.map(flightLine(words)) }] : []),
 ];
 const paid = ({ t, money }: Words, { currency, amount, isCollected }: Booked): Fact => ({ label: isCollected ? t`Total paid` : t`Total`, value: money(currency, amount) });
-const itemLabel = ({ t }: Words, { category, name, seat, origin, destination, quantity }: CostItem): string => [
+const itemLabel = ({ t }: Words, { category, name, seat, origin, destination, quantity }: Omit<CostItem, "amount">): string => [
   category === "esim" ? t`eSIM` : category === "ride" ? t`Uber voucher` : seat ? t`Seat ${seat}` : quantity > 1 ? `${quantity} × ${name}` : name, ...(origin && destination ? [`${origin} – ${destination}`] : []),
 ].join(", ");
 /** What the total is made of, as on the booking's page, and the total. */
@@ -265,6 +269,30 @@ export function stayNewsEmail(to: string, booked: Booked, { hasNumber, hasNotes 
   };
 }
 
+export function ticketNewsEmail(to: string, booked: Booked, { isNew }: TicketNews, words = english): Email {
+  const { t } = words;
+  return {
+    to, words, subject: isNew ? t`Your airline reference` : t`Your airline reference has changed`,
+    paragraphs: [isNew ? t`Use this reference to check in with the airline.` : t`Use the new reference to check in with the airline.`],
+    facts: [...referenceOf(words, booked), chosen(words, booked)], closing: [localTimes(words), seeBooking(words)],
+  };
+}
+
+/** What the customer asks us to send. It must not pass for the airline's own ticket. */
+export function itineraryEmail(to: string, booked: Booked, words = english): Email {
+  const { t, date } = words;
+  const { trip, extras = [] } = booked;
+  const conditions = conditionsOf(booked);
+  return {
+    to, words, subject: t`Your itinerary`, paragraphs: [t`This is your itinerary from Ready To Go Travel. It is not an airline ticket.`],
+    facts: [
+      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), ...(trip?.ticketedAt ? [{ label: t`Ticket issued`, value: date(trip.ticketedAt) }] : []), people(words, booked),
+      ...(extras.length > 0 ? [{ label: t`Seats and bags`, value: extras.map((item) => itemLabel(words, item)) }] : []), ...(conditions ? [{ label: t`Conditions`, value: localDetail(words, conditions) }] : []),
+    ],
+    closing: [localTimes(words), seeBooking(words)],
+  };
+}
+
 export function deadlineEmail(to: string, booked: Booked, words = english): Email {
   const { t } = words;
   const conditions = localDetail(words, conditionsOf(booked) ?? "");
@@ -339,7 +367,8 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
   if (!found) return undefined;
   const { metadata, checkoutId, ...booked } = found;
   const checkout = await loadCheckout(db, checkoutId);
-  return { ...booked, ...(checkout ? { costs: costsOf(checkout) } : {}), trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
+  const extras = checkout?.extraSales.filter((sale) => sale.componentBookingId === componentId && sale.status === "Confirmed") ?? [];
+  return { ...booked, extras, ...(checkout ? { costs: costsOf(checkout) } : {}), trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
 function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate>, payload: unknown, booked: Booked, words: Words): Email {
@@ -357,6 +386,8 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "extras-failed-v1": return extrasFailedEmail(to, booked, payload as FailedExtras, words);
     case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);
     case "stay-news-v1": return stayNewsEmail(to, booked, payload as StayNews, words);
+    case "ticket-news-v1": return ticketNewsEmail(to, booked, payload as TicketNews, words);
+    case "itinerary-v1": return itineraryEmail(to, booked, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }
 }

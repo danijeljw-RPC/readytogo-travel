@@ -298,6 +298,26 @@ Each journey has `offers`: the fares that can be had for exactly these flights a
 
 Changing to another fare after the tickets are issued is not possible here. It goes through Nuitée's First Line.
 
+### Tickets, airline references and changes (documentation read on 2027-01-02)
+
+`server/src/booking/tickets.ts` reads what a traveller needs at the airport from `GET /flights/bookings/{bookingId}`.
+
+| What | Field | How we use it |
+| --- | --- | --- |
+| Airline reference (PNR) | `airlineLocators[]` with `airlineCode` and `airlinePnr` | Shown for each airline, with its flights. Never logged, as it opens the booking together with a surname. |
+| Nuitée's own reference | `bookingRef` | Shown as "Booking reference". Airlines do not know it. |
+| Ticket issued | `ticketData.ticketedAt` | Shown as a date. Without it we say nothing, as `CONFIRMED` alone is what Nuitée calls ticketed. |
+| Ticket numbers | None on a booking. The guide names `ticketNumber` only for cancellation quotes. | Not shown. |
+| Terminals | None | Not shown. |
+| Landings on the way | `segments[].stops[]` of a search | Counted as stops and named. |
+
+- **Confirmation.** It waits up to 15 minutes for an airline reference. Until one comes, the booking is checked every 5 minutes, later every 30, for one day. One that comes later has an email of its own, as does a changed one. A reference that is missing from a later answer is kept.
+- **Events.** `flight.book.schedule_changed`, `flight.book.provider_notification` and `flight.book.compensation` have the booking checked at once. Nothing in them is stored as the booking's state, so late or repeated events change nothing. When a notification says `flight_cancellation`, staff get a case, as the booking may look the same. So they do for a compensation.
+- **Itinerary.** Customers can have the current one emailed to the address of their account. It says that it is not an airline ticket. We found no document of Nuitée's for flights to pass on.
+- **Changes.** Each version of a booking is kept. Customers see the flights before and after each change. Nuitée does not say which travellers a change affects, so it is shown for the whole booking.
+
+Times are the timetable's. Nothing here is live flight status.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

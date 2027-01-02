@@ -1,4 +1,5 @@
 import { sha256Hex } from "../lib/ids.ts";
+import { type AirlineReference, byAirline } from "./tickets.ts";
 import type { BookingSegment, RetrievedState } from "./suppliers.ts";
 
 // Each time a supplier's description of a booking changes, we keep a new version of it. To compare
@@ -14,10 +15,12 @@ const utc = (value: string): string => new Date(value).toISOString();
 const ascending = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** A booking as we describe it to the customer, with each airport's own local times. */
-export interface Trip { confirmation: string | null; hotelConfirmation?: string | null; hotel: RetrievedState["hotel"]; flights: BookingSegment[] }
+export interface Trip { confirmation: string | null; hotelConfirmation?: string | null; hotel: RetrievedState["hotel"]; flights: BookingSegment[]; airlineReferences?: AirlineReference[]; ticketedAt?: string }
+/** Left out when there is none, as in the versions before they were read. */
+const ticketOf = ({ airlineReferences, ticketedAt }: RetrievedState) => ({ ...(airlineReferences?.length ? { airlineReferences } : {}), ...(ticketedAt ? { ticketedAt } : {}) });
 export const tripOf = (state: RetrievedState): Trip => ({
   confirmation: optional(state.customerConfirmation), ...(state.hotelConfirmation ? { hotelConfirmation: state.hotelConfirmation } : {}), hotel: state.hotel,
-  flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)),
+  flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)), ...ticketOf(state),
 });
 
 /** What a supplier said once about the perks of a hotel and now leaves out is not taken back. Only a list says that there are none. */
@@ -48,10 +51,23 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
     scheduledDeparture: utc(segment.scheduledDeparture),
     scheduledArrival: utc(segment.scheduledArrival),
   })),
+  ...ticketOf(state),
   total: state.total,
   currency: optional(state.currency)?.toUpperCase() ?? null,
 });
 export const snapshotHash = (snapshot: string): string => sha256Hex(snapshot).toUpperCase();
+
+/** Each airline keeps its reference until it gets another, or flies no part of the trip any more. */
+function withEarlierReferences(now: readonly AirlineReference[], flights: readonly BookingSegment[], earlier: readonly AirlineReference[], flightsBefore: readonly BookingSegment[]): AirlineReference[] {
+  const flies = (segments: readonly BookingSegment[], airline: string) => segments.some(({ marketingCarrier }) => marketingCarrier.trim().toUpperCase() === airline);
+  const kept = earlier.filter(({ airline }) => !now.some((each) => each.airline === airline) && (flights.length === 0 || flies(flights, airline) || !flies(flightsBefore, airline)));
+  return [...now, ...kept].sort(byAirline);
+}
+/** What a supplier said once and now leaves out is not taken back. */
+export const withEarlierTicket = (state: RetrievedState, before: Trip | null): RetrievedState => ({
+  ...state, ...(state.airlineReferences && before?.airlineReferences ? { airlineReferences: withEarlierReferences(state.airlineReferences, state.flightSegments, before.airlineReferences, before.flights) } : {}),
+  ...(state.ticketedAt === null && before?.ticketedAt ? { ticketedAt: before.ticketedAt } : {}),
+});
 
 /** What changed since the previous version, how much it matters and whether the customer should hear about it. */
 export function describeChange(previous: string | null, current: string): Change {
