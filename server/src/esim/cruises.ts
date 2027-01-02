@@ -3,9 +3,9 @@ import type { Services } from "../lib/api.ts";
 import { digitsOf } from "../lib/currencies.ts";
 import { isDate, latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
-import { mostDays } from "./matching.ts";
+import { daysFrom, mostDays } from "./matching.ts";
 import { listPlaces, placeName } from "./places.ts";
-import { factsOut, versionsOf } from "./shop-plans.ts";
+import { factsOut, type VersionRow, versionsOf } from "./shop-plans.ts";
 
 // Cruises. Ashore, each port is somewhere in a country. At sea a phone only finds the ship's own network, so nothing is offered there
 // unless staff have recorded a provider's word for that very ship, service and time.
@@ -59,6 +59,13 @@ export const shipServices = ["AtSea", "Combined"] as const;
 const standsSql = (days: { at: string; from: string; to: string }) => `s.withdrawn_at is null and s.recheck_on >= ${days.at} and s.starts_on <= ${days.from} and s.ends_on >= ${days.to}`;
 const today = (at: Date): string => at.toISOString().slice(0, 10);
 
+const daysBetween = (first: string, last: string): number => (Date.parse(last) - Date.parse(first)) / dayMs;
+/** Whether one of a plan lasts from the first day of a cruise to the last. */
+function lasts({ validityDays, activation }: Pick<VersionRow, "validityDays" | "activation">, at: Date, { from, to }: { from: string; to: string }): boolean {
+  const days = validityDays === null ? null : daysFrom({ validityDays, activation }, Math.max(0, daysBetween(today(at), from)));
+  return days !== null && days > daysBetween(from, to);
+}
+
 /** What is for sale for use on this ship during the whole cruise. Null when the ship or the dates are not known. */
 export async function plansAtSea(db: Db, at: Date, currency: string, { line, ship, from, to }: Pick<Cruise, "line" | "ship" | "from" | "to">, locale: string) {
   const key = line && ship ? shipKey(line, ship) : null;
@@ -67,18 +74,20 @@ export async function plansAtSea(db: Db, at: Date, currency: string, { line, shi
     `select distinct on (o.amount_minor, o.product_id) o.product_id as "productId", o.version_id as "versionId", o.amount_minor as "amountMinor", s.service, s.provider
        from esim.ship_services s join esim.offers_at($1, $2) o on o.product_id = s.product_id
       where s.ship_key = $3 and ${standsSql({ at: "$4", from: "$5", to: "$6" })} order by o.amount_minor, o.product_id, s.id desc`, [at, currency, key, today(at), from, to]);
-  const facts = new Map((await versionsOf(db, rows.map(({ versionId }) => versionId), locale)).map((row) => [row.versionId, factsOut(row)]));
-  return rows.map(({ productId, versionId, amountMinor, service, provider }) => ({
+  const long = (await versionsOf(db, rows.map(({ versionId }) => versionId), locale)).filter((row) => lasts(row, at, { from, to }));
+  const facts = new Map(long.map((row) => [row.versionId, factsOut(row)]));
+  return rows.filter(({ versionId }) => facts.has(versionId)).map(({ productId, versionId, amountMinor, service, provider }) => ({
     service, provider, plan: { id: productId, versionId, amount: amountMinor / 10 ** digitsOf(currency), ...facts.get(versionId)!, places: [] as string[], roamingPlaces: [] as string[], placeCount: 0 },
   }));
 }
-/** Of these plans, those that are for use on a ship, and whether each is proven for this cruise. */
-export async function shipPlansIn(db: Db, at: Date, productIds: string[], cruise: Cruise | null): Promise<{ hasAny: boolean; areProven: boolean }> {
+/** Whether any of these plans is for use on a ship, and whether each that is so is proven for this cruise and lasts for all of it. */
+export async function shipPlansIn(db: Db, at: Date, versionIds: number[], cruise: Cruise | null): Promise<{ hasAny: boolean; areProven: boolean }> {
   const key = cruise?.line && cruise.ship ? shipKey(cruise.line, cruise.ship) : null;
-  const found = await db.query<{ isProven: boolean }>(
-    `select coalesce(bool_or(s.ship_key = $2 and ${standsSql({ at: "$3::date", from: "$4::date", to: "$5::date" })}), false) as "isProven" from esim.ship_services s where s.product_id = any($1::uuid[]) and not s.is_mistake group by s.product_id`,
-    [productIds, key, today(at), cruise?.from ?? null, cruise?.to ?? null]);
-  return { hasAny: found.length > 0, areProven: found.every(({ isProven }) => isProven) };
+  const found = await db.query<{ isProven: boolean } & Pick<VersionRow, "validityDays" | "activation">>(
+    `select v.validity_days as "validityDays", v.activation, coalesce(bool_or(s.ship_key = $2 and ${standsSql({ at: "$3::date", from: "$4::date", to: "$5::date" })}), false) as "isProven" from esim.ship_services s join esim.product_versions v on v.product_id = s.product_id
+      where v.id = any($1::bigint[]) and not s.is_mistake group by v.id`,
+    [versionIds, key, today(at), cruise?.from ?? null, cruise?.to ?? null]);
+  return { hasAny: found.length > 0, areProven: found.every((one) => one.isProven && lasts(one, at, { from: cruise!.from!, to: cruise!.to! })) };
 }
 
 /** A cruise as its customer sees it. */
