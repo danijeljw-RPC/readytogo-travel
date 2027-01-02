@@ -1,5 +1,6 @@
 -- Takes 0060 back. What is read from Stripe and the supplier can be read again. Explanations and escalations by staff are lost.
 drop view esim.money_entries;
+drop function esim.moved_at(varchar);
 drop function esim.is_test_order(uuid);
 drop function esim.aud(numeric, char, timestamptz);
 drop table esim.escalations;
