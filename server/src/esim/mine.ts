@@ -7,23 +7,25 @@ import { Problem } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { type ClaimRefusal, claimsOf, confirmClaim, openClaim, refundedSql, revokeClaim, sendClaim, sendClaimCode, showToOwner, showToRecipient } from "./claims.ts";
 import { findOrders } from "./orders.ts";
-import { readState, stateOf, statesOf, wasInstalled } from "./states.ts";
+import { readState, stateOf, statesOf, usageOf, wasInstalled } from "./states.ts";
+import { alertsOf, setAlerts } from "./usage.ts";
 
 // The eSIMs that a customer has bought, and the one that somebody was sent a link to. They go on while the shop is closed.
 
 type Order = Awaited<ReturnType<typeof findOrders>>[number];
-async function withStates({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">, orders: Order[]) {
+async function withStates({ db, now, payments: { dataKeys } }: Pick<Services, "db" | "now" | "payments">, orders: Order[]) {
   const all = orders.filter(({ status }) => status === "Paid").flatMap(({ id, reference, createdAt, units }) => units.map((unit) => ({ order: { id, reference, createdAt }, unit })));
   const ids = all.map(({ unit }) => unit.id);
   const states = await statesOf(db, ids);
   const claims = await claimsOf(db, dataKeys, ids);
+  const alerts = await alertsOf(db, ids);
   const refunded = new Set((await db.query<{ id: string }>(`select u.id from esim.order_units u where u.id = any($1::uuid[]) and ${refundedSql}`, [ids])).map(({ id }) => id));
   return all.map(({ order, unit }) => {
     const row = states.get(unit.id);
-    return { order, unit, state: stateOf(unit.delivery ?? "Preparing", refunded.has(unit.id), row), isInstalled: wasInstalled(row), checkedAt: row?.readAt ?? null, claim: claims.get(unit.id) ?? null };
+    return { order, unit, state: stateOf(unit.delivery ?? "Preparing", refunded.has(unit.id), row, now()), isInstalled: wasInstalled(row), checkedAt: row?.readAt ?? null, usage: usageOf(row), alerts: alerts.get(unit.id)!, claim: claims.get(unit.id) ?? null };
   });
 }
-async function findOne(services: Pick<Services, "db" | "payments">, customerId: string, unitId: string, locale: string) {
+async function findOne(services: Pick<Services, "db" | "now" | "payments">, customerId: string, unitId: string, locale: string) {
   const found = await services.db.one<{ orderId: string }>(`select order_id as "orderId" from esim.order_units where id = $1`, [unitId]);
   const mine = found ? await withStates(services, await findOrders(services.db, customerId, locale, found.orderId)) : [];
   return mine.find(({ unit }) => unit.id === unitId);
@@ -47,6 +49,7 @@ const view = async (c: Ctx, customerId: string, id: string) => {
   return esim;
 };
 
+const alertsBody = z.strictObject({ lowData: z.boolean(), ending: z.boolean() });
 const claimBody = z.strictObject({ email: z.email().max(254) });
 const token = z.string().regex(/^[\w-]{43}$/);
 const tokenBody = z.strictObject({ token });
@@ -65,6 +68,14 @@ export const myEsimRoutes = new Hono<AppEnv>()
     const id = pathId(c, "id");
     await view(c, customerId, id);
     await readState(c.get("services"), id);
+    return c.json(await view(c, customerId, id));
+  })
+  .put("/mine/:id/alerts", async (c) => {
+    const { id: customerId } = await activeCustomer(c);
+    const id = pathId(c, "id");
+    const wanted = await readBody(c, alertsBody);
+    await view(c, customerId, id);
+    await setAlerts(c.get("services"), id, wanted);
     return c.json(await view(c, customerId, id));
   })
   // No GET, so that no browser, proxy or preview asks for it by itself.
@@ -100,8 +111,8 @@ export const myEsimRoutes = new Hono<AppEnv>()
     const services = c.get("services");
     const body = await readBody(c, keyBody);
     const { unitId, installation } = accepted(await showToRecipient(services, body.token, body.key));
-    const { unit, state, isInstalled, checkedAt } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
+    const { unit, state, isInstalled, checkedAt, usage } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
     // What it cost, who bought it and what else they bought is nobody else's business.
     const { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
-    return c.json({ plan: { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt, installation });
+    return c.json({ plan: { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt, usage, installation });
   });

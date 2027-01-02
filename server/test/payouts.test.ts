@@ -957,7 +957,7 @@ describe("asking for a payout", () => {
   /** Runs the job that sends what waits, and returns what it sent. */
   const deliver = async (): Promise<Email[]> => {
     const sent: Email[] = [];
-    const sendCustomerMessage = customerMessageSender(async (email) => { sent.push(email); return { sent: true, reference: "m" }; }, database.db);
+    const sendCustomerMessage = customerMessageSender(async (email) => { sent.push(email); return { sent: true, reference: "m" }; }, database.db, "https://app.example.test/esims/mine");
     await deliverCustomerMessages({ db: database.db, now: () => now, sendCustomerMessage });
     return sent;
   };

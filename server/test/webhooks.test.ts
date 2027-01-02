@@ -18,7 +18,7 @@ describe("webhooks", () => {
     now = new Date("2026-12-28T08:00:00Z");
     await database.db.run("truncate booking.webhook_inbox, booking.checkout_sessions, booking.operational_cases cascade");
   });
-  const webhooks = { isLive: false, liteApiSecrets: [secret, "previous-secret"], duffelSecret: secret, stripeSecrets: [] };
+  const webhooks = { isLive: false, liteApiSecrets: [secret, "previous-secret"], duffelSecret: secret, stripeSecrets: [], esimGoKeys: [] };
   const client = (overrides = {}) => testClient(database.db, { now: () => now, webhooks, ...overrides });
   const sendLiteApi = (event: unknown = liteApiEvent(), authorization = secret, environment = "sandbox") =>
     client().send("POST", `/webhooks/liteapi/${environment}`, event, { authorization });
@@ -43,7 +43,7 @@ describe("webhooks", () => {
   };
 
   it("does not exist until its secret is set", async () => {
-    const closed = client({ webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [] } });
+    const closed = client({ webhooks: { isLive: false, liteApiSecrets: [], duffelSecret: null, stripeSecrets: [], esimGoKeys: [] } });
     for (const path of ["/webhooks/liteapi/sandbox", "/webhooks/duffel"]) expect((await closed.send("POST", path, {})).status).toBe(404);
   });
 

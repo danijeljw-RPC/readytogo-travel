@@ -304,13 +304,32 @@ class EsimClaim {
   final bool isOpened;
 }
 
+/// What was used of an eSIM, as the supplier last said.
+class EsimUsage {
+  EsimUsage.fromJson(Json json)
+      : total = (json['totalMegabytes'] as num?)?.floor(), left = (json['leftMegabytes'] as num?)?.floor(), isUnlimited = json['isUnlimited'] as bool?,
+        end = json['endsAt'] == null ? null : DateTime.parse(json['endsAt'] as String);
+
+  /// In megabytes. Null when nobody knows, and when there is no limit.
+  final int? total;
+  final int? left;
+  final bool? isUnlimited;
+  final DateTime? end;
+}
+
+/// Which emails the customer wants about an eSIM.
+typedef EsimAlerts = ({bool lowData, bool ending});
+
 /// How an eSIM stands, as the supplier last said.
 class EsimStanding {
   EsimStanding.fromJson(Json json)
       : state = EsimState.values.byName((json['state'] as String).toLowerCase()), isInstalled = json['isInstalled'] as bool?,
-        checkedAt = json['checkedAt'] == null ? null : DateTime.parse(json['checkedAt'] as String);
+        checkedAt = json['checkedAt'] == null ? null : DateTime.parse(json['checkedAt'] as String), usage = json['usage'] == null ? null : EsimUsage.fromJson(json['usage'] as Json);
 
   final EsimState state;
+
+  /// Null when the supplier has said nothing of it.
+  final EsimUsage? usage;
 
   /// Null when nobody knows.
   final bool? isInstalled;
@@ -323,7 +342,8 @@ class EsimStanding {
 class MyEsim {
   MyEsim.fromJson(Json json)
       : standing = EsimStanding.fromJson(json), orderId = (json['order'] as Json)['id'] as String, orderReference = (json['order'] as Json)['reference'] as String,
-        id = (json['unit'] as Json)['id'] as String, unit = EsimUnit.fromJson(json['unit'] as Json, 'AUD'), claim = json['claim'] == null ? null : EsimClaim.fromJson(json['claim'] as Json);
+        id = (json['unit'] as Json)['id'] as String, unit = EsimUnit.fromJson(json['unit'] as Json, 'AUD'),
+        alerts = (lowData: (json['alerts'] as Json)['lowData'] as bool, ending: (json['alerts'] as Json)['ending'] as bool), claim = json['claim'] == null ? null : EsimClaim.fromJson(json['claim'] as Json);
 
   final String id;
   final String orderId;
@@ -332,6 +352,7 @@ class MyEsim {
   /// Its price is not for showing: the order says in which currency it was.
   final EsimUnit unit;
   final EsimStanding standing;
+  final EsimAlerts alerts;
   final EsimClaim? claim;
 }
 
@@ -546,6 +567,7 @@ extension EsimApi on Api {
   Future<MyEsim> myEsim(String id) async => MyEsim.fromJson(await get('v1/esims/mine/$id') as Json);
   Future<EsimInstallation> esimInstallation(String id) async => EsimInstallation.fromJson(await post('v1/esims/mine/$id/installation') as Json);
   Future<MyEsim> sendEsim(String id, String email) async => MyEsim.fromJson(await post('v1/esims/mine/$id/claim', {'email': email}) as Json);
+  Future<MyEsim> setEsimAlerts(String id, EsimAlerts alerts) async => MyEsim.fromJson(await put('v1/esims/mine/$id/alerts', {'lowData': alerts.lowData, 'ending': alerts.ending}) as Json);
   Future<MyEsim> takeEsimBack(String id) async => MyEsim.fromJson(await delete('v1/esims/mine/$id/claim') as Json);
 
   /// Where the code for a link goes, and whether one is waiting there.

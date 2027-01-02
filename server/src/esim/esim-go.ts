@@ -28,7 +28,7 @@ export interface SupplierOrder {
 /** How an eSIM stands. */
 export interface ProfileState { status: string | null; firstInstalledAt: Date | null }
 /** How a bundle on an eSIM stands. */
-export interface PlanState { state: string | null; initialBytes: number | null; remainingBytes: number | null; isUnlimited: boolean | null; startsAt: Date | null; endsAt: Date | null }
+export interface PlanState { /** Its number, as one eSIM can have the same bundle twice. */ assignment: string | null; state: string | null; initialBytes: number | null; remainingBytes: number | null; isUnlimited: boolean | null; startsAt: Date | null; endsAt: Date | null }
 
 export interface EsimGoClient {
   /** The answer also holds the key, our address and our people, which go no further than this. */
@@ -109,7 +109,7 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
     async planOn(iccid, sku) {
       const [found] = items(await call("plan check", `/esims/${encodeURIComponent(iccid)}/bundles/${encodeURIComponent(sku)}`, undefined, waitsMs), "assignments");
       return found === undefined ? null : {
-        state: text(found, "bundleState"), initialBytes: number(found, "initialQuantity"), remainingBytes: number(found, "remainingQuantity"), isUnlimited: flag(found, "unlimited"),
+        assignment: text(found, "id"), state: text(found, "bundleState"), initialBytes: number(found, "initialQuantity"), remainingBytes: number(found, "remainingQuantity"), isUnlimited: flag(found, "unlimited"),
         startsAt: instant(found, "startTime"), endsAt: instant(found, "endTime"),
       };
     },

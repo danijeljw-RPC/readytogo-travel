@@ -1,13 +1,14 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
-import type { AccountClosedPayload, CheckedPayment, NoRefund, PayoutPayload, PayoutTemplate, SendCustomerMessage, Template } from "../booking/customer-messages.ts";
+import { type AccountClosedPayload, type CheckedPayment, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type Template, type UsagePayload } from "../booking/customer-messages.ts";
+import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
 import type { Db } from "../lib/db.ts";
 import { english, localDetail, type Words, wordsIn } from "../lib/words.ts";
 import type { Email, Fact } from "./layout.ts";
 import { isForfeited, payoutOf } from "../rewards/payouts.ts";
-import { payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail } from "./messages.ts";
+import { esimEndingEmail, esimLowDataEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail } from "./messages.ts";
 import type { SendAnEmail } from "./send.ts";
 
 /** A booking as its emails describe it. */
@@ -276,7 +277,7 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
   return { ...booked, trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
-function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | "points-terms-v1" | PayoutTemplate>, payload: unknown, booked: Booked, words: Words): Email {
+function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate>, payload: unknown, booked: Booked, words: Words): Email {
   switch (template) {
     case "booking-confirmed-v1": return bookingConfirmedEmail(to, booked, words);
     case "booking-pending-v1": return bookingPendingEmail(to, booked, words);
@@ -297,8 +298,10 @@ const payoutEmails = {
 } satisfies Record<PayoutTemplate, unknown>;
 const isPayouts = (template: Template): template is PayoutTemplate => Object.hasOwn(payoutEmails, template);
 
-/** Customers are written to at the address they signed up with. */
-export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMessage => async (message) => {
+const usageEmails = { "esim-low-data-v1": esimLowDataEmail, "esim-ending-v1": esimEndingEmail } satisfies Record<UsageTemplate, unknown>;
+
+/** Customers are written to at the address they signed up with. `esimsUrl` is where the app lists their eSIMs. */
+export const customerMessageSender = (send: SendAnEmail, db: Db, esimsUrl: string): SendCustomerMessage => async (message) => {
   const account = await db.one<{ email: string; isClosed: boolean }>(
     `select u.email, c.status = 'Closed' as "isClosed" from consumer.customers c join auth."user" u on u.id = c.subject where c.id = $1`, [message.customerId]);
   if (!account) return { sent: false, retryable: false, errorCode: "customer_email_unavailable" };
@@ -306,6 +309,11 @@ export const customerMessageSender = (send: SendAnEmail, db: Db): SendCustomerMe
   const { template } = message;
   if (template === "account-closed-v1") return send(accountClosedEmail(account.email, message.payload as AccountClosedPayload, words));
   if (template === "points-terms-v1") return send(pointsTermsEmail(account.email, words));
+  if (isUsage(template)) {
+    const { unitId } = message.payload as UsagePayload;
+    const news = await usageNews(db, unitId);
+    return news ? send(usageEmails[template](account.email, news, `${esimsUrl}/${unitId}`, words)) : { sent: false, retryable: false, errorCode: "esim_unavailable" };
+  }
   if (isPayouts(template)) {
     const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);
     if (!payout) return { sent: false, retryable: false, errorCode: "payout_unavailable" };

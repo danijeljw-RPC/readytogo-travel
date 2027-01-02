@@ -604,5 +604,12 @@
   "esimsForTrip": "eSIMs für diese Reise",
   "alreadyBought": "Schon gekauft",
   "addCountryOf": "Land hinzufügen für: {name}",
+  "dataLeft": "Verbleibende Daten",
+  "dataLeftOf": "{left} von {total}",
+  "notKnownYet": "Noch nicht bekannt",
+  "planEnds": "Endet",
+  "emailReminders": "Erinnerungen per E-Mail",
+  "remindLowData": "Wenn die Daten knapp werden",
+  "remindEnding": "Bevor der Tarif endet",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -775,7 +775,7 @@ describe("a coupon at checkout", () => {
       await app.ok("POST", `${page}/complete`);
       const mail = mailbox();
       app.advance(1);
-      await deliverCustomerMessages({ ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db) });
+      await deliverCustomerMessages({ ...app.services, sendCustomerMessage: customerMessageSender(mail.sendEmail, database.db, "https://app.example.test/esims/mine") });
       const text = mail.emails.map(renderText).join("\n");
       expect(text).toContain("AUD 714.81");
       expect(text).not.toContain("734.81");

@@ -8,7 +8,7 @@ import {
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, esimClaimEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, esimClaimEmail, esimEndingEmail, esimLowDataEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import { languages } from "../src/lib/translations.ts";
 import { wordsIn } from "../src/lib/words.ts";
@@ -49,6 +49,7 @@ const support = (template: SupportTemplate, change: object = {}): Email => suppo
   payload: { contactName: "Marlowe", ticketId: "t", category: "General", isGuest: false, isFromSupport: false, ...change },
 } as Parameters<typeof supportEmail>[0], "https://api.readytogo.travel");
 const payout = { channel: "PayPal" as const, points: 1234, fee: 1, amount: 11.34, recipient: { name: "M••• P•••", account: "m•••@example.com" } };
+const usage = { plan: "Japan 5 GB, 30 days", remainingBytes: 900e6, initialBytes: 5e9, isUnlimited: false, endsAt: new Date("2027-02-12T04:30:00Z") };
 const guest = { isGuest: true, guestToken: "example" };
 
 interface Sample { id: string; group: string; name: string; email: Email }
@@ -102,6 +103,9 @@ export const samples: Sample[] = [
   }),
   ...group("eSIMs", {
     "Link for a traveller": esimClaimEmail(to, { kind: "Link", plan: "Japan 5 GB, 30 days", url: "https://my.readytogo.example/esims/claim#token" }),
+    "Low on data": esimLowDataEmail(to, usage, "https://my.readytogo.example/esims/mine/1"),
+    "No data left": esimLowDataEmail(to, { ...usage, remainingBytes: 0 }, "https://my.readytogo.example/esims/mine/1"),
+    "Plan ends soon": esimEndingEmail(to, usage, "https://my.readytogo.example/esims/mine/1"),
     "Code for a traveller": esimClaimEmail(to, { kind: "Code", code: "48213907" }),
   }),
   ...group("Payouts", {

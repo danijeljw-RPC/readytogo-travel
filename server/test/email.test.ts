@@ -162,7 +162,7 @@ describe("messages from the queues", () => {
     await app.acceptOffer(true);
     const { id: customerId } = (await database.db.one<{ id: string }>("select id from consumer.customers where subject = $1", [app.subject]))!;
     const mail = mailbox();
-    expect(await customerMessageSender(mail.sendEmail, database.db)({ customerId, template: "account-closed-v1" } as CustomerMessage))
+    expect(await customerMessageSender(mail.sendEmail, database.db, "https://app.example.test/esims/mine")({ customerId, template: "account-closed-v1" } as CustomerMessage))
       .toMatchObject({ sent: false, retryable: false, errorCode: "customer_email_unavailable" });
     expect(mail.emails).toEqual([]);
   });
