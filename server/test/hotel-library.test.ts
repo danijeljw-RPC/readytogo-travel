@@ -87,6 +87,17 @@ describe("what hotels say about themselves", () => {
     expect(await facts()).toEqual(known);
   });
 
+  it("stay as they were when an answer says nothing at all", async () => {
+    lists([hotel]);
+    await facts();
+    days(8);
+    supplier.answer(list, async () => Response.json({ success: true }));
+    expect(await facts()).toEqual(known);
+    // It was no answer, so it is asked for again.
+    lists([{ ...hotel, facilityIds: [3] }]);
+    expect(await facts()).toEqual({ amenities: ["Restaurant"], distanceKm: 0.6 });
+  });
+
   it("give no distance from the middle of a whole country, or of a place that was only typed", async () => {
     lists([hotel], ["country", "political"]);
     expect((await facts()).distanceKm).toBeNull();
@@ -135,6 +146,14 @@ describe("what hotels say about themselves", () => {
       const [{ offerId }] = await find() as [any];
       supplier.reply(rates, { data: [], hotels: [] });
       expect((await client().send("GET", `/search/hotels/${offerId}?locale=en-AU`)).body).toMatchObject({ rooms: [], hotel: { overview: ["By the river"] } });
+    });
+
+    it("stay when an answer says nothing at all", async () => {
+      written({ hotelDescription: "<p>By the river</p>" });
+      await open();
+      days(2);
+      supplier.reply(details, { success: true });
+      expect((await open()).hotel.overview).toEqual(["By the river"]);
     });
 
     it("are all that is kept: no price, and nothing that we do not show", async () => {
