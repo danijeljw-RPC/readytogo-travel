@@ -12,7 +12,7 @@ import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { readHotelPage } from "./hotel-page.ts";
-import { searchLiteApiHotels } from "./liteapi-hotels.ts";
+import { resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
 import { hasFeature, isBlocked, type Selling, sellingNow } from "./selling.ts";
 import { marginsFor } from "../margin/margins.ts";
@@ -112,7 +112,10 @@ export const searchRoutes = new Hono<AppEnv>()
     const selling = await sellingNow(db, suppliers);
     if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
     const context = await hotelContext(c, selling, search.pointOfSale);
-    const found = await askSupplier(c, () => counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, context)));
+    const found = await askSupplier(c, async () => {
+      const placeId = search.destinationId ?? await counted(c, LITEAPI, "PlaceSearch", resolvePlace(liteApi, search));
+      return placeId ? counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, placeId, context)) : [];
+    });
     return publish(c, "hs", context, found.filter(({ issued }) => !isBlocked(selling, issued)));
   })
 
