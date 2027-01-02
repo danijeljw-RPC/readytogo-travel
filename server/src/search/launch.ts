@@ -1,5 +1,5 @@
 import type { Services } from "../lib/api.ts";
-import { isDate } from "../lib/dates.ts";
+import { isDate, latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 
 // What has to be known before anything is sold live. A question without a good answer keeps it off. Tests need none of it.
@@ -52,7 +52,7 @@ export interface AnswerInput { question: QuestionKey; answer: string; isEnough: 
 export const saveAnswer = ({ db, now }: Pick<Services, "db" | "now">, { question, answer, isEnough, evidence, answeredOn, seen }: AnswerInput, requestId: string, subject: string): Promise<string | null> => db.transaction(async (tx) => {
   if (!answer.trim() || answer.length > 2000) return "answer_invalid";
   if (!evidence.trim() || evidence.length > 500) return "evidence_invalid";
-  if (!isDate(answeredOn) || answeredOn > now().toISOString().slice(0, 10)) return "verified_invalid";
+  if (!isDate(answeredOn) || answeredOn > latestDay(now())) return "verified_invalid";
   await tx.run("lock table booking.supplier_answers in share row exclusive mode");
   if (await tx.one("select 1 from booking.supplier_answers where request_id = $1", [requestId])) return null;
   const last = await tx.one<{ id: number }>("select id from booking.supplier_answers where question = $1 order by id desc limit 1", [question]);
