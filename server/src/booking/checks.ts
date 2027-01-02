@@ -204,7 +204,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
       if (isStopped(component.status)) {
         await forgetArrivalNotes(tx, componentId);
-        await forgetStayRequests(tx, componentId);
+        await forgetStayRequests(tx, now, componentId);
       }
       // Those of the hotel before open nothing at this one, and may be newer.
       else if (trip.hotel && tripBefore?.hotel && trip.hotel.propertyName !== tripBefore.hotel.propertyName) await forgetArrivalNotes(tx, componentId);
