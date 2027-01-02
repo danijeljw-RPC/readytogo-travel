@@ -749,5 +749,6 @@
   "addSeatsOrBags": "Thêm chỗ ngồi hoặc hành lý",
   "removeExtras": "Xóa",
   "errorExtraTaken": "Hành khách này đã có một mục trên chuyến bay này.",
-  "errorExtrasClosed": "Không thể thêm gì vào chuyến bay này nữa."
+  "errorExtrasClosed": "Không thể thêm gì vào chuyến bay này nữa.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

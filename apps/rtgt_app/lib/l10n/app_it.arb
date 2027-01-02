@@ -749,5 +749,6 @@
   "addSeatsOrBags": "Aggiungi posti o bagagli",
   "removeExtras": "Rimuovi",
   "errorExtraTaken": "Questo viaggiatore ne ha già uno su questo volo.",
-  "errorExtrasClosed": "Non è più possibile aggiungere nulla a questo volo."
+  "errorExtrasClosed": "Non è più possibile aggiungere nulla a questo volo.",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
