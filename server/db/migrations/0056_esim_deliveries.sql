@@ -20,16 +20,21 @@ create table esim.supplier_orders (
   reference varchar(200),
   currency char(3) check (currency ~ '^[A-Z]{3}$'),
   cost numeric(18, 6) check (cost >= 0),
+  -- What was held of our balance for it. It counts as the cost while nobody can read that.
+  held numeric(18, 6) check (held >= 0),
+  -- When the supplier took the money, or a little later where that is not certain.
+  spent_at timestamptz,
   failure varchar(60),
   started_at timestamptz not null,
   ended_at timestamptz,
   constraint supplier_orders_reference_key unique (account_id, reference),
-  constraint supplier_orders_ordered_check check ((status = 'Ordered') = (reference is not null) and (currency is null) = (cost is null)),
+  constraint supplier_orders_ordered_check check ((status = 'Ordered') = (reference is not null) and (currency is null) = (cost is null) and (status = 'Ordered') = (spent_at is not null) and (held is null or status = 'Ordered')),
   constraint supplier_orders_end_check check ((status in ('Started', 'Unclear')) = (ended_at is null))
 );
 -- This is what keeps us from paying twice.
 create unique index supplier_orders_unit_key on esim.supplier_orders (unit_id) where status in ('Started', 'Unclear', 'Ordered');
 create index supplier_orders_unit_idx on esim.supplier_orders (unit_id);
+create index supplier_orders_spent_idx on esim.supplier_orders (account_id, spent_at) where status = 'Ordered';
 create index supplier_orders_open_idx on esim.supplier_orders (account_id, sku, started_at) where status in ('Started', 'Unclear');
 
 -- The eSIM that a unit became.
@@ -97,3 +102,15 @@ begin
 end;
 $$;
 create constraint trigger fulfilment_agrees after insert or update on esim.fulfilments deferrable initially deferred for each row execute function esim.fulfilment_agrees();
+
+-- Null when the supplier was asked about everything that is left of an order, otherwise the one product that it was asked about.
+alter table esim.validations add column sku varchar(200);
+
+-- As before, but each purchase counts from its own time, and an order holds only what is still to be bought.
+create or replace function esim.funds_left(account bigint) returns numeric language sql stable as $$
+  select r.balance - case when s.counts_test_credit then 0 else coalesce(r.test_credit, 0) end
+         - coalesce((select sum(h.amount) from esim.fund_holds h where h.account_id = account and h.outcome is null), 0)
+         - coalesce((select sum(coalesce(o.cost, o.held, 0)) from esim.supplier_orders o where o.account_id = account and o.status = 'Ordered' and o.spent_at >= r.created_at), 0)
+    from (select * from esim.balance_readings b where b.account_id = account and b.balance is not null order by b.created_at desc, b.id desc limit 1) r
+    left join lateral (select f.counts_test_credit from esim.fund_settings f where f.account_id = account order by f.id desc limit 1) s on true
+$$;
