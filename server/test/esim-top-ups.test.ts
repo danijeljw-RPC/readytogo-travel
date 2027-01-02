@@ -4,6 +4,7 @@ import { createAdminApp } from "../src/admin/app.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { deliverEsims } from "../src/esim/deliveries.ts";
 import { sendUsageAlerts } from "../src/esim/usage.ts";
+import { refundByStaff } from "../src/esim/refunds.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
@@ -99,6 +100,22 @@ describe("top-ups", () => {
     expect([second.plans.map(({ id }: { id: string }) => id), second.hasMore]).toEqual([plans.slice(12).map(({ productId }) => productId), false]);
     expect((await more("3")).body).toEqual({ currency: "AUD", plans: [], hasMore: false });
     for (const page of ["0", "x", "1.5"]) expect((await more(page)).status).toBe(400);
+  });
+
+  it("says so when it cannot tell for every plan", async () => {
+    const [first, second] = [await plan(), await plan({ prices: { AUD: 4000 } })];
+    const unit = await esim(first);
+    supplier.incompatible.add(first.sku);
+    const ids = async () => (await options(unit)).body.plans?.map(({ id }: { id: string }) => id);
+    // One lost answer is asked for again. After two, the customer can try again.
+    supplier.uncertain = { [second.sku]: [1, "Unavailable"] };
+    expect(await ids()).toEqual([second.productId]);
+    supplier.uncertain = { [second.sku]: [2, "Unavailable"] };
+    expect(await options(unit)).toMatchObject({ status: 409, body: { code: "supply_unavailable" } });
+    expect(await ids()).toEqual([second.productId]);
+    // One that the supplier does not know keeps none of the others back.
+    supplier.uncertain = { [first.sku]: [9, "NotFound"] };
+    expect(await ids()).toEqual([second.productId]);
   });
 
   it("is only for an eSIM of the customer that works and is from the account that we buy from", async () => {
@@ -241,6 +258,38 @@ describe("top-ups", () => {
     expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
     expect(await database.db.one("select assignment from esim.delivered_top_ups where unit_id = $1", [id])).toEqual({ assignment: "go-2-0" });
   });
+
+  it("is active while one of its plans is, and keeps what was known of one that the supplier leaves out", async () => {
+    const product = await plan();
+    const unit = await esim(product);
+    const iccid = await iccidOf(unit);
+    const look = async () => { later(hour); return (await as("ann").send("GET", `/esims/mine/${unit}`)).body; };
+    supplier.plans[iccid] = { state: "queued", initialBytes: 5e9, remainingBytes: 5e9 };
+    expect(await look()).toMatchObject({ state: "Ready", usage: { leftMegabytes: 5000 } });
+    const { units: [{ id }] } = await topUp(unit, product);
+    const answer = supplier.plansOn.bind(supplier);
+    vi.spyOn(supplier, "plansOn").mockImplementation(async (of) => (await answer(of)).filter(({ assignment }) => assignment !== `a-${iccid}`));
+    await deliverEsims(services());
+    expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
+    supplier.added[iccid]![0] = { ...supplier.added[iccid]![0]!, state: "active", initialBytes: 5e9, remainingBytes: 4e8 };
+    // The first plan waits, such as for another country, and the second one is in use.
+    expect(await look()).toMatchObject({ state: "Active", usage: { leftMegabytes: 5000 }, topUps: [{ state: "Active", usage: { leftMegabytes: 400 } }] });
+    expect(await database.db.query("select assignment from esim.esim_states order by assignment")).toEqual([{ assignment: `a-${iccid}` }, { assignment: "go-2-0" }]);
+  });
+
+  it.each([["the same countries and more", ["FR", "DE"], false, 0], ["another country", ["DE"], false, 1], ["the same country, but was refunded", ["FR"], true, 1]])(
+    "is counted on for reminders when it covers %s", async (_, places, isRefunded, emails) => {
+      const product = await plan();
+      const unit = await esim(product);
+      await as("ann").send("PUT", `/esims/mine/${unit}/alerts`, { lowData: true, ending: false });
+      const { units: [{ id }] } = await topUp(unit, await plan({}, places));
+      await deliverEsims(services());
+      expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
+      if (isRefunded) expect(await refundByStaff(services(), id, 3000, { id: randomUUID(), reason: "x", by: "staff-1" })).toBeNull();
+      await report(await iccidOf(unit), product.sku, `a-${await iccidOf(unit)}`, 5e8);
+      await sendUsageAlerts(services());
+      expect(await database.db.query("select 1 from booking.notification_outbox where template = 'esim-low-data-v1'")).toHaveLength(emails);
+    });
 
   it("leaves a top-up that went to another eSIM to staff", async () => {
     const product = await plan();
