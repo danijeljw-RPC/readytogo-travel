@@ -272,6 +272,26 @@ describe("requests to a hotel", () => {
     expect(JSON.stringify(await database.db.query("select * from booking.idempotency_records where operation like 'AskHotel%'"))).not.toMatch(/Cot|Arrival|2[02]:00"/);
   });
 
+  it("do not reach the logs when Nuitée repeats them in a refusal", async () => {
+    await booked();
+    await ask({ kind: "Other", note: "Needs insulin kept cold" });
+    app.supplier.answer(amend, async () => Response.json({ error: { code: 4002, message: "invalid remarks", description: "invalid remarks: Needs insulin kept cold" } }, { status: 400 }));
+    await sendStayRequests(app.services);
+    const logged = JSON.stringify(logs.map((log) => log.mock.calls));
+    expect([await cases(), logged.includes("supplier request failed"), logged.includes("4002")]).toEqual([["stay_requests_not_sent"], true, true]);
+    expect(logged).not.toMatch(/insulin/);
+  });
+
+  it("do not reach the logs when Nuitée repeats them while it refuses the booking", async () => {
+    checkout = await app.acceptOffer(true);
+    await ask({ kind: "Other", note: "Needs insulin kept cold" });
+    const page = await app.openPayment(checkout);
+    app.supplier.reply("POST /v3.0/rates/book", { error: { code: 4002, message: "invalid remarks", description: "invalid remarks: Needs insulin kept cold" } }, 400);
+    await app.send("POST", `${page}/complete`);
+    const logged = JSON.stringify(logs.map((log) => log.mock.calls));
+    expect([logged.includes("supplier request failed"), logged.includes("insulin")]).toEqual([true, false]);
+  });
+
   it("are kept aside when a guest changes or takes them back while they are under a legal hold", async () => {
     checkout = await app.acceptOffer(true);
     await holdThem();
