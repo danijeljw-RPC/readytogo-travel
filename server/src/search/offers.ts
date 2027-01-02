@@ -88,6 +88,11 @@ export const replaceStay = (db: Db, { offerId, total, currency }: IssuedOffer, s
   db.run(
     `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{facts,stay}', $4::text::jsonb)::text
       where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, JSON.stringify(stay)]);
+/** Says anew who may see the same price. Nothing changes if another checkout has given the offer a new price meanwhile. */
+export const replacePrivacy = (db: Db, { offerId, total, currency }: IssuedOffer, isPrivate: boolean): Promise<number> =>
+  db.run(
+    `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{isPrivate}', to_jsonb($4::boolean))::text
+      where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, isPrivate]);
 
 /** Whether we would sell this offer now, however long it still stands. */
 export const isOnSale = (selling: Selling, offer: IssuedOffer): boolean =>

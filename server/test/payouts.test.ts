@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Prebook, readDetails } from "../src/booking/prebooks.ts";
-import { acceptCancellation, type AcceptedCancellation, askCancellation, type CancellationRequest, readCancellation } from "../src/booking/cancellations.ts";
+import type { Db } from "../src/lib/db.ts";
+import { acceptCancellation, type AcceptedCancellation, askCancellation as askAbout, type CancellationRequest, readCancellation } from "../src/booking/cancellations.ts";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { declineCancellation, markOf } from "../src/booking/unfinished-cancellations.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
@@ -28,6 +29,12 @@ import { MemoryFiles } from "./files.ts";
 import { testClient, testPayments, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { described, expectSchema } from "./openapi.ts";
+
+/** As the customer asks for it, about the booking that we have now. */
+const askCancellation = async (db: Db, componentId: string, asked: Parameters<typeof askAbout>[3]) => {
+  const { reference } = (await db.one<{ reference: string | null }>("select provider_booking_reference as reference from booking.component_bookings where id = $1", [componentId]))!;
+  return (await askAbout(db, componentId, reference, asked))!;
+};
 
 describe("what is kept encrypted", () => {
   const details = { name: "Marlowe Pemberton", account: "marlowe@example.net" };

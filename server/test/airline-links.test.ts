@@ -108,12 +108,18 @@ describe("airlines' own pages", () => {
       const { status, text } = await save("JQ", change);
       expect([status, text.includes(message)], message).toEqual([400, true]);
     }
+    // A refused form comes back as it was sent.
+    const selected = /<option value="shown" selected>/;
+    expect((await save("JQ", { name: "" })).text).toMatch(selected);
+    expect((await save("JQ", { name: "", to: "hidden" })).text).not.toMatch(selected);
     const form = randomUUID();
     for (const _ of [1, 2]) expect((await save("JQ", { form })).status).toBe(303);
     const { text } = await save("JQ");
     expect(text).toContain("This airline is already here.");
     const seen = String((await database.db.one<{ id: number }>("select max(id) as id from booking.airline_links"))!.id);
     expect((await save("JQ", { seen: "0" }, false)).status).toBe(409);
+    expect((await save("JQ", { seen, to: "hidden", name: "" }, false)).text).not.toMatch(selected);
+    expect((await staff(`${area}/JQ`)).text).toMatch(selected);
     expect((await save("JQ", { seen, to: "hidden" }, false)).status).toBe(303);
     expect((await staff(area)).text).toContain("Not shown");
     expect((await staff(`${area}/JQ`)).text.match(/Linked from the front page/g)!.length).toBe(3);

@@ -27,7 +27,10 @@ export function changedFacts(checkout: Checkout, componentId: string, facts: Off
   }
   if (facts.product === "Experience") {
     const { experience } = latest;
-    return !experience || experience.startsAt === facts.startsAt ? null : { ...facts, startsAt: experience.startsAt, startsAtZoned: experience.startsAtZoned };
+    if (!experience) return null;
+    const { isElsewhere } = experience;
+    if (!isElsewhere && experience.startsAt === facts.startsAt) return null;
+    return { ...facts, startsAt: experience.startsAt, startsAtZoned: experience.startsAtZoned, meetingPoint: isElsewhere ? experience.meetingPoint : facts.meetingPoint };
   }
   const { hotel } = latest;
   if (!hotel) return null;
@@ -35,8 +38,14 @@ export function changedFacts(checkout: Checkout, componentId: string, facts: Off
   const isRenamed = isMoved || (first?.hotel && first.hotel.propertyName !== hotel.propertyName);
   const isOtherRoom = first?.hotel && first.hotel.room !== hotel.room;
   if (!isRenamed && !isOtherRoom && hotel.checkIn === facts.checkIn && hotel.checkOut === facts.checkOut) return null;
+  const { stay } = facts;
+  // The supplier names the rooms of a booking together, so who sleeps in which of them is not known any more.
+  const rooms = stay && isOtherRoom && stay.rooms.length > 0 ? [{
+    name: hotel.room, board: [...new Set(stay.rooms.map(({ board }) => board))].join(" + "),
+    adults: stay.rooms.reduce((sum, { adults }) => sum + adults, 0), childAges: stay.rooms.flatMap(({ childAges }) => childAges),
+  }] : stay?.rooms;
   return {
-    ...facts, checkIn: hotel.checkIn, checkOut: hotel.checkOut, property: isRenamed ? hotel.propertyName : facts.property,
+    ...facts, ...(stay && rooms ? { stay: { ...stay, rooms } } : {}), checkIn: hotel.checkIn, checkOut: hotel.checkOut, property: isRenamed ? hotel.propertyName : facts.property,
     room: isOtherRoom ? hotel.room : facts.room,
   };
 }

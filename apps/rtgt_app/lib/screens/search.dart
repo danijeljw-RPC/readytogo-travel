@@ -473,7 +473,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
         ),
       ),
       if (_last case final last? when !isBusy && context.session.flightDatesEnabled)
-        Padding(key: ValueKey(last), padding: const EdgeInsets.only(bottom: 16), child: FlightDates(last, onSearch: _searchDates)),
+        Padding(key: ValueKey(last), padding: const EdgeInsets.only(bottom: 16), child: FlightDates(last, bookable: bookableDays(), onSearch: _searchDates)),
       SearchResults(isBusy: isBusy, count: _found?.length, children: [
         FieldRow([
           ChoiceField<FlightSort>(

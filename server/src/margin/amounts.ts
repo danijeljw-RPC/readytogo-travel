@@ -71,6 +71,10 @@ const stored = {
 } as const satisfies Record<keyof SupplierAmounts, string>;
 const names = Object.keys(stored) as (keyof SupplierAmounts)[];
 const isMoney = (name: string) => !["currency", "isWorkedOut", "refundType"].includes(name);
+/** When a component `c` was ordered from its supplier. What the supplier says about its money may come much later. */
+export const orderedAtSql = `coalesce((select min(p.ordered_at) from booking.supplier_prebooks p
+  where p.booking_reference = c.provider_booking_reference and p.checkout_id = c.checkout_session_id), c.created_at)`;
+
 export const amountColumns = names.map((name) => `${stored[name]}${isMoney(name) ? "::float8" : ""} as "${name}"`).join(", ");
 
 export interface Booked { componentId: string; environment: Environment; provider: string; reference: string; /** The day of check-out or of the last landing. */ endsOn: string | null }

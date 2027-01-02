@@ -1,6 +1,6 @@
 import { sha256Hex } from "../lib/ids.ts";
 import type { BookedExperience } from "./experience-trip.ts";
-import type { AirlineReference } from "./tickets.ts";
+import { type AirlineReference, byAirline } from "./tickets.ts";
 import type { BookingSegment, RetrievedState } from "./suppliers.ts";
 
 // Each time a supplier's description of a booking changes, we keep a new version of it. To compare
@@ -24,6 +24,10 @@ export const tripOf = (state: RetrievedState, experience?: BookedExperience): Tr
   flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)), ...(experience ? { experience } : {}), ...ticketOf(state),
 });
 
+/** What a supplier said once about the perks of a hotel and now leaves out is not taken back. Only a list says that there are none. */
+export const withEarlierPerks = (state: RetrievedState, before: Trip | null): RetrievedState =>
+  state.hotel && !state.hotel.perks && before?.hotel?.perks && before.hotel.propertyName === state.hotel.propertyName ? { ...state, hotel: { ...state.hotel, perks: before.hotel.perks } } : state;
+
 /** The booking as JSON in its fixed form. */
 export const canonicalSnapshot = (state: RetrievedState, experience?: BookedExperience): string => JSON.stringify({
   product: state.product,
@@ -37,7 +41,7 @@ export const canonicalSnapshot = (state: RetrievedState, experience?: BookedExpe
     inclusions: state.hotel.inclusions.map((item) => item.trim()).filter(Boolean).sort(ascending),
     cancellationPolicy: state.hotel.cancellationPolicy.trim(),
     // Left out when there are none, as in the versions before perks were read.
-    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted(ascending) } : {}),
+    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted((a, b) => ascending(a.name, b.name)) } : {}),
   },
   flightSegments: state.flightSegments.toSorted((a, b) => ascending(a.identity, b.identity)).map((segment) => ({
     identity: segment.identity.trim(),
@@ -49,16 +53,22 @@ export const canonicalSnapshot = (state: RetrievedState, experience?: BookedExpe
     scheduledDeparture: utc(segment.scheduledDeparture),
     scheduledArrival: utc(segment.scheduledArrival),
   })),
-  ...(experience ? { experience: { startsAt: experience.startsAt, hasVoucher: experience.hasVoucher } } : {}),
+  ...(experience ? { experience: { startsAt: experience.startsAt, ...(experience.saidMeetingPoint ? { meetingPoint: experience.saidMeetingPoint } : {}), hasVoucher: experience.hasVoucher } } : {}),
   ...ticketOf(state),
   total: state.total,
   currency: optional(state.currency)?.toUpperCase() ?? null,
 });
 export const snapshotHash = (snapshot: string): string => sha256Hex(snapshot).toUpperCase();
 
+/** Each airline keeps its reference until it gets another, or flies no part of the trip any more. */
+function withEarlierReferences(now: readonly AirlineReference[], flights: readonly BookingSegment[], earlier: readonly AirlineReference[], flightsBefore: readonly BookingSegment[]): AirlineReference[] {
+  const flies = (segments: readonly BookingSegment[], airline: string) => segments.some(({ marketingCarrier }) => marketingCarrier.trim().toUpperCase() === airline);
+  const kept = earlier.filter(({ airline }) => !now.some((each) => each.airline === airline) && (flights.length === 0 || flies(flights, airline) || !flies(flightsBefore, airline)));
+  return [...now, ...kept].sort(byAirline);
+}
 /** What a supplier said once and now leaves out is not taken back. */
 export const withEarlierTicket = (state: RetrievedState, before: Trip | null): RetrievedState => ({
-  ...state, ...(state.airlineReferences?.length === 0 && before?.airlineReferences ? { airlineReferences: before.airlineReferences } : {}),
+  ...state, ...(state.airlineReferences && before?.airlineReferences ? { airlineReferences: withEarlierReferences(state.airlineReferences, state.flightSegments, before.airlineReferences, before.flights) } : {}),
   ...(state.ticketedAt === null && before?.ticketedAt ? { ticketedAt: before.ticketedAt } : {}),
 });
 
@@ -67,7 +77,7 @@ export function describeChange(previous: string | null, current: string): Change
   if (previous === null) return { diff: [], flags: ["initial"], severity: "Informational", tellCustomer: false };
   const diff = compare(JSON.parse(previous), JSON.parse(current), "");
   const severity = severityOf(diff);
-  return { diff, flags: [...new Set(diff.map((entry) => flagFor(entry.path)))].sort(ascending), severity, tellCustomer: severity !== "Informational" };
+  return { diff, flags: [...new Set(diff.map((entry) => flagFor(entry)))].sort(ascending), severity, tellCustomer: severity !== "Informational" };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -90,19 +100,21 @@ function compare(before: unknown, after: unknown, path: string): Difference[] {
 /** The first match wins. */
 const flags: [pattern: RegExp, flag: string][] = [
   [/scheduled(Departure|Arrival)/, "schedule"], [/^flightSegments$/, "itinerary"], [/origin|destination/, "airport"],
-  [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions|perks/, "inclusion"], [/cancellationPolicy/, "policy"],
-  [/^experience\.startsAt/, "start-time"], [/^experience\.hasVoucher/, "voucher"], [/propertyName/, "relocation"], [/status/, "status"],
+  [/flightNumber/, "flight-number"], [/inclusions|perks/, "inclusion"], [/room/, "room"], [/cancellationPolicy/, "policy"],
+  [/^experience\.startsAt/, "start-time"], [/^experience\.meetingPoint/, "meeting-point"], [/^experience\.hasVoucher/, "voucher"], [/propertyName/, "relocation"], [/status/, "status"],
 ];
-const flagFor = (path: string): string => flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
+/** The first time that a booking names its meeting point, nothing has moved. */
+const flagFor = ({ path, changeType }: Difference): string =>
+  path === "experience.meetingPoint" && changeType === "added" ? "details" : flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
 
-const material = new Set(["itinerary", "airport", "flight-number", "room", "inclusion", "policy", "start-time"]);
+const material = new Set(["itinerary", "airport", "flight-number", "room", "inclusion", "policy", "start-time", "meeting-point"]);
 const materialDelayMs = 30 * 60_000;
 
 function severityOf(diff: readonly Difference[]): Severity {
-  const withFlag = (flag: string) => diff.filter((entry) => flagFor(entry.path) === flag);
+  const withFlag = (flag: string) => diff.filter((entry) => flagFor(entry) === flag);
   const stopped = withFlag("status").some((entry) => entry.newValue === "Cancelled" || entry.newValue === "Failed");
   if (stopped || withFlag("relocation").length > 0) return "TravelBlocking";
-  if (diff.some((entry) => material.has(flagFor(entry.path)))) return "Material";
+  if (diff.some((entry) => material.has(flagFor(entry)))) return "Material";
   const moved = withFlag("schedule").map((entry) => Math.abs(Date.parse(String(entry.newValue)) - Date.parse(String(entry.oldValue))));
   if (moved.length === 0) return "Informational";
   return Math.max(...moved) >= materialDelayMs ? "Material" : "Minor";

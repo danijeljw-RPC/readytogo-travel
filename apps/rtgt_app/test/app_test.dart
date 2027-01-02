@@ -703,6 +703,20 @@ void main() {
       expect(find.text('Prices for nearby dates'), findsOneWidget);
     });
 
+    testWidgets('offers no nearby dates that the form cannot take', (tester) async {
+      final now = DateUtils.dateOnly(DateTime.now());
+      DateTime after(int days) => DateTime(now.year, now.month, now.day + days);
+      final api = signedIn()..flights = [FakeApi.flight()]..flightDatesEnabled = true;
+      api.datePrices = [for (final days in [-1, 0, 329, 332]) {'departureDate': dayOf(after(days)), 'returnDate': null, 'total': 400 + days}];
+      await open(tester, api, at: '/trips/a/flights', size: phone);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Prices for nearby dates');
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data].nonNulls.join('|');
+      expect([for (final total in ['AUD 399', 'AUD 400', 'AUD 729', 'AUD 732']) shown().contains(total)], [false, true, true, false]);
+    });
+
     testWidgets('shows the airline by its logo, or a plane when there is none', (tester) async {
       final api = signedIn()..flights = [FakeApi.flight(carrier: 'Jetstar', code: 'JQ'), FakeApi.flight(id: 'f2', carrier: 'Unknown Air')];
       await open(tester, api, at: '/trips/a/flights', size: desktop);
@@ -3904,6 +3918,12 @@ void main() {
       for (final text in ['Booked now', 'You would get AUD 400.50 back.', 'You pay for the new stay now. This one stays booked until you cancel it.', 'Same price as now', 'AUD 50.50 less than now', 'AUD 50.25 more than now']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
+      // Rooms for one person are not offered to two.
+      await tester.tap(find.byTooltip('More: Adults'));
+      await tester.pumpAndSettle();
+      expect([find.text('Booked now'), find.text('Choose')].map((found) => found.evaluate().length), [0, 0]);
+      await tester.tap(find.byTooltip('Fewer: Adults'));
+      await press(tester, 'Search');
       await press(tester, 'Choose');
       await tick(tester, 'Sam Taylor');
       await type(tester, {'Mobile number': '400000000'});

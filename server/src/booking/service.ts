@@ -23,6 +23,7 @@ import {
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
+import { forgetArrivalNotes } from "./hotel-events.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
@@ -36,7 +37,7 @@ import { hasAirlineChange } from "./tickets.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
-import { keepReplacement, whyNot } from "./stay-changes.ts";
+import { keepReplacement, StayTaken, whyNot, whyNotPaid } from "./stay-changes.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { sellingNow } from "../search/selling.ts";
 import { type CancellationQuote, type CancelOutcome, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
@@ -324,6 +325,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
       try {
         return await holdAndPay(services, checkout, makeParty, choices, request.returnTo ?? "");
       } catch (error) {
+        if (error instanceof StayTaken) return released(409, (await loadCheckout(db, checkout.id))!, error.code);
         if (!(error instanceof StaleCheckout)) throw error;
         // The price, the coupon or the points changed meanwhile, so what was held is not what the customer wants now.
         const winner = (await loadCheckout(db, checkout.id))!;
@@ -341,6 +343,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
   const { db, now } = services;
   if (isPriceHeld(checkout)) return await resolveOnSale(services, checkout) ? payHeld(services, checkout) : released(503, checkout, "booking_capability_unavailable");
   if (!makeParty) return completed(409, checkout, "checkout_not_ready_for_payment");
+  const taken = await whyNotPaid(db, checkout.id);
+  if (taken) return released(409, checkout, taken);
   let party: Party;
   const accepted = currentRevision(checkout);
   const component = accepted.components[0]!;
@@ -395,6 +399,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
     const code = beginPayment(checkout, session.paymentReference, isCollected, now());
     if (code) return completed(409, checkout, code);
     await db.transaction(async (tx) => {
+      const taken = await whyNotPaid(tx, checkout.id);
+      if (taken) throw new StayTaken(taken);
       if (redemption) await requireHeld(tx, redemption);
       await saveCheckout(tx, checkout);
       const { id: componentId } = checkout.components.find(({ offerId }) => offerId === component.offerId)!;
@@ -661,28 +667,45 @@ export async function retrieveBooking(services: BookingServices, reference: stri
 export async function completePayment(
   services: BookingServices, checkoutId: string, paymentReference: string, completionReference: string,
 ): Promise<Checkout | null> {
-  const load = () => loadCheckout(services.db, checkoutId);
+  const load = async () => {
+    const found = await loadCheckout(services.db, checkoutId);
+    return found && lastPayment(found)?.providerPaymentReference === paymentReference ? found : null;
+  };
+  /**
+   * Another window may send other seats or bags at any moment, and may even have opened the next payment. So the booking is read first and the state
+   * of its payment after it: whatever is sent later than that makes what was read too old to be saved.
+   */
+  const reload = async () => {
+    const found = await load();
+    const payment = await findPrebookByPayment(services.db, paymentReference);
+    if (payment?.askedServices) throw paymentUnknown();
+    return payment?.replacedAt ? null : found;
+  };
   const key = () => `hosted-${compact(uuidv7(services.now()))}`;
   let checkout = await load();
-  if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (!checkout) return null;
   const held = await findPrebookByPayment(services.db, paymentReference);
+  if (held?.replacedAt) return null;
   if (held?.askedServices) {
     const settled = await settleServices(services, held);
-    if (settled === "Unknown") throw new Problem(502, "payment_check_unavailable", "Payment check unavailable");
-    if (settled === "Changed") return null;
-    checkout = (await load())!;
+    if (settled === "Unknown") throw paymentUnknown();
+    checkout = settled === "Changed" ? null : await reload();
+    if (!checkout) return null;
   }
   if (isDropped(checkout)) {
     const { status } = await checkPayment(services, paymentReference, completionReference);
     if (status !== "Authorised" && status !== "Captured" && status !== "Processing") return checkout;
     restorePayment(checkout, services.now());
-    checkout = await saveOrReload(services, checkout);
+    await saveOrReload(services, checkout);
+    checkout = await reload();
+    if (!checkout) return null;
   }
   if (checkout.status === "PaymentPending") {
     const returned = await returnPayment(services, checkout, completionReference, key());
     // Not knowing is different from not paid, and must never be shown as a failed payment.
-    if (returned.errorCode === "payment_check_unavailable") throw new Problem(502, returned.errorCode, "Payment check unavailable");
-    checkout = (await load())!;
+    if (returned.errorCode === "payment_check_unavailable") throw paymentUnknown();
+    checkout = await reload();
+    if (!checkout) return null;
   }
   if (isUndecided(checkout) && isPaid(lastPayment(checkout)) && checkout.components.every((component) => !component.providerBookingReference)) {
     await book(services, checkout, key());
@@ -690,6 +713,8 @@ export async function completePayment(
   }
   return checkout;
 }
+
+const paymentUnknown = () => new Problem(502, "payment_check_unavailable", "Payment check unavailable");
 
 /** Gives up on a payment, unless it was made after all. */
 export async function abandonPayment(services: BookingServices, checkoutId: string, paymentReference: string): Promise<Checkout | null> {
@@ -806,7 +831,7 @@ export async function cancel(
     if (component.status === "Cancelled") return completed(200, checkout);
     if (component.status !== "Confirmed" || !reference) return released(409, checkout, "booking_not_cancellable");
     const checkSoon = (tx = db) => enqueueCheck(tx, component, "CustomerCancellation", `checkout:${compact(checkout.id)}`, now());
-    let asked: Awaited<ReturnType<typeof askCancellation>> | undefined;
+    let asked: Awaited<ReturnType<typeof askCancellation>> = null;
     let outcome: CancelOutcome;
     try {
       const { supplier, product } = await bookedWith(services, reference);
@@ -814,11 +839,12 @@ export async function cancel(
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.
-      asked = await askCancellation(db, component.id, {
+      asked = await askCancellation(db, component.id, reference, {
         requestedAt: now().toISOString(), refundAmount: quote.refundAmount,
         cancellationFee: quote.cancellationFee, currency: quote.currency, isEstimate: quote.isEstimate,
         ...(quote.pointsReturned === undefined ? {} : { pointsReturned: quote.pointsReturned }),
       });
+      if (!asked) return released(409, (await loadCheckout(db, checkout.id))!, "cancellation_quote_changed");
       outcome = await supplier.cancel(product, reference);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
@@ -828,8 +854,9 @@ export async function cancel(
     }
     if (isPaidElsewhere(outcome.destination)) await askStaff(db, now(), component.id, "refund_paid_elsewhere");
     if (!outcome.isFinished) {
+      const request = asked;
       await db.transaction(async (tx) => {
-        const accepted = await acceptCancellation(tx, component.id, asked, now());
+        const accepted = await acceptCancellation(tx, component.id, request, now());
         // The customer already knows of a refund that was accepted before.
         if (accepted.refundAcceptedAt === accepted.lastAcceptedAt) await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
         await checkSoon(tx);
@@ -851,7 +878,10 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
     const component = current.components.find((item) => item.id === componentId)!;
     recordCancellation(current, component, now());
     try {
-      await saveCheckout(db, current);
+      await db.transaction(async (tx) => {
+        await saveCheckout(tx, current);
+        await forgetArrivalNotes(tx, componentId);
+      });
       return current;
     } catch (error) {
       if (!(error instanceof StaleCheckout) || attempt === 5) throw error;
