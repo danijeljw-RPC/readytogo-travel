@@ -141,6 +141,12 @@ export async function openExtraCases(tx: Db, now: Date, componentId: string, { f
 
 export const isWaitingForExtras = (checkout: Checkout, componentId: string): boolean => checkout.extraSales.some((sale) => sale.componentBookingId === componentId && sale.status === "Waiting");
 
+/** When staff are to hear of the next one that still waits. Null when they know of all of them. */
+export const nextExtraDeadline = (checkout: Checkout, componentId: string, now: Date): Date | null => {
+  const deadlines = checkout.extraSales.filter((sale) => sale.componentBookingId === componentId && sale.status === "Waiting").map(({ createdAt }) => Date.parse(createdAt) + waitMs).filter((at) => at > now.getTime());
+  return deadlines.length === 0 ? null : new Date(Math.min(...deadlines));
+};
+
 /** Staff have learned that it was not delivered. Returns the code of what stopped it, or null. */
 export function recordExtraFailed(checkout: Checkout, saleId: string, staffSubject: string, now: Date): string | null {
   const sale = checkout.extraSales.find(({ id }) => id === saleId);
