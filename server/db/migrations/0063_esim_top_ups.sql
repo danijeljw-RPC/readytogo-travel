@@ -18,6 +18,8 @@ create view esim.plans_on_esims as
   select unit_id, unit_id as esim_unit_id, supplier_order_id, delivered_at from esim.delivered_esims
   union all select unit_id, esim_unit_id, supplier_order_id, delivered_at from esim.delivered_top_ups;
 
+-- Until now it was the supplier's number of a plan. From here on it is the reference, which top-ups need as well, and the next report or answer fills it in.
+update esim.esim_states set assignment = null where assignment is not null;
 -- Each of them has a state of its own.
 alter table esim.esim_states drop constraint esim_states_unit_id_fkey, add constraint esim_states_unit_id_fkey foreign key (unit_id) references esim.fulfilments (id) on delete restrict;
 
