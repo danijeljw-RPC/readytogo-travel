@@ -33,6 +33,16 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
   ["POST", /^flights\/bookings\/[^/?]+\/cancellations$/, saysNothing],
 ];
 
+/**
+ * What may be read from Nuitée's catalogue. Some of its addresses cost us money for each request, such as the price index, so a new one has to be added here
+ * by somebody who has looked at the price. Of these, only the search for places costs something.
+ */
+const readable = [/^data\/(hotel|reviews|places)\?/, /^data\/flights\/airports\//, /^flights\/(bookings|prebooks)\/[^/?]+$/, /^flights\/bookings\/[^/?]+\/cancellations$/];
+/** Stops a read that could be charged to us and that nobody has approved. */
+export function requireApprovedRead(provider: string, operation: string, path: string): void {
+  if (!readable.some((address) => address.test(path))) throw new SupplierError(provider, operation, "Rejected", null, "read_not_approved");
+}
+
 /** Stops a request that the customer's own payment would not cover. It has not been sent, so nothing was booked or charged. */
 export function requireCustomerFunded(provider: string, operation: string, method: SupplierCall["method"], path: string, body: unknown): void {
   if (method === "GET" || allowed.some(([verb, address, isFine]) => verb === method && address.test(path) && isFine(body))) return;

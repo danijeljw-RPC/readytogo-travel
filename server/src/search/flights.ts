@@ -1,3 +1,4 @@
+import type { Margins } from "../margin/margins.ts";
 import { formatDateTime, wholeSecond } from "../lib/dates.ts";
 import { type Environment } from "./capabilities.ts";
 import { type IssuedOffer, limitDetail, newOfferId, type OfferParty } from "./offers.ts";
@@ -40,6 +41,8 @@ export interface SearchContext {
   showsPrivateRates?: boolean;
   showsSavings?: boolean;
   showsPerks?: boolean;
+  /** In percent, for the supplier to add. Without one, it uses what our account is set to. */
+  margins?: Margins;
 }
 
 /** Child ages are not asked for in a flight search, so the youngest child age is assumed. */

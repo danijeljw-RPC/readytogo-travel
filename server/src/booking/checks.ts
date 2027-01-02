@@ -1,9 +1,10 @@
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
-import { parseBinding } from "../search/offers.ts";
 import { missingPerks } from "../search/perks.ts";
 import { endOfTrip } from "../rewards/earn.ts";
+import { keepAmounts } from "../margin/amounts.ts";
+import { parseBinding } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
@@ -185,6 +186,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       const isNews = (perksBefore && missing.some((perk) => !missedBefore.includes(perk)))
         || !(await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and reason = $2", [componentId, perksMissing]));
       if (isNews) await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: perksMissing });
+    }
+    if (found.amounts) {
+      const endsOn = state.hotel?.checkOut ?? state.flightSegments.at(-1)?.scheduledArrival.slice(0, 10) ?? null;
+      await keepAmounts(tx, now, { componentId, environment: services.suppliers.environment, provider: parseBinding(component.providerBinding)?.provider ?? "", reference, endsOn }, found.amounts);
     }
     if (found.hotel) {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));

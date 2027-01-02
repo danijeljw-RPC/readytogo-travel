@@ -1,12 +1,13 @@
 import { callSupplier, type Fetcher, SupplierError, type SupplierFailureKind } from "./http.ts";
 import { at, type Json, text } from "./json.ts";
-import { requireCustomerFunded } from "./payment-policy.ts";
+import { requireApprovedRead, requireCustomerFunded } from "./payment-policy.ts";
 
 export const LITEAPI = "LiteAPI";
 const DATA = "https://api.liteapi.travel/v3.0/";
 const BOOKING = "https://book.liteapi.travel/v3.0/";
 // Vouchers are on their own host; the other two answer 404 for them.
 const VOUCHERS = "https://da.liteapi.travel/vouchers";
+const COMMISSIONS = "https://da.liteapi.travel/commissions/report";
 
 // Receipts are on a host of their own too, which takes the key only as part of the address.
 const INVOICES = "https://api.wlbl.cloud/v1/invoices/";
@@ -40,13 +41,18 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
     return send(method, host + path, operation, body, timeoutMs);
   };
   return {
-    getData: (path: string, operation: string, timeoutMs?: number) => send("GET", DATA + path, operation, undefined, timeoutMs),
+    getData: async (path: string, operation: string, timeoutMs?: number) => {
+      requireApprovedRead(LITEAPI, operation, path);
+      return send("GET", DATA + path, operation, undefined, timeoutMs);
+    },
     postData: (path: string, body: unknown, operation: string, timeoutMs?: number) => write("POST", DATA, path, operation, body, timeoutMs),
     getBooking: (path: string, operation: string, timeoutMs?: number) => send("GET", BOOKING + path, operation, undefined, timeoutMs),
     postBooking: (path: string, body: unknown, operation: string) => write("POST", BOOKING, path, operation, body),
     putBooking: (path: string, operation: string) => write("PUT", BOOKING, path, operation),
     getVouchers: (page: number, operation: string) => send("GET", `${VOUCHERS}?page=${page}&limit=100`, operation),
     postVouchers: (body: unknown, operation: string) => send("POST", VOUCHERS, operation, body),
+    /** Our commission for each day. Only reads, although it is sent like a change. */
+    getCommissions: (from: string, to: string, isSandbox: boolean) => send("POST", COMMISSIONS, "commission report", { from, to, sandbox: String(isSandbox) }, 30_000),
     /** The receipt for a stay that was paid on Nuitée's form, as a PDF. */
     async getInvoice(reference: string): Promise<Uint8Array> {
       const operation = "hotel receipt";
