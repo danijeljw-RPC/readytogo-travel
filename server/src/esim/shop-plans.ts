@@ -56,22 +56,30 @@ export const factsOut = (row: VersionRow) => ({
   highSpeed: row.highSpeedMb !== null && row.highSpeedPer !== null ? { megabytes: row.highSpeedMb, per: row.highSpeedPer } : null, throttleKbps: row.throttleKbps, hotspot: row.hotspot, technologies: row.technologies,
 });
 export const versionsOf = (db: Db, ids: number[], locale: string): Promise<VersionRow[]> => db.query(`select ${versionColumns("$2")} from esim.product_versions v where v.id = any($1::bigint[])`, [ids, locale]);
+/** Whether it has data for the places that are its own. Without any, it only roams, wherever it works. */
+export const hasDataAtHome = ({ allowances }: VersionRow): boolean => isUsable(dataIn(allowances, false));
 /** As customers see it. A place counts only when the plan has data there. */
 export function planOut(row: PlanRow, currency: string) {
   const plan = planFrom(row);
   const [atHome, away] = [isUsable(plan.dataAtHome), isUsable(plan.dataRoaming)];
+  const places = [...new Set([...(atHome ? row.base : []), ...(away ? row.roaming : [])])].sort();
   return {
     id: row.productId, versionId: row.versionId, amount: row.amountMinor! / 10 ** digitsOf(currency), ...factsOut(row),
     // Of the places asked about, and of everywhere.
-    places: [...new Set([...(atHome ? row.base : []), ...(away ? row.roaming : [])])].sort(), placeCount: atHome && away ? row.placeCount : atHome ? row.baseCount : away ? row.roamingCount : 0,
+    places, roamingPlaces: places.filter((place) => !atHome || !row.base.includes(place)), placeCount: atHome && away ? row.placeCount : atHome ? row.baseCount : away ? row.roamingCount : 0,
   };
 }
 
 const plansAtOnce = 30;
+/** Whether it has unlimited data in every one of the places asked about where it works. Data for home and for roaming can differ. */
+function isEndless(row: PlanRow, places: string[]): boolean {
+  const { dataAtHome, dataRoaming } = planFrom(row);
+  return places.every((place) => (dataAtHome === "Unlimited" && row.base.includes(place)) || (dataRoaming === "Unlimited" && row.roaming.includes(place)));
+}
 /** What can be bought for one of the places: what covers the most of them first, then the cheapest. */
 export async function browsePlans(db: Db, at: Date, { currency, places, isUnlimited, page }: { currency: string; places: string[]; isUnlimited: boolean | null; page: number }, locale: string) {
-  const found = (await plansIn(db, at, currency, places, locale)).filter(({ amountMinor }) => amountMinor !== null).map((row) => planOut(row, currency))
-    .filter((plan) => plan.places.length > 0 && (isUnlimited === null || isUnlimited === (plan.data?.isUnlimited || (!plan.data && plan.roamingData?.isUnlimited) || false)));
+  const found = (await plansIn(db, at, currency, places, locale)).filter(({ amountMinor }) => amountMinor !== null).map((row) => ({ row, plan: planOut(row, currency) }))
+    .filter(({ row, plan }) => plan.places.length > 0 && (isUnlimited === null || isUnlimited === isEndless(row, plan.places))).map(({ plan }) => plan);
   found.sort((one, other) => other.places.length - one.places.length || one.amount - other.amount || (one.id < other.id ? -1 : 1));
   return { currency, total: found.length, plans: found.slice((page - 1) * plansAtOnce, page * plansAtOnce) };
 }

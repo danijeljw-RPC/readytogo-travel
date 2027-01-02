@@ -1220,5 +1220,7 @@
   "planEnds": "Ends",
   "emailReminders": "Email reminders",
   "remindLowData": "When data is running low",
-  "remindEnding": "Before the plan ends"
+  "remindEnding": "Before the plan ends",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

@@ -610,5 +610,6 @@
   "planEnds": "Termina",
   "emailReminders": "Recordatorios por correo",
   "remindLowData": "Cuando queden pocos datos",
-  "remindEnding": "Antes de que termine el plan"
+  "remindEnding": "Antes de que termine el plan",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

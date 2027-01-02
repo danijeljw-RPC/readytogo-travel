@@ -610,5 +610,6 @@
   "planEnds": "Kết thúc",
   "emailReminders": "Nhắc nhở qua email",
   "remindLowData": "Khi sắp hết dữ liệu",
-  "remindEnding": "Trước khi gói hết hạn"
+  "remindEnding": "Trước khi gói hết hạn",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

@@ -5,7 +5,7 @@ import type { Db } from "../lib/db.ts";
 import { secretsMatch, sha256Hex, uuidv7 } from "../lib/ids.ts";
 import type { SendResult } from "../lib/queue.ts";
 import { keyedHash, seal, unseal } from "../lib/protect.ts";
-import { installDetailsOf } from "./deliveries.ts";
+import { installDetailsOf, markOf } from "./deliveries.ts";
 import { readState, statesOf, wasInstalled } from "./states.ts";
 
 // What installs an eSIM: shown to the customer who bought it, or to one other traveller. That one gets a link by email, and a code at the same address when it is opened.
@@ -61,13 +61,17 @@ export async function showToOwner({ db, now, payments }: ClaimServices, customer
 export interface ClaimView { email: string; sentAt: Date; expiresAt: Date; isOpened: boolean }
 /** The links that still count, for the customer who sent them. */
 export const claimsOf = async (db: Db, keys: DataKeys, unitIds: string[]): Promise<Map<string, ClaimView>> => new Map((await db.query<{ id: string; unitId: string; email: string; sentAt: Date; expiresAt: Date; isOpened: boolean }>(
-  `select id, unit_id as "unitId", protected_email as email, created_at as "sentAt", expires_at as "expiresAt", opened_at is not null as "isOpened" from esim.claims where unit_id = any($1::uuid[]) and revoked_at is null`, [unitIds]))
+  `select id, unit_id as "unitId", protected_email as email, sent_at as "sentAt", expires_at as "expiresAt", opened_at is not null as "isOpened" from esim.claims where unit_id = any($1::uuid[]) and revoked_at is null and sent_at is not null`, [unitIds]))
   .map(({ id, unitId, email, ...claim }) => [unitId, { ...claim, email: unseal<string>(keys, purpose, id, email) }]));
 
 const lock = (tx: Db, unitId: string) => tx.one("select unit_id from esim.delivered_esims where unit_id = $1 for update", [unitId]);
 const marksOf = (keys: DataKeys, email: string) => keys.filter((key) => key !== undefined).map((key) => keyedHash(key, purpose, email));
 
-/** Sends one eSIM to another traveller. A link from before stops working. */
+/** Whoever has seen what installs it may still use it. A second person would then get nothing for it. */
+const isSeenByAnother = async (tx: Db, unitId: string, marks: string[]): Promise<boolean> =>
+  await tx.one("select 1 from esim.claims where unit_id = $1 and opened_at is not null and (email_mark is null or email_mark <> all($2::text[]))", [unitId, marks]) !== undefined;
+
+/** Sends one eSIM to another traveller. A link from before stops working once the new one has gone out. */
 export async function sendClaim(services: ClaimServices, customerId: string, unitId: string, typed: string, plan: string, locale: string): Promise<Result<object>> {
   const { db, now, payments: { dataKeys }, esimClaims: { send, claimUrl }, allow } = services;
   const email = typed.toLowerCase();
@@ -77,26 +81,43 @@ export async function sendClaim(services: ClaimServices, customerId: string, uni
   if (!(await allow("EMAIL_CODE", email))) return refused("too_many_claims");
   await readState(services, unitId);
   const token = randomBytes(32).toString("base64url");
-  const made = await db.transaction(async (tx): Promise<Result<{ id: string; before: string | null }>> => {
+  const made = await db.transaction(async (tx): Promise<Result<{ id: string }>> => {
     await lock(tx, unitId);
     const at = now();
     if (wasInstalled((await statesOf(tx, [unitId])).get(unitId))) return refused("esim_installed");
-    // Whoever has seen what installs it may still use it. A second person would then get nothing for it.
-    if (await tx.one("select 1 from esim.claims where unit_id = $1 and opened_at is not null and email_mark <> all($2::text[])", [unitId, marksOf(dataKeys, email)])) return refused("esim_opened");
+    if (await isSeenByAnother(tx, unitId, marksOf(dataKeys, email))) return refused("esim_opened");
     const { count } = (await tx.one<{ count: number }>("select count(*) as count from esim.claims where unit_id = $1 and created_at > $2", [unitId, new Date(at.getTime() - day)]))!;
     if (count >= linksPerDay) return refused("too_many_claims");
-    const before = (await tx.one<{ id: string }>("update esim.claims set revoked_at = $2 where unit_id = $1 and revoked_at is null returning id", [unitId, at]))?.id ?? null;
     const id = uuidv7(at);
-    await tx.run("insert into esim.claims (id, unit_id, protected_email, email_mark, locale, token_hash, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-      [id, unitId, seal(dataKeys[0], purpose, id, email), keyedHash(dataKeys[0], purpose, email), locale, sha256Hex(token), at, new Date(at.getTime() + linkLastsMs)]);
-    await addEvent(tx, unitId, "ClaimSent", "Customer", at);
-    return { ok: true, id, before };
+    await tx.run("insert into esim.claims (id, unit_id, protected_email, email_mark, locale, token_hash, created_at, expires_at, key_mark) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [id, unitId, seal(dataKeys[0], purpose, id, email), keyedHash(dataKeys[0], purpose, email), locale, sha256Hex(token), at, new Date(at.getTime() + linkLastsMs), markOf(dataKeys[0])]);
+    return { ok: true, id };
   });
   if (!made.ok) return made;
-  if (await send(email, { kind: "Link", plan, url: `${claimUrl}#${token}` }, locale).then(({ sent }) => sent, () => false)) return { ok: true };
-  // Nobody has this link. It may not count as sent.
-  await db.run("update esim.claims set revoked_at = coalesce(revoked_at, $2) where id = $1", [made.id, now()]);
-  return refused("claim_not_sent");
+  const isSent = await send(email, { kind: "Link", plan, url: `${claimUrl}#${token}` }, locale).then(({ sent }) => sent, () => false);
+  return db.transaction(async (tx): Promise<Result<object>> => {
+    await lock(tx, unitId);
+    const at = now();
+    const drop = () => tx.run("update esim.claims set revoked_at = coalesce(revoked_at, $2) where id = $1", [made.id, at]);
+    if (!isSent) {
+      await drop();
+      return refused("claim_not_sent");
+    }
+    // The one from before may have been opened while the email was on its way.
+    if (await isSeenByAnother(tx, unitId, marksOf(dataKeys, email))) {
+      await drop();
+      return refused("esim_opened");
+    }
+    await addEvent(tx, unitId, "ClaimSent", "Customer", at);
+    // It was taken back meanwhile, or a later one has gone out already.
+    if (!(await tx.one("select 1 from esim.claims c where c.id = $1 and c.revoked_at is null and not exists (select 1 from esim.claims l where l.unit_id = c.unit_id and l.sent_at is not null and l.number > c.number)", [made.id]))) {
+      await drop();
+      return { ok: true };
+    }
+    await tx.run("update esim.claims set revoked_at = $2 where unit_id = $1 and revoked_at is null and sent_at is not null", [unitId, at]);
+    await tx.run("update esim.claims set sent_at = $2 where id = $1", [made.id, at]);
+    return { ok: true };
+  });
 }
 /** The link stops working, and whoever has it open sees nothing more. */
 export async function revokeClaim({ db, now }: ClaimServices, customerId: string, unitId: string): Promise<Result<object>> {
@@ -113,7 +134,7 @@ async function findClaim(db: Db, keys: DataKeys, at: Date, token: string): Promi
   const found = await db.one<Claim>(
     `select c.id, c.unit_id as "unitId", c.protected_email as email, c.locale, c.expires_at as "expiresAt", c.code_hash as "codeHash", c.code_expires_at as "codeExpiresAt", c.wrong_tries as "wrongTries",
             c.key_hash as "keyHash", c.key_expires_at as "keyExpiresAt", ${refundedSql} as "isRefunded"
-       from esim.claims c join esim.order_units u on u.id = c.unit_id where c.token_hash = $1 and c.revoked_at is null and c.expires_at > $2`, [sha256Hex(token), at]);
+       from esim.claims c join esim.order_units u on u.id = c.unit_id where c.token_hash = $1 and c.revoked_at is null and c.sent_at is not null and c.expires_at > $2`, [sha256Hex(token), at]);
   // One that expired, was revoked or never was all look the same.
   return !found || found.isRefunded ? null : { ...found, email: unseal<string>(keys, purpose, found.id, found.email) };
 }
@@ -186,7 +207,23 @@ export async function showToRecipient(services: ClaimServices, token: string, ke
     return { ok: true, unitId: claim.unitId, installation: await installationOf(tx, dataKeys, claim.unitId) };
   });
 }
-/** Addresses of travellers are not kept for longer than they are of use. */
-export async function forgetClaims({ db, now }: Pick<Services, "db" | "now">): Promise<void> {
-  await db.run("delete from esim.claims where expires_at < $1", [new Date(now().getTime() - keptAfterMs)]);
+/** Addresses of travellers are not kept for longer than they are of use. That somebody has seen an eSIM stays known. */
+export async function forgetClaims(services: Pick<Services, "db" | "now" | "payments">): Promise<void> {
+  const { db, now } = services;
+  const before = new Date(now().getTime() - keptAfterMs);
+  await db.run("delete from esim.claims where expires_at < $1 and protected_email is not null and opened_at is null", [before]);
+  await db.run("update esim.claims set protected_email = null, email_mark = null, key_mark = null, revoked_at = coalesce(revoked_at, $2) where expires_at < $1 and protected_email is not null", [before, now()]);
+  await sealAgain(services);
+}
+/** Encrypts with the newest key what an older one still protects, so that the older one can go. */
+async function sealAgain({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">): Promise<void> {
+  const mark = markOf(dataKeys[0]);
+  for (const { id, sealed } of await db.query<{ id: string; sealed: string }>("select id, protected_email as sealed from esim.claims where protected_email is not null and key_mark <> $1 limit 500", [mark])) {
+    try {
+      const email = unseal<string>(dataKeys, purpose, id, sealed);
+      await db.run("update esim.claims set protected_email = $2, email_mark = $3, key_mark = $4 where id = $1 and protected_email = $5", [id, seal(dataKeys[0], purpose, id, email), keyedHash(dataKeys[0], purpose, email), mark, sealed]);
+    } catch {
+      console.error(JSON.stringify({ message: "an eSIM link cannot be opened with the keys that are set", claimId: id }));
+    }
+  }
 }

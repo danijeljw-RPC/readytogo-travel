@@ -114,7 +114,8 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
   @override
   void didUpdateWidget(_MyEsim old) {
     super.didUpdateWidget(old);
-    _esim = widget.esim;
+    // The page is built again with what it had at first when the language changes. That may be older than what was learnt since.
+    if (!identical(old.esim, widget.esim)) _esim = widget.esim;
   }
 
   @override

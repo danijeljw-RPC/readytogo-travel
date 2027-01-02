@@ -17,8 +17,8 @@ import { addEvent, type EventReason, type OrderStatus } from "./order-events.ts"
 import { closePayment, type PaymentServices } from "./payments.ts";
 import { isPayable, smallestCharge } from "./payable.ts";
 import { holdForUnits, pointsLimits, pointsProblem, type PointsServices, type PricedQuote, releaseUnits, share, worthOfPoints } from "./points.ts";
-import { factsOut, planOut, plansIn, versionsOf } from "./shop-plans.ts";
-import { offersAt } from "./shop.ts";
+import { factsOut, hasDataAtHome, planOut, plansIn, versionsOf } from "./shop-plans.ts";
+import { offersAt, publishedAt } from "./shop.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
 
@@ -114,15 +114,20 @@ export async function makeQuote(services: OrderServices, customerId: string, req
 }
 
 interface QuoteRow { id: string; currency: string; totalMinor: number; createdAt: Date; expiresAt: Date; checkoutId: string | null; tripId: string | null; orderId: string | null }
-interface UnitRow { quoteId: string; number: number; device: number; planId: string; versionId: number; amountMinor: number; places: string[]; from: string | null; to: string | null }
+interface UnitRow { quoteId: string; number: number; device: number; planId: string; versionId: number; amountMinor: number; places: string[]; /** Those that are not its own. */ away: string[]; from: string | null; to: string | null }
 const quoteColumns = `q.id, q.currency, q.total_minor as "totalMinor", q.created_at as "createdAt", q.expires_at as "expiresAt", q.checkout_session_id as "checkoutId", q.trip_id as "tripId"`;
 /** The units of quotes as their customers see them. What they cost us is not read at all. */
 async function unitsOf(db: Db, quotes: Pick<QuoteRow, "id" | "currency">[], locale: string) {
   const rows = await db.query<UnitRow>(
-    `select quote_id as "quoteId", number, device, product_id as "planId", version_id as "versionId", amount_minor as "amountMinor", places::text[] as places, starts_on as "from", ends_on as "to"
-       from esim.quote_units where quote_id = any($1::uuid[]) order by quote_id, number`, [quotes.map(({ id }) => id)]);
-  const versions = new Map((await versionsOf(db, [...new Set(rows.map(({ versionId }) => versionId))], locale)).map((row) => [row.versionId, factsOut(row)]));
-  return new Map(quotes.map(({ id, currency }) => [id, rows.filter(({ quoteId }) => quoteId === id).map(({ quoteId: _, amountMinor, ...unit }) => ({ ...unit, amount: amountMinor / 10 ** digitsOf(currency), ...versions.get(unit.versionId)! }))]));
+    `select u.quote_id as "quoteId", u.number, u.device, u.product_id as "planId", u.version_id as "versionId", u.amount_minor as "amountMinor", u.places::text[] as places, u.starts_on as "from", u.ends_on as "to",
+            array(select place::text from unnest(u.places) place where not exists (select 1 from esim.coverage_countries c left join esim.place_codes m on m.supplier_code = c.code
+                   where c.coverage_id = v.coverage_id and c.kind = 'Base' and coalesce(m.place_code, c.code) = place)) as away
+       from esim.quote_units u join esim.product_versions v on v.id = u.version_id where u.quote_id = any($1::uuid[]) order by u.quote_id, u.number`, [quotes.map(({ id }) => id)]);
+  const versions = new Map((await versionsOf(db, [...new Set(rows.map(({ versionId }) => versionId))], locale)).map((row) => [row.versionId, { facts: factsOut(row), isHome: hasDataAtHome(row) }]));
+  return new Map(quotes.map(({ id, currency }) => [id, rows.filter(({ quoteId }) => quoteId === id).map(({ quoteId: _, amountMinor, away, ...unit }) => {
+    const { facts, isHome } = versions.get(unit.versionId)!;
+    return { ...unit, roamingPlaces: isHome ? away : unit.places, amount: amountMinor / 10 ** digitsOf(currency), ...facts };
+  })]));
 }
 
 /** Null when this customer has no such quote. */
@@ -183,8 +188,8 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
     if (waiting >= mostWaiting) return refused(409, "too_many_open_orders");
     const units = await tx.query<{ number: number; productId: string; versionId: number; amountMinor: number }>(
       `select number, product_id as "productId", version_id as "versionId", amount_minor as "amountMinor" from esim.quote_units where quote_id = $1 order by number`, [quoteId]);
-    // The price stands until the quote ends. A plan that was withdrawn, stopped or changed meanwhile is not sold.
-    const versions = new Map((await offersAt(tx, at, quote.currency, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
+    // The price stands until the quote ends, even if a new price list has none. A plan that was withdrawn, stopped or changed meanwhile is not sold.
+    const versions = new Map((await publishedAt(tx, at, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
     if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
     if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
     let worth = 0;
@@ -249,11 +254,14 @@ export async function cancelOrder(services: PaymentServices, customerId: string,
   const { status } = (await find())!;
   return status === "Cancelled" ? null : refused(409, status === "AwaitingPayment" ? "payment_in_progress" : "order_not_cancellable");
 }
-/** Ends the orders that nobody paid for in time. */
-export async function expireOrders(services: PaymentServices): Promise<void> {
-  const late = await services.db.query<{ id: string; customerId: string }>(
-    `select id, customer_id as "customerId" from esim.orders where status = 'AwaitingPayment' and pay_until <= $1 order by pay_until limit 100`, [services.now()]);
+/** Ends the orders that nobody paid for in time. One that still waits for its bank goes to the back, so that it never keeps others from their turn. */
+export async function expireOrders(services: PaymentServices, atOnce = 100): Promise<void> {
+  const { db, now } = services;
+  const late = await db.query<{ id: string; customerId: string }>(
+    `select o.id, o.customer_id as "customerId" from esim.orders o left join esim.order_expiry_tries t on t.order_id = o.id
+      where o.status = 'AwaitingPayment' and o.pay_until <= $1 order by coalesce(t.tried_at, o.pay_until), o.id limit $2`, [now(), atOnce]);
   for (const { id, customerId } of late) {
+    await db.run("insert into esim.order_expiry_tries (order_id, tried_at) values ($1, $2) on conflict (order_id) do update set tried_at = excluded.tried_at", [id, now()]);
     await endOrder(services, id, customerId, "Expired", "not_paid_in_time", "system").catch((error: unknown) =>
       console.error(JSON.stringify({ message: "an eSIM order could not be ended", orderId: id, ...causeOf(error) })));
   }
@@ -261,12 +269,12 @@ export async function expireOrders(services: PaymentServices): Promise<void> {
 
 interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; tripId: string | null; isPaymentProcessing: boolean }
 const ordersAtOnce = 50;
-/** A customer's orders, newest first, or the one that is asked for, or those of a trip. */
-export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null, tripId: string | null = null) {
+/** A customer's newest orders, or the one that is asked for, or those of a trip, or every one that is paid. */
+export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null, tripId: string | null = null, isPaid = false) {
   const rows = await db.query<OrderRow>(
     `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId", q.trip_id as "tripId",
             exists (select 1 from esim.payments p where p.order_id = o.id and p.status = 'Processing') as "isPaymentProcessing"
-       from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) and ($4::uuid is null or q.trip_id = $4) order by o.created_at desc, o.id desc limit $3`, [customerId, id, ordersAtOnce, tripId]);
+       from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) and ($4::boolean is false or o.status = 'Paid') and ($5::uuid is null or q.trip_id = $5) order by o.created_at desc, o.id desc limit $3`, [customerId, id, isPaid ? null : ordersAtOnce, isPaid, tripId]);
   const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number; delivery: "Preparing" | "Ready" | "Failed" | null; moneyBack: number; pointsBack: number; isOnItsWay: boolean }>(
     `select u.order_id as "orderId", u.id, u.number, u.money_minor as "moneyMinor", u.points_minor as "pointsMinor", u.points,
             case when f.id is null then null when f.status = 'Delivered' then 'Ready' when f.status = 'Failed' then 'Failed' else 'Preparing' end as delivery,
