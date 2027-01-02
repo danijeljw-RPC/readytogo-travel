@@ -1481,5 +1481,7 @@
   "optionLightMeal": "Light meal",
   "optionSnack": "Snack",
   "seatPitch": "Seat pitch: {centimetres} cm ({inches} in)",
-  "@seatPitch": {"placeholders": {"centimetres": {"type": "int"}, "inches": {"type": "int"}}}
+  "@seatPitch": {"placeholders": {"centimetres": {"type": "int"}, "inches": {"type": "int"}}},
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

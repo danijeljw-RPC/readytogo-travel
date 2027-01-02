@@ -818,5 +818,6 @@
   "optionOverhead": "شاشات مشتركة",
   "optionLightMeal": "وجبة خفيفة",
   "optionSnack": "سناك",
-  "seatPitch": "المسافة بين المقاعد: {centimetres} سم ({inches} بوصة)"
+  "seatPitch": "المسافة بين المقاعد: {centimetres} سم ({inches} بوصة)",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

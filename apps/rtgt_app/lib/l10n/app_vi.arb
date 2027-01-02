@@ -818,5 +818,6 @@
   "optionOverhead": "Màn hình chung",
   "optionLightMeal": "Bữa nhẹ",
   "optionSnack": "Đồ ăn vặt",
-  "seatPitch": "Khoảng cách ghế: {centimetres} cm ({inches} in)"
+  "seatPitch": "Khoảng cách ghế: {centimetres} cm ({inches} in)",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

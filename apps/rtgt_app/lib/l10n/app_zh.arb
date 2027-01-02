@@ -818,5 +818,6 @@
   "optionOverhead": "公共屏幕",
   "optionLightMeal": "简餐",
   "optionSnack": "小食",
-  "seatPitch": "座椅间距：{centimetres} 厘米（{inches} 英寸）"
+  "seatPitch": "座椅间距：{centimetres} 厘米（{inches} 英寸）",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

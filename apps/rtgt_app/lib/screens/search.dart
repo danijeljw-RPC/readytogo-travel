@@ -50,7 +50,7 @@ class SearchPanel extends StatefulWidget {
   final String? error;
 
   /// The latest results. Null before the first search.
-  final List<Object>? found;
+  final Object? found;
 
   /// What those results, or the ones on their way, are for.
   final String summary;

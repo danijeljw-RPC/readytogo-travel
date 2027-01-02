@@ -818,5 +818,6 @@
   "optionOverhead": "Pantallas compartidas",
   "optionLightMeal": "Comida ligera",
   "optionSnack": "Aperitivo",
-  "seatPitch": "Distancia entre asientos: {centimetres} cm ({inches} in)"
+  "seatPitch": "Distancia entre asientos: {centimetres} cm ({inches} in)",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

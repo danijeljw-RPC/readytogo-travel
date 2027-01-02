@@ -818,5 +818,6 @@
   "optionOverhead": "Gemeinsame Bildschirme",
   "optionLightMeal": "Leichte Mahlzeit",
   "optionSnack": "Snack",
-  "seatPitch": "Sitzabstand: {centimetres} cm ({inches} Zoll)"
+  "seatPitch": "Sitzabstand: {centimetres} cm ({inches} Zoll)",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }
