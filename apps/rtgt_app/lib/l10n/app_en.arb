@@ -1447,6 +1447,8 @@
   "fitsSomeFlights": "Eligible on some flights",
   "fitsNoFlight": "Not eligible on these flights",
   "fitUnknown": "Eligibility not known",
+  "goesToAirline": "Will be sent to the airline",
+  "staysWithUs": "Will not be sent to the airline",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

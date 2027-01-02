@@ -228,6 +228,8 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   if (rates.length === 0 || !supplierOfferId || charged === null || !currency) return null;
   const read = readRates(rates, currency, charged, context.searchedAt);
   const { mixedCurrency, includedCents, stated, payAtProperty, refundable, freeUntil, steps, board, stay } = read;
+  // Only members of the hotel's own programme may book such a room, and we send no membership number for hotels.
+  if (rates.some((rate) => at(rate, "loyaltyMembershipIdRequired") === true)) return null;
   // A room that is too small for its guests is a mistake of the supplier.
   const isTooSmall = rates.some((rate) => { const most = number(rate, "maxOccupancy") ?? 0; return most > 0 && most < (number(rate, "adultCount") ?? 0) + (number(rate, "childCount") ?? 0); });
   if (mixedCurrency || isTooSmall) return null;

@@ -3179,7 +3179,7 @@ void main() {
         await choose(tester, 'Sam Taylor', 'Hilton Honors · \u2066555123\u2069');
         await tick(tester, 'I accept this price and these conditions');
         await press(tester, 'Continue to payment');
-        expect((api.sent['POST v1/checkouts/b1/payment-session']! as Map)['memberships'], [{'travellerId': 't1', 'programmeKey': 'hilton-honors', 'number': '555123'}]);
+        expect((api.sent['POST v1/checkouts/b1/payment-session']! as Map)['memberships'], [{'travellerId': 't1', 'programmeKey': 'hilton-honors', 'number': '555123', 'mayBeSent': false}]);
 
         // Without one there is nothing to choose, as hotels are not told a number.
         await tester.pumpWidget(const SizedBox());
@@ -3418,11 +3418,16 @@ void main() {
       final [qantas, velocity, other, none] = [programme('q', 'Qantas Frequent Flyer'), programme('v', 'Velocity'), programme('k', 'KrisFlyer'), programme('n', 'Skywards')];
       final api = signedIn()
         ..memberships = [saved('m1', velocity, '22'), saved('m2', qantas, '0011'), saved('m3', none, '33')]
-        ..fittingProgrammes = [for (final (programme, fit) in [(qantas, 'All'), (other, 'Some'), (velocity, 'Unknown'), (none, 'None')]) {'programme': programme, 'fit': fit}];
+        ..fittingProgrammes = [for (final (programme, fit) in [(qantas, 'All'), (other, 'Some'), (velocity, 'Unknown'), (none, 'None')]) {'programme': programme, 'fit': fit, 'isSent': fit == 'All'}];
       await acceptFlight(tester, api);
       expect(find.text('Eligible on all flights'), findsOneWidget);
+      expect(find.text('Will be sent to the airline'), findsOneWidget);
+      api.refusals[path] = (502, {'code': 'supplier_unavailable'});
+      await press(tester, 'Continue to payment');
+      expect(api.sent[path]!['memberships'], [{'travellerId': 't1', 'programmeKey': 'q', 'number': '0011', 'mayBeSent': true}]);
       await choose('Sam Taylor', 'Velocity · \u206622\u2069');
       expect(find.text('Eligibility not known'), findsOneWidget);
+      expect(find.text('Will not be sent to the airline'), findsOneWidget);
       await choose('Sam Taylor', 'Skywards · \u206633\u2069');
       expect(find.text('Not eligible on these flights'), findsOneWidget);
       // One that nobody has saved yet only needs a number.
@@ -3465,7 +3470,7 @@ void main() {
       expect(api.memberships, isEmpty);
       api.refusals[path] = (502, {'code': 'supplier_unavailable'});
       await press(tester, 'Continue to payment');
-      expect(api.sent[path]!['memberships'], [{'travellerId': 't1', 'programmeKey': 'qantas-frequent-flyer', 'number': '001234'}]);
+      expect(api.sent[path]!['memberships'], [{'travellerId': 't1', 'programmeKey': 'qantas-frequent-flyer', 'number': '001234', 'mayBeSent': false}]);
 
       await choose('Another programme');
       await suggest(tester, field('Programme'), 'qan', 'Qantas Frequent Flyer');

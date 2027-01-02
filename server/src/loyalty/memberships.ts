@@ -14,10 +14,14 @@ const numberText = z.string().trim().regex(/^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,38}[A
 export const numberBody = z.strictObject({ number: z.string().max(100) });
 /** A programme from the catalogue, or the name and kind of another one. */
 export const membershipBody = numberBody.extend({ programmeKey: z.string().max(60).nullish(), name: z.string().max(200).nullish(), kind: z.string().max(20).nullish() });
-export const choiceBody = membershipBody.extend({ travellerId: z.guid().toLowerCase() });
+export const choiceBody = membershipBody.extend({
+  travellerId: z.guid().toLowerCase(),
+  /** The customer saw that the number goes to the supplier. Without it, it stays with us whatever staff have switched on meanwhile. */
+  mayBeSent: z.boolean().nullish(),
+});
 
 export interface Named { key: string | null; kind: Kind; name: string }
-export interface Choice { travellerId: string; programme: Named; number: string }
+export interface Choice { travellerId: string; programme: Named; number: string; mayBeSent: boolean }
 export type Outcome = "SavedOnly" | "Submitted" | "Rejected" | "Unknown";
 type Entered = z.output<typeof membershipBody>;
 
@@ -93,17 +97,17 @@ const kindFor = { Flight: "Airline", Hotel: "Hotel" } as const;
 /** What was chosen for the travellers of one booking, at most one for each. Null when it cannot be right. */
 export async function readChoices(db: Db, checkout: Checkout, offerId: string, product: keyof typeof kindFor, entered: readonly z.output<typeof choiceBody>[]): Promise<Choice[] | null> {
   const choices: Choice[] = [];
-  for (const { travellerId, ...body } of entered) {
+  for (const { travellerId, mayBeSent, ...body } of entered) {
     const isGoing = checkout.travellers.some((traveller) => traveller.travellerId === travellerId && traveller.offerId === offerId);
     const found = await read(db, body);
     if (!isGoing || !found || found.programme.kind !== kindFor[product] || choices.some((other) => other.travellerId === travellerId)) return null;
-    choices.push({ travellerId, ...found });
+    choices.push({ travellerId, ...found, mayBeSent: mayBeSent === true });
   }
   return choices;
 }
 
 /** Keeps what the booking is made with, in place of what an earlier attempt to pay left. */
-export async function keepChoices(tx: Db, keys: DataKeys, now: Date, checkout: Checkout, componentId: string, travelDate: string, choices: readonly Choice[], outcome: Outcome): Promise<void> {
+export async function keepChoices(tx: Db, keys: DataKeys, now: Date, checkout: Checkout, componentId: string, travelDate: string, choices: readonly Choice[], outcomeOf: (travellerId: string) => Outcome): Promise<void> {
   const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
   const facts = currentRevision(checkout).components.find((component) => component.offerId === offerId)?.facts;
   const endsOn = facts?.product === "Hotel" ? facts.checkOut : facts?.product === "Flight" ? facts.ways.at(-1)!.at(-1)!.arrival.slice(0, 10) : travelDate;
@@ -113,7 +117,7 @@ export async function keepChoices(tx: Db, keys: DataKeys, now: Date, checkout: C
     await tx.run(
       `insert into booking.membership_choices (id, component_booking_id, traveller_id, programme_key, programme_name, programme_kind, protected_number, key_mark, outcome, created_at, trip_ends_on)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [id, componentId, travellerId, key, name, kind, seal(keys[0], chosenPurpose, id, number), keyMark(keys[0]), outcome, now, endsOn]);
+      [id, componentId, travellerId, key, name, kind, seal(keys[0], chosenPurpose, id, number), keyMark(keys[0]), outcomeOf(travellerId), now, endsOn]);
   }
 }
 
@@ -131,6 +135,11 @@ export async function choicesOf(db: Db, keys: DataKeys, components: readonly Pic
   return rows.map(({ id, componentId, travellerId, key, kind, name, sealed, outcome }) =>
     ({ componentId, travellerId, programme: { key, kind, name }, number: masked(open(keys, chosenPurpose, id, sealed) ?? ""), outcome }));
 }
+
+/** What the supplier or the airline told staff. It can only be refused by somebody who got it. */
+export const recordRefusal = (db: Db, checkoutId: string, componentId: string, travellerId: string): Promise<number> => db.run(
+  `update booking.membership_choices m set outcome = 'Rejected' from booking.component_bookings c
+    where c.id = m.component_booking_id and c.checkout_session_id = $1 and c.id = $2 and m.traveller_id = $3 and m.withdrawn_at is null and m.outcome in ('Submitted', 'Unknown')`, [checkoutId, componentId, travellerId]);
 
 /** Encrypts with the newest key what an older one still protects, so that the older one can go. */
 export async function sealMembershipsAgain({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">): Promise<void> {

@@ -159,7 +159,7 @@ describe("memberships", () => {
         insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) select gen_random_uuid(), id, 'MembershipNumbers', $1 from held`, [checkout.componentId]);
       const saved = (await loadCheckout(database.db, checkout.id))!;
       const keep = (number: string) => database.db.transaction((tx) => keepChoices(tx, app.services.payments.dataKeys, app.services.now(), saved, checkout.componentId, "2027-02-11",
-        [{ travellerId: ann, programme: { key: null, kind: "Airline", name: "Regional Club" }, number }], "SavedOnly"));
+        [{ travellerId: ann, programme: { key: null, kind: "Airline", name: "Regional Club" }, number, mayBeSent: false }], () => "SavedOnly"));
       for (const number of ["1111111", "2222222", "3333333"]) await keep(number);
       expect((await chosen()).map(({ number }: any) => number)).toEqual(["•••• 333"]);
       expect(await count("booking.membership_choices")).toBe(3);

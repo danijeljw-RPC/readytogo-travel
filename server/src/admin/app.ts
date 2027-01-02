@@ -13,7 +13,7 @@ import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
 import { describeCancellation } from "../booking/unfinished-cancellations.ts";
 import { findBookings, getBooking } from "../booking/views.ts";
-import { type AppEnv, type Ctx, limited, type Services, signedIn } from "../lib/api.ts";
+import { type AppEnv, type Ctx, limited, pathId, type Services, signedIn } from "../lib/api.ts";
 import { english } from "../lib/words.ts";
 import { time } from "../lib/dates.ts";
 import { isUuid, uuidv7 } from "../lib/ids.ts";
@@ -54,7 +54,7 @@ import { payoutPages } from "./payouts.ts";
 import { reportPages } from "./points-report.ts";
 import { moneyPages } from "./money.ts";
 import { programmePages } from "./programmes.ts";
-import { choicesOf, type ShownChoice } from "../loyalty/memberships.ts";
+import { choicesOf, recordRefusal, type ShownChoice } from "../loyalty/memberships.ts";
 import { supplierPages } from "./suppliers.ts";
 import { none, pageSize, pointsText, redemptionTable, rewardsPages } from "./rewards.ts";
 
@@ -174,8 +174,10 @@ const flightRequestsTable = (booking: StaffBooking, requests: readonly FlightReq
 <button class="primary" type="submit">Record the answer</button></form></details>`)}`;
 };
 const outcomeNames: Record<ShownChoice["outcome"], string> = { SavedOnly: "Not sent to the supplier", Submitted: "Sent to the supplier", Rejected: "Refused by the supplier", Unknown: "Not known" };
-const membershipsTable = ({ travellers }: StaffBooking, chosen: readonly ShownChoice[]) => html`<h3>Loyalty programmes</h3>${table(["Traveller", "Programme", "Number", "Status"], chosen.map(
-  ({ travellerId, programme, number, outcome }) => [travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none, programme.name, number, outcomeNames[outcome]]))}`;
+const membershipsTable = ({ checkoutId, travellers }: StaffBooking, chosen: readonly ShownChoice[]) => html`<h3>Loyalty programmes</h3>${table(["Traveller", "Programme", "Number", "Status", ""], chosen.map(
+  ({ componentId, travellerId, programme, number, outcome }) => [
+    travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none, programme.name, number, outcomeNames[outcome],
+    outcome === "Submitted" || outcome === "Unknown" ? html`<form method="post" action="/staff/bookings/${checkoutId}/memberships/${componentId}/${travellerId}"><button type="submit">Record as refused</button></form>` : ""]))}`;
 const bookingNotices: Record<string, Notice> = { "request-answered": ["The answer is recorded."], "withdrawal-done": ["It is recorded that the airline knows."],  "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged, without what goes back for seats and bags by itself. It can only be 0 when the amount owed is not known.",
@@ -210,6 +212,13 @@ async function finishWithdrawalFromForm(c: Ctx) {
   if (!isUuid(requestId) || !await finishWithdrawal(c.get("services"), id, requestId, signedIn(c).subject)) throw requestFailed(404);
   console.info(JSON.stringify({ message: "airline told of a withdrawn request", subject: signedIn(c).subject, checkoutId: id, requestId }));
   return c.redirect(`/staff/bookings/${id}?done=withdrawal-done`, 303);
+}
+async function refuseMembership(c: Ctx) {
+  const id = uuidParam(c);
+  const [componentId, travellerId] = [pathId(c, "componentId"), pathId(c, "travellerId")];
+  await recordRefusal(c.get("services").db, id, componentId, travellerId);
+  console.info(JSON.stringify({ message: "refused loyalty number recorded", subject: signedIn(c).subject, checkoutId: id }));
+  return c.redirect(`/staff/bookings/${id}?done=request-answered`, 303);
 }
 async function answerFromForm(c: Ctx) {
   const id = uuidParam(c);
@@ -719,6 +728,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .post("/bookings/:id/requests/:requestId", answerFromForm)
     .post("/bookings/:id/flight-requests/:requestId", answerFlightFromForm)
     .post("/bookings/:id/flight-withdrawals/:requestId", finishWithdrawalFromForm)
+    .post("/bookings/:id/memberships/:componentId/:travellerId", refuseMembership)
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))

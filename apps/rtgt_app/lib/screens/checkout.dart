@@ -173,6 +173,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   /// For this booking alone, by the travellers' IDs.
   final _memberships = <String, ChosenMembership>{};
   final _decided = <String>{};
+  final _toAirline = <String>{};
 
   /// Counts these questions, because an earlier answer may be in another language.
   int _readings = 0;
@@ -253,6 +254,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           _going.remove(traveller.id);
           _memberships.remove(traveller.id);
           _decided.remove(traveller.id);
+          _toAirline.remove(traveller.id);
           _rooms.remove(traveller.id);
           _leads.removeWhere((_, id) => id == traveller.id);
           return;
@@ -304,7 +306,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           ],
         if (_memberships.isNotEmpty)
           'memberships': [
-            for (final MapEntry(:key, :value) in _memberships.entries) {'travellerId': key, ...value.programme.asEntered, 'number': value.number},
+            for (final MapEntry(:key, :value) in _memberships.entries) {'travellerId': key, ...value.programme.asEntered, 'number': value.number, 'mayBeSent': _toAirline.contains(key)},
           ],
         'returnTo': 'app',
       };
@@ -703,9 +705,10 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
         MembershipChoices(
           booking: booking, travellers: [for (final traveller in widget.travellers) if (_going.containsKey(traveller.id)) traveller],
-          chosen: _memberships, decided: _decided, isBusy: isBusy,
-          onChanged: (id, chosen) => setState(() {
+          chosen: _memberships, sent: _toAirline, decided: _decided, isBusy: isBusy,
+          onChanged: (id, chosen, {required mayBeSent}) => setState(() {
             _decided.add(id);
+            mayBeSent ? _toAirline.add(id) : _toAirline.remove(id);
             chosen == null ? _memberships.remove(id) : _memberships[id] = chosen;
           })),
         if (_isChanged) ...[

@@ -21189,6 +21189,13 @@
             "type": "string",
             "maxLength": 100,
             "description": "2 to 40 letters, digits, spaces and hyphens. Zeros at the start are kept."
+          },
+          "mayBeSent": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "The customer saw that the number goes to the airline. It is never sent without this."
           }
         },
         "additionalProperties": false
@@ -21230,7 +21237,8 @@
         "type": "object",
         "required": [
           "programme",
-          "fit"
+          "fit",
+          "isSent"
         ],
         "properties": {
           "programme": {
@@ -21245,6 +21253,10 @@
               "Unknown"
             ],
             "description": "The flights on which points can be earned, by rules that were checked. Unknown when nobody has. No points are promised."
+          },
+          "isSent": {
+            "type": "boolean",
+            "description": "A number would go to the airline. Otherwise it is only kept with the booking."
           }
         },
         "additionalProperties": false

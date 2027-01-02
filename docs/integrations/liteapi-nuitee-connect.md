@@ -273,6 +273,34 @@ Nuitée's pages list the categories "meal", "pet" and "assistance" among a booki
 - **Staff.** The first request opens a case. Staff take it to the airline or to Nuitée, and record an answer for each flight: confirmed or declined. They get another case when a request is withdrawn, or when its flight is no longer on the booking.
 - **Privacy.** These requests often say something about health or faith. They are stored encrypted, shown only to support staff and the customer, kept out of logs, and deleted when they are withdrawn, when the flight is cancelled, or 7 days after the trip.
 
+### Membership numbers (documentation read on 2027-01-02)
+
+**Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:
+
+| Question | What Nuitée writes |
+| --- | --- |
+| Field | `passengers[].loyaltyPrograms[]` of the prebook, each with `airlineCode` and `programNumber`. The code is the airline's IATA code. |
+| Restriction | Passed on only when the offer says `loyaltyProgramsSupported: true`. With `false` it is ignored. Left out means unknown. |
+| Timing | At the prebook, before payment. No page says how to add or change a number later. |
+| Acknowledgement | None. "The airline or fare can still decline to credit the number, and the booking response does not confirm that it was applied." Sending one never fails a booking. |
+
+The sandbox's recorded flight check for Jetstar says `loyaltyProgramsSupported: true`. We have never sent a number, not even in the sandbox.
+
+- **Switch.** "Loyalty numbers sent to airlines" on the staff page "Suppliers" is off.
+- **Sent** only when the switch is on, the final check says `true`, the programme has a supplier code, its rules do not say "not eligible", and the customer saw at checkout that the number goes to the airline. The outcome is then `Submitted`, or `Unknown` when an earlier attempt had already held the flight.
+- **Otherwise** the number stays with us as `SavedOnly`. It is not put into remarks or any other field. A programme that the customer entered by name is never sent.
+- **Refused.** Nuitée never reports it. Staff record it when the airline or Nuitée tells them.
+
+**Hotels.** Numbers stay with us. The only documented field is on the search, `POST /hotels/rates`: `loyaltyProgram` and `loyaltyProgramDetails[]` with `membershipId` and `programId`, such as `HH` for Hilton Honors. Neither the prebook nor the booking has one. Their `loyaltyGuestId` and `guestLevel` belong to Nuitée's own programme, so we do not use them for this. Rooms whose rate says `loyaltyMembershipIdRequired: true` are left out, because we could not book them properly.
+
+Still to be confirmed in writing by Nuitée (#37):
+
+- Which airlines and fares get the number, and is there a list?
+- Does `airlineCode` name the programme or an airline that belongs to it? Flying Blue has two airlines.
+- Can a number be added or corrected after the booking, and by whom?
+- Is there any way to learn that an airline refused it?
+- Which hotel programmes work, with which `programId`, and does the number reach the hotel for a room that is not a member rate?
+
 ### Seats and bags after ticketing (documentation read on 2027-01-02)
 
 `server/src/booking/later-extras.ts` sells seats and bags for a flight whose tickets are issued. The switch "Seats and bags after ticketing" on the staff page "Suppliers" is off. Nuitée has to enable this for our account first.

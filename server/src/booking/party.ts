@@ -28,6 +28,8 @@ export interface Passenger {
   givenName: string; familyName: string; dateOfBirth: string; gender: string; nationality: string; title: string | null;
   /** Only on its way to the supplier. Missing on what is kept. */
   document?: TravelDocument | null;
+  /** Likewise, and only with what the supplier passes on to the airline. */
+  membership?: { code: string; number: string };
 }
 /**
  * Details suppliers need for one booking only. Never stored on the checkout, logged or kept in
@@ -49,7 +51,7 @@ export function leadsOf(party: KeptParty, offer: OfferParty): Party["rooms"] {
 }
 
 /** What may be kept until the booking is made. */
-export const withoutDocuments = (party: Party): Party => ({ ...party, passengers: party.passengers.map(({ document: _, ...passenger }) => passenger) });
+export const withoutDocuments = (party: Party): Party => ({ ...party, passengers: party.passengers.map(({ document: _, membership: __, ...passenger }) => passenger) });
 
 export type PassengerType = "adult" | "child" | "infant";
 

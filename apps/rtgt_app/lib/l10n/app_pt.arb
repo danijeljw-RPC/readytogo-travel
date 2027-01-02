@@ -787,5 +787,7 @@
   "fitsSomeFlights": "Elegível em alguns voos",
   "fitsNoFlight": "Não elegível nestes voos",
   "fitUnknown": "Elegibilidade desconhecida",
+  "goesToAirline": "Será enviado à companhia aérea",
+  "staysWithUs": "Não será enviado à companhia aérea",
   "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

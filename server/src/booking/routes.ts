@@ -205,7 +205,7 @@ export const checkoutRoutes = new Hono<AppEnv>()
   })
   .get("/:checkoutId/components/:componentId/programmes", async (c) => {
     const { checkout, component } = await ownedComponent(c);
-    return c.json(await programmesFor(c.get("services").db, checkout, component), 200, { "cache-control": "private, no-store" });
+    return c.json(await programmesFor(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/receipt", async (c) => {
     const { checkout, component } = await ownedComponent(c);

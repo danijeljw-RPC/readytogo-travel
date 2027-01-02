@@ -83,7 +83,7 @@ describe("a programme for the flights of a booking", () => {
       const all = await app.ok("GET", path);
       expect(all.every((each: any) => each.programme.kind === "Airline" && each.fit === "Unknown")).toBe(true);
       expectSchema(described("GET", "/checkouts/{checkoutId}/components/{componentId}/programmes").responses["200"]!.content!["application/json"]!.schema,
-        [[...all, { programme: { key: null, kind: "Airline", name: "X" }, fit: "All" }]], "fits");
+        [[...all, { programme: { key: null, kind: "Airline", name: "X" }, fit: "All", isSent: true }]], "fits");
       // The recorded fare is called Starter.
       await add();
       expect(await fitNow()).toBe("Unknown");
