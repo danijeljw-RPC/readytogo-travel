@@ -626,5 +626,8 @@
   "noSeaService": "Chưa xác nhận có sóng trên biển cho tàu này",
   "seaDetails": "Thêm hãng tàu, tên tàu và ngày đi để kiểm tra sóng trên biển",
   "seaDays": "{count, plural, other{{count} ngày trên biển}}",
+  "roomNumber": "Phòng {number}",
+  "leadGuest": "Khách đại diện",
+  "errorRooms": "Mỗi phòng cần có một người lớn và chỉ dành cho số người bạn đã tìm kiếm.",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

@@ -50,8 +50,18 @@ class BookingDetails extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Booking(:title, :lines, :travellers) = booking;
-    final people = Fact(context.texts.travellers, travellers);
+    final Booking(:title, :lines, :travellers, :guests) = booking;
+    final texts = context.texts;
+    final rooms = {for (final guest in guests) ?guest.room}.toList()..sort();
+    final people = Fact(texts.travellers, travellers);
+    // With several rooms, who sleeps where. The first name is the one that the hotel has.
+    final byRoom = rooms.length < 2 ? [people] : [
+      for (final room in rooms)
+        Fact(texts.roomNumber(room), [
+          for (final guest in guests) if (guest.room == room && guest.isLead) '${guest.name} · ${texts.leadGuest}',
+          for (final guest in guests) if (guest.room == room && !guest.isLead) guest.name,
+        ]),
+    ];
     if (booking.flight case final flight?) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
         FlightView(flight),
@@ -62,7 +72,7 @@ class BookingDetails extends StatelessWidget {
     if (title == null) return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [Text(booking.detail), people]);
     Widget group(String kind) => FactGrid(minimumWidth: booking.isFlight ? 220 : 120, [
           for (final line in lines) if (line.kind == kind) Fact(line.label, line.values),
-          if (kind == 'time') people,
+          if (kind == 'time') ...byRoom,
         ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

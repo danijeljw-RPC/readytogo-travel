@@ -10001,6 +10001,21 @@
               "null",
               "string"
             ]
+          },
+          "roomNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Which room of a stay, from 1, in the order of the hotel's occupancies. Needed when there is more than one."
+          },
+          "isLead": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Whether the hotel gets this adult's name for the room. Needed when a room has more than one adult and there is more than one room."
           }
         },
         "additionalProperties": false
@@ -10012,7 +10027,9 @@
           "familyName",
           "isMinor",
           "guardianAuthorityConfirmedAt",
-          "ageAtTravel"
+          "ageAtTravel",
+          "roomNumber",
+          "isLead"
         ],
         "type": "object",
         "properties": {
@@ -10042,6 +10059,18 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "roomNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Null for flights, and for stays booked before customers were asked."
+          },
+          "isLead": {
+            "type": "boolean",
+            "description": "Whether the hotel gets this name for the room."
           }
         },
         "additionalProperties": false
@@ -11484,7 +11513,9 @@
       "StaffBookingTraveller": {
         "required": [
           "name",
-          "isMinor"
+          "isMinor",
+          "roomNumber",
+          "isLead"
         ],
         "type": "object",
         "properties": {
@@ -11493,6 +11524,18 @@
           },
           "isMinor": {
             "type": "boolean"
+          },
+          "roomNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Null for flights, and for stays booked before customers were asked."
+          },
+          "isLead": {
+            "type": "boolean",
+            "description": "Whether the hotel gets this name for the room."
           }
         },
         "additionalProperties": false
@@ -12393,6 +12436,7 @@
           "adults",
           "children",
           "roomCount",
+          "occupancies",
           "rooms",
           "reviews"
         ],
@@ -12417,6 +12461,13 @@
           "roomCount": {
             "type": "integer",
             "description": "Every price is for this many rooms together."
+          },
+          "occupancies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoomOccupancy"
+            },
+            "description": "Who each room was priced for, in order."
           },
           "rooms": {
             "type": "array",
@@ -16338,6 +16389,25 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/EsimShipPlan"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RoomOccupancy": {
+        "type": "object",
+        "required": [
+          "adults",
+          "childAges"
+        ],
+        "properties": {
+          "adults": {
+            "type": "integer"
+          },
+          "childAges": {
+            "type": "array",
+            "items": {
+              "type": "integer"
             }
           }
         },

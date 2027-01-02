@@ -439,7 +439,7 @@ void main() {
       await tick(tester, 'Sam Taylor');
       await type(tester, {'Mobile number': '0400 000 000'});
       await press(tester, 'Continue');
-      expect(api.sent['POST v1/checkouts'], {'tripId': 'a', 'offerIds': ['o2'], 'travellerAssignments': [{'travellerId': 't1'}]});
+      expect(api.sent['POST v1/checkouts'], {'tripId': 'a', 'offerIds': ['o2'], 'travellerAssignments': [{'travellerId': 't1', 'roomNumber': 1, 'isLead': true}]});
       expect(find.text('Harbour Hotel'), findsOneWidget);
       expect(find.text('Check-in'), findsOneWidget);
       expect(find.text('9 Jan 2027'), findsOneWidget);
@@ -984,6 +984,56 @@ void main() {
       expect(find.text('Find a flight'), findsNothing);
       await press(tester, 'Back to trip');
       expect(find.text('Stay and flight'), findsNothing);
+    });
+
+    testWidgets('asks who sleeps in which room, and gives the hotel one adult for each', (tester) async {
+      final api = signedIn();
+      Future<void> put(Finder where) async {
+        await tester.ensureVisible(where);
+        await tester.pumpAndSettle();
+        await tester.tap(where);
+        await tester.pumpAndSettle();
+      }
+      for (final (id, name, isMinor) in [('t2', 'Bob', false), ('t3', 'Cleo', false), ('t4', 'Kim', true)]) {
+        api.travellers.add({...api.travellers.first, 'id': id, 'givenName': name, 'familyName': 'Example', 'isMinor': isMinor});
+      }
+      api.hotelPage = FakeApi.hotelWith([FakeApi.room([FakeApi.stay()])], adults: 3, children: 1, roomCount: 2, occupancies: [
+        {'adults': 2, 'childAges': [6]}, {'adults': 1, 'childAges': <int>[]},
+      ]);
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'See rooms');
+      await press(tester, 'Choose');
+      expect(find.text('2 adults, 1 child'), findsOneWidget);
+      expect(find.text('Bob Example'), findsNWidgets(2));
+      await put(find.text('Sam Taylor').first);
+      // Whoever is in one room cannot be put in the other.
+      expect(find.text('Sam Taylor'), findsOneWidget);
+      expect(find.text('Lead guest'), findsNothing);
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      expect(find.textContaining('Each room needs an adult'), findsOneWidget);
+      expect(api.sent['POST v1/checkouts'], isNull);
+
+      await put(find.text('Bob Example').first);
+      await put(find.text('Kim Example').first);
+      expect(find.text('Lead guest'), findsOneWidget);
+      await put(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.text('Bob Example').last);
+      await tester.pumpAndSettle();
+      await put(find.text('Cleo Example').last);
+      await press(tester, 'Continue');
+      expect(api.sent['POST v1/checkouts'], {'tripId': 'a', 'offerIds': ['o1'], 'travellerAssignments': [
+        {'travellerId': 't1', 'roomNumber': 1, 'isLead': false}, {'travellerId': 't2', 'roomNumber': 1, 'isLead': true},
+        {'travellerId': 't4', 'roomNumber': 1, 'isLead': false}, {'travellerId': 't3', 'roomNumber': 2, 'isLead': true},
+      ]});
+
+      // The booking keeps it.
+      Map<String, Object?> guest(String name, int? room, {bool isLead = false}) => {'travellerId': name, 'givenName': name, 'familyName': 'Example', 'roomNumber': room, 'isLead': isLead};
+      api.bookings..clear()..add({...FakeApi.booking(status: 'Completed'), 'travellers': [guest('Cleo', 2, isLead: true), guest('Kim', 1), guest('Bob', 1, isLead: true)]});
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: desktop);
+      for (final text in ['Room 1', 'Room 2', 'Bob Example · Lead guest', 'Kim Example', 'Cleo Example · Lead guest']) { expect(find.text(text), findsOneWidget, reason: text); }
     });
 
     testWidgets('offers only what is sold, and opens nothing else', (tester) async {

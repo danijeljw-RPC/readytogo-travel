@@ -464,10 +464,11 @@ class FakeApi {
   int _adults = 1;
   int _children = 0;
   static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
-    String name = 'Harbour Hotel', int adults = 1, int roomCount = 1, int children = 0, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],
+    String name = 'Harbour Hotel', int adults = 1, int roomCount = 1, int children = 0, List<Map<String, Object?>>? occupancies, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],
   }) => {
         'hotel': {...hotelDetails(), 'name': name, 'starRating': 4, 'guestRating': 8.6, 'reviewCount': 6812, 'photos': photos},
-        'checkIn': '2027-01-09', 'checkOut': '2027-01-12', 'adults': adults, 'children': children, 'roomCount': roomCount, 'rooms': rooms, 'reviews': reviews,
+        'checkIn': '2027-01-09', 'checkOut': '2027-01-12', 'adults': adults, 'children': children, 'roomCount': roomCount,
+        'occupancies': occupancies ?? [{'adults': adults, 'childAges': List.filled(children, 7)}], 'rooms': rooms, 'reviews': reviews,
       };
   static Map<String, Object?> room(List<Map<String, Object?>> offers, {String name = 'Queen room', List<String> photos = const []}) => {
         'name': name, 'description': ['Quiet, with a view of the harbour.'], 'photos': photos, 'beds': ['1 × Queen bed'], 'squareMetres': 28, 'sleeps': 2,

@@ -13,7 +13,7 @@ export const createBody = z.strictObject({
   tripId: z.guid().toLowerCase(),
   offerIds: z.array(z.string()),
   travellerAssignments: z.array(z.strictObject({
-    travellerId: z.guid().toLowerCase(), ageAtTravel: z.int().nullish(), offerId: z.string().nullish(),
+    travellerId: z.guid().toLowerCase(), ageAtTravel: z.int().nullish(), offerId: z.string().nullish(), roomNumber: z.int().nullish(), isLead: z.boolean().nullish(),
   })),
 });
 export type CreateRequest = z.output<typeof createBody>;
@@ -78,8 +78,8 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       })),
     },
     acceptance: checkout.acceptance,
-    travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel }) =>
-      ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel })),
+    travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel, roomNumber, isLead }) =>
+      ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel, roomNumber, isLead })),
     components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
       id, product, offerId, status, failureCode, refund: customerRefund(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
       cancellation: cancellationOf(checkout, { id, status }),

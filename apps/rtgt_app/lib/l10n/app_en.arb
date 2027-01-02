@@ -1243,6 +1243,16 @@
       }
     }
   },
+  "roomNumber": "Room {number}",
+  "@roomNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "leadGuest": "Lead guest",
+  "errorRooms": "Each room needs an adult, and can hold only the people you searched for.",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

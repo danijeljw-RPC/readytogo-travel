@@ -1,7 +1,9 @@
 import { z } from "zod";
-import type { IssuedOffer } from "../search/offers.ts";
+import { occupanciesOf } from "../search/occupancy.ts";
+import type { IssuedOffer, OfferParty } from "../search/offers.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import type { Checkout } from "./checkout.ts";
+import { allocateRooms } from "./rooms.ts";
 
 export const paymentBody = z.strictObject({
   contact: z.strictObject({
@@ -22,7 +24,20 @@ export interface Passenger {
  * Details suppliers need for one booking only. Never stored on the checkout, logged or kept in
  * idempotency records. Passengers carry identity details and are only filled in for flights.
  */
-export interface Party { contact: Contact; passengers: Passenger[]; guests: { givenName: string; familyName: string; isMinor: boolean }[] }
+export interface Party {
+  /** Who books and pays. They need not travel. */
+  contact: Contact;
+  passengers: Passenger[];
+  /** Whose name the hotel gets, for each room in order. Empty for flights. */
+  rooms: { givenName: string; familyName: string }[];
+}
+/** What was kept for payments opened before customers said who sleeps in which room. Their stays are still booked as they were then. */
+export type KeptParty = Party | (Omit<Party, "rooms"> & { guests: { givenName: string; familyName: string; isMinor: boolean }[] });
+export function leadsOf(party: KeptParty, offer: OfferParty): Party["rooms"] {
+  if ("rooms" in party) return party.rooms;
+  const adults = party.guests.filter(({ isMinor }) => !isMinor);
+  return occupanciesOf(offer).map((_, room) => adults[room % adults.length]!);
+}
 
 export type PassengerType = "adult" | "child" | "infant";
 
@@ -56,12 +71,13 @@ export function createParty(
     return fail("booking_contact_invalid");
   }
   const travellers = checkout.travellers.filter((traveller) => traveller.offerId === offer.offerId);
-  const guests = travellers.map(({ givenName, familyName, isMinor }) => ({ givenName, familyName, isMinor }));
   const { adults, childAges, infants } = offer.party;
   if (offer.product === "Hotel") {
     // Hotels do not need birth dates, so none are asked for.
-    return guests.length > adults + childAges.length + infants || guests.every((guest) => guest.isMinor)
-      ? fail("traveller_party_mismatch") : { ok: true, party: { contact, passengers: [], guests } };
+    const placed = allocateRooms(offer.party, travellers);
+    if (!placed.ok) return fail(placed.code);
+    const leads = placed.guests.filter(({ isLead }) => isLead).sort((a, b) => a.roomNumber! - b.roomNumber!);
+    return { ok: true, party: { contact, passengers: [], rooms: leads.map(({ givenName, familyName }) => ({ givenName, familyName })) } };
   }
 
   const supplied = request.passengers ?? [];
@@ -86,5 +102,5 @@ export function createParty(
   if (offer.provider === DUFFEL && passengers.some((passenger) => passenger.gender === "X")) return fail("passenger_gender_unsupported");
   const count = (type: PassengerType) => passengers.filter((passenger) => passengerTypeOn(passenger.dateOfBirth, offer.travelDate) === type).length;
   return count("adult") !== adults || count("child") !== childAges.length || count("infant") !== infants
-    ? fail("traveller_party_mismatch") : { ok: true, party: { contact, passengers, guests } };
+    ? fail("traveller_party_mismatch") : { ok: true, party: { contact, passengers, rooms: [] } };
 }

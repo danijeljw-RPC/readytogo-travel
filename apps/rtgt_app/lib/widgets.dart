@@ -119,6 +119,7 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
       'traveller_party_mismatch' || 'invalid_checkout_travellers' => texts.errorParty,
+      'room_allocation_required' || 'room_allocation_invalid' || 'room_lead_required' => texts.errorRooms,
       'booking_contact_required' || 'booking_contact_invalid' || 'contact_invalid' => texts.errorContact,
       'passenger_details_required' || 'passenger_details_invalid' => texts.errorPassenger,
       'passenger_gender_unsupported' => texts.errorGenderX,

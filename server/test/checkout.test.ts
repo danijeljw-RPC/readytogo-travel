@@ -19,7 +19,7 @@ const attempt = (...offers: CheckoutOffer[]) => createCheckout(
   { customerId: randomUUID(), tripId: randomUUID(), locale: "en-AU" }, offers,
   offers.map((offer) => ({
     offerId: offer.offerId, travellerId: randomUUID(), givenName: "Ari", familyName: "Taylor", isMinor: false,
-    guardianAuthorityConfirmedAt: null, ageAtTravel: null,
+    guardianAuthorityConfirmedAt: null, ageAtTravel: null, roomNumber: null, isLead: false,
   })), now);
 const create = (...offers: CheckoutOffer[]): Checkout => {
   const result = attempt(...offers);

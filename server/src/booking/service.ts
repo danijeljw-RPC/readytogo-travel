@@ -7,7 +7,7 @@ import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idemp
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
-import { isOnSale, findOffer, type IssuedOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
+import { isOnSale, type OfferParty, findOffer, type IssuedOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
@@ -17,6 +17,7 @@ import {
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
+import { allocateRooms } from "./rooms.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
@@ -70,12 +71,12 @@ export async function listOwned(services: BookingServices, subject: string, trip
 
 async function resolveCheckoutOffer(
   { db, suppliers, now }: BookingServices, offerId: string,
-): Promise<{ ok: true; offer: CheckoutOffer } | { ok: false; status: 400 | 503; code: string }> {
+): Promise<{ ok: true; offer: CheckoutOffer; party: OfferParty } | { ok: false; status: 400 | 503; code: string }> {
   const found = await resolveOffer(db, await sellingNow(db, suppliers), now(), offerId);
   if (!found.ok) return { ok: false, status: found.code === "booking_capability_unavailable" ? 503 : 400, code: found.code };
   const { offer } = found;
   return {
-    ok: true,
+    ok: true, party: offer.party,
     offer: {
       product: offer.product, offerId, providerBinding: providerBinding(offer), productDetail: offer.productDetail,
       facts: offer.facts ?? null,
@@ -118,14 +119,18 @@ export async function create(services: BookingServices, subject: string, request
   }, async () => {
     const resolved = await resolveCheckoutOffer(services, offerId);
     if (!resolved.ok) return completed(resolved.status, null, resolved.code);
-    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [resolved.offer],
-      request.travellerAssignments.map(({ travellerId, ageAtTravel }) => {
-        const traveller = travellers.find((item) => item.travellerId === travellerId)!;
-        return {
-          offerId, travellerId, givenName: traveller.givenName, familyName: traveller.familyName, isMinor: traveller.isMinor,
-          guardianAuthorityConfirmedAt: traveller.guardianAuthorityConfirmedAt?.toISOString() ?? null, ageAtTravel: ageAtTravel ?? null,
-        };
-      }), services.now());
+    const going = request.travellerAssignments.map(({ travellerId, ageAtTravel, roomNumber, isLead }) => {
+      const traveller = travellers.find((item) => item.travellerId === travellerId)!;
+      return {
+        offerId, travellerId, givenName: traveller.givenName, familyName: traveller.familyName, isMinor: traveller.isMinor,
+        guardianAuthorityConfirmedAt: traveller.guardianAuthorityConfirmedAt?.toISOString() ?? null, ageAtTravel: ageAtTravel ?? null,
+        roomNumber: roomNumber ?? null, isLead: isLead ?? false,
+      };
+    });
+    const inRooms = resolved.offer.product === "Hotel" ? allocateRooms(resolved.party, going)
+      : going.every((guest) => guest.roomNumber === null && !guest.isLead) ? { ok: true as const, guests: going } : { ok: false as const, code: "room_allocation_invalid" };
+    if (!inRooms.ok) return completed(400, null, inRooms.code);
+    const created = createCheckout({ customerId, tripId, locale: preferredLocale }, [resolved.offer], inRooms.guests, services.now());
     if (!created.ok) return completed(400, null, created.code);
     await saveCheckout(services.db, created.checkout);
     return completed(201, created.checkout);

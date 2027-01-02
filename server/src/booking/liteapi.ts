@@ -9,7 +9,7 @@ import { at, firstItem, instant, items, type Json, number, text } from "../suppl
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
-import { passengerTypeOn } from "./party.ts";
+import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
   type BookingRequest, type CancellationQuote, type Execution, executionOf, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
@@ -60,8 +60,6 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
 
   const bookHotel = async ({ prebook, offer, party, reference }: BookingRequest): Promise<Execution> => {
     const { contact } = party;
-    const guests = party.guests.filter((guest) => !guest.isMinor);
-    const rooms = Math.max(1, Math.min(offer.party.rooms, offer.party.adults));
     const reply = await client.postBooking("rates/book", {
       prebookId: prebook.supplierPrebookId,
       clientReference: reference,
@@ -69,10 +67,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         firstName: contact.givenName, lastName: contact.familyName, email: contact.email,
         phone: `+${contact.phoneCountryCode}${contact.phoneNumber}`,
       },
-      guests: Array.from({ length: rooms }, (_, room) => {
-        const guest = guests[room % guests.length]!;
-        return { occupancyNumber: room + 1, firstName: guest.givenName, lastName: guest.familyName, email: contact.email };
-      }),
+      guests: leadsOf(party, offer.party).map(({ givenName, familyName }, room) => ({ occupancyNumber: room + 1, firstName: givenName, lastName: familyName, email: contact.email })),
       payment: customerPayment(prebook.supplierTransactionId),
     }, "hotel booking");
     return mapHotel(need(at(reply, "data"), "hotel booking"));

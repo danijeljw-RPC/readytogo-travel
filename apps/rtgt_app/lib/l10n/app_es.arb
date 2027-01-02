@@ -626,5 +626,8 @@
   "noSeaService": "Sin servicio confirmado en el mar para este barco",
   "seaDetails": "Añade la naviera, el barco y las fechas para comprobar el servicio en el mar",
   "seaDays": "{count, plural, one{1 día en el mar} other{{count} días en el mar}}",
+  "roomNumber": "Habitación {number}",
+  "leadGuest": "Huésped principal",
+  "errorRooms": "Cada habitación necesita un adulto y solo admite a las personas de tu búsqueda.",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

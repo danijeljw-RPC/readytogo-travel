@@ -8,7 +8,7 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import type { BookingReport, Product, RetrievedStatus } from "./checkout.ts";
 import { duffelCheckout } from "./duffel.ts";
 import { liteApiCheckout } from "./liteapi.ts";
-import type { Party } from "./party.ts";
+import type { KeptParty, Party } from "./party.ts";
 import type { Prebook } from "./prebooks.ts";
 
 /** What a supplier returned when it held the offer for payment. */
@@ -74,7 +74,7 @@ export interface CancellationQuote {
 export interface BookingRequest {
   prebook: Prebook;
   offer: IssuedOffer;
-  party: Party;
+  party: KeptParty;
   /** Our own reference, the same on every attempt at one booking. */
   reference: string;
 }

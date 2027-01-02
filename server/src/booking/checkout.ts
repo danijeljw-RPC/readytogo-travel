@@ -74,6 +74,10 @@ export interface TravellerSnapshot {
   isMinor: boolean;
   guardianAuthorityConfirmedAt: string | null;
   ageAtTravel: number | null;
+  /** Null for flights, and for stays booked before customers were asked. */
+  roomNumber: number | null;
+  /** Whose name the hotel gets for the room. */
+  isLead: boolean;
 }
 export interface Component {
   id: string;
