@@ -1,4 +1,4 @@
-import { callSupplier, type Fetcher } from "../suppliers/http.ts";
+import { callSupplier, type Fetcher, SupplierError } from "../suppliers/http.ts";
 import { at, flag, items, type Json, number, text } from "../suppliers/json.ts";
 
 // Our own Stripe account, which only eSIMs use. Hotels and flights are paid to the supplier's merchant and never come here.
@@ -8,6 +8,8 @@ export const STRIPE = "Stripe" as const;
 const version = "2026-09-30.endive";
 export const stripeScript = "https://js.stripe.com/endive/stripe.js";
 const waitsMs = 15_000;
+/** Of a hundred each, and far more than an order ever has. */
+const mostPages = 50;
 
 export interface Intent { id: string; status: string; isLive: boolean | null; currency: string | null; amount: number | null; received: number | null; paymentId: string | null; clientSecret: string | null;
   /** Of its last charge, when that was asked for. */
@@ -19,7 +21,7 @@ export interface StripeEvent { id: string; type: string; isLive: boolean | null;
 export interface StripeRefund { id: string; status: string; amount: number | null; currency: string | null; paymentIntent: string | null; refundId: string | null }
 export interface StripeDispute { id: string; status: string; amount: number | null; currency: string | null }
 /** What a payment, refund or dispute did to our balance, in Stripe's units. */
-export interface Movement { id: string; kind: "Charge" | "Refund" | "Dispute"; currency: string; amount: number; fee: number; paidCurrency: string; paidAmount: number; createdAt: Date }
+export interface Movement { id: string; kind: "Charge" | "Refund" | "Dispute"; /** Of the payment, refund or dispute. */ source: string; currency: string; amount: number; fee: number; paidCurrency: string; paidAmount: number; createdAt: Date }
 export interface StripeClient {
   isLive: boolean;
   /** For the browser. It is no secret. */
@@ -57,10 +59,10 @@ export const readEvent = (body: Json): StripeEvent => ({
 });
 
 /** Null when Stripe has not made it yet. Below zero is out of our balance, and so is the same part of what was paid. */
-function readMovement(body: Json, kind: Movement["kind"], paidCurrency: string | null, paid: number | null): Movement | null {
+function readMovement(body: Json, kind: Movement["kind"], source: string | null, paidCurrency: string | null, paid: number | null): Movement | null {
   const [id, currency, amount, fee, created] = [text(body, "id"), currencyOf(body), number(body, "amount"), number(body, "fee"), number(body, "created")];
-  if (!id || !currency || amount === null || fee === null || created === null || !paidCurrency || paid === null) return null;
-  return { id, kind, currency, amount, fee, paidCurrency, paidAmount: Math.sign(amount) * paid, createdAt: new Date(created * 1000) };
+  if (!id || !source || !currency || amount === null || fee === null || created === null || !paidCurrency || paid === null) return null;
+  return { id, kind, source, currency, amount, fee, paidCurrency, paidAmount: Math.sign(amount) * paid, createdAt: new Date(created * 1000) };
 }
 
 /** Null when a key is missing or does not belong to this mode. A live key never works where a test one is expected, or the other way round. */
@@ -79,6 +81,21 @@ export function createStripe(fetcher: Fetcher, { secretKey, publishableKey, mode
       code: text(body, "error", "code"), description: text(body, "error", "message"),
     }),
   });
+  /** All of a payment's refunds or disputes. What is not in it does not exist, so a list that cannot be read to its end is no answer. */
+  const listOf = async (name: "refunds" | "disputes", paymentIntent: string, expand: string[] = []): Promise<Json[]> => {
+    const all: Json[] = [];
+    for (let after: string | null = null, page = 1; page <= mostPages; page++) {
+      const asked = new URLSearchParams({ payment_intent: paymentIntent, limit: "100", ...(after ? { starting_after: after } : {}) });
+      for (const one of expand) asked.append("expand[]", one);
+      const body: Json = await call(name, "GET", `/${name}?${asked}`);
+      const found = items(body, "data");
+      all.push(...found);
+      if (flag(body, "has_more") !== true) return all;
+      after = text(found.at(-1), "id");
+      if (!after) break;
+    }
+    throw new SupplierError(STRIPE, name, "Unavailable", null);
+  };
   return {
     isLive: mode === "live", publishableKey,
     // Which ways to pay are shown is set in Stripe's dashboard.
@@ -89,27 +106,20 @@ export function createStripe(fetcher: Fetcher, { secretKey, publishableKey, mode
     cancel: (id) => call("payment end", "POST", `/payment_intents/${encodeURIComponent(id)}/cancel`, { cancellation_reason: "abandoned" }).then(readIntent),
     refund: ({ id, paymentIntent, amount }) => call("refund", "POST", "/refunds", { payment_intent: paymentIntent, amount: String(amount), "metadata[refund]": id }, `esim-refund-${id}`).then(readRefund),
     readRefund: (id) => call("refund check", "GET", `/refunds/${encodeURIComponent(id)}`).then(readRefund),
-    // Far fewer than a hundred: each eSIM of an order has a few at most.
-    refundsOf: async (id) => items(await call("refunds", "GET", `/refunds?${new URLSearchParams({ payment_intent: id, limit: "100" })}`), "data").map(readRefund),
-    disputesOf: async (id) => items(await call("disputes", "GET", `/disputes?${new URLSearchParams({ payment_intent: id, limit: "100" })}`), "data")
-      .map((body) => ({ id: text(body, "id") ?? "", status: text(body, "status") ?? "", amount: number(body, "amount"), currency: currencyOf(body) })),
+    refundsOf: async (id) => (await listOf("refunds", id)).map(readRefund),
+    disputesOf: async (id) => (await listOf("disputes", id)).map((body) => ({ id: text(body, "id") ?? "", status: text(body, "status") ?? "", amount: number(body, "amount"), currency: currencyOf(body) })),
     movementsOf: async (id) => {
-      const list = (what: string, more: string[] = []) => {
-        const asked = new URLSearchParams({ payment_intent: id, limit: "100" });
-        for (const one of more) asked.append("expand[]", one);
-        return call(what, "GET", `/${what}?${asked}`).then((body) => items(body, "data"));
-      };
       const intent = await call("payment check", "GET", `/payment_intents/${encodeURIComponent(id)}?${new URLSearchParams({ "expand[]": "latest_charge.balance_transaction" })}`);
-      const refunds = await list("refunds", ["data.balance_transaction", "data.failure_balance_transaction"]);
-      const disputes = await list("disputes");
+      const refunds = await listOf("refunds", id, ["data.balance_transaction", "data.failure_balance_transaction"]);
+      const disputes = await listOf("disputes", id);
       const needed = [
-        readMovement(at(intent, "latest_charge", "balance_transaction"), "Charge", currencyOf(intent), number(intent, "amount_received")),
-        ...refunds.filter((one) => text(one, "status") === "succeeded").map((one) => readMovement(at(one, "balance_transaction"), "Refund", currencyOf(one), number(one, "amount"))),
+        readMovement(at(intent, "latest_charge", "balance_transaction"), "Charge", id, currencyOf(intent), number(intent, "amount_received")),
+        ...refunds.filter((one) => text(one, "status") === "succeeded").map((one) => readMovement(at(one, "balance_transaction"), "Refund", text(one, "id"), currencyOf(one), number(one, "amount"))),
       ];
       const others = [
         // One that failed or waits has what it did so far.
-        ...refunds.flatMap((one) => [...(text(one, "status") === "succeeded" ? [] : [at(one, "balance_transaction")]), at(one, "failure_balance_transaction")].map((body) => readMovement(body, "Refund", currencyOf(one), number(one, "amount")))),
-        ...disputes.flatMap((one) => items(one, "balance_transactions").map((body) => readMovement(body, "Dispute", currencyOf(one), number(one, "amount")))),
+        ...refunds.flatMap((one) => [...(text(one, "status") === "succeeded" ? [] : [at(one, "balance_transaction")]), at(one, "failure_balance_transaction")].map((body) => readMovement(body, "Refund", text(one, "id"), currencyOf(one), number(one, "amount")))),
+        ...disputes.flatMap((one) => items(one, "balance_transactions").map((body) => readMovement(body, "Dispute", text(one, "id"), currencyOf(one), number(one, "amount")))),
       ];
       return { movements: [...needed, ...others].filter((one) => one !== null), isComplete: !needed.includes(null) };
     },

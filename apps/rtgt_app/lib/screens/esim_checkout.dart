@@ -15,6 +15,9 @@ import 'esims.dart';
 import 'my_esims.dart' show topUpsPath;
 import 'trip_esims.dart';
 
+/// As many eSIMs as the server takes in one order.
+const mostEsimsAtOnce = 50;
+
 /// Holds the prices of these plans, and opens the page that sells them.
 class BuyButton extends StatefulWidget {
   const BuyButton(this.currency, this.wishes, {super.key, this.tripId, this.topUpOf, this.cruise});
@@ -42,9 +45,14 @@ class _BuyButtonState extends State<BuyButton> with Sending {
       });
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        ErrorNote(error), SunButton(label: context.texts.buy, onPressed: _buy, isBusy: isBusy),
-      ]);
+  Widget build(BuildContext context) {
+    final count = widget.wishes.fold<int>(0, (sum, wish) => sum + wish.count * wish.plans.length);
+    final isTooMany = count > mostEsimsAtOnce;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      ErrorNote(isTooMany ? context.texts.mostEsims('$mostEsimsAtOnce', '$count') : error),
+      SunButton(label: context.texts.buy, onPressed: isTooMany ? null : _buy, isBusy: isBusy),
+    ]);
+  }
 }
 
 /// What is about to be bought, how many points to use, and on to the payment.
