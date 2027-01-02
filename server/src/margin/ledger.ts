@@ -35,8 +35,8 @@ export const addEntry = ({ db, now }: Pick<Services, "db" | "now">, input: Entry
     "select component_booking_id as id from booking.supplier_amounts where booking_reference = $1 and environment = $2 and provider = $3 order by id desc limit 1", [booking, environment, LITEAPI]) : undefined;
   if (booking && !found) return "booking_unknown";
   await tx.run(
-    `insert into booking.supplier_ledger (request_id, environment, provider, kind, component_booking_id, currency, amount, booked_on, statement, is_contested, note, created_by, created_at)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) on conflict (request_id) do nothing`,
-    [requestId, environment, LITEAPI, kind, found?.id ?? null, currency, amount, bookedOn, statement.trim(), isContested, note || null, subject, now()]);
+    `insert into booking.supplier_ledger (request_id, environment, provider, kind, component_booking_id, booking_reference, currency, amount, booked_on, statement, is_contested, note, created_by, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (request_id) do nothing`,
+    [requestId, environment, LITEAPI, kind, found?.id ?? null, booking || null, currency, amount, bookedOn, statement.trim(), isContested, note || null, subject, now()]);
   return null;
 });
