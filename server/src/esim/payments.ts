@@ -186,8 +186,8 @@ export async function settlePayment(services: PaymentServices, payment: EsimPaym
   }
   const isSaved = intent !== null && await save(services, payment, intent, read, disputes);
   if (isSaved) {
-    await recordDisputes(services, payment.orderId, disputes);
     if (!await readRefunds(services, payment.orderId, payment.providerId).then(() => true, failed)) return { payment: (await findPayment(db, payment.id))!, intent, outcome: "unanswered" };
+    await recordDisputes(services, payment.orderId, disputes);
   }
   return { payment: (await findPayment(db, payment.id))!, intent: isSaved ? intent : null, outcome: isSaved ? "saved" : intent ? "wrong_answer" : "unanswered" };
 }
