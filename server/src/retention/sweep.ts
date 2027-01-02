@@ -84,6 +84,11 @@ const sweeps: Sweep[] = [
     act: (db, id) => db.run("delete from booking.stay_requests where id = $1", [id]),
   },
   {
+    recordClass: "GuestNames", scope: "guest-names", failure: "delete_failed",
+    candidates: "select id, component_booking_id as subject, stay_ends_on::timestamptz as trigger_at from booking.guest_name_changes",
+    act: (db, id) => db.run("delete from booking.guest_name_changes where id = $1", [id]),
+  },
+  {
     recordClass: "FlightRequests", scope: "flight-requests", failure: "delete_failed",
     candidates: "select id, component_booking_id as subject, least(trip_ends_on::timestamptz, withdrawn_at) as trigger_at from booking.flight_requests",
     act: (db, id) => db.run("delete from booking.flight_requests where id = $1", [id]),

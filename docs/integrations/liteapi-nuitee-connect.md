@@ -348,6 +348,17 @@ Nuitée's desk changes flights for our customers, and charges them itself. It is
 | Languages, name shown to customers, who of ours takes over | Open |
 | Fee | 25 EUR for each voluntary case, in its guide |
 
+### Corrected names on hotel bookings (documentation read on 2027-01-02)
+
+From "Amend holder or room guest name on a booking". `server/src/booking/guest-names.ts` corrects the name of the person who booked and of the guest each room is in, each by itself.
+
+- **Switch.** "Corrected names on hotel bookings" on the staff page "Suppliers" is off. Nobody can change a name until it is on.
+- **What is sent.** `PUT /bookings/{bookingId}/amend` gets the new names and nothing else, and `payment-policy.ts` refuses anything more. The booking is read before and after, so nothing is sent again when only an answer was lost. Without success after four tries, or at once after a refusal, staff get a case.
+- **The hotel.** Nuitée changes its own record at once and its staff tell the hotel. There is no answer in the API: an amendment stays `PENDING`. So staff get a case, ask the hotel or Nuitée, and record the answer on the booking's page. Until then the customer reads that the name is being passed on.
+- **What stays.** Nuitée's reference, the price, and the names that the customer booked with. Each correction is kept with the name before it, encrypted, until 90 days after the stay.
+- **Limits.** Booked stays until the day before check-in, and ten corrections for each booking.
+- **Not confirmed.** Whether Nuitée's record shows both names straight after an amendment, whether a hotel may charge for it, and how staff learn the hotel's answer. Try it in the sandbox and ask Nuitée before switching it on.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

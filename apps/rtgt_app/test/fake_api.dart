@@ -535,6 +535,8 @@ class FakeApi {
   Map<String, Object?> stayRequests = {'canAsk': false, 'roomCount': 1, 'requests': <Object>[]};
   static Map<String, Object?> stayRequest(String id, String kind, {int room = 1, String? time, String? note, String status = 'Requested', Object? charge, bool canWithdraw = false}) =>
       {'id': id, 'roomNumber': room, 'kind': kind, 'arrivalTime': time, 'note': note, 'status': status, 'charge': charge, 'canWithdraw': canWithdraw, 'createdAt': '2027-01-01T00:00:00.000Z'};
+  final guestNames = <Map<String, Object?>>[];
+  final nameChanges = <Map<String, Object?>>[];
   Map<String, Object?>? serviceDesk;
   bool isDeskDown = false;
   final deskContacts = <Map<String, Object?>>[];
@@ -881,6 +883,14 @@ class FakeApi {
       case ['DELETE v1', 'checkouts', _, 'components', _, 'requests', final id]:
         (stayRequests['requests']! as List).removeWhere((request) => (request as Map)['id'] == id);
         return (200, stayRequests);
+      case ['GET v1', 'checkouts', _, 'components', _, 'names']:
+        return (200, {'names': guestNames, 'changes': nameChanges});
+      case ['POST v1', 'checkouts', _, 'components', _, 'names']:
+        final old = guestNames.firstWhere((name) => name['roomNumber'] == body['roomNumber']);
+        if (old['givenName'] == body['givenName'] && old['familyName'] == body['familyName']) return (400, {'code': 'guest_name_unchanged'});
+        Map<String, Object?> named(Map<String, Object?> from) => {'givenName': from['givenName'], 'familyName': from['familyName']};
+        nameChanges.add({'id': 'n1', 'roomNumber': body['roomNumber'], 'from': named(old), 'to': named(body), 'status': 'Requested', 'createdAt': '2027-01-01T00:00:00.000Z'});
+        return (200, {'names': guestNames, 'changes': nameChanges});
       case ['GET v1', 'checkouts', _, 'components', _, 'service-desk']:
         return (200, {'desk': serviceDesk, 'contacts': deskContacts});
       case ['POST v1', 'checkouts', _, 'components', _, 'service-desk', 'contacts']:

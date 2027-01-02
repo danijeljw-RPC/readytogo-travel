@@ -865,5 +865,11 @@
   "callNumber": "Chiama {number}",
   "writeTo": "Scrivi a {address}",
   "deskContacted": "Contatto aperto il {date}: {topic}",
+  "whoBooked": "Chi ha prenotato",
+  "namesOnBooking": "Nomi nella prenotazione",
+  "nameSent": "In corso di comunicazione all'hotel",
+  "errorNameInvalid": "Scriva il nome in lettere, come sul passaporto.",
+  "errorNameUnchanged": "La prenotazione ha già questo nome.",
+  "errorNameNotChangeable": "Questo nome non può più essere modificato qui.",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

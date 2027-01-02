@@ -19,6 +19,14 @@ const mentionsPayment = (value: unknown): boolean => Array.isArray(value) ? valu
   : isObject(value) && Object.entries(value).some(([name, inner]) => (name !== "usePaymentSdk" && /payment|billing|card|credit|wallet|protection/i.test(name)) || mentionsPayment(inner));
 const saysOnlyRemarks = (body: unknown): boolean => isObject(body) && Object.keys(body).join() === "guests" && Array.isArray(body["guests"]) && body["guests"].length > 0
   && body["guests"].every((guest) => isObject(guest) && Object.keys(guest).sort().join() === "occupancyNumber,remarks" && Number.isInteger(guest["occupancyNumber"]) && typeof guest["remarks"] === "string");
+const isName = (value: unknown, others: string): boolean => isObject(value) && Object.keys(value).sort().join() === `firstName,lastName${others}` && typeof value["firstName"] === "string" && typeof value["lastName"] === "string";
+/** Of the person who booked, of the guests, or both. No address or number goes along, because those would be changed too. */
+const saysOnlyNames = (body: unknown): boolean => {
+  if (!isObject(body)) return false;
+  const { holder, guests, ...others } = body;
+  return Object.keys(others).length === 0 && (holder !== undefined || guests !== undefined) && (holder === undefined || isName(holder, ""))
+    && (guests === undefined || (Array.isArray(guests) && guests.length > 0 && guests.every((guest) => isName(guest, ",occupancyNumber") && Number.isInteger((guest as Record<string, unknown>)["occupancyNumber"]))));
+};
 const saysNothing = (body: unknown): boolean => body === undefined || (isObject(body) && Object.keys(body).length === 0);
 
 /** What may be sent, and what it has to look like. An address that is not here is refused. */
@@ -36,8 +44,8 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
   // Cancelling gives money back to whoever paid.
   ["PUT", /^bookings\/[^/?]+$/, saysNothing],
   ["POST", /^flights\/bookings\/[^/?]+\/cancellations$/, saysNothing],
-  // Remarks for the hotel. Names are never changed this way.
-  ["PUT", /^bookings\/[^/?]+\/amend$/, saysOnlyRemarks],
+  // Remarks for the hotel, or names that the customer corrected. Never both at once.
+  ["PUT", /^bookings\/[^/?]+\/amend$/, (body) => saysOnlyRemarks(body) || saysOnlyNames(body)],
 ];
 
 /**

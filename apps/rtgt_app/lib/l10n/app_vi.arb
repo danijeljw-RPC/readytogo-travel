@@ -865,5 +865,11 @@
   "callNumber": "Gọi {number}",
   "writeTo": "Gửi email đến {address}",
   "deskContacted": "Đã mở liên hệ ngày {date}: {topic}",
+  "whoBooked": "Người đặt",
+  "namesOnBooking": "Tên trên đặt chỗ",
+  "nameSent": "Đang chuyển đến khách sạn",
+  "errorNameInvalid": "Nhập tên bằng chữ, như trong hộ chiếu.",
+  "errorNameUnchanged": "Đặt chỗ đã có tên này.",
+  "errorNameNotChangeable": "Không thể đổi tên này ở đây nữa.",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

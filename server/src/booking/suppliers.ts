@@ -1,3 +1,4 @@
+import type { PersonName } from "./names.ts";
 import type { AirlineReference } from "./tickets.ts";
 import type { Extra, OfferedExtras } from "./extras.ts";
 import type { FlightSegment } from "../search/flights.ts";
@@ -97,6 +98,8 @@ export interface FinalRefund { refundAmount: number; cancellationFee: number; cu
 /** Whether a cancellation is over, and where the supplier says the money goes, if it says so. */
 export interface CancelOutcome { isFinished: boolean; destination: string | null }
 
+/** Who booked, and the guest whose name each room is in. */
+export interface StayNames { holder: PersonName | null; rooms: ReadonlyMap<number, PersonName> }
 export interface CancellationQuote {
   canCancel: boolean;
   isEstimate: boolean;
@@ -192,6 +195,10 @@ export interface SupplierCheckout {
   stayRemarks?(reference: string): Promise<{ rooms: ReadonlyMap<number, string | null>; names: string }>;
   /** Replaces the remarks of these rooms and nothing else. Every supplier that can read them has this. */
   changeRemarks?(reference: string, remarks: ReadonlyMap<number, string>): Promise<void>;
+  /** The names that the booking of a stay has now. */
+  stayNames?(reference: string): Promise<StayNames>;
+  /** Changes these names and nothing else. Every supplier that can read them has this. */
+  changeNames?(reference: string, names: StayNames): Promise<void>;
   /** Returns whether the supplier has finished cancelling. */
   cancel(product: Product, reference: string): Promise<CancelOutcome>;
 }
@@ -237,6 +244,7 @@ const personal: ReadonlySet<string> = new Set([
   flightPrebook,
   "hotel booking",
   "stay requests",
+  "guest names",
 ]);
 
 /** Supplier errors never hold credentials or customer details, so the message is safe to log. */

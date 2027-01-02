@@ -24,6 +24,7 @@ export const features = {
   Perks: { name: "Perks at hotels", providers: [LITEAPI], isBuilt: true },
   Receipts: { name: "Receipts from the supplier for hotel payments", providers: [LITEAPI], isBuilt: true },
   StayRequests: { name: "Requests to hotels", providers: [LITEAPI], isBuilt: true },
+  GuestNames: { name: "Corrected names on hotel bookings", providers: [LITEAPI], isBuilt: true },
   HotelEsims: { name: "eSIMs from the supplier with hotels", providers: [LITEAPI], isBuilt: true },
   HotelRides: { name: "Uber vouchers with hotels", providers: [LITEAPI], isBuilt: true },
   FlightRequests: { name: "Assistance, meal and equipment requests on flights", providers: [LITEAPI], isBuilt: true },

@@ -5419,6 +5419,215 @@
         "summary": "What a guest takes to the hotel"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/names": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetGuestNames",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestNames"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Names on the booking of a stay"
+      },
+      "post": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "ChangeGuestName",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeGuestNameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestNames"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Names on the booking of a stay"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/extras": {
       "get": {
         "tags": [
@@ -22612,6 +22821,143 @@
               "$ref": "#/components/schemas/ServiceDeskContact"
             },
             "description": "The latest first."
+          }
+        },
+        "additionalProperties": false
+      },
+      "GuestName": {
+        "type": "object",
+        "required": [
+          "givenName",
+          "familyName"
+        ],
+        "properties": {
+          "givenName": {
+            "type": "string"
+          },
+          "familyName": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NameOnBooking": {
+        "type": "object",
+        "required": [
+          "roomNumber",
+          "givenName",
+          "familyName"
+        ],
+        "properties": {
+          "roomNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Null for the person who booked."
+          },
+          "givenName": {
+            "type": "string"
+          },
+          "familyName": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChangeGuestNameRequest": {
+        "type": "object",
+        "required": [
+          "roomNumber",
+          "givenName",
+          "familyName"
+        ],
+        "properties": {
+          "roomNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Null for the person who booked."
+          },
+          "givenName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "familyName": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "GuestNameChange": {
+        "type": "object",
+        "required": [
+          "id",
+          "roomNumber",
+          "from",
+          "to",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomNumber": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32",
+            "description": "Null for the person who booked."
+          },
+          "from": {
+            "$ref": "#/components/schemas/GuestName"
+          },
+          "to": {
+            "$ref": "#/components/schemas/GuestName"
+          },
+          "status": {
+            "type": "string",
+            "x-extensible-enum": [
+              "Requested",
+              "Sent",
+              "Accepted",
+              "Declined"
+            ],
+            "description": "Accepted and declined are the hotel's answer. Sent means that the hotel has not answered."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GuestNames": {
+        "type": "object",
+        "required": [
+          "names",
+          "changes"
+        ],
+        "properties": {
+          "names": {
+            "type": "array",
+            "description": "The names that can be changed now. Empty when none can.",
+            "items": {
+              "$ref": "#/components/schemas/NameOnBooking"
+            }
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GuestNameChange"
+            }
           }
         },
         "additionalProperties": false

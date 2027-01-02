@@ -865,5 +865,11 @@
   "callNumber": "{number} anrufen",
   "writeTo": "E-Mail an {address}",
   "deskContacted": "Kontakt geöffnet am {date}: {topic}",
+  "whoBooked": "Wer gebucht hat",
+  "namesOnBooking": "Namen in der Buchung",
+  "nameSent": "Wird an das Hotel weitergegeben",
+  "errorNameInvalid": "Geben Sie den Namen in Buchstaben ein, wie im Pass.",
+  "errorNameUnchanged": "Die Buchung hat diesen Namen bereits.",
+  "errorNameNotChangeable": "Dieser Name kann hier nicht mehr geändert werden.",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

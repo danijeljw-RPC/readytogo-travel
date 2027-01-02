@@ -9,6 +9,7 @@ import '../costs.dart';
 import '../extras.dart';
 import '../flight_view.dart';
 import '../hotel_addons.dart';
+import '../guest_names.dart';
 import '../hotel_view.dart';
 import '../memberships.dart';
 import '../l10n/app_localizations.dart';
@@ -552,6 +553,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       ],
       if (!booking.isFlight && booking.extras.isNotEmpty && const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state))
         BoughtAddOnsView(booking, key: const ValueKey('add-ons')),
+      if (!booking.isFlight && state == BookingState.booked) GuestNamesView(booking, key: const ValueKey('names')),
       if (!booking.isFlight && const {BookingState.booked, BookingState.confirming}.contains(state)) StayRequestsView(booking, key: const ValueKey('requests')),
       if (booking.isFlight && const {BookingState.booked, BookingState.cancelling}.contains(state)) TicketView(booking, key: const ValueKey('ticket')),
       if (booking.isFlight && const {BookingState.booked, BookingState.cancelling}.contains(state)) ServiceDeskView(booking, key: const ValueKey('desk')),
