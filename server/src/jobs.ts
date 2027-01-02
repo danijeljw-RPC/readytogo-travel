@@ -13,6 +13,7 @@ import { processPaymentEvents, readPaymentEvents } from "./esim/payment-events.t
 import { forgetClaims } from "./esim/claims.ts";
 import { sendRefunds } from "./esim/refunds.ts";
 import { sendUsageAlerts } from "./esim/usage.ts";
+import { forgetUnmet } from "./esim/unmet.ts";
 import { findUnknownOrders } from "./esim/unknown-orders.ts";
 import type { Services } from "./lib/api.ts";
 import { checkAwards } from "./rewards/check.ts";
@@ -50,6 +51,7 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["eSIM deliveries", (services) => deliverEsims(services)],
   ["eSIM refunds", (services) => sendRefunds(services)],
   ["eSIM links", forgetClaims],
+  ["eSIM searches", forgetUnmet],
   ["eSIM money", readMovements],
   ["eSIM orders unknown to us", findUnknownOrders],
   ["eSIM points earned", (services) => awardEsims(services)],

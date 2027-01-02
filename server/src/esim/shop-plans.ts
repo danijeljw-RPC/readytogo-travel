@@ -56,6 +56,9 @@ export const factsOut = (row: VersionRow) => ({
   highSpeed: row.highSpeedMb !== null && row.highSpeedPer !== null ? { megabytes: row.highSpeedMb, per: row.highSpeedPer } : null, throttleKbps: row.throttleKbps, hotspot: row.hotspot, technologies: row.technologies,
 });
 export const versionsOf = (db: Db, ids: number[], locale: string): Promise<VersionRow[]> => db.query(`select ${versionColumns("$2")} from esim.product_versions v where v.id = any($1::bigint[])`, [ids, locale]);
+/** Whether a version has data that can be used in a country of its coverage, as a part of a query. Data for home and for roaming can differ. */
+export const hasDataSql = (version: string, country: string): string =>
+  `exists (select 1 from esim.version_allowances a where a.version_id = ${version}.id and a.service = 'Data' and (a.is_unlimited or a.amount > 0) and (a.used_in is not distinct from 'Roaming') = (${country}.kind = 'Roaming'))`;
 /** Whether it has data for the places that are its own. Without any, it only roams, wherever it works. */
 export const hasDataAtHome = ({ allowances }: VersionRow): boolean => isUsable(dataIn(allowances, false));
 /** As customers see it. A place counts only when the plan has data there. */

@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0063. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0064. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -28,6 +28,21 @@ The event types are `payment_intent.succeeded`, `payment_intent.processing`, `pa
 To change the signing secret, set the current one as `STRIPE_WEBHOOK_PREVIOUS_SECRET`, roll the secret in Stripe with a delay, and set the new one as `STRIPE_WEBHOOK_SECRET`. Delete the previous one once the delay is over.
 
 **Stop buying** on the **Balance** page ends all new orders at once, for example when something is wrong at eSIM Go. Orders that are already paid wait.
+
+## Trips That No Plan Covers
+
+**eSIMs → Unmet searches** counts the trips that customers searched for and that no single plan covers, the most frequent first. **No plan** means that nothing on sale works in the named places, **Not enough** that what does cannot give the data, the days or the hotspot that was asked for, and **Several plans needed** that it takes more than one plan. The last column says how many published plans work in all of the places by now. The counts are by month and go back two years. They say nothing of who searched, and a customer who searches twice counts twice.
+
+For a combination that is asked for often, we can design a bundle of our own in eSIM Go's [Bundle Builder](https://docs.esim-go.com/guides/bundle_builder/). It is in their portal only and for customers with consumption billing, and nothing here creates a bundle there.
+
+1. In the portal, pick a network profile that offers every country of the trip. A country that is missing from the list is not covered by that profile. With the profile of plans that we sell already, the new one can go on the same eSIM.
+2. Choose the data, the days (60 at most) and a name. Countries, data, days and profile can never be changed afterwards, only copied into another bundle.
+3. Set it to **Purchasable**, and copy its system name from the bundle's page. Case matters.
+4. Under **eSIMs**, type that name into **Read one product**, or upload it with the rate sheet. Publish it once its countries and networks are what was asked for. Its name proves nothing.
+5. If it says nothing of when its days start, add that with an upload once eSIM Go has confirmed it. Without that, trips without dates do not find it.
+6. Give it a price under **Prices**, and activate the list.
+
+Customers find it once it is published with these countries and has a price. Check that by searching for the trip.
 
 ## Payments
 
