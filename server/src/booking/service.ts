@@ -35,7 +35,7 @@ import { hasAirlineChange } from "./tickets.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
-import { keepReplacement, whyNot } from "./stay-changes.ts";
+import { keepReplacement, StayTaken, whyNot, whyNotPaid } from "./stay-changes.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { sellingNow } from "../search/selling.ts";
 import { type CancellationQuote, type CancelOutcome, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
@@ -315,6 +315,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
       try {
         return await holdAndPay(services, checkout, makeParty, choices, request.returnTo ?? "");
       } catch (error) {
+        if (error instanceof StayTaken) return released(409, (await loadCheckout(db, checkout.id))!, error.code);
         if (!(error instanceof StaleCheckout)) throw error;
         // The price, the coupon or the points changed meanwhile, so what was held is not what the customer wants now.
         const winner = (await loadCheckout(db, checkout.id))!;
@@ -332,6 +333,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
   const { db, now } = services;
   if (isPriceHeld(checkout)) return await resolveOnSale(services, checkout) ? payHeld(services, checkout) : released(503, checkout, "booking_capability_unavailable");
   if (!makeParty) return completed(409, checkout, "checkout_not_ready_for_payment");
+  const taken = await whyNotPaid(db, checkout.id);
+  if (taken) return released(409, checkout, taken);
   let party: Party;
   const accepted = currentRevision(checkout);
   const component = accepted.components[0]!;
@@ -386,6 +389,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
     const code = beginPayment(checkout, session.paymentReference, isCollected, now());
     if (code) return completed(409, checkout, code);
     await db.transaction(async (tx) => {
+      const taken = await whyNotPaid(tx, checkout.id);
+      if (taken) throw new StayTaken(taken);
       if (redemption) await requireHeld(tx, redemption);
       await saveCheckout(tx, checkout);
       const { id: componentId } = checkout.components.find(({ offerId }) => offerId === component.offerId)!;

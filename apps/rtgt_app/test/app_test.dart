@@ -3665,6 +3665,12 @@ void main() {
       for (final text in ['Booked now', 'You would get AUD 400.50 back.', 'You pay for the new stay now. This one stays booked until you cancel it.', 'Same price as now', 'AUD 50.50 less than now', 'AUD 50.25 more than now']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
+      // Rooms for one person are not offered to two.
+      await tester.tap(find.byTooltip('More: Adults'));
+      await tester.pumpAndSettle();
+      expect([find.text('Booked now'), find.text('Choose')].map((found) => found.evaluate().length), [0, 0]);
+      await tester.tap(find.byTooltip('Fewer: Adults'));
+      await press(tester, 'Search');
       await press(tester, 'Choose');
       await tick(tester, 'Sam Taylor');
       await type(tester, {'Mobile number': '400000000'});
