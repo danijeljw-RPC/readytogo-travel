@@ -4,14 +4,13 @@ import { isDate } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { Problem } from "../lib/problem.ts";
 import { listPorts, plansAtSea } from "./cruises.ts";
-import { isCoveredByOne, match, mostBundles, mostWork, type Need, type Trip } from "./matching.ts";
+import { isCoveredByOne, match, mostBundles, mostDays, mostWork, type Need, type Trip } from "./matching.ts";
 import { listGroups, listPlaces } from "./places.ts";
 import { amountOut, planFrom, planOut, plansIn } from "./shop-plans.ts";
 import { countUnmet, unmetIn } from "./unmet.ts";
 
 // Searches our own catalogue for a trip. What comes out is for customers, so costs and the supplier's names for its products stay out of it.
 
-export const mostDays = 365;
 const dayMs = 86_400_000;
 const date = z.string().refine(isDate);
 const need = z.strictObject({ megabytes: z.int().min(1).max(10_000_000).nullish(), isUnlimited: z.boolean().default(false) }).refine(({ megabytes, isUnlimited }) => isUnlimited === (megabytes == null));

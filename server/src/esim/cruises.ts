@@ -3,6 +3,7 @@ import type { Services } from "../lib/api.ts";
 import { digitsOf } from "../lib/currencies.ts";
 import { isDate } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
+import { mostDays } from "./matching.ts";
 import { listPlaces, placeName } from "./places.ts";
 import { factsOut, versionsOf } from "./shop-plans.ts";
 
@@ -18,6 +19,7 @@ export const findPort = (db: Db, key: string): Promise<Port | undefined> => db.o
 const plain = (name: string): string => name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/^(ms|mv|ss) (?=\S)/, "");
 export const shipKey = (line: string, ship: string): string | null => (plain(line) && plain(ship) ? `${plain(line)}|${plain(ship)}` : null);
 
+const dayMs = 86_400_000;
 const day = z.string().refine(isDate);
 const name = z.string().trim().min(1).max(100);
 /** The cruise that a quote is for. Without a port that we know, the country is enough. */
@@ -26,12 +28,11 @@ export const cruiseBody = z.strictObject({
   line: name.optional(), ship: name.optional(), from: day.optional(), to: day.optional(),
   calls: z.array(z.strictObject({ port: z.string().max(60).optional(), place: z.string().max(10).optional(), from: day.optional(), to: day.optional() })
     .refine(({ port, place, from, to }) => !port !== !place && (from === undefined) === (to === undefined) && (from === undefined || from <= to!))).min(1).max(100),
-}).refine(({ from, to, calls }) => (from === undefined) === (to === undefined) && (from === undefined || from <= to!)
+}).refine(({ from, to, calls }) => (from === undefined) === (to === undefined) && (from === undefined || (from <= to! && Date.parse(to!) - Date.parse(from) < mostDays * dayMs))
   && calls.every((call) => call.from === undefined || (from !== undefined && call.from >= from && call.to! <= to!)));
 export interface Call { /** Null for a port that is not in our list. */ port: string | null; place: string; from: string | null; to: string | null }
 export interface Cruise { service: "InPort" | ShipService; line: string | null; ship: string | null; from: string | null; to: string | null; /** Null as long as a call has no dates. */ seaDays: number | null; calls: Call[] }
 
-const dayMs = 86_400_000;
 /** Days without a port. */
 export function seaDaysOf(from: string | null, to: string | null, calls: Pick<Call, "from" | "to">[]): number | null {
   if (!from || !to || calls.some((call) => !call.from || !call.to)) return null;
@@ -55,8 +56,10 @@ export async function readCruise(db: Db, { calls, ...given }: z.output<typeof cr
 export type ShipService = "AtSea" | "Combined";
 export const shipServices = ["AtSea", "Combined"] as const;
 /** A record counts while its proof stands, and only for a cruise that is over before it ends. */
-const standsSql = (days: { at: string; from: string; to: string }) => `s.withdrawn_at is null and s.verified_on <= ${days.at} and s.recheck_on >= ${days.at} and s.starts_on <= ${days.from} and s.ends_on >= ${days.to}`;
+const standsSql = (days: { at: string; from: string; to: string }) => `s.withdrawn_at is null and s.recheck_on >= ${days.at} and s.starts_on <= ${days.from} and s.ends_on >= ${days.to}`;
 const today = (at: Date): string => at.toISOString().slice(0, 10);
+/** The furthest that anybody's calendar is. */
+const latestDay = (at: Date): string => today(new Date(at.getTime() + 14 * 60 * 60_000));
 
 /** What is for sale for use on this ship during the whole cruise. Null when the ship or the dates are not known. */
 export async function plansAtSea(db: Db, at: Date, currency: string, { line, ship, from, to }: Pick<Cruise, "line" | "ship" | "from" | "to">, locale: string) {
@@ -101,9 +104,12 @@ export async function addShipRecord({ db, now }: CruiseServices, requestId: stri
   const key = shipKey(line, ship);
   if (!key || !isText(line, 100) || !isText(ship, 100)) return "ship_invalid";
   if (!isText(provider, 100) || !isText(evidence, 500)) return "evidence_invalid";
-  if (![startsOn, endsOn, verifiedOn, recheckOn].every(isDate) || startsOn > endsOn || verifiedOn > recheckOn || verifiedOn > today(now())) return "dates_invalid";
-  const product = await db.one<{ id: string }>("select id from esim.products where sku = $1 order by id limit 1", [sku]);
-  if (!product) return "sku_unknown";
+  if (![startsOn, endsOn, verifiedOn, recheckOn].every(isDate) || startsOn > endsOn || verifiedOn > recheckOn || verifiedOn > latestDay(now())) return "dates_invalid";
+  // Two accounts can have the same SKU. Then the one on sale is meant.
+  const named = await db.query<{ id: string; isPublished: boolean }>(`select id, id in (select product_id from esim.products_at($2)) as "isPublished" from esim.products where sku = $1`, [sku, now()]);
+  if (named.length === 0) return "sku_unknown";
+  const [product, ...others] = named.length > 1 ? named.filter(({ isPublished }) => isPublished) : named;
+  if (!product || others.length > 0) return "sku_ambiguous";
   await db.run(
     `insert into esim.ship_services (request_id, line, ship, ship_key, service, product_id, provider, evidence, starts_on, ends_on, verified_on, recheck_on, created_by, created_at)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) on conflict (request_id) do nothing`,
