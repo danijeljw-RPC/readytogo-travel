@@ -129,7 +129,7 @@ Points that the money earns are given for each delivered eSIM: see [Points From 
 
 **Top-ups** put one more plan on an eSIM that the buyer has (`top-ups.ts`).
 
-1. `GET /esims/mine/{id}/top-ups` lists the plans on sale for its countries that eSIM Go says would go on it. It is asked about each one, twelve at the most. Only eSIMs from the account that we buy from can be topped up.
+1. `GET /esims/mine/{id}/top-ups` lists the plans on sale for its countries that eSIM Go says would go on it. It is asked about each one, so a page has twelve at the most, and `hasMore` says whether another follows. Only eSIMs from the account that we buy from can be topped up.
 2. The customer gets a quote with `topUpOf`, and orders and pays for it like for any other eSIM, with the same rules for points. Nothing is ever charged by itself. Whether the plan still fits is asked again for the quote, for the order, and right before it is bought. If it no longer does after it was paid for, nothing is bought, and money and points go back.
 3. It is ordered for that ICCID with `allowReassign: false`, since eSIM Go would otherwise give out a new eSIM. It is `Delivered` once eSIM Go shows the plan on the eSIM, and not before. Until then we only look, and after half an hour staff do.
 
