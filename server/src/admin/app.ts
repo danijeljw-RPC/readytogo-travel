@@ -35,6 +35,7 @@ import { cancellationNotices, cancellationPages, declinePath } from "./cancellat
 import { couponPages } from "./coupons.ts";
 import { esimDraftPages } from "./esim-drafts.ts";
 import { esimFundPages } from "./esim-funds.ts";
+import { esimPaymentPages } from "./esim-payments.ts";
 import { esimPlacePages } from "./esim-places.ts";
 import { esimPricePages } from "./esim-prices.ts";
 import { esimMarginPages, esimPricingPages } from "./esim-pricing.ts";
@@ -80,10 +81,17 @@ ${isAgent(c) ? bookingSearch("") : ""}
 <nav class="tiles" aria-label="Staff areas">${areas.map(([path, name]) => html`<a href="${path}">${name}</a>`)}</nav>`);
 }
 
-const problemTable = (cases: Awaited<ReturnType<typeof listProblemCases>>, withBooking: boolean) => table(
-  ["Problem", "Type", "Raised", "Assigned to", ...(withBooking ? ["Booking"] : [])],
+/** What a problem is about, and where staff find it. */
+const aboutCase = (c: Ctx, { checkoutId, esimOrder }: ProblemCase): Html | string => {
+  if (checkoutId) return html`<a href="/staff/bookings/${checkoutId}">Open booking</a>`;
+  if (!esimOrder) return "Not linked";
+  return canSeeEsims(c) ? html`<a href="/staff/esims/payments?order=${esimOrder}">eSIM order ${esimOrder}</a>` : `eSIM order ${esimOrder}`;
+};
+
+const problemTable = (c: Ctx, cases: Awaited<ReturnType<typeof listProblemCases>>, withBooking: boolean) => table(
+  ["Problem", "Type", "Raised", "Assigned to", ...(withBooking ? ["About"] : [])],
   cases.map((item) => [html`<a href="/staff/problem-cases/${item.id}">${words(item.reason)}</a>`, words(item.category), time(item.createdAt), item.assignedTo ?? "No one",
-    ...(withBooking ? [item.checkoutId ? html`<a href="/staff/bookings/${item.checkoutId}">Open booking</a>` : "Not linked"] : [])]));
+    ...(withBooking ? [aboutCase(c, item)] : [])]));
 
 async function showBookings(c: Ctx) {
   const query = (c.req.query("query") ?? "").trim().slice(0, 200);
@@ -192,7 +200,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
 ${shown ? notice(shown) : ""}
 <p>Started ${time(booking.createdAt)}. Last changed ${time(booking.updatedAt)}.</p>
 ${newCouponLink(c, "booking", booking.checkoutId)}
-${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(booking.problemCases, false)}</section>`}
+${booking.problemCases.length === 0 ? "" : html`<section class="panel alert"><h2>Needs attention</h2>${problemTable(c, booking.problemCases, false)}</section>`}
 ${booking.components.map((component, index) => html`<section class="panel">
 <div class="title"><h2>${component.product}</h2>${pill(component.status)}</div>
 <p>${component.detail}</p>
@@ -233,7 +241,7 @@ async function showProblemCases(c: Ctx) {
   const view = (path: string, name: string, isShown: boolean) => html`<a href="${path}"${isShown ? html` aria-current="page"` : ""}>${name}</a>`;
   return page(c, "Problem cases", html`<h1>Problem cases</h1>
 <nav class="views" aria-label="Cases">${view("/staff/problem-cases", "Open", !isResolved)}${view("/staff/problem-cases?view=resolved", "Resolved", isResolved)}</nav>
-${cases.length === 0 ? empty(isResolved ? "No resolved cases." : "No open cases.") : problemTable(cases, true)}`);
+${cases.length === 0 ? empty(isResolved ? "No resolved cases." : "No open cases.") : problemTable(c, cases, true)}`);
 }
 
 const caseNotices: Record<string, Notice> = {
@@ -299,7 +307,7 @@ async function showProblemCase(c: Ctx, draft: { comment?: string; resolve?: stri
 ${shown ? notice(shown) : ""}
 ${facts([
     ["Type", words(item.category)], ["Raised", time(item.createdAt)], ["Assigned to", item.assignedTo ?? "No one"],
-    ["Booking", item.checkoutId ? html`<a href="/staff/bookings/${item.checkoutId}">Open booking</a>` : "Not linked"],
+    ["About", aboutCase(c, item)],
   ])}
 ${events.length === 0 ? "" : html`<section class="thread"><h2>History</h2>
 ${events.map((event) => html`<article><p class="meta">${eventText(event)}, ${event.actor}, ${time(event.createdAt)}</p>${event.note ? html`<p class="body">${withLinks(event.note)}</p>` : ""}</article>`)}
@@ -612,6 +620,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   app.route("/staff/rewards", only(isRewardsManager, rewardsPages));
   app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff/esims/funds", only(canSeeEsims, esimFundPages));
+  app.route("/staff/esims/payments", only(canSeeEsims, esimPaymentPages));
   app.route("/staff/esims/places", only(canSeeEsims, esimPlacePages));
   app.route("/staff/esims/products", only(canSeeEsims, esimProductPages));
   app.route("/staff/esims/prices/drafts", only(canSeeEsims, esimDraftPages));

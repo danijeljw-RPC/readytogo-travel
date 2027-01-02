@@ -6,6 +6,7 @@ import { followUpCancellations } from "./booking/unfinished-cancellations.ts";
 import { readBalance } from "./esim/funds.ts";
 import { runImports } from "./esim/imports.ts";
 import { expireOrders } from "./esim/orders.ts";
+import { processPaymentEvents, readPaymentEvents } from "./esim/payment-events.ts";
 import type { Services } from "./lib/api.ts";
 import { checkAwards } from "./rewards/check.ts";
 import { awardPoints, settlePoints } from "./rewards/earn.ts";
@@ -35,6 +36,8 @@ const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["support messages", deliverSupportMessages],
   ["staff alerts", alertStaff],
   ["eSIM imports", runImports],
+  ["eSIM payment events", readPaymentEvents],
+  ["eSIM payments", (services) => processPaymentEvents(services)],
   ["eSIM orders", expireOrders],
   ["eSIM balance", (services) => readBalance(services)],
 ];

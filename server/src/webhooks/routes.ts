@@ -2,10 +2,13 @@ import { createHmac } from "node:crypto";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
+import { isSignedByStripe, keepEvent } from "../esim/payment-events.ts";
+import { readEvent } from "../esim/stripe.ts";
 import { type AppEnv, clientAddress, type Ctx, limited } from "../lib/api.ts";
 import { secretsMatch } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
+import type { Json } from "../suppliers/json.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { acceptEvent, type SupplierEvent } from "./inbox.ts";
 
@@ -39,6 +42,8 @@ async function readRaw(c: Ctx): Promise<Buffer> {
   }
   return Buffer.concat(chunks);
 }
+
+const stripeEvent = z.looseObject({ id: z.string().regex(/^evt_\w+$/).max(255), type: z.string().min(1).max(100), livemode: z.boolean(), data: z.looseObject({ object: z.looseObject({}) }) });
 
 function parseEvent<T extends z.ZodType>(body: Buffer, schema: T): z.output<T> {
   try {
@@ -91,4 +96,16 @@ export const webhookRoutes = new Hono<AppEnv>()
       provider: DUFFEL, isLive: event.live_mode, eventId: `${event.type}:${event.idempotency_key || event.id}`, eventName: event.type,
       rawBody: body.toString("utf8"),
     });
+  })
+  .post("/stripe-esims", async (c) => {
+    // Our own account, which only eSIMs use. Its secret is no other supplier's.
+    const { db, now, webhooks: { stripeSecrets }, esimPayments: { stripe } } = c.get("services");
+    if (stripeSecrets.length === 0 || !stripe) throw problem(404, "route_not_found");
+    checkHeaders(c);
+    const body = await readRaw(c);
+    if (!isSignedByStripe(c.req.header("stripe-signature") ?? "", body, stripeSecrets, now())) throw unauthenticated();
+    const event = readEvent(parseEvent(body, stripeEvent) as Json);
+    if (event.isLive !== stripe.isLive) throw problem(400, "webhook_environment_mismatch");
+    await keepEvent(db, now(), event, "Webhook");
+    return c.body(null, 200);
   });

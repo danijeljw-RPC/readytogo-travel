@@ -10,4 +10,7 @@ interface Env {
   ESIM_GO_API_KEY?: string;
   STRIPE_SECRET_KEY?: string;
   STRIPE_PUBLISHABLE_KEY?: string;
+  STRIPE_WEBHOOK_SECRET?: string;
+  /** Still accepted while the secret is being changed. */
+  STRIPE_WEBHOOK_PREVIOUS_SECRET?: string;
 }
