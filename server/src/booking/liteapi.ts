@@ -13,10 +13,10 @@ import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { readHotelEvents } from "./hotel-events.ts";
-import { liteApiAttached, liteApiBooked, liteApiOffered } from "./liteapi-extras.ts";
+import { liteApiAttached, liteApiBooked, liteApiLater, liteApiOffered, liteApiSale } from "./liteapi-extras.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, foundNow, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, type HeldService, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -118,6 +118,37 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
   };
 
   return {
+    later: {
+      async catalogue(reference, isFresh) {
+        const booking = await getFlight(reference);
+        // Asking an airline takes long, so only one that sells something is asked.
+        if (at(booking, "canAddServicesAfterTicketing") !== true) return null;
+        return liteApiLater(booking, need(firstItem(await client.getData(`flights/bookings/${encodeURIComponent(reference)}/services${isFresh ? "?forceRefresh=true" : ""}`, "later services"), "data"), "later services"));
+      },
+      async select(reference: string, services: HeldService[] | null): Promise<any> {
+        const operation = "later services selection";
+        const reply = await client.postData(`flights/bookings/${encodeURIComponent(reference)}/services`, { selectedServices: services ?? [] }, operation);
+        if (services === null) return null;
+        const data = firstItem(reply, "data") ?? at(reply, "data");
+        const ways = at(data, "paymentTypes");
+        // Any other way would be paid for by us.
+        if (!Array.isArray(ways) || ways.join() !== "TRANSACTION_ID") throw new SupplierError(LITEAPI, operation, "Conflict", null, "unsupported_payment_form");
+        need(text(data, "transactionId"), operation);
+        return {
+          batchId: need(text(data, "batchId"), operation), paymentSecret: need(text(data, "secretKey"), operation), total: need(number(data, "pendingTotal"), operation),
+          fee: number(data, "platformFee") ?? 0, currency: need(text(data, "currency"), operation),
+        } satisfies LaterSelection;
+      },
+      async confirm(reference, batchId) {
+        const reply = await client.postData(`flights/bookings/${encodeURIComponent(reference)}/services/confirm`, { batchId }, "later services sale");
+        const data = firstItem(reply, "data") ?? at(reply, "data");
+        return need(liteApiSale(at(data, "sale")), "later services sale");
+      },
+      look: async (reference, batchId) => {
+        const sale = items(await getFlight(reference), "ticketedServices").find((each) => text(each, "batchId") === batchId);
+        return sale ? liteApiSale(sale) : null;
+      },
+    },
     changeServices: async (prebookId, services) => heldPrice(
       await client.postData(`flights/prebooks/${encodeURIComponent(prebookId)}/services`, { selectedServices: services }, flightServices).catch((error: unknown) => {
         // A seat that is gone, and an airline that sells none of this. Nuitée answers both like a fault of its own, but has changed nothing.

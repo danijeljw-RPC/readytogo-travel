@@ -7,7 +7,7 @@ import { seal, unseal } from "../lib/protect.ts";
 import { putAside } from "../retention/aside.ts";
 import { notHeldFor } from "../retention/policies.ts";
 import { parseBinding } from "../search/offers.ts";
-import { hasFeature, markets, sellingNow } from "../search/selling.ts";
+import { type Feature, hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { caseKey, openCase } from "./cases.ts";
 import type { Checkout, Component } from "./checkout.ts";
@@ -64,13 +64,14 @@ export function flightNamed(flight: string) {
 }
 
 type RequestServices = Pick<Services, "db" | "suppliers" | "payments" | "now">;
-/** The flights that something can still be asked for. */
-async function openFlights({ db, suppliers, now }: RequestServices, checkout: Checkout, component: Component): Promise<BookingSegment[]> {
+/** The flights that have not left yet, as long as the booking stands and staff have switched the feature on. */
+export async function flightsAhead({ db, suppliers, now }: RequestServices, checkout: Checkout, component: Component, feature: Feature): Promise<BookingSegment[]> {
   const ahead = flightsOf(checkout, component).filter(({ scheduledDeparture }) => Date.parse(scheduledDeparture) > now().getTime());
   if (ahead.length === 0 || !isBooked(component.status) || parseBinding(component.providerBinding)?.provider !== LITEAPI) return [];
   const selling = await sellingNow(db, suppliers);
-  return markets.some((market) => hasFeature(selling, "FlightRequests", LITEAPI, market)) ? ahead : [];
+  return markets.some((market) => hasFeature(selling, feature, LITEAPI, market)) ? ahead : [];
 }
+const openFlights = (services: RequestServices, checkout: Checkout, component: Component) => flightsAhead(services, checkout, component, "FlightRequests");
 
 export async function shownFlightRequests(services: RequestServices, checkout: Checkout, component: Component) {
   const [requests, flights] = await Promise.all([flightRequestsOf(services.db, services.payments.dataKeys, [component.id]), openFlights(services, checkout, component)]);

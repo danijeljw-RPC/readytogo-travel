@@ -486,6 +486,9 @@ class FakeApi {
   int _adults = 1;
   int _children = 0;
   /// What the hotel has sent for the booked stay.
+  Map<String, Object?> laterExtras = {
+    'isOpen': false, 'currency': 'AUD', 'travellers': <Object>[], 'segments': <Object>[], 'extras': <Object>[], 'taken': <Object>[], 'pending': null,
+  };
   Map<String, Object?> flightRequests = {'flights': <Object>[], 'requests': <Object>[]};
   static Map<String, Object?> requestedFlight(String number, String origin, String destination, String date) =>
       {'id': '$number-$origin-$destination', 'number': number, 'origin': origin, 'destination': destination, 'date': date};
@@ -753,6 +756,18 @@ class FakeApi {
         if (bookings.last['status'] == 'AwaitingAcceptance') return refusedWith(409, 'checkout_not_ready_for_payment');
         if (bookings.last['status'] == 'ReadyForPayment') bookings.last.addAll({'status': 'PaymentPending', 'payments': [{'id': 'p1', 'status': 'ActionRequired'}]});
         return (200, {...bookings.last, 'paymentSession': {'paymentUrl': 'https://api.example.com/pay/secret'}});
+      case ['GET v1', 'checkouts', _, 'components', _, 'extras']:
+        return (200, laterExtras);
+      case ['PUT v1', 'checkouts', _, 'components', _, 'extras']:
+        final isNone = (body['extras'] as List).isEmpty;
+        laterExtras = {
+          ...laterExtras,
+          'pending': isNone ? null : {
+            'status': 'AwaitingPayment', 'total': 45.0, 'currency': 'AUD', 'paymentUrl': 'https://pay.example/later',
+            'extras': [{'travellerId': 't1', 'name': 'Checked bag', 'seat': null, 'origin': 'SYD', 'destination': 'HBA', 'quantity': 1}],
+          },
+        };
+        return (200, {'paymentUrl': isNone ? null : 'https://pay.example/later'});
       case ['GET v1', 'checkouts', _, 'components', _, 'flight-requests']:
         return (200, flightRequests);
       case ['POST v1', 'checkouts', _, 'components', _, 'flight-requests']:

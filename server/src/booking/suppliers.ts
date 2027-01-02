@@ -15,7 +15,7 @@ import { liteApiCheckout } from "./liteapi.ts";
 import type { SupplierAmounts } from "../margin/amounts.ts";
 import type { BookedService } from "./extra-sales.ts";
 import type { HotelEvents } from "./hotel-events.ts";
-import type { KeptParty, Party } from "./party.ts";
+import type { KeptParty, PassengerType, Party } from "./party.ts";
 import type { Prebook } from "./prebooks.ts";
 
 /** What a supplier returned when it held the offer for payment. */
@@ -117,7 +117,37 @@ export interface HeldPrice {
 /** The passenger is counted from 0, in the order in which they were sent. */
 export interface HeldService { passengerIndex: number; serviceId: string; quantity: number }
 
+/** What can be added to a booking whose tickets are issued, and who is on it. */
+export interface LaterCatalogue {
+  currency: string;
+  expiresAt: Date;
+  passengers: { givenName: string; familyName: string; type: PassengerType | null }[];
+  booked: BookedService[];
+  offered: OfferedExtras;
+}
+/** A selection that is ready to be paid for. The total has the fee in it. */
+export interface LaterSelection { batchId: string; paymentSecret: string; total: number; fee: number; currency: string }
+export interface LaterSale {
+  /** In the supplier's words: pending, confirming, requested, sold, partially_sold, failed or cancelled. */
+  status: string;
+  /** Null when the supplier does not say. */
+  sold: { serviceId: string; passengerIndex: number }[] | null;
+  charged: number | null;
+}
+export interface LaterCheckout {
+  /** Null when nothing can be added to it. */
+  catalogue(reference: string, isFresh: boolean): Promise<LaterCatalogue | null>;
+  /** Replaces the selection that nobody has paid for. Sells nothing. */
+  select(reference: string, services: HeldService[]): Promise<LaterSelection>;
+  select(reference: string, services: null): Promise<null>;
+  /** Sells the selection, once at most. */
+  confirm(reference: string, batchId: string): Promise<LaterSale>;
+  /** Null when the booking does not list it. */
+  look(reference: string, batchId: string): Promise<LaterSale | null>;
+}
 export interface SupplierCheckout {
+  /** Seats and bags after ticketing. */
+  later?: LaterCheckout;
   /** Replaces all seats and bags of a held flight, and with them its payment. Safe to repeat. */
   changeServices?(prebookId: string, services: HeldService[]): Promise<HeldPrice>;
   /** What is held now. Changes nothing. Every supplier that can change services has this. */

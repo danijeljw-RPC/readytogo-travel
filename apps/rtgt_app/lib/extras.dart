@@ -101,19 +101,22 @@ class OfferedExtra {
 }
 
 typedef ExtraSegment = ({String origin, String destination, String number, DateTime departure});
-typedef ExtraTraveller = ({String id, String type, bool isMinor});
+typedef ExtraTraveller = ({String id, String type, bool isMinor, Set<(int segment, String category)> taken});
 
 /// What can be added to the flight that is held.
 class OfferedExtras {
   OfferedExtras.fromJson(Json json)
       : isOpen = json['isOpen'] as bool, currency = json['currency'] as String,
         chosen = [
-          for (final extra in json['chosen'] as List)
+          for (final extra in json['chosen'] as List? ?? const [])
             (travellerId: (extra as Json)['travellerId'] as String, extraId: extra['extraId'] as String, quantity: extra['quantity'] as int),
         ],
         travellers = [
           for (final traveller in json['travellers'] as List)
-            (id: (traveller as Json)['travellerId'] as String, type: traveller['type'] as String, isMinor: traveller['isMinor'] as bool),
+            (id: (traveller as Json)['travellerId'] as String, type: traveller['type'] as String, isMinor: traveller['isMinor'] as bool, taken: {
+              for (final own in json['taken'] as List? ?? const [])
+                if ((own as Json)['travellerId'] == traveller['travellerId']) (own['segment'] as int, own['category'] as String),
+            }),
         ],
         segments = [
           for (final segment in json['segments'] as List)
@@ -133,7 +136,7 @@ class OfferedExtras {
 
   /// Whether there is anything to choose.
   bool get hasChoice => isOpen && extras.any((extra) => extra.isSold && travellers.any((traveller) => suits(extra, traveller)));
-  static bool suits(OfferedExtra extra, ExtraTraveller traveller) => extra.passengerTypes.contains(traveller.type) && !(extra.isAdultsOnly && traveller.isMinor);
+  static bool suits(OfferedExtra extra, ExtraTraveller traveller) => !traveller.taken.contains((extra.segment, extra.category)) && extra.passengerTypes.contains(traveller.type) && !(extra.isAdultsOnly && traveller.isMinor);
 }
 
 extension ExtrasApi on Api {
@@ -153,9 +156,12 @@ String _nameOf(Texts texts, String category) => switch (category) {
 
 /// Chooses what to add, for each traveller on each flight. Everything can be skipped.
 class ExtrasStep extends StatefulWidget {
-  const ExtrasStep({super.key, required this.offered, required this.names, required this.included, required this.isBusy, required this.error, required this.onDone, required this.onBack});
+  const ExtrasStep({super.key, required this.offered, required this.names, required this.included, required this.isBusy, required this.error, required this.onDone, required this.onBack, this.isBooked = false});
 
   final OfferedExtras offered;
+
+  /// The flight is booked, so these are paid for by themselves.
+  final bool isBooked;
 
   /// Of the travellers, by their IDs.
   final Map<String, String> names;
@@ -305,7 +311,9 @@ class _ExtrasStepState extends State<ExtrasStep> {
         ),
         const SizedBox(height: 16), ErrorNote(widget.error),
         Wrap(spacing: 12, runSpacing: 12, children: [
-          SunButton(label: _isSame ? texts.continueToPayment : texts.continueLabel, onPressed: () => widget.onDone(_all, _isSame), isBusy: widget.isBusy),
+          SunButton(
+            label: _isSame || widget.isBooked ? texts.continueToPayment : texts.continueLabel, isBusy: widget.isBusy,
+            onPressed: widget.isBooked && _all.isEmpty ? null : () => widget.onDone(_all, _isSame)),
           OutlinedButton(
             style: OutlinedButton.styleFrom(minimumSize: const Size(48, 54)), onPressed: widget.isBusy ? null : widget.onBack, child: Text(texts.back)),
         ]),

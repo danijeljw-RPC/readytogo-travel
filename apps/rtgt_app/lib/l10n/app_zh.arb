@@ -746,5 +746,9 @@
   "traveller": "旅客",
   "airlineConsent": "旅客同意将此信息转交给航空公司",
   "errorFlightRequestNotPossible": "无法再在此处向航空公司提出此请求。请联系我们。",
+  "addSeatsOrBags": "添加座位或行李",
+  "removeExtras": "移除",
+  "errorExtraTaken": "该旅客在此航班上已有一项。",
+  "errorExtrasClosed": "此航班已无法再添加任何服务。",
   "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

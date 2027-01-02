@@ -273,7 +273,7 @@ describe("seats and bags that were paid for", () => {
         id: `${weightKg}`, componentBookingId: "c1", passengerIndex: 0, category: "bag", name: "Additional bag", seat: null, origin: "SYD", destination: "MEL", quantity: 1, amount: weightKg, currency: "AUD", status: "Waiting",
         extraId: liteApiExtra(bag(weightKg, "", { passengerType: "ALL" }), "AUD")!.id, createdAt: now.toISOString(), updatedAt: now.toISOString(),
       }));
-      return { extraSales, extraRefunds: [], extraEvents: [], refunds: [], components: [{ id: "c1", offerId: "o1" }], revisions: [{ number: 1, discount: 0, components: [{ offerId: "o1", minimumTotal: 100 }] }], currentRevisionNumber: 1 } as unknown as Checkout;
+      return { extraSales, payments: [], extraRefunds: [], extraEvents: [], refunds: [], components: [{ id: "c1", offerId: "o1" }], revisions: [{ number: 1, discount: 0, components: [{ offerId: "o1", minimumTotal: 100 }] }], currentRevisionNumber: 1 } as unknown as Checkout;
     };
     const look = (checkout: Checkout, ...bookedServices: object[]) => {
       const { late } = applyExtras(checkout, "c1", liteApiBooked({ bookedServices, journey: { segments } } as never) ?? null, now);

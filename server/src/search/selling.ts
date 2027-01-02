@@ -27,7 +27,7 @@ export const features = {
   FlightRequests: { name: "Assistance, meal and equipment requests on flights", providers: [LITEAPI], isBuilt: true },
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
   SeatMaps: { name: "Seats on flights", providers: [LITEAPI], isBuilt: true },
-  LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: false },
+  LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: true },
   Extras: { name: "Extra bags on flights", providers: [LITEAPI], isBuilt: true },
   Margin: { name: "Our own margin", providers: [LITEAPI], isBuilt: true },
   MarginReports: { name: "Commission reports from the supplier", providers: [LITEAPI], isBuilt: true },

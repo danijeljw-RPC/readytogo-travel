@@ -4433,6 +4433,237 @@
         "summary": "What a guest takes to the hotel"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/extras": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "The seats and bags that can be added to a flight whose tickets are issued.",
+        "operationId": "GetLaterExtras",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaterExtras"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "supplier_unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "description": "Asks the airline each time. What is only on request cannot be added. isOpen is false when nothing can be added: nothing is held, the time has run out, a coupon or points are used, or it is not for sale."
+      },
+      "put": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "Chooses seats and bags for a flight whose tickets are issued.",
+        "description": "They are paid for on a page of their own, apart from the flight. Nothing is sold before that.",
+        "operationId": "ChooseLaterExtras",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LaterExtrasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LaterExtrasPayment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "flight_services_invalid when a traveller may not have it, for too many, or for a seat given twice, return_target_invalid, request_failed, or idempotency_key_required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "flight_services_closed when nothing can be added, flight_services_unavailable when it is no longer offered, flight_services_taken when the traveller has one already, flight_services_changing, or payment_already_started.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "supplier_unavailable, or payment_check_unavailable. It may have been changed all the same, so read the checkout again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/flight-requests": {
       "get": {
         "tags": [
@@ -18949,6 +19180,228 @@
           "hasConsent": {
             "type": "boolean",
             "description": "Whether the traveller agrees that this is passed on. Nothing is kept without it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LaterExtrasTraveller": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "type",
+          "isMinor"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "description": "adult, child or infant, on the day of the flight."
+          },
+          "isMinor": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TakenExtra": {
+        "type": "object",
+        "description": "What a traveller has already on a flight. The airline takes no second one.",
+        "required": [
+          "travellerId",
+          "segment",
+          "category"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "segment": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which of the segments, counted from 0."
+          },
+          "category": {
+            "type": "string",
+            "description": "seat or bag."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PendingExtra": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "name",
+          "seat",
+          "origin",
+          "destination",
+          "quantity"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the airline calls it."
+          },
+          "seat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as 12A."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PendingExtras": {
+        "type": "object",
+        "required": [
+          "status",
+          "total",
+          "currency",
+          "paymentUrl",
+          "extras"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "AwaitingPayment or Confirming."
+          },
+          "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "paymentUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only while it can be paid for."
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingExtra"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "LaterExtras": {
+        "type": "object",
+        "required": [
+          "isOpen",
+          "currency",
+          "travellers",
+          "segments",
+          "extras",
+          "taken",
+          "pending"
+        ],
+        "properties": {
+          "isOpen": {
+            "type": "boolean",
+            "description": "Whether anything can be added now."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "travellers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LaterExtrasTraveller"
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraSegment"
+            }
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedExtra"
+            }
+          },
+          "taken": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TakenExtra"
+            }
+          },
+          "pending": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingExtras"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LaterExtrasRequest": {
+        "type": "object",
+        "required": [
+          "extras",
+          "returnTo"
+        ],
+        "properties": {
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChosenExtra"
+            },
+            "description": "Replaces what is waiting to be paid for. An empty list takes it off."
+          },
+          "returnTo": {
+            "type": "string",
+            "description": "Where to go after paying, such as app."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LaterExtrasPayment": {
+        "type": "object",
+        "required": [
+          "paymentUrl"
+        ],
+        "properties": {
+          "paymentUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when there is nothing to pay for."
           }
         },
         "additionalProperties": false

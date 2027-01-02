@@ -746,5 +746,9 @@
   "traveller": "Viajante",
   "airlineConsent": "O viajante concorda que isto seja repassado à companhia aérea",
   "errorFlightRequestNotPossible": "Não é mais possível pedir isso à companhia aérea por aqui. Fale conosco.",
+  "addSeatsOrBags": "Adicionar assentos ou bagagens",
+  "removeExtras": "Remover",
+  "errorExtraTaken": "Este viajante já tem um neste voo.",
+  "errorExtrasClosed": "Não é mais possível adicionar nada a este voo.",
   "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }
