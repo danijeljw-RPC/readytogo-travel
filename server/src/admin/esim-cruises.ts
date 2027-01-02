@@ -14,7 +14,7 @@ import { none, numberIn, pageLinks, pageSize } from "./rewards.ts";
 const area = "/staff/esims/cruises";
 const messages: Record<string, string> = {
   ship_invalid: "Enter the line and the ship, of up to 100 characters each.", evidence_invalid: "Enter the provider, and where it says that it serves this ship.", dates_invalid: "Enter days that fit together. It cannot be verified in the future.",
-  sku_unknown: "There is no product with this SKU.", reason_missing: "Enter a reason.", already_withdrawn: "This record was withdrawn before.", service_invalid: "Choose what the plan is for.",
+  sku_unknown: "There is no product with this SKU.", sku_ambiguous: "There are products of more than one supplier account with this SKU. Only the one that is meant may be published.", reason_missing: "Enter a reason.", already_withdrawn: "This record was withdrawn before.", service_invalid: "Choose what the plan is for.",
   place_changed: "Somebody else changed it. Check it, then try again.", name_invalid: "Enter a name of up to 100 characters.", aliases_invalid: "Enter up to 100 other names, one in each line, of up to 100 characters.",
   place_unknown: "Enter the code of a country that is in the list.", key_invalid: "Enter a key of small letters, digits and single hyphens.", key_used: "This key is already used.",
 };
