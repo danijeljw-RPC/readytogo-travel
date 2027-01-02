@@ -843,5 +843,6 @@
   "noFlights": "لا توجد رحلة",
   "emailItinerary": "أرسل خط سير رحلتي بالبريد",
   "itinerarySent": "خط سير رحلتك في طريقه إلى {email}",
-  "stopsAt": "تهبط في الطريق في {airports}"
+  "stopsAt": "تهبط في الطريق في {airports}",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

@@ -843,5 +843,6 @@
   "noFlights": "无航班",
   "emailItinerary": "将行程单发送到我的邮箱",
   "itinerarySent": "您的行程单正在发送至 {email}",
-  "stopsAt": "途中经停 {airports}"
+  "stopsAt": "途中经停 {airports}",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

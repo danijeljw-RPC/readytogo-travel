@@ -843,5 +843,6 @@
   "noFlights": "Không có chuyến bay",
   "emailItinerary": "Gửi lịch trình qua email",
   "itinerarySent": "Lịch trình đang được gửi đến {email}",
-  "stopsAt": "Dừng trên đường tại {airports}"
+  "stopsAt": "Dừng trên đường tại {airports}",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

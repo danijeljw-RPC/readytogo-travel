@@ -843,5 +843,6 @@
   "noFlights": "Nenhum voo",
   "emailItinerary": "Enviar meu itinerário por e-mail",
   "itinerarySent": "Seu itinerário está a caminho de {email}",
-  "stopsAt": "Faz escala em {airports}"
+  "stopsAt": "Faz escala em {airports}",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }
