@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
-import { notHeldFor } from "../retention/policies.ts";
+import { putAside } from "../retention/aside.ts";
 import { hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { seal, unseal } from "../lib/protect.ts";
@@ -28,6 +29,8 @@ export type RequestAnswer = (typeof answers)[number];
 
 const mostRequests = 20;
 const mostAttempts = 4;
+/** The number of attempts of one that was given up on, and that staff have been told of. */
+const withStaff = mostAttempts + 1;
 const retryMs = 10 * 60_000;
 /** Longer than all that is asked of the supplier for one booking can take. */
 const longestRunMs = 10 * 60_000;
@@ -48,7 +51,7 @@ export type StayRequest = Omit<Row, "request"> & Asked;
 
 /** What was asked for, oldest first. One whose key is gone cannot be read any more and is left out. */
 export async function stayRequestsOf(db: Db, keys: DataKeys, componentIds: readonly string[]): Promise<StayRequest[]> {
-  const rows = await db.query<Row>(`select ${columns} from booking.stay_requests where component_booking_id = any($1::uuid[]) order by room_number, created_at, id`, [componentIds]);
+  const rows = await db.query<Row>(`select ${columns} from booking.stay_requests where component_booking_id = any($1::uuid[]) and withdrawn_at is null order by room_number, created_at, id`, [componentIds]);
   return rows.flatMap(({ request, ...row }) => {
     try {
       return [{ ...row, ...unseal<Asked>(keys, purpose, row.componentId, request) }];
@@ -110,9 +113,11 @@ export async function askHotel(services: RequestServices, checkout: Checkout, co
   if (body.roomNumber > roomsOf(checkout, component) || (body.kind === "Other" && !note) || (body.kind === "ArrivalTime") !== (arrivalTime !== null)) return "stay_request_invalid";
   const isOpen = await mayAsk(services, checkout, component);
   const { db, payments: { dataKeys }, now } = services;
+  const used = { customerId: checkout.customerId, operation: `AskHotel:${component.id}`, key };
   return db.transaction(async (tx) => {
     const locked = await lock(tx, component);
-    if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
+    // Its own row may be gone, and a late repeat must not undo what the customer did since.
+    if (await wasUsed(tx, used) || await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
     // What goes out with the booking is settled once the customer pays.
     if (!isOpen || !locked || locked.status !== component.status || locked.checkoutStatus !== checkout.status) return "stay_request_not_possible";
     const before = await stayRequestsOf(tx, dataKeys, [component.id]);
@@ -121,28 +126,28 @@ export async function askHotel(services: RequestServices, checkout: Checkout, co
     if (before.some((request) => request.roomNumber === body.roomNumber && request.status !== "Declined" && contradicts(request.kind, body.kind))) return "stay_request_conflict";
     if (before.length - same.length >= mostRequests) return "stay_request_not_possible";
     // Somebody arrives once, so a new time takes the place of the old one.
-    await tx.run("delete from booking.stay_requests where id = any($1::uuid[])", [same.map(({ id }) => id)]);
+    await remove(tx, now(), component.id, same.map(({ id }) => id));
     await tx.run(
       `insert into booking.stay_requests (id, component_booking_id, request_key, room_number, protected_request, status, created_at, stay_ends_on) values ($1, $2, $3, $4, $5, 'Requested', $6, $7)`,
       [uuidv7(now()), component.id, key, body.roomNumber, seal(dataKeys[0], purpose, component.id, { kind: body.kind, arrivalTime, note } satisfies Asked), now(), stayIn(checkout, component)!.checkOut]);
+    await markUsed(tx, now(), used);
     return null;
   });
 }
 
 /** Only before payment. After that the hotel may have read it. Safe to repeat. */
-export const withdrawRequest = ({ db }: Pick<Services, "db">, component: Component, id: string): Promise<boolean> => db.transaction(async (tx) => {
+export const withdrawRequest = ({ db, now }: Pick<Services, "db" | "now">, component: Component, id: string): Promise<boolean> => db.transaction(async (tx) => {
   const locked = await lock(tx, component);
   if (!locked || !["AwaitingAcceptance", "ReadyForPayment"].includes(locked.checkoutStatus)) return false;
-  await tx.run("delete from booking.stay_requests where id = $1 and component_booking_id = $2", [id, component.id]);
+  await remove(tx, now(), component.id, [id]);
   return true;
 });
-/** Those under a legal hold are deleted after the stay, once it is released. */
-export const forgetStayRequests = (db: Db, componentId: string): Promise<number> =>
-  db.run(`delete from booking.stay_requests where component_booking_id = $1 and ${notHeldFor("StayRequests", "$1")}`, [componentId]);
+const remove = (tx: Db, now: Date, componentId: string, ids: readonly string[] | null) => putAside(tx, now, "StayRequests", "booking.stay_requests", componentId, ids);
+export const forgetStayRequests = (tx: Db, now: Date, componentId: string): Promise<number> => remove(tx, now, componentId, null);
 /** Another booking took the place of the one that had them. Its hotel has answered nothing yet, also not what the other one turned down. */
 export const sendRequestsAgain = (db: Db, componentId: string): Promise<number> => db.run(
   `update booking.stay_requests set sent_at = null, attempts = 0, tried_at = null, status = 'Requested', charge = null, charge_currency = null, answered_at = null, answered_by = null
-    where component_booking_id = $1`, [componentId]);
+    where component_booking_id = $1 and withdrawn_at is null`, [componentId]);
 
 /** What the hotel said, as staff heard it. Returns why it was refused, or null. */
 export async function answerRequest(
@@ -152,7 +157,7 @@ export async function answerRequest(
   if (charge && (answer !== "Accepted" || !(charge.amount > 0) || !/^[A-Z]{3}$/.test(charge.currency))) return "stay_answer_invalid";
   const changed = await db.run(
     `update booking.stay_requests r set status = $3, charge = $4, charge_currency = $5, answered_at = $6, answered_by = $7, sent_at = coalesce(r.sent_at, $6)
-       from booking.component_bookings c where c.id = r.component_booking_id and r.id = $1 and c.checkout_session_id = $2`,
+       from booking.component_bookings c where c.id = r.component_booking_id and r.id = $1 and c.checkout_session_id = $2 and r.withdrawn_at is null`,
     [id, checkoutId, answer, charge?.amount ?? null, charge?.currency ?? null, now(), subject]);
   return changed > 0 ? null : "stay_request_not_found";
 }
@@ -163,11 +168,20 @@ const plain = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 export async function sendStayRequests(services: BookingServices): Promise<void> {
   const { db } = services;
   const now = services.now();
-  const isDue = "sent_at is null and attempts < $2 and (tried_at is null or tried_at <= $1)";
+  const isDue = "sent_at is null and withdrawn_at is null and attempts < $2 and (tried_at is null or tried_at <= $1)";
   const limits = [new Date(now.getTime() - retryMs), mostAttempts];
   const due = await db.query<Booked>(
     `select r.component_booking_id as "componentId", c.provider_binding as binding, c.provider_booking_reference as reference from booking.stay_requests r join booking.component_bookings c on c.id = r.component_booking_id
       where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1, 2, 3 order by min(r.tried_at) nulls first, min(r.created_at) limit 50`, limits);
+  // A run that ended during the last try told nobody.
+  const interrupted = [mostAttempts, new Date(now.getTime() - longestRunMs)];
+  const isInterrupted = "sent_at is null and withdrawn_at is null and attempts = $1 and tried_at <= $2";
+  for (const { componentId } of await db.query<{ componentId: string }>(`select distinct component_booking_id as "componentId" from booking.stay_requests where ${isInterrupted} limit 50`, interrupted)) {
+    await db.transaction(async (tx) => {
+      const given = await tx.run(`update booking.stay_requests set attempts = $3 where component_booking_id = $4 and ${isInterrupted}`, [...interrupted, withStaff, componentId]);
+      if (given > 0) await tell(tx, now, componentId, "stay_requests_not_sent");
+    });
+  }
   for (const booked of due) {
     const { componentId } = booked;
     // All remarks of a room are written as one, so two runs could each take away what the other one wrote.
@@ -177,7 +191,7 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
     if (!isOurs) continue;
     try {
       // Another run may have brought them there while this one was busy.
-      if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, now, componentId]) === 0) continue;
+      if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, services.now(), componentId]) === 0) continue;
       await sendFor(services, booked);
     } catch (error) {
       if (error instanceof SupplierError) logSupplierFailure(error);
@@ -186,8 +200,10 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
       const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
       await db.transaction(async (tx) => {
         if (!await isStillBooked(tx, booked)) return;
-        if (isRefused) await tx.run("update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null", [componentId, mostAttempts]);
-        if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and sent_at is null and attempts >= $2", [componentId, mostAttempts])) await tell(tx, now, componentId, "stay_requests_not_sent");
+        const given = await tx.run(
+          "update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null and withdrawn_at is null and (attempts = $3 or ($4 and attempts < $3))",
+          [componentId, withStaff, mostAttempts, isRefused]);
+        if (given > 0) await tell(tx, now, componentId, "stay_requests_not_sent");
       });
     } finally {
       await db.run("delete from booking.stay_request_runs where component_booking_id = $1 and ends_at = $2", [componentId, endsAt]);
