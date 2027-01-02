@@ -1,5 +1,5 @@
 import type { Services } from "../lib/api.ts";
-import { isDate } from "../lib/dates.ts";
+import { isDate, latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import type { Suppliers } from "../suppliers/index.ts";
@@ -99,7 +99,7 @@ export const setSwitch = ({ db, now }: ChangeServices, { environment, market, ta
   if (target && isOn) {
     if (!canBeSwitched(target.feature, target.provider, environment)) return "feature_unavailable";
     if (!evidence.trim() || evidence.length > 500) return "evidence_invalid";
-    if (!isDate(verifiedOn) || verifiedOn > now().toISOString().slice(0, 10)) return "verified_invalid";
+    if (!isDate(verifiedOn) || verifiedOn > latestDay(now())) return "verified_invalid";
   }
   if (isOn && target && environment === "Production" && (target.feature === "Hotels" || target.feature === "Flights") && (await openQuestions(tx))[target.feature].length > 0) return "answers_missing";
   await tx.run("lock table booking.supplier_switches in share row exclusive mode");
