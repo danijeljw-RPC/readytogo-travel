@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { changeServices, settleServices } from "../src/booking/flight-services.ts";
 import { askServices, findHeld, listReplaced } from "../src/booking/prebooks.ts";
+import { abandonPayment } from "../src/booking/service.ts";
 import { loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { SelectedService } from "../src/search/facts.ts";
@@ -51,6 +52,7 @@ describe("seats and bags of a held flight", () => {
     return { ...app, checkout, oldPage, wanted, change, payAgain, pays: (n: number) => { paid[n] = "succeeded"; } };
   };
   const cases = () => database.db.query<{ reason: string }>("select reason from booking.operational_cases");
+  const listPayments = async () => (await database.db.query<{ reference: string }>("select payment_reference as reference from booking.supplier_prebooks order by created_at")).map(({ reference }) => reference);
   const payments = async (checkout: JourneyCheckout) => (await loadCheckout(database.db, checkout.id))!.payments.map(({ status, amount, failureCode }) => [status, amount, failureCode]);
 
   it("are sent as one whole set, and replace total, selection and payment together", async () => {
@@ -280,6 +282,32 @@ describe("seats and bags of a held flight", () => {
     });
     expect(await settleServices(app.services, older)).toBe("Unknown");
     expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ id: older.id, askedServices: newer, replacedAt: null });
+  });
+
+  it.each([false, true])("keep an old page from cancelling what another window chose while it waited (payment opened again: %s)", async (isOpened) => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.supplier.fail(look);
+    await app.change(app.wanted);
+    app.advance(5);
+    app.supplier.reply(look, held(2, 119.36));
+    app.supplier.reply(attach, held(3, 164.36));
+    let newPage = "";
+    const db: typeof database.db = Object.assign(Object.create(database.db), {
+      run: async (sql: string, params?: unknown[]) => {
+        const count = await database.db.run(sql, params);
+        if (sql.includes("asked_services = null") && !sql.includes("replaced_at")) {
+          expect(await app.change(app.wanted)).toEqual({ status: 200, code: null });
+          if (isOpened) newPage = await app.payAgain();
+        }
+        return count;
+      },
+    });
+    const [old] = await listPayments();
+    expect(await abandonPayment({ ...app.services, db }, app.checkout.id, old!)).toBeNull();
+    const now = await app.get(app.checkout);
+    expect([now.status, now.currentRevision.total]).toEqual([isOpened ? "PaymentPending" : "AwaitingAcceptance", 164.36]);
+    if (isOpened) expect((await app.page(newPage)).status).toBe(200);
   });
 
   it("are not overwritten by a window that waited for an older change while another one chose again", async () => {

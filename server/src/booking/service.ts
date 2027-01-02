@@ -601,27 +601,32 @@ export async function completePayment(
   services: BookingServices, checkoutId: string, paymentReference: string, completionReference: string,
 ): Promise<Checkout | null> {
   const load = () => loadCheckout(services.db, checkoutId);
+  const isCurrent = (found: Checkout | undefined): found is Checkout => found !== undefined && lastPayment(found)?.providerPaymentReference === paymentReference;
   const key = () => `hosted-${compact(uuidv7(services.now()))}`;
   let checkout = await load();
-  if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (!isCurrent(checkout)) return null;
   const held = await findPrebookByPayment(services.db, paymentReference);
   if (held?.askedServices) {
     const settled = await settleServices(services, held);
     if (settled === "Unknown") throw new Problem(502, "payment_check_unavailable", "Payment check unavailable");
     if (settled === "Changed") return null;
-    checkout = (await load())!;
+    // Another window may have chosen again in the meantime, and may even have opened the next payment.
+    checkout = await load();
+    if (!isCurrent(checkout) || (await findPrebookByPayment(services.db, paymentReference))?.replacedAt) return null;
   }
   if (isDropped(checkout)) {
     const { status } = await checkPayment(services, paymentReference, completionReference);
     if (status !== "Authorised" && status !== "Captured" && status !== "Processing") return checkout;
     restorePayment(checkout, services.now());
     checkout = await saveOrReload(services, checkout);
+    if (!isCurrent(checkout)) return null;
   }
   if (checkout.status === "PaymentPending") {
     const returned = await returnPayment(services, checkout, completionReference, key());
     // Not knowing is different from not paid, and must never be shown as a failed payment.
     if (returned.errorCode === "payment_check_unavailable") throw new Problem(502, returned.errorCode, "Payment check unavailable");
-    checkout = (await load())!;
+    checkout = await load();
+    if (!isCurrent(checkout)) return null;
   }
   if (isUndecided(checkout) && isPaid(lastPayment(checkout)) && checkout.components.every((component) => !component.providerBookingReference)) {
     await book(services, checkout, key());
