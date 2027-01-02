@@ -30,10 +30,14 @@ export class FakeEsimGo implements EsimGoClient {
   /** Plans that eSIM Go would not put on an eSIM, and what it says when it cannot tell. */
   incompatible = new Set<string>();
   isCompatibilityDown = false;
+  /** How often the answer for a bundle fails, and why. */
+  uncertain: Record<string, [times: number, kind: "Unavailable" | "NotFound"]> = {};
   checked: string[] = [];
   async isCompatible(iccid: string, sku: string) {
     this.checked.push(`${iccid} ${sku}`);
     if (this.isCompatibilityDown) throw new SupplierError("eSIM Go", "top-up check", "Unavailable", 503);
+    const fails = this.uncertain[sku];
+    if (fails && fails[0]-- > 0) throw new SupplierError("eSIM Go", "top-up check", fails[1], fails[1] === "NotFound" ? 404 : 429);
     return !this.incompatible.has(sku);
   }
   /** What was put on eSIMs later, by ICCID. */
