@@ -15,6 +15,9 @@ const settledAfterMs = 3 * hour;
 const overlapMs = hour;
 /** The first time. */
 const startsBackMs = 24 * hour;
+/** Lists in one run, and the shortest time that one is asked for. */
+const mostAsked = 20;
+const shortestMs = 60_000;
 
 export async function findUnknownOrders({ db, now, esims }: Pick<Services, "db" | "now" | "esims">): Promise<void> {
   if (!esims.client) return;
@@ -27,15 +30,34 @@ export async function findUnknownOrders({ db, now, esims }: Pick<Services, "db" 
   if (!claim) return;
   await saveCosts(db, accountId);
   if (claim.readTo >= until) return;
-  let found: SupplierOrder[] | null;
-  try {
-    found = await esims.client.orders(new Date(claim.readTo.getTime() - overlapMs), until);
-  } catch (error) {
-    if (!(error instanceof SupplierError)) throw error;
-    return logSupplierFailure(error);
+  let from = claim.readTo.getTime() - overlapMs;
+  let longMs = until.getTime() - from;
+  // After a long time away there can be more than one answer holds, so less and less is asked for at once. What is left waits for the next run.
+  for (let asked = 0; asked < mostAsked && from < until.getTime(); asked++) {
+    const to = Math.min(from + longMs, until.getTime());
+    let found: SupplierOrder[] | "too_many" | null;
+    try {
+      found = await esims.client.orders(new Date(from), new Date(to));
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+      break;
+    }
+    if (found === "too_many" && longMs > shortestMs) {
+      longMs = Math.max(shortestMs, Math.ceil(longMs / 2));
+      continue;
+    }
+    // Not a list, or too long to be ours. The next run asks for the same time again.
+    if (!found || found === "too_many") {
+      console.error(JSON.stringify({ message: "the list of eSIM orders could not be read", isTooLong: found !== null }));
+      break;
+    }
+    await keepUnknown(db, accountId, found, new Date(to), at);
+    from = to;
   }
-  // Not a list, or too long to be ours. The next read asks for the same time again.
-  if (!found) return console.error(JSON.stringify({ message: "the list of eSIM orders could not be read" }));
+  await saveCosts(db, accountId);
+}
+async function keepUnknown(db: Db, accountId: number, found: SupplierOrder[], until: Date, at: Date): Promise<void> {
   await db.transaction(async (tx) => {
     for (const { reference, createdAt, currency, total, lines } of found) {
       if (!reference) continue;
@@ -46,9 +68,8 @@ export async function findUnknownOrders({ db, now, esims }: Pick<Services, "db" 
         [accountId, reference, lines.map(({ sku }) => sku).join(", ").slice(0, 200) || null, known, total, createdAt ?? until, at]) > 0;
       if (isNew) await openCase(tx, at, { scope: "esim-unknown-order", key: [String(accountId), reference], componentId: null, category: "EsimDelivery", reason: "esim_order_unknown" });
     }
-    await tx.run("update esim.supplier_order_reads set read_to = $2 where account_id = $1", [accountId, until]);
+    await tx.run("update esim.supplier_order_reads set read_to = greatest(read_to, $2) where account_id = $1", [accountId, until]);
   });
-  await saveCosts(db, accountId);
 }
 /** Only once it is checked in which unit the supplier counts this currency. */
 async function saveCosts(db: Db, accountId: number): Promise<void> {
