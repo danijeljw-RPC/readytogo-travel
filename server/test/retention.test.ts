@@ -143,6 +143,23 @@ describe("retention", () => {
     expect(await count("booking.component_bookings")).toBe(3);
   });
 
+  it("keeps an abandoned checkout while something on one of its bookings is held", async () => {
+    const { db } = database;
+    await checkout("ReadyForPayment", ago(31));
+    await checkout("ReadyForPayment", ago(31));
+    const [booking] = await db.query<{ id: string }>("select id from booking.component_bookings limit 1");
+    await db.run(
+      `insert into booking.stay_requests (id, component_booking_id, request_key, room_number, protected_request, status, created_at, stay_ends_on)
+       values ($1, $2, 'k', 1, 'x', 'Requested', $3, '2031-01-01')`, [randomUUID(), booking!.id, ago(31)]);
+    const { id } = await hold({ recordClass: "StayRequests", componentBookingId: booking!.id });
+    await sweep();
+    expect([await count("booking.checkout_sessions"), await count("booking.stay_requests")]).toEqual([1, 1]);
+    expect(await db.query("select detail from retention.legal_hold_audit_events where event_type = 'GuardCheckHeld'")).toEqual([{ detail: `Guard check found a held StayRequests record (${booking!.id}).` }]);
+    await officer().send("POST", `/retention/legal-holds/${id}/release`, { releaseReason: "Settled" });
+    await sweep();
+    expect([await count("booking.checkout_sessions"), await count("booking.stay_requests")]).toEqual([0, 0]);
+  });
+
   it("empties old webhook bodies", async () => {
     for (const [event, status, completed] of [["a", "Completed", ago(91)], ["b", "Completed", ago(89)], ["c", "Failed", null]] as const) {
       await database.db.run(
