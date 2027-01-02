@@ -192,6 +192,17 @@ describe("with a database", () => {
       expect((await booking(after(20))).state).toBe("Unclear");
     });
 
+    it("asks staff again once a booking that they checked is cancelled, even if the supplier still names the same amounts", async () => {
+      await answer({ commission: 60 });
+      expect(await entry({ kind: "Checked", note: "Agreed" }, after(9))).toBeNull();
+      expect((await booking(after(20))).state).toBe("Checked");
+      app.advance(70 * 24 * 60);
+      await answer({ commission: 60, status: "CANCELLED" });
+      expect((await booking(after(20))).state).toBe("Unclear");
+      expect(await entry({ kind: "Checked", note: "Nothing comes back" }, after(30))).toBeNull();
+      expect((await booking(after(31))).state).toBe("Checked");
+    });
+
     it("lets staff accept a payment in another currency, until there is another", async () => {
       await answer({ commission: 60 });
       await entry({ currency: "EUR", amount: 36 });
