@@ -34,6 +34,10 @@ describe("the countries of a booked trip", () => {
     expect(shown([out], [stay("GB", "03-02", "03-09")], "03-20")).toEqual(["SG 03-01 03-01 optional", "GB 03-02 03-09"]);
     expect(shown([way("AU 03-01 08:00, AU 03-01 10:00")])).toEqual([]);
     expect(shown([])).toEqual([]);
+    // A trip inside their own country, and one that goes on abroad from there.
+    const inside = way("AU 03-01 08:00, AU 03-01 10:00");
+    expect(shown([inside], [stay("AU", "03-01", "03-04")])).toEqual([]);
+    expect(shown([way("NZ 03-08 08:00, AU 03-08 10:00"), inside], [stay("AU", "03-01", "03-04"), stay("NZ", "03-05", "03-08")])).toEqual(["NZ 03-05 03-08"]);
   });
 
   it("have a stay on the way, when flights were booked one by one", () => {
