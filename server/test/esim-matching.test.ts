@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chooseDays } from "../src/esim/allowances.ts";
-import { type Match, match, type Need, type Plan, type Stop, type Trip } from "../src/esim/matching.ts";
+import { isCoveredByOne, type Match, match, type Need, type Plan, type Stop, type Trip } from "../src/esim/matching.ts";
 
 const plan = (productId: string, base: string[], amountMinor: number | null, change: Partial<Plan> = {}): Plan => ({
   productId, versionId: 1, accountId: 1, profile: null, validityDays: 30, activation: "OnFirstUse", highSpeed: null, hotspot: null, amountMinor, isStopped: false, base, roaming: [], dataAtHome: 10_000, dataRoaming: null, ...change,
@@ -32,6 +32,21 @@ describe("plans for a trip", () => {
     expect(single.gaps).toEqual([]);
     expect(single.ranking.cheapest.map((index) => single.options[index]!.gaps)).toEqual([[{ place: "IT", firstDay: 4, lastDay: 4, reason: "not_in_option" }], [{ place: "FR", firstDay: 0, lastDay: 3, reason: "not_in_option" }]]);
     expect(match([], trip(5, "FR"), need())).toMatchObject({ options: [], gaps: [{ place: "FR", firstDay: 0, lastDay: 4, reason: "no_plan" }] });
+  });
+
+  it("say whether one plan is enough, and not that it is not when that took too long", () => {
+    const days = trip(110, ["FR", 0, 109], ["DE", 0, 109]);
+    const long = plan("long", ["FR"], 500, { profile: "p", validityDays: 60, roaming: ["DE"], dataAtHome: 50_000, dataRoaming: 21_000 });
+    const much = need(110_000);
+    expect(isCoveredByOne([long], days, much)).toBe(true);
+    expect(isCoveredByOne([long], days, much, 1000)).toBeNull();
+    // Others that cannot do it change nothing about that.
+    const short = plan("short", ["FR", "DE"], 500, { validityDays: 1 });
+    expect(isCoveredByOne([short, long], days, much)).toBe(true);
+    expect(isCoveredByOne([short, long], days, much, 1000)).toBeNull();
+    // More than eight of it would be needed.
+    expect(isCoveredByOne([short], trip(30, "FR"), need())).toBe(false);
+    expect(isCoveredByOne([plan("fr", ["FR"], 500)], trip(5, "FR", "DE"), need())).toBe(false);
   });
 
   it("last for as long as they are needed, and are bought again when they do not", () => {
