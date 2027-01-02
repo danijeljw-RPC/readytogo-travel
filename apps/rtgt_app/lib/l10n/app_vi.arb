@@ -616,5 +616,6 @@
   "topUpAdded": "Đã thêm",
   "noTopUps": "Hiện không có gói nào cho eSIM này.",
   "errorTopUpUnfit": "Không thể thêm gói này vào eSIM này. Hãy chọn gói khác.",
-  "errorNoTopUp": "eSIM này không thể nạp thêm được nữa."
+  "errorNoTopUp": "eSIM này không thể nạp thêm được nữa.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

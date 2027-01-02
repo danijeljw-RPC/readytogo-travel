@@ -37,6 +37,12 @@ end;
 $$;
 create trigger guard_payment before update or delete on esim.payments for each row execute function esim.guard_payment();
 
+-- When we last tried to end an order that nobody paid for in time. Those that still wait for their bank take turns.
+create table esim.order_expiry_tries (
+  order_id uuid primary key references esim.orders (id) on delete restrict,
+  tried_at timestamptz not null
+);
+
 alter table esim.order_events drop constraint order_events_reason_check,
   add constraint order_events_reason_check check (reason in ('placed', 'paid_with_points', 'paid', 'customer_cancelled', 'not_paid_in_time'));
 

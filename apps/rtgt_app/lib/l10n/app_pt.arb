@@ -616,5 +616,6 @@
   "topUpAdded": "Adicionada",
   "noTopUps": "No momento não há planos para este eSIM.",
   "errorTopUpUnfit": "Este plano não pode ser adicionado a este eSIM. Escolha outro.",
-  "errorNoTopUp": "Este eSIM não pode mais ser recarregado."
+  "errorNoTopUp": "Este eSIM não pode mais ser recarregado.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }
