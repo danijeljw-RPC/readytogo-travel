@@ -1,0 +1,164 @@
+import { type Context, Hono } from "hono";
+import { html } from "hono/html";
+import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
+import { formatDate, time } from "../lib/dates.ts";
+import { requestFailed } from "../lib/problem.ts";
+import { type Capability, type Environment } from "../search/capabilities.ts";
+import {
+  type Block, canBeSwitched, currentBlocks, currentSwitches, environments, type Feature, features, isFeature, markets, pastBlocks, pastSwitches, setBlock, setSwitch, type Switch,
+} from "../search/selling.ts";
+import { DUFFEL } from "../suppliers/duffel.ts";
+import { LITEAPI } from "../suppliers/liteapi.ts";
+import { readForm, requestIdFor } from "./forms.ts";
+import { code, empty, type Html, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
+import { none } from "./rewards.ts";
+
+// What we sell from hotel and flight suppliers, and the stop for all of it.
+
+const area = "/staff/suppliers";
+const environmentNames: Record<Environment, string> = { Sandbox: "Test", Production: "Live" };
+const messages: Record<string, string> = {
+  reason_invalid: "Enter a reason of up to 500 characters.", evidence_invalid: "Enter what says that our account may sell it, of up to 500 characters.",
+  verified_invalid: "Enter the day it was checked. It cannot be in the future.", switch_changed: "Somebody else changed it. Check it, then try again.", feature_unavailable: "This cannot be switched on.",
+  block_invalid: "Enter the two-character code of an airline, or the supplier's ID of a hotel.",
+};
+const notices: Record<string, Notice> = { saved: ["Saved."], stopped: ["Nothing more is sold."], resumed: ["Selling again."] };
+const messageFor = (problem: string) => notice([messages[problem] ?? words(problem), true]);
+const featureName = (feature: string) => (isFeature(feature) ? features[feature].name : feature === "All" ? "Everything" : words(feature));
+const supplierName = (provider: string | null) => (provider === LITEAPI ? "Nuitée" : provider ?? "All");
+
+const [market] = markets;
+const environmentIn = (c: Ctx): Environment => {
+  const found = environments.find((one) => one.toLowerCase() === c.req.param("environment"));
+  if (!found) throw requestFailed(404);
+  return found;
+};
+const switchOf = (switches: readonly Switch[], environment: Environment, provider: string | null, feature: string) =>
+  switches.find((one) => one.environment === environment && one.market === market && one.provider === provider && one.feature === feature);
+const isStopped = (switches: readonly Switch[], environment: Environment) => switchOf(switches, environment, null, "All")?.isOn === false;
+const reasonBox = (id: string) => html`<label for="${id}">Reason</label><input id="${id}" name="reason" maxlength="500" autocomplete="off" required>`;
+
+function environmentPart(environment: Environment, switches: readonly Switch[], connected: readonly Capability[], isCurrent: boolean): Html {
+  const stopped = isStopped(switches, environment);
+  const key = environment.toLowerCase();
+  const stop = switchOf(switches, environment, null, "All");
+  const state = (feature: Feature, provider: string, one: Switch | undefined) => {
+    if (!features[feature].isBuilt) return pill("Not available", "plain");
+    if (!one?.isOn) return pill("Off", "plain");
+    if (stopped) return pill("Stopped", "bad");
+    const product = feature === "Hotels" ? "Accommodation" : "Flight";
+    return isCurrent && connected.some((capability) => capability.provider === provider && capability.product === product && capability.environment === environment) ? pill("On", "good") : pill("On, not connected", "wait");
+  };
+  return html`<h2>${environmentNames[environment]}</h2>
+${stopped ? notice([`Stopped by ${stop!.createdBy}, ${time(stop!.createdAt)}: ${stop!.reason}`, true]) : ""}
+${table(["Product", "Supplier", "State", "Evidence", "Checked", ""], Object.entries(features).flatMap(([feature, { name, providers }]) => providers.map((provider) => {
+    const one = switchOf(switches, environment, provider, feature);
+    return [name, supplierName(provider), state(feature as Feature, provider, one), one?.isOn ? one.evidence ?? none : none, one?.isOn && one.verifiedOn ? formatDate(one.verifiedOn) : none,
+      canBeSwitched(feature as Feature, provider, environment) ? html`<a href="${area}/${key}/${provider.toLowerCase()}/${feature}">Change</a>` : ""];
+  })))}
+<details><summary>${stopped ? "Sell again" : "Stop selling everything"}</summary><form class="panel" method="post" action="${area}/${key}/${stopped ? "resume" : "stop"}"><input type="hidden" name="form" value="${crypto.randomUUID()}"><input type="hidden" name="seen" value="${stop?.id ?? 0}">
+${reasonBox(`stop-${key}`)}<button class="primary" type="submit">${stopped ? "Sell again" : "Stop selling"}</button></form></details>`;
+}
+
+const blockForm = ({ id, environment, provider, kind, code: name }: Block) => html`<form class="lookup" method="post" action="${area}/${environment.toLowerCase()}/blocks"><input type="hidden" name="form" value="${crypto.randomUUID()}">
+<input type="hidden" name="provider" value="${provider!}"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="code" value="${name}"><input type="hidden" name="to" value="sell">
+<label for="reason-${id}">Reason</label><div><input id="reason-${id}" name="reason" maxlength="500" autocomplete="off" required><button type="submit">Sell again</button></div></form>`;
+const kindNames = { Airline: "Airline", Hotel: "Hotel" } as const;
+
+async function showAll(c: Ctx, problem?: string) {
+  const { db, suppliers } = c.get("services");
+  const [switches, blocks, past, pastBlocked] = [await currentSwitches(db), await currentBlocks(db), await pastSwitches(db, 50), await pastBlocks(db, 50)];
+  const saved = noticeIn(c, notices);
+  const changes = [
+    ...past.map((one) => ({ ...one, what: `${featureName(one.feature)}${one.provider ? `, ${supplierName(one.provider)}` : ""}`, to: one.feature === "All" ? (one.isOn ? "Selling again" : "Stopped") : one.isOn ? "On" : "Off" })),
+    ...pastBlocked.map((one) => ({ ...one, what: `${kindNames[one.kind]} ${one.code}, ${supplierName(one.provider)}`, to: one.isBlocked ? "Not sold" : "Sold again" })),
+  ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id).slice(0, 50);
+  const ordered = [suppliers.environment, ...environments.filter((one) => one !== suppliers.environment)];
+  return page(c, "Suppliers", html`<h1>Suppliers</h1>
+${problem ? messageFor(problem) : saved ? notice(saved) : ""}
+${ordered.map((environment) => environmentPart(environment, switches, suppliers.capabilities, environment === suppliers.environment))}
+<h2>Not sold</h2>
+${blocks.length === 0 ? empty("Every airline and hotel is sold.") : table(["", "Airline or hotel", "Supplier", "Where", "Reason", "Since", ""], blocks.map((one) => [
+    kindNames[one.kind], code(one.code), supplierName(one.provider), environmentNames[one.environment], one.reason, `${time(one.createdAt)}, ${one.createdBy}`, blockForm(one)]))}
+<details><summary>Stop selling an airline or hotel</summary>${environments.map((environment) => html`<form class="panel" method="post" action="${area}/${environment.toLowerCase()}/blocks"><input type="hidden" name="form" value="${crypto.randomUUID()}"><input type="hidden" name="to" value="stop">
+<h3>${environmentNames[environment]}</h3>
+<label for="provider-${environment}">Supplier</label><select id="provider-${environment}" name="provider">${[LITEAPI, DUFFEL].map((provider) => html`<option value="${provider}">${supplierName(provider)}</option>`)}</select>
+<label for="kind-${environment}">What</label><select id="kind-${environment}" name="kind"><option value="Airline">Airline</option><option value="Hotel">Hotel</option></select>
+<label for="code-${environment}">Airline code or hotel ID</label><input id="code-${environment}" name="code" maxlength="100" autocomplete="off" spellcheck="false" required>
+${reasonBox(`block-${environment}`)}<button class="primary" type="submit">Stop selling</button></form>`)}</details>
+<h2>Changes</h2>
+${changes.length === 0 ? empty("Nothing was changed yet.") : table(["What", "Where", "Changed to", "Reason", "When", "Who"], changes.map((one) => [one.what, environmentNames[one.environment], one.to, one.reason, time(one.createdAt), one.createdBy]))}`,
+  problem === "switch_changed" ? 409 : problem ? 400 : 200);
+}
+
+const targetIn = (c: Ctx) => {
+  const [environment, name] = [environmentIn(c), c.req.param("feature") ?? ""];
+  const provider = [LITEAPI, DUFFEL].find((one) => one.toLowerCase() === c.req.param("provider"));
+  if (!provider || !isFeature(name) || !canBeSwitched(name, provider, environment)) throw requestFailed(404);
+  return { environment, provider, feature: name };
+};
+
+async function showSwitch(c: Ctx, problem?: string, typed: { evidence?: string; verifiedOn?: string; reason?: string } = {}) {
+  const { environment, provider, feature } = targetIn(c);
+  const one = switchOf(await currentSwitches(c.get("services").db), environment, provider, feature);
+  const title = `${features[feature].name}, ${supplierName(provider)}`;
+  return page(c, title, html`<p><a href="${area}">Suppliers</a></p>
+<h1>${title}</h1>
+<p>${environmentNames[environment]} ${one?.isOn ? pill("On", "good") : pill("Off", "plain")}</p>
+${problem ? messageFor(problem) : ""}
+<form class="panel" method="post"><input type="hidden" name="form" value="${crypto.randomUUID()}"><input type="hidden" name="seen" value="${one?.id ?? 0}"><input type="hidden" name="to" value="${one?.isOn ? "off" : "on"}">
+${one?.isOn ? "" : html`<label for="evidence">What says that our account may sell it</label><input id="evidence" name="evidence" value="${typed.evidence ?? one?.evidence ?? ""}" maxlength="500" autocomplete="off" required>
+<label for="verifiedOn">Checked on</label><input id="verifiedOn" name="verifiedOn" type="date" value="${typed.verifiedOn ?? ""}" required>`}
+<label for="reason">Reason</label><input id="reason" name="reason" value="${typed.reason ?? ""}" maxlength="500" autocomplete="off" required>
+<button class="primary" type="submit">${one?.isOn ? "Switch off" : "Switch on"}</button></form>`, problem === "switch_changed" ? 409 : problem ? 400 : 200);
+}
+
+const seenIn = (typed: string): number => {
+  if (!/^\d{1,15}$/.test(typed)) throw requestFailed(400);
+  return Number(typed);
+};
+const logChange = (c: Ctx, change: object) => console.info(JSON.stringify({ message: "supplier selling changed", subject: signedIn(c).subject, ...change }));
+
+async function saveSwitch(c: Ctx) {
+  const { environment, provider, feature } = targetIn(c);
+  const form = await readForm(c, ["form", "seen", "to", "evidence", "verifiedOn", "reason"] as const);
+  if (!["on", "off"].includes(form.to)) throw requestFailed(400);
+  const { subject } = signedIn(c);
+  const problem = await setSwitch(c.get("services"), {
+    environment, market, target: { provider, feature }, isOn: form.to === "on", evidence: form.evidence, verifiedOn: form.verifiedOn, seen: seenIn(form.seen),
+  }, { requestId: requestIdFor(form.form, subject, [environment, provider, feature, form]), subject, reason: form.reason });
+  if (problem) return showSwitch(c, problem, form);
+  logChange(c, { environment, provider, feature, isOn: form.to === "on" });
+  return c.redirect(`${area}?done=saved`, 303);
+}
+
+const stopOrResume = (isOn: boolean) => async (c: Ctx) => {
+  const environment = environmentIn(c);
+  const form = await readForm(c, ["form", "seen", "reason"] as const);
+  const { subject } = signedIn(c);
+  const problem = await setSwitch(c.get("services"), { environment, market, target: null, isOn, evidence: "", verifiedOn: "", seen: seenIn(form.seen) },
+    { requestId: requestIdFor(form.form, subject, [environment, isOn, form]), subject, reason: form.reason });
+  if (problem) return showAll(c, problem);
+  logChange(c, { environment, feature: "All", isOn });
+  return c.redirect(`${area}?done=${isOn ? "resumed" : "stopped"}`, 303);
+};
+
+async function saveBlock(c: Ctx) {
+  const environment = environmentIn(c);
+  const form = await readForm(c, ["form", "provider", "kind", "code", "to", "reason"] as const);
+  if (!["stop", "sell"].includes(form.to)) throw requestFailed(400);
+  const { subject } = signedIn(c);
+  const block = { environment, provider: form.provider, kind: form.kind, code: form.kind === "Airline" ? form.code.toUpperCase() : form.code, isBlocked: form.to === "stop" };
+  const problem = await setBlock(c.get("services"), block, { requestId: requestIdFor(form.form, subject, [environment, form]), subject, reason: form.reason });
+  if (problem) return showAll(c, problem);
+  logChange(c, block);
+  return c.redirect(`${area}?done=saved`, 303);
+}
+
+export const supplierPages = new Hono<AppEnv>()
+  .get("/", (c) => showAll(c))
+  .post("/:environment/stop", (c: Context<AppEnv>) => stopOrResume(false)(c))
+  .post("/:environment/resume", (c: Context<AppEnv>) => stopOrResume(true)(c))
+  .post("/:environment/blocks", (c: Context<AppEnv>) => saveBlock(c))
+  .get("/:environment/:provider/:feature", (c: Context<AppEnv>) => showSwitch(c))
+  .post("/:environment/:provider/:feature", (c: Context<AppEnv>) => saveSwitch(c));

@@ -20,13 +20,13 @@ export interface Capability {
   evidenceNote: string;
 }
 
-/** Production stays off for every product until its evidence is recorded, whatever is configured. */
+/** What the connected suppliers could do. Whether we sell it is decided by staff, in selling.ts. */
 export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }, pointOfSale = "AU"): Capability[] {
   const build = (provider: string, product: Product, search: Operation, carrierCode: string | null): Capability[] =>
     ([search, "PriceVerification", "Booking"] as const).flatMap((operation) =>
       (["Sandbox", "Production"] as const).map((environment) => ({
         provider, environment, pointOfSale, product, operation, carrierCode,
-        enabled: environment === "Sandbox",
+        enabled: false,
         productionEnabled: false,
         evidenceStatus: environment === "Sandbox" ? "ObservedSearchOnly" as const : "ProductionEvidenceRequired" as const,
         evidenceNote: environment === "Sandbox" ? "Last checked 28 Dec 2026." : "Awaiting supplier approval.",
@@ -39,6 +39,7 @@ export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }
 }
 
 /** Whether customers pay through the supplier. Confirming with one that has no payment form takes no money from them. */
+export const takesPayment = (provider: string): boolean => collectsPayment[provider] ?? false;
 const collectsPayment: Record<string, boolean> = { [LITEAPI]: true, [DUFFEL]: false };
 /** The suppliers that can sell a product, once they are connected, and collect a payment for it. We collect it ourselves for eSIMs. */
 export const paidSellersOf = (product: "Hotel" | "Flight" | "Esim"): string[] => product === "Esim" ? [ESIM_GO] : [...new Set(capabilitiesFor({ liteApi: true, duffel: true })

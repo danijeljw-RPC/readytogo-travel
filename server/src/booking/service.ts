@@ -7,7 +7,7 @@ import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idemp
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { Problem } from "../lib/problem.ts";
-import { findOffer, type IssuedOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
+import { isOnSale, findOffer, type IssuedOffer, offerRevision, offerTermsHash, providerBinding, resolveOffer } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
@@ -22,6 +22,7 @@ import { type BookingServices, checkPayment, fateOf, type PaymentSession, prepar
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
+import { sellingNow } from "../search/selling.ts";
 import { type CancellationQuote, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
 /** What an idempotency record keeps. */
@@ -70,7 +71,7 @@ export async function listOwned(services: BookingServices, subject: string, trip
 async function resolveCheckoutOffer(
   { db, suppliers, now }: BookingServices, offerId: string,
 ): Promise<{ ok: true; offer: CheckoutOffer } | { ok: false; status: 400 | 503; code: string }> {
-  const found = await resolveOffer(db, suppliers.capabilities, suppliers.environment, now(), offerId);
+  const found = await resolveOffer(db, await sellingNow(db, suppliers), now(), offerId);
   if (!found.ok) return { ok: false, status: found.code === "booking_capability_unavailable" ? 503 : 400, code: found.code };
   const { offer } = found;
   return {
@@ -83,6 +84,11 @@ async function resolveCheckoutOffer(
     },
   };
 }
+
+const resolveOnSale = async ({ db, suppliers }: BookingServices, checkout: Checkout): Promise<boolean> => {
+  const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
+  return !offer || isOnSale(await sellingNow(db, suppliers), offer);
+};
 
 function checkCreateRequest({ tripId, offerIds, travellerAssignments }: CreateRequest): string | null {
   if (/^[0-]+$/.test(tripId)) return "trip_id_required";
@@ -265,7 +271,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, party: 
   const component = accepted.components[0]!;
   const reprice = async (): Promise<Reply | null> => {
     const resolved = await resolveCheckoutOffer(services, component.offerId);
-    if (!resolved.ok) return completed(resolved.status, null, resolved.code);
+    // What is stopped may be sold again while the price stands, so that answer is not kept.
+    if (!resolved.ok) return resolved.status === 503 ? released(503, checkout, resolved.code) : completed(resolved.status, null, resolved.code);
     const discount = accepted.points === null ? await discountFor(services, checkout, [resolved.offer]) : await pointsFitting(services, checkout, [resolved.offer]);
     const code = repriceCheckout(checkout, [resolved.offer], now(), discount);
     if (code) return completed(409, checkout, code);
@@ -364,6 +371,8 @@ export async function returnPayment(services: BookingServices, checkout: Checkou
       throw error;
     }
     if (report.status === "ActionRequired") return waiting(checkout);
+    // Where nothing was charged, this is still the time to refuse what we do not sell any more. A payment that was made always goes on to its booking.
+    if (!payment.isCollected && !(await resolveOnSale(services, checkout))) return released(409, checkout, "booking_capability_unavailable");
     const code = recordPayment(checkout, report, now());
     if (code) return completed(409, checkout, code);
     if (report.status === "OutcomeUnknown") openRecoveryCase(checkout, null, "payment_outcome_unknown", now());
@@ -507,6 +516,8 @@ async function bookWithSupplier(
   };
   if (prebook?.orderedAt) return lookUp(prebook);
   if (standing === "NotPaid") return notBooked("Failed", "payment_not_completed");
+  // Nobody has paid for it, so what staff have stopped since is not ordered any more.
+  if (!lastPayment(checkout)!.isCollected && !(await resolveOnSale(services, checkout))) return notBooked("Failed", "booking_capability_unavailable");
   const details = prebook && readDetails(payments.dataKeys, prebook);
   if (standing === "TooLate" || !prebook || !offer || !details?.party || prebook.offerId !== component.offerId) return notBooked("Failed", "booking_details_unavailable");
   const supplier = supplierCheckout(suppliers, prebook.provider);

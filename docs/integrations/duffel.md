@@ -37,7 +37,7 @@ An order refused with HTTP 429 or 503 was not made and ends as not booked (`supp
 
 The late-answer routes (HTTP 200 and 202) are for card payments only, so they were not triggered.
 
-It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied. `SELL_DUFFEL_FLIGHTS` in `server/wrangler.jsonc` turns its flights on in search. While it is `false`, bookings already made with Duffel can still be checked and cancelled.
+It is disabled by default for the initial launch. Duffel inventory is not exposed in customer search and cannot be booked in production until the activation gates below are satisfied. `SELL_DUFFEL_FLIGHTS` in `server/wrangler.jsonc` turns its flights on in search, where staff have not [switched them off](../operations/suppliers.md). While it is `false`, bookings already made with Duffel can still be checked and cancelled.
 
 A Duffel booking takes no payment from the customer: the order is paid from our Duffel balance. Each payment records whether money was collected (`is_collected`), so a declined Duffel order ends as not booked, with nothing to refund.
 

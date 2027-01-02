@@ -10936,7 +10936,9 @@
           "pointsAtCheckoutEnabled",
           "esimsEnabled",
           "esimCruisesEnabled",
-          "esimTopUpsEnabled"
+          "esimTopUpsEnabled",
+          "hotelsEnabled",
+          "flightsEnabled"
         ],
         "type": "object",
         "properties": {
@@ -10980,6 +10982,14 @@
           "esimTopUpsEnabled": {
             "type": "boolean",
             "description": "Whether customers can put another plan on an eSIM that they have."
+          },
+          "hotelsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can search and book stays."
+          },
+          "flightsEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can search and book flights."
           }
         },
         "additionalProperties": false

@@ -13,7 +13,9 @@ import { retentionRoutes } from "./retention/routes.ts";
 import { arePointsUsable } from "./rewards/checkout-points.ts";
 import { arePayoutsOpen } from "./rewards/payouts.ts";
 import { rewardsRoutes } from "./rewards/routes.ts";
+import { canSearch } from "./search/capabilities.ts";
 import { searchRoutes } from "./search/routes.ts";
+import { sellingNow } from "./search/selling.ts";
 import { supportRoutes } from "./support/routes.ts";
 import { webhookRoutes } from "./webhooks/routes.ts";
 
@@ -65,11 +67,15 @@ export const createApp = (services: Services) => {
     const limit = areaLimits[c.req.path.split("/")[3] ?? ""];
     return limit === null ? next() : limited(limit ?? "PUBLIC_API")(c, next);
   });
-  api.get("/platform", (c) => c.json({
-    product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen, couponsEnabled: services.couponsEnabled,
-    rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services), esimsEnabled: services.esimsEnabled,
-    esimCruisesEnabled: services.esimsEnabled && services.esimCruisesEnabled, esimTopUpsEnabled: services.esimsEnabled && services.esimTopUpsEnabled,
-  }));
+  api.get("/platform", async (c) => {
+    const { environment, capabilities } = await sellingNow(services.db, services.suppliers);
+    return c.json({
+      product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen, couponsEnabled: services.couponsEnabled,
+      rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services), esimsEnabled: services.esimsEnabled,
+      esimCruisesEnabled: services.esimsEnabled && services.esimCruisesEnabled, esimTopUpsEnabled: services.esimsEnabled && services.esimTopUpsEnabled,
+      hotelsEnabled: canSearch(capabilities, environment, "AU", "HotelSearch"), flightsEnabled: canSearch(capabilities, environment, "AU", "FlightSearch"),
+    });
+  });
   api.route("/", consumerRoutes);
   api.route("/me/rewards", rewardsRoutes);
   api.route("/search", searchRoutes);

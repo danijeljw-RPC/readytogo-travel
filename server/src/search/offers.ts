@@ -3,8 +3,9 @@ import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { formatMoney } from "../lib/money.ts";
 import type { OfferFacts } from "./facts.ts";
-import { canBook, type Capability, type Environment } from "./capabilities.ts";
+import { canBook, type Environment } from "./capabilities.ts";
 import type { Breakdown } from "./price.ts";
+import { isBlocked, type Selling } from "./selling.ts";
 
 /** The party the offer was priced for. Checkout must supply exactly these people. */
 export interface OfferParty {
@@ -80,6 +81,10 @@ export const replaceBreakdown = (db: Db, { offerId, total, currency }: IssuedOff
     `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{breakdown}', $4::text::jsonb)::text
       where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, JSON.stringify(breakdown)]);
 
+/** Whether we would sell this offer now, however long it still stands. */
+export const isOnSale = (selling: Selling, offer: IssuedOffer): boolean =>
+  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, offer.product === "Hotel" ? "Accommodation" : "Flight", offer.carrierCode) && !isBlocked(selling, offer);
+
 export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unavailable" | "checkout_offer_expired";
 
 /**
@@ -87,13 +92,10 @@ export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unav
  * supplier is asked again just before payment.
  */
 export async function resolveOffer(
-  db: Db, capabilities: readonly Capability[], environment: Environment, now: Date, offerId: string,
+  db: Db, selling: Selling, now: Date, offerId: string,
 ): Promise<{ ok: true; offer: IssuedOffer } | { ok: false; code: OfferFailure }> {
   const offer = await findOffer(db, offerId);
-  if (!offer || offer.environment !== environment) return { ok: false, code: "checkout_offer_not_found" };
-  const product = offer.product === "Hotel" ? "Accommodation" : "Flight";
-  if (!canBook(capabilities, offer.provider, environment, offer.pointOfSale, product, offer.carrierCode)) {
-    return { ok: false, code: "booking_capability_unavailable" };
-  }
+  if (!offer || offer.environment !== selling.environment) return { ok: false, code: "checkout_offer_not_found" };
+  if (!isOnSale(selling, offer)) return { ok: false, code: "booking_capability_unavailable" };
   return new Date(offer.expiresAt) <= now ? { ok: false, code: "checkout_offer_expired" } : { ok: true, offer };
 }

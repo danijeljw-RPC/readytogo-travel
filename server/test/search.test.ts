@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { localTime, withOffset } from "../src/lib/dates.ts";
 import { capabilitiesFor } from "../src/search/capabilities.ts";
+import { sellingNow } from "../src/search/selling.ts";
 import { findOffer, offerRevision, offerTermsHash, resolveOffer } from "../src/search/offers.ts";
 import { breakdownOf, supplierPrice } from "../src/search/price.ts";
 import { checkFlightSearch, checkHotelSearch } from "../src/search/requests.ts";
@@ -501,14 +502,15 @@ describe("search API", () => {
   it("resolves an offer until it expires, and only where it can be booked", async () => {
     const { client, suppliers } = setup();
     const id = (await client.send("POST", "/search/hotels", hotels)).body.offers[0].offerId;
-    const resolve = (offerId = id, at = now, capabilities = suppliers.capabilities) => resolveOffer(database.db, capabilities, "Sandbox", at, offerId);
+    const selling = await sellingNow(database.db, suppliers);
+    const resolve = (offerId = id, at = now, capabilities = selling.capabilities) => resolveOffer(database.db, { ...selling, capabilities }, at, offerId);
     const [first, again] = [await resolve(), await resolve()];
     expect(first).toEqual(again);
     expect(first.ok && [offerTermsHash(first.offer).length, offerRevision(first.offer).length]).toEqual([64, 32]);
     expect(await resolve(id.slice(0, -1) + (id.endsWith("0") ? "1" : "0"))).toEqual({ ok: false, code: "checkout_offer_not_found" });
     expect(await resolve(id, new Date("2026-12-28T08:30:00Z"))).toEqual({ ok: false, code: "checkout_offer_expired" });
-    expect(await resolveOffer(database.db, suppliers.capabilities, "Production", now, id)).toEqual({ ok: false, code: "checkout_offer_not_found" });
-    const without = (change: object) => suppliers.capabilities.map((capability) =>
+    expect(await resolveOffer(database.db, { ...selling, environment: "Production" }, now, id)).toEqual({ ok: false, code: "checkout_offer_not_found" });
+    const without = (change: object) => selling.capabilities.map((capability) =>
       capability.product === "Accommodation" && capability.operation === "Booking" ? { ...capability, ...change } : capability);
     for (const change of [{ enabled: false }, { pointOfSale: "NZ" }, { provider: "Other" }, { product: "Flight" as const }]) {
       expect(await resolve(id, now, without(change))).toEqual({ ok: false, code: "booking_capability_unavailable" });

@@ -15,7 +15,7 @@ api_origin="http://localhost:$api_port"
 app_origin="http://localhost:$app_port"
 staff_origin="http://admin.localhost:$staff_port"
 staff_email="staff@example.com"
-staff_roles="support-agent,legal-hold-officer,rewards-manager,payout-officer,esim-editor,esim-publisher"
+staff_roles="support-agent,legal-hold-officer,rewards-manager,payout-officer,esim-editor,esim-publisher,supplier-manager"
 secrets="$root/deploy/local/.env.demo"
 # Paid eSIMs are only ordered when this is set to true there, because eSIM Go takes the money from our balance.
 esim_buying=$(sed -n "s/^ESIM_BUYING_ENABLED=//p" deploy/local/.env 2> /dev/null | tail -1) || true
