@@ -1404,5 +1404,7 @@
   "withdraw": "Withdraw",
   "traveller": "Traveller",
   "airlineConsent": "The traveller agrees that this is passed on to the airline",
-  "errorFlightRequestNotPossible": "The airline can no longer be asked for this here. Contact us instead."
+  "errorFlightRequestNotPossible": "The airline can no longer be asked for this here. Contact us instead.",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

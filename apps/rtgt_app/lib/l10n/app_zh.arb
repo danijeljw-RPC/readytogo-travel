@@ -745,5 +745,6 @@
   "withdraw": "撤回",
   "traveller": "旅客",
   "airlineConsent": "旅客同意将此信息转交给航空公司",
-  "errorFlightRequestNotPossible": "无法再在此处向航空公司提出此请求。请联系我们。"
+  "errorFlightRequestNotPossible": "无法再在此处向航空公司提出此请求。请联系我们。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

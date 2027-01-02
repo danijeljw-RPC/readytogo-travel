@@ -745,5 +745,6 @@
   "withdraw": "Retirar",
   "traveller": "Viajante",
   "airlineConsent": "O viajante concorda que isto seja repassado à companhia aérea",
-  "errorFlightRequestNotPossible": "Não é mais possível pedir isso à companhia aérea por aqui. Fale conosco."
+  "errorFlightRequestNotPossible": "Não é mais possível pedir isso à companhia aérea por aqui. Fale conosco.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

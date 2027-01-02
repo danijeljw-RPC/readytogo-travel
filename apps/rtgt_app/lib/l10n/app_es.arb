@@ -745,5 +745,6 @@
   "withdraw": "Retirar",
   "traveller": "Viajero",
   "airlineConsent": "El viajero acepta que esto se comunique a la aerolínea",
-  "errorFlightRequestNotPossible": "Ya no se puede pedir esto a la aerolínea desde aquí. Ponte en contacto con nosotros."
+  "errorFlightRequestNotPossible": "Ya no se puede pedir esto a la aerolínea desde aquí. Ponte en contacto con nosotros.",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

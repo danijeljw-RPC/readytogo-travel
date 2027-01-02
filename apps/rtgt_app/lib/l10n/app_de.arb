@@ -745,5 +745,6 @@
   "withdraw": "Zurückziehen",
   "traveller": "Reisende Person",
   "airlineConsent": "Die reisende Person ist damit einverstanden, dass dies an die Fluggesellschaft weitergegeben wird",
-  "errorFlightRequestNotPossible": "Die Fluggesellschaft kann hier nicht mehr angefragt werden. Bitte kontaktieren Sie uns."
+  "errorFlightRequestNotPossible": "Die Fluggesellschaft kann hier nicht mehr angefragt werden. Bitte kontaktieren Sie uns.",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

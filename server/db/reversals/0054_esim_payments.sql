@@ -5,7 +5,7 @@ begin
 end;
 $$;
 drop trigger payment_agrees on esim.orders;
-drop table esim.payments;
+drop table esim.payments, esim.order_expiry_tries;
 drop function esim.payment_agrees(), esim.guard_payment();
 alter table esim.order_events drop constraint order_events_reason_check,
   add constraint order_events_reason_check check (reason in ('placed', 'paid_with_points', 'customer_cancelled', 'not_paid_in_time'));
