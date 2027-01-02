@@ -58,6 +58,11 @@ describe("the countries of a booked trip", () => {
     expect(shown([there, inside], [stay("GB", "03-02", "03-05")])).toEqual(["GB 03-02 03-08"]);
     expect(shown([there, inside], [stay("GB", "03-02", "03-05")], "03-10")).toEqual(["GB 03-02 03-10"]);
     expect(shown([there, inside, way("GB 03-12 08:00, AU 03-13 10:00")])).toEqual(["GB 03-02 03-12"]);
+    // The same as part of a longer flight, on the way there and on the way back.
+    const [on, home] = [way("AU 03-01 08:00, US 03-01 06:00 03-01 22:00, US 03-02 06:00"), way("US 03-07 22:00, US 03-08 06:00 03-08 09:00, AU 03-09 18:00")];
+    expect(shown([on])).toEqual(["US 03-01 03-02"]);
+    expect(shown([way("AU 03-01 08:00, GB 03-01 20:00"), home], [stay("GB", "03-01", "03-07")])).toEqual(["GB 03-01 03-07", "US 03-07 03-08"]);
+    expect(shown([on, home])).toEqual(["US 03-01 03-08"]);
     // No stopover, when they flew on inside the country.
     expect(shown([way("AU 03-01 08:00, NZ 03-01 13:00"), way("NZ 03-01 15:00, NZ 03-01 16:00"), way("NZ 03-02 08:00, US 03-02 09:00")])).toEqual(["NZ 03-01 03-02", "US 03-02 03-02"]);
     // At home it says nothing about the days abroad.
