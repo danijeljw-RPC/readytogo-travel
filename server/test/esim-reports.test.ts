@@ -162,6 +162,33 @@ describe("what staff see of eSIM orders", () => {
     expect(lines.find(({ kind }) => kind === "Sale")).toMatchObject({ currency: "USD", amount: 20, aud: 25.6 });
   });
 
+  it("show no exchange for money that came back, or that we do not count yet", async () => {
+    stripe.settles = { currency: "aud", rate: 1.25 };
+    const { units: [unit] } = await buy([2000], { currency: "USD" });
+    const read = async () => {
+      await settle();
+      await askForMovements(database.db, (await database.db.one<{ id: string }>("select id from esim.payments"))!.id, now);
+      await jobs();
+      const months = await reportMonths(database.db, true);
+      return (["Refund", "Dispute", "Exchange"] as const).map((kind) => months.reduce((sum, { amounts }) => sum + amounts[kind]!, 0));
+    };
+    expect(await read()).toEqual([0, 0, -0.6]);
+    expect(await giveBack(unit!, 2000)).toBeNull();
+    expect(await read()).toEqual([25.6, 0, 0]);
+    // The bank sends it back in another month, when the rate is another one.
+    later(40 * day);
+    await rates(2, 1);
+    stripe.refunds[0]!.status = "failed";
+    expect(await read()).toEqual([0, 0, -0.6]);
+    // The bank took it and has not decided. Then it gives it back.
+    stripe.dispute("needs_response");
+    expect(await read()).toEqual([0, 0, -0.6]);
+    later(40 * day);
+    await rates(3, 1);
+    stripe.dispute("won");
+    expect(await read()).toEqual([0, 0, -0.6]);
+  });
+
   it("count nothing twice when Stripe repeats itself, and wait for a fee that is not there yet", async () => {
     stripe.settles = null;
     await buy([3000]);
@@ -314,6 +341,28 @@ describe("what staff see of eSIM orders", () => {
     await check("Major");
     expect(await seen()).toEqual([4]);
     await expect(database.db.run("update esim.unknown_orders set cost = 5")).rejects.toThrow("stays as it was found");
+  });
+
+  it("find unknown orders also when there are more than one list can hold", async () => {
+    await buy([3000]);
+    await findUnknownOrders(services());
+    // Nobody looked for two days. One minute has more than can ever be listed, in the end.
+    for (let count = 0; count < 48; count++) { later(60); supplier.add("x"); }
+    supplier.mostListed = 5;
+    for (let run = 0; run < 6; run++) { later(61); await findUnknownOrders(services()); }
+    const found = async () => (await database.db.one<{ count: number }>("select count(*) as count from esim.unknown_orders"))!.count;
+    expect(await found()).toBe(48);
+    const busy = now;
+    for (let count = 0; count < 5; count++) supplier.add("x");
+    for (let run = 0; run < 6; run++) { later(61); await findUnknownOrders(services()); }
+    expect(await found()).toBe(48);
+    // It waits just before that minute, and goes on when the list can be read.
+    const { readTo } = (await database.db.one<{ readTo: Date }>(`select read_to as "readTo" from esim.supplier_order_reads`))!;
+    expect(busy.getTime() - readTo.getTime()).toBeLessThan(2 * 60_000);
+    supplier.mostListed = 6;
+    later(61);
+    await findUnknownOrders(services());
+    expect(await found()).toBe(53);
   });
 
   it("tell everything about an order but who it is for and what installs it", async () => {
