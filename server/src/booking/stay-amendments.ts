@@ -6,7 +6,7 @@ import type { Db } from "../lib/db.ts";
 export interface BookedStayAt { componentId: string; binding: string; reference: string }
 
 /** Longer than all that is asked of the supplier for one booking can take. */
-const longestRunMs = 10 * 60_000;
+export const longestRunMs = 10 * 60_000;
 
 /** Has one run at a time change a booking, because two could each take away what the other one wrote. Does nothing while another one has it. */
 export async function holdStay({ db, now }: Pick<Services, "db" | "now">, componentId: string, act: () => Promise<void>): Promise<void> {

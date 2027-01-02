@@ -33,9 +33,11 @@ create table booking.membership_choices (
     key_mark character varying(64) not null,
     outcome character varying(20) not null,
     created_at timestamptz not null,
+    -- Another choice took its place, and it is only kept because of a legal hold. Nobody is shown or sent it any more.
+    withdrawn_at timestamptz,
     trip_ends_on date not null,
     constraint pk_membership_choices primary key (id),
-    constraint uq_membership_choices_traveller unique (component_booking_id, traveller_id),
     constraint ck_membership_choices_outcome check (outcome in ('SavedOnly', 'Submitted', 'Rejected', 'Unknown')),
     constraint fk_membership_choices_booking foreign key (component_booking_id) references booking.component_bookings (id) on delete cascade
 );
+create unique index ux_membership_choices_traveller on booking.membership_choices (component_booking_id, traveller_id) where withdrawn_at is null;

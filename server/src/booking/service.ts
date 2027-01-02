@@ -873,8 +873,8 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
       await db.transaction(async (tx) => {
         await saveCheckout(tx, current);
         await forgetArrivalNotes(tx, componentId);
-        await forgetStayRequests(tx, componentId);
-        await forgetFlightRequests(tx, componentId);
+        await forgetStayRequests(tx, now(), componentId);
+        await forgetFlightRequests(tx, now(), componentId);
       });
       return current;
     } catch (error) {
