@@ -23,6 +23,7 @@ import { forgetArrivalNotes } from "./hotel-events.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
+import { forgetFlightRequests } from "./flight-requests.ts";
 import { forgetStayRequests, remarksOf, stayRequestsOf } from "./stay-requests.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { keepBookOut } from "./hotel-events.ts";
@@ -843,6 +844,7 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
         await saveCheckout(tx, current);
         await forgetArrivalNotes(tx, componentId);
         await forgetStayRequests(tx, now(), componentId);
+        await forgetFlightRequests(tx, now(), componentId);
       });
       return current;
     } catch (error) {

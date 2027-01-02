@@ -6,6 +6,7 @@ import { resolveCase } from "../booking/checks.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
 import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
+import { answerFlightRequest, finishWithdrawal, flightAnswers, flightNamed, type FlightRequest, flightRequestKinds, flightRequestsOf, type FlightWithdrawal, meals, openWithdrawals } from "../booking/flight-requests.ts";
 import { answerRequest, answers, requestKinds, type StayRequest, stayRequestsOf } from "../booking/stay-requests.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -154,7 +155,22 @@ const requestsTable = (checkoutId: string, requests: readonly StayRequest[]) => 
 <label for="currency-${request.id}">Currency of the charge</label><input id="currency-${request.id}" name="currency" value="${request.chargeCurrency ?? ""}" maxlength="3" autocomplete="off">
 <button class="primary" type="submit">Record the answer</button></form></details>`)}`;
 const requestText = ({ kind, arrivalTime, note }: StayRequest) => [requestKinds[kind], ...(arrivalTime ? [arrivalTime] : [])].join(" ") + (note ? `: ${note}` : "");
-const bookingNotices: Record<string, Notice> = { "request-answered": ["The answer is recorded."],  "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
+const flightText = (flight: string) => { const { number, origin, destination, date } = flightNamed(flight); return `${number}, ${origin} – ${destination}, ${date}`; };
+const nameOf = ({ travellers }: StaffBooking, travellerId: string) => travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none;
+const withdrawalsTable = (booking: StaffBooking, withdrawals: readonly FlightWithdrawal[]) => html`<h3>To cancel with the airline</h3>${table(["Flight", "Traveller", "Airline's answer", "Asked", "Withdrawn", ""], withdrawals.map(
+  ({ id, flight, travellerId, status, askedAt, withdrawnAt }) => [flightText(flight), nameOf(booking, travellerId), status === "Requested" ? none : words(status), time(askedAt), time(withdrawnAt),
+    html`<form method="post" action="/staff/bookings/${booking.checkoutId}/flight-withdrawals/${id}"><button type="submit">Airline told</button></form>`]))}`;
+const flightRequestsTable = (booking: StaffBooking, requests: readonly FlightRequest[]) => {
+  const text = ({ kind, meal, note }: FlightRequest) => flightRequestKinds[kind] + (meal ? `, ${meals[meal]}` : "") + (note ? `: ${note}` : "");
+  const flight = (request: FlightRequest) => flightText(request.flight);
+  const who = ({ travellerId }: FlightRequest) => nameOf(booking, travellerId);
+  return html`<h3>Requests to the airline</h3>${table(["Flight", "Traveller", "Request", "Status"], requests.map((request) => [
+    flight(request), who(request), text(request), pill(words(request.status), request.status === "Confirmed" ? "good" : request.status === "Declined" ? "bad" : "wait"),
+  ]))}${requests.map((request) => html`<details><summary>Record the answer to ${text(request)}, ${who(request)}, ${flight(request)}</summary><form method="post" action="/staff/bookings/${booking.checkoutId}/flight-requests/${request.id}">
+<label for="answer-${request.id}">Answer</label><select id="answer-${request.id}" name="answer">${flightAnswers.map((answer) => html`<option value="${answer}"${answer === request.status ? html` selected` : ""}>${words(answer)}</option>`)}</select>
+<button class="primary" type="submit">Record the answer</button></form></details>`)}`;
+};
+const bookingNotices: Record<string, Notice> = { "request-answered": ["The answer is recorded."], "withdrawal-done": ["It is recorded that the airline knows."],  "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged, without what goes back for seats and bags by itself. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
@@ -173,6 +189,22 @@ async function payRefundFromForm(c: Ctx) {
   return c.redirect(`/staff/bookings/${id}?done=refund-paid`, 303);
 }
 
+async function answerFlightFromForm(c: Ctx) {
+  const id = uuidParam(c);
+  const requestId = c.req.param("requestId")?.toLowerCase() ?? "";
+  if (!isUuid(requestId)) throw requestFailed(404);
+  const refused = await answerFlightRequest(c.get("services"), id, requestId, await field(c, "answer"), signedIn(c).subject);
+  if (refused) throw requestFailed(refused === "flight_request_not_found" ? 404 : 400);
+  console.info(JSON.stringify({ message: "answer of an airline recorded", subject: signedIn(c).subject, checkoutId: id, requestId }));
+  return c.redirect(`/staff/bookings/${id}?done=request-answered`, 303);
+}
+async function finishWithdrawalFromForm(c: Ctx) {
+  const id = uuidParam(c);
+  const requestId = c.req.param("requestId")?.toLowerCase() ?? "";
+  if (!isUuid(requestId) || !await finishWithdrawal(c.get("services"), id, requestId, signedIn(c).subject)) throw requestFailed(404);
+  console.info(JSON.stringify({ message: "airline told of a withdrawn request", subject: signedIn(c).subject, checkoutId: id, requestId }));
+  return c.redirect(`/staff/bookings/${id}?done=withdrawal-done`, 303);
+}
 async function answerFromForm(c: Ctx) {
   const id = uuidParam(c);
   const requestId = c.req.param("requestId")?.toLowerCase() ?? "";
@@ -271,8 +303,9 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const [requests, reduced, prices, redemptions, hotels] = await Promise.all([stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
+  const [flightRequests, requests, reduced, prices, redemptions, hotels] = await Promise.all([flightRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
     listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
+  const withdrawals = await openWithdrawals(c.get("services").db, booking.components.map(({ componentBookingId }) => componentBookingId));
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
@@ -290,6 +323,8 @@ ${facts([
     ...(component.refund ? refundFacts(component.refund) : []),
   ])}
 ${hotelSection(hotels[index]!)}
+${((asked) => (asked.length === 0 ? "" : flightRequestsTable(booking, asked)))(flightRequests.filter(({ componentId }) => componentId === component.componentBookingId))}
+${((open) => (open.length === 0 ? "" : withdrawalsTable(booking, open)))(withdrawals.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : requestsTable(booking.checkoutId, asked)))(requests.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${component.cancellation ? html`<h3>Cancellation</h3>${facts(describeCancellation(component.cancellation, booking.currency))}
 <p><a class="button" href="${declinePath(booking.checkoutId, component.componentBookingId)}">Supplier declined to cancel</a></p>` : ""}
@@ -555,7 +590,7 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
+  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", FlightRequests: "Requests to an airline", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
 const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }
@@ -661,6 +696,8 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .post("/bookings/:id/extras/:saleId/refund", (c) => changeExtraFromForm(c, "refund"))
     .post("/bookings/:id/extras/:saleId/failure", (c) => changeExtraFromForm(c, "failure"))
     .post("/bookings/:id/requests/:requestId", answerFromForm)
+    .post("/bookings/:id/flight-requests/:requestId", answerFlightFromForm)
+    .post("/bookings/:id/flight-withdrawals/:requestId", finishWithdrawalFromForm)
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
     .get("/problem-cases/:id", (c) => showProblemCase(c))

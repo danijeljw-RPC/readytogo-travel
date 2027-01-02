@@ -4,7 +4,7 @@ import type { Db } from "../lib/db.ts";
 import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
-import { notHeldFor } from "../retention/policies.ts";
+import { putAside } from "../retention/aside.ts";
 import { hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { seal, unseal } from "../lib/protect.ts";
@@ -138,13 +138,8 @@ export const withdrawRequest = ({ db, now }: Pick<Services, "db" | "now">, compo
   await remove(tx, now(), component.id, [id]);
   return true;
 });
-/** Deletes them at once. Those under a legal hold are only put aside, and are deleted some time after it is released. */
-async function remove(tx: Db, now: Date, componentId: string, ids: readonly string[] | null): Promise<void> {
-  const these = "component_booking_id = $1 and ($2::uuid[] is null or id = any($2))";
-  await tx.run(`delete from booking.stay_requests where ${these} and ${notHeldFor("StayRequests", "$1")}`, [componentId, ids]);
-  await tx.run(`update booking.stay_requests set withdrawn_at = $3 where ${these} and withdrawn_at is null`, [componentId, ids, now]);
-}
-export const forgetStayRequests = (tx: Db, now: Date, componentId: string): Promise<void> => remove(tx, now, componentId, null);
+const remove = (tx: Db, now: Date, componentId: string, ids: readonly string[] | null) => putAside(tx, now, "StayRequests", "booking.stay_requests", componentId, ids);
+export const forgetStayRequests = (tx: Db, now: Date, componentId: string): Promise<number> => remove(tx, now, componentId, null);
 /** Another booking took the place of the one that had them. Its hotel has answered nothing yet, also not what the other one turned down. */
 export const sendRequestsAgain = (db: Db, componentId: string): Promise<number> => db.run(
   `update booking.stay_requests set sent_at = null, attempts = 0, tried_at = null, status = 'Requested', charge = null, charge_currency = null, answered_at = null, answered_by = null

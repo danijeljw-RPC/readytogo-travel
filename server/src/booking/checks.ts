@@ -11,6 +11,7 @@ import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { applyExtras, isWaitingForExtras, nextExtraDeadline, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { checkFlightRequests, forgetFlightRequests } from "./flight-requests.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
 import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
@@ -181,6 +182,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
           scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
         });
       }
+    }
+    if (component.product === "Flight") {
+      if (isStopped(component.status)) await forgetFlightRequests(tx, now, componentId);
+      else if (isChanged && previous) await checkFlightRequests(tx, now, componentId, state.flightSegments);
     }
     // The customer paid for what they were promised, so staff ask the supplier about a perk that the booking does not have.
     const accepted = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts;

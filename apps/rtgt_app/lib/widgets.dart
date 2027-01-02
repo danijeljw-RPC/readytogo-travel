@@ -120,8 +120,9 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'flight_services_invalid' => texts.errorExtraInvalid,
       'flight_services_changing' => texts.errorExtrasChanging,
       'flight_services_with_discount' => texts.errorExtrasDiscount,
-      'stay_request_repeated' => texts.errorRequestRepeated,
+      'flight_request_repeated' || 'stay_request_repeated' => texts.errorRequestRepeated,
       'stay_request_not_possible' => texts.errorRequestNotPossible,
+      'flight_request_not_possible' => texts.errorFlightRequestNotPossible,
       'flight_not_held' => texts.errorOfferGone,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
@@ -685,7 +686,8 @@ class FormDialog extends StatelessWidget {
   final String title;
   final List<Widget> children;
   final String action;
-  final VoidCallback onSend;
+  /// Null while something is missing.
+  final VoidCallback? onSend;
   final bool isBusy;
   final String? error;
 

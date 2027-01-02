@@ -4433,6 +4433,310 @@
         "summary": "What a guest takes to the hotel"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/flight-requests": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetFlightRequests",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      },
+      "post": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "AskAirline",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskAirlineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightRequests"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/flight-requests/{requestId}": {
+      "delete": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "WithdrawFlightRequest",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/receipt": {
       "get": {
         "tags": [
@@ -18447,6 +18751,204 @@
             ],
             "maxLength": 300,
             "description": "Needed for Other."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestedFlight": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "origin",
+          "destination",
+          "date"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlightRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "travellerId",
+          "flight",
+          "kind",
+          "meal",
+          "note",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "flight": {
+            "$ref": "#/components/schemas/RequestedFlight"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "Wheelchair",
+              "Mobility",
+              "Vision",
+              "Hearing",
+              "MedicalEquipment",
+              "Bassinet",
+              "Meal",
+              "Pet",
+              "SportsEquipment",
+              "Other"
+            ]
+          },
+          "meal": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "enum": [
+              null,
+              "Vegetarian",
+              "Vegan",
+              "Halal",
+              "Kosher",
+              "GlutenFree",
+              "Diabetic",
+              "LowLactose",
+              "Child"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Requested",
+              "Confirmed",
+              "Declined"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlightRequests": {
+        "type": "object",
+        "required": [
+          "flights",
+          "requests"
+        ],
+        "properties": {
+          "flights": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RequestedFlight"
+            },
+            "description": "The flights that something can be asked for. Empty when nothing can."
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlightRequest"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AskAirlineRequest": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "flights",
+          "kind",
+          "hasConsent"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "flights": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 20
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "Wheelchair",
+              "Mobility",
+              "Vision",
+              "Hearing",
+              "MedicalEquipment",
+              "Bassinet",
+              "Meal",
+              "Pet",
+              "SportsEquipment",
+              "Other"
+            ]
+          },
+          "meal": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "enum": [
+              null,
+              "Vegetarian",
+              "Vegan",
+              "Halal",
+              "Kosher",
+              "GlutenFree",
+              "Diabetic",
+              "LowLactose",
+              "Child"
+            ],
+            "description": "Only for Meal, which needs it."
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 300,
+            "description": "Needed for Other."
+          },
+          "hasConsent": {
+            "type": "boolean",
+            "description": "Whether the traveller agrees that this is passed on. Nothing is kept without it."
           }
         },
         "additionalProperties": false

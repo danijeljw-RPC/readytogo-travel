@@ -246,6 +246,15 @@ To confirm with Nuitée:
 - On a journey with a connection, one airline listed its bags only for the first flight. Do they cover the whole way?
 - Can the "second bag" be bought without the first?
 
+### Assistance, meals and equipment on flights (documentation read on 2027-01-02)
+
+Nuitée's pages list the categories "meal", "pet" and "assistance" among a booking's services "when enabled for the provider". No page says how to ask for one that has no price. So `server/src/booking/flight-requests.ts` only keeps the request, and staff pass it on.
+
+- **Switch.** "Assistance, meal and equipment requests on flights" on the staff page "Suppliers" is off.
+- **Request.** A customer asks for one traveller, on one or more flights that have not left yet, after the flight is booked. The traveller has to agree that it is passed on. Nothing is charged.
+- **Staff.** The first request opens a case. Staff take it to the airline or to Nuitée, and record an answer for each flight: confirmed or declined. They get another case when a request is withdrawn, or when its flight is no longer on the booking.
+- **Privacy.** These requests often say something about health or faith. They are stored encrypted, shown only to support staff and the customer, kept out of logs, and deleted when they are withdrawn, when the flight is cancelled, or 7 days after the trip.
+
 ### Seats and bags after payment (documentation only)
 
 A confirmed flight says nothing about its seats and bags. Nuitée gives each a status of its own in `bookedServices`. `server/src/booking/extra-sales.ts` keeps them apart from the booking, in `booking.extra_sales` (the request and its state), `booking.extra_sale_events` (its history) and `booking.extra_refunds`. Each names the payment that it belongs to.
