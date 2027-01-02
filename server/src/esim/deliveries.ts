@@ -53,8 +53,12 @@ export async function deliverEsims(services: DeliveryServices, limit = 50): Prom
   await sealAgain(services);
   if (!esims.client || !esims.isBuyingOn) {
     // Customers have paid all the same.
-    for (const unit of await db.query<{ id: string; order_id: string }>("select id, order_id from esim.fulfilments where ended_at is null and created_at <= $1 order by created_at limit 100", [new Date(now().getTime() - tellAfterMs)])) {
-      await openCase(db, now(), unitCase(unit, "esim_delivery_waiting"));
+    const reason = "esim_delivery_waiting";
+    // Those that staff know of are left out, so that the next ones get their turn. The key is the one that `caseKey` makes.
+    for (const unit of await db.query<{ id: string; order_id: string }>(
+      `select f.id, f.order_id from esim.fulfilments f where f.ended_at is null and f.created_at <= $1 and not exists (select 1 from booking.operational_cases c where c.resolved_at is null
+          and c.dedupe_key = 'esim-unit:' || upper(encode(sha256(convert_to(f.id::text || chr(31) || $2, 'UTF8')), 'hex'))) order by f.created_at, f.id limit $3`, [new Date(now().getTime() - tellAfterMs), reason, limit])) {
+      await openCase(db, now(), unitCase(unit, reason));
     }
     return;
   }

@@ -168,8 +168,10 @@ async function costProblem(db: Db, wanted: Wanted[], costs: Map<string, number>,
   await saveCosts(db, moved.map(({ productId }) => ({ productId, currency, amount: costs.get(productId)! })), { source: "SupplierApi", createdBy: null, at });
   const margins = await db.query<{ isLow: boolean | null; isAccepted: boolean | null }>(
     `select m.is_low as "isLow", m.is_accepted as "isAccepted"
-       from (select distinct u.product_id, u.amount_minor, q.currency from esim.quote_units u join esim.quotes q on q.id = u.quote_id where q.id = $1) u
-       left join lateral esim.margin_at(u.product_id, u.currency, u.amount_minor, $2) m on true`, [quoteId, at]);
+       from (select w.product_id, w.amount_minor, q.currency from unnest($3::uuid[], $4::bigint[]) as w (product_id, amount_minor) join esim.quotes q on q.id = $1) u
+       left join lateral esim.margin_at(u.product_id, u.currency, u.amount_minor, $2) m on true`,
+    // Only what was asked about: one that costs too much does not keep back the others.
+    [quoteId, at, wanted.flatMap(({ productId, amounts }) => amounts.map(() => productId)), wanted.flatMap(({ amounts }) => amounts)]);
   return margins.some(({ isLow }) => isLow === null) ? "cost_not_comparable" : margins.some(({ isLow, isAccepted }) => isLow && !isAccepted) ? "cost_too_high" : null;
 }
 

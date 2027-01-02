@@ -195,6 +195,23 @@ describe("delivering eSIMs", () => {
     expect((await client().send("GET", `/esims/orders/${id}`)).body.units.map(({ delivery }: any) => delivery)).toEqual(["Ready", "Failed"]);
   });
 
+  it("delivers the eSIM that still earns enough when the other costs too much", async () => {
+    await paid([one, two]);
+    supplier.prices = { ...supplier.prices, [two.sku]: 31 };
+    await run();
+    expect([(await states()).sort(), supplier.made.length]).toEqual([["Delivered", "Retrying: cost_too_high"], 1]);
+  });
+
+  it("tells staff of every eSIM that waits while nothing can be bought, and not only of the oldest", async () => {
+    await paid([one, two, one]);
+    supplier.isOn = false;
+    now = new Date(now.getTime() + 20 * 60_000);
+    for (const count of [2, 3, 3]) {
+      await deliverEsims(services(), 2);
+      expect(await cases()).toHaveLength(count);
+    }
+  });
+
   it("orders nothing while staff have stopped it, it is switched off or our key is refused", async () => {
     const { units: [unit] } = await paid([one]);
     const stop = (isStopped: boolean) => saveFundSettings(database.db, account, randomUUID(), { isStopped, lowBalance: null, countsTestCredit: false, reason: "x" }, "staff-1", now);
