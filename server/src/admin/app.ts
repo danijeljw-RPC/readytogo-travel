@@ -7,6 +7,7 @@ import { bookedHotel } from "../booking/hotel-details.ts";
 import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
 import type { CostItem, Sum } from "../booking/costs.ts";
 import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
+import { type DeskContact, deskContactsOf, deskTopics } from "../booking/service-desk.ts";
 import { answerFlightRequest, finishWithdrawal, flightAnswers, flightNamed, type FlightRequest, flightRequestKinds, flightRequestsOf, type FlightWithdrawal, meals, openWithdrawals } from "../booking/flight-requests.ts";
 import { answerRequest, answers, requestKinds, type StayRequest, stayRequestsOf } from "../booking/stay-requests.ts";
 import { loadCheckout } from "../booking/store.ts";
@@ -160,6 +161,7 @@ const requestsTable = (checkoutId: string, requests: readonly StayRequest[]) => 
 <label for="currency-${request.id}">Currency of the charge</label><input id="currency-${request.id}" name="currency" value="${request.chargeCurrency ?? ""}" maxlength="3" autocomplete="off">
 <button class="primary" type="submit">Record the answer</button></form></details>`)}`;
 const requestText = ({ kind, arrivalTime, note }: StayRequest) => [requestKinds[kind], ...(arrivalTime ? [arrivalTime] : [])].join(" ") + (note ? `: ${note}` : "");
+const deskTable = (contacts: readonly DeskContact[]) => html`<h3>Turned to Nuitée's desk</h3>${table(["About", "How", "When"], contacts.map(({ topic, channel, contactedAt }) => [deskTopics[topic], channel, time(contactedAt)]))}`;
 const flightText = (flight: string) => { const { number, origin, destination, date } = flightNamed(flight); return `${number}, ${origin} – ${destination}, ${date}`; };
 const nameOf = ({ travellers }: StaffBooking, travellerId: string) => travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none;
 const withdrawalsTable = (booking: StaffBooking, withdrawals: readonly FlightWithdrawal[]) => html`<h3>To cancel with the airline</h3>${table(["Flight", "Traveller", "Airline's answer", "Asked", "Withdrawn", ""], withdrawals.map(
@@ -341,6 +343,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
+  const turned = await deskContactsOf(c.get("services").db, booking.components.map(({ componentBookingId }) => componentBookingId));
   const memberships = await choicesOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => ({ id: componentBookingId })));
   const [flightRequests, requests, costs, prices, redemptions, hotels] = await Promise.all([flightRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), costsSection(c, booking), bookedPrices(c.get("services").db, booking.checkoutId),
     listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
@@ -363,6 +366,7 @@ ${facts([
   ])}
 ${component.flights.length === 0 ? "" : flightsTable(component.flights)}
 ${hotelSection(hotels[index]!)}
+${((contacts) => (contacts.length === 0 ? "" : deskTable(contacts)))(turned.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : flightRequestsTable(booking, asked)))(flightRequests.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((open) => (open.length === 0 ? "" : withdrawalsTable(booking, open)))(withdrawals.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : requestsTable(booking.checkoutId, asked)))(requests.filter(({ componentId }) => componentId === component.componentBookingId))}

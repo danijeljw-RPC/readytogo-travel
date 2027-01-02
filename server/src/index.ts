@@ -31,14 +31,15 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
   const db = fromPool(pool);
   const sendEmail = senderFor(env);
   const dataKeys: DataKeys = env.PREVIOUS_DATA_KEY ? [env.DATA_KEY, env.PREVIOUS_DATA_KEY] : [env.DATA_KEY];
+  const suppliers = connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN, sellsDuffel: env.SELL_DUFFEL_FLIGHTS === "true" }, airports);
   return {
     db,
     now: () => new Date(),
     files: env.ATTACHMENTS,
-    suppliers: connectSuppliers({ liteApi: env.LITEAPI_PRIVATE_KEY, duffel: env.DUFFEL_ACCESS_TOKEN, sellsDuffel: env.SELL_DUFFEL_FLIGHTS === "true" }, airports),
+    suppliers,
     payments: { baseUrl: env.API_ORIGIN, dataKeys, returnTargets: { app: `${env.APP_ORIGIN}/bookings/{checkoutId}` }, cancelTargets: { app: `${env.APP_ORIGIN}/trips/{tripId}` }, homeUrl: `${env.APP_ORIGIN}/trips` },
     support: { linkKeys: dataKeys, send: supportSender(sendEmail, env.API_ORIGIN) },
-    sendCustomerMessage: customerMessageSender(sendEmail, db, `${env.APP_ORIGIN}/esims/mine`),
+    sendCustomerMessage: customerMessageSender(sendEmail, db, `${env.APP_ORIGIN}/esims/mine`, { environment: suppliers.environment, now: () => new Date() }),
     sendPayoutCode: payoutCodeSender(sendEmail),
     sendAlert: alertSender(sendEmail, env.ADMIN_ORIGIN),
     registrationOpen: false,

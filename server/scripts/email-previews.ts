@@ -78,6 +78,7 @@ export const samples: Sample[] = [
     "Flight reminder": bookingReminderEmail(to, { ...flight, trip: flight.trip! }),
     "Hotel reminder": bookingReminderEmail(to, { ...stay, trip: stay.trip! }),
     "Hotel details": stayNewsEmail(to, { ...stay, trip: { ...stay.trip!, hotelConfirmation: "48213077" } }, { hasNumber: true, hasNotes: true }),
+    "Flight confirmed, with the supplier's desk": bookingConfirmedEmail(to, { ...flight, desk: { name: "Nuitée flight support", email: "flights@example.com", urgentPhone: "+61255500100" } }),
     "Airline reference": ticketNewsEmail(to, flight, { isNew: true }),
     "Airline reference changed": ticketNewsEmail(to, flight, { isNew: false }),
     "Itinerary": itineraryEmail(to, { ...flight, extras: [{ category: "seat", name: "Seat", seat: "12A", origin: "SYD", destination: "MEL", quantity: 1 }] }),

@@ -328,6 +328,26 @@ Only a whole booking can be cancelled through the API. Everything else, such as 
 - **Final refund.** From `cancellation` on the booking, never from an event or from our own sums. While both amounts are 0, the airline has not decided. We ask daily for up to 30 days, and at once after `flight.book.cancelled`, which may come again with corrected amounts. The customer is told when the refund differs from what they were told before.
 - **Staff** get a case when the final refund is below the quote, differs from one already paid, cannot be applied because points or a coupon were used, or goes somewhere other than back to the customer's card.
 
+### Nuitée's own desk, "First Line" (documentation read on 2027-01-02)
+
+Nuitée's desk changes flights for our customers, and charges them itself. It is the only way for other dates, names, cabins and one traveller alone. Our own support stays there for everything.
+
+- **Contacts** are recorded by a `supplier-manager` under Suppliers, for test and live apart, with where it was agreed and when it was checked. Nothing is shown until then. Each change is kept.
+- **Addresses.** Nuitée has one for two days or more before the flight, one for less, one during the trip and one for urgent help, with a hotline. We show the one that fits. Urgent help is offered from two days before the flight.
+- **Fee.** Shown only for what the customer wants, not when the airline changed the flights. We collect nothing.
+- **Email.** It opens in the customer's own email app with the booking's references alone. No names, passports or cards.
+- **What we keep** is only that a customer opened the contact, what about and when. It is not a request and not a refund. Nuitée has no API that says what its desk did, so the booking is then checked hourly for three days, beside its events.
+
+| Agreed with Nuitée | Value |
+| --- | --- |
+| Email, two days or more before the flight | `flights@nuitee.com` in its guide, not yet confirmed for us |
+| Email, same day | `priorityflights@nuitee.com` in its guide, not yet confirmed for us |
+| Email during the trip | `flights.inflight@nuitee.com` in its guide, not yet confirmed for us |
+| Urgent | `flights.emergency@nuitee.com` in its guide, not yet confirmed for us. The hotline's number is not published. |
+| Hours | Every day, 24 hours, in its guide |
+| Languages, name shown to customers, who of ours takes over | Open |
+| Fee | 25 EUR for each voluntary case, in its guide |
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

@@ -535,6 +535,9 @@ class FakeApi {
   Map<String, Object?> stayRequests = {'canAsk': false, 'roomCount': 1, 'requests': <Object>[]};
   static Map<String, Object?> stayRequest(String id, String kind, {int room = 1, String? time, String? note, String status = 'Requested', Object? charge, bool canWithdraw = false}) =>
       {'id': id, 'roomNumber': room, 'kind': kind, 'arrivalTime': time, 'note': note, 'status': status, 'charge': charge, 'canWithdraw': canWithdraw, 'createdAt': '2027-01-01T00:00:00.000Z'};
+  Map<String, Object?>? serviceDesk;
+  bool isDeskDown = false;
+  final deskContacts = <Map<String, Object?>>[];
   Map<String, Object?> flightTicket = {'bookingReference': null, 'airlineReferences': <Object>[], 'ticketedAt': null, 'changes': <Object>[]};
   Map<String, Object?> arrival = {'confirmationNumber': null, 'notes': null, 'hasReceipt': false};
   static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
@@ -878,6 +881,12 @@ class FakeApi {
       case ['DELETE v1', 'checkouts', _, 'components', _, 'requests', final id]:
         (stayRequests['requests']! as List).removeWhere((request) => (request as Map)['id'] == id);
         return (200, stayRequests);
+      case ['GET v1', 'checkouts', _, 'components', _, 'service-desk']:
+        return (200, {'desk': serviceDesk, 'contacts': deskContacts});
+      case ['POST v1', 'checkouts', _, 'components', _, 'service-desk', 'contacts']:
+        if (isDeskDown) return (503, {'code': 'service_unavailable'});
+        deskContacts.insert(0, {...body, 'contactedAt': '2027-01-02T00:00:00.000Z'});
+        return (200, {'desk': serviceDesk, 'contacts': deskContacts});
       case ['GET v1', 'checkouts', _, 'components', _, 'ticket']:
         return (200, flightTicket);
       case ['POST v1', 'checkouts', _, 'components', _, 'ticket', 'email']:

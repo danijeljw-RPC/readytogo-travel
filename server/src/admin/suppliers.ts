@@ -13,6 +13,7 @@ import { LITEAPI } from "../suppliers/liteapi.ts";
 import { readForm, requestIdFor } from "./forms.ts";
 import { code, empty, type Html, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 import { none } from "./rewards.ts";
+import { saveDeskForm, showDesk } from "./service-desk.ts";
 
 // What we sell from hotel and flight suppliers, and the stop for all of it.
 
@@ -59,6 +60,7 @@ ${table(["Product", "Supplier", "State", "Evidence", "Checked", ""], Object.entr
     return [name, supplierName(provider), state(feature as Feature, provider, one), one?.isOn ? one.evidence ?? none : none, one?.isOn && one.verifiedOn ? formatDate(one.verifiedOn) : none,
       canBeSwitched(feature as Feature, provider, environment) ? html`<a href="${area}/${key}/${provider.toLowerCase()}/${feature}">Change</a>` : ""];
   })))}
+<p><a class="button" href="${area}/${key}/desk">Nuitée's service desk</a></p>
 <details><summary>${stopped ? "Sell again" : "Stop selling everything"}</summary><form class="panel" method="post" action="${area}/${key}/${stopped ? "resume" : "stop"}"><input type="hidden" name="form" value="${crypto.randomUUID()}"><input type="hidden" name="seen" value="${stop?.id ?? 0}">
 ${reasonBox(`stop-${key}`)}<button class="primary" type="submit">${stopped ? "Sell again" : "Stop selling"}</button></form></details>`;
 }
@@ -209,5 +211,7 @@ export const supplierPages = new Hono<AppEnv>()
   .post("/:environment/stop", (c: Context<AppEnv>) => stopOrResume(false)(c))
   .post("/:environment/resume", (c: Context<AppEnv>) => stopOrResume(true)(c))
   .post("/:environment/blocks", (c: Context<AppEnv>) => saveBlock(c))
+  .get("/:environment/desk", (c: Context<AppEnv>) => showDesk(c))
+  .post("/:environment/desk", (c: Context<AppEnv>) => saveDeskForm(c))
   .get("/:environment/:provider/:feature", (c: Context<AppEnv>) => showSwitch(c))
   .post("/:environment/:provider/:feature", (c: Context<AppEnv>) => saveSwitch(c));

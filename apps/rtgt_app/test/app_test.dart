@@ -3649,6 +3649,47 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('leads to the desk that changes flights, with the references alone', (tester) async {
+      final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      expect(find.text('Change your flights'), findsNothing);
+      expect(find.text('Get help'), findsOneWidget);
+      Map<String, Object?> topic(String name, {bool hasFee = false, String? call}) => {'topic': name, 'email': 'flights@desk.example', 'phone': call, 'hasFee': hasFee};
+      api.serviceDesk = {
+        'name': 'Nuitée flight support', 'hours': '24 hours', 'languages': 'English', 'fee': {'amount': 25, 'currency': 'EUR'}, 'bookingId': 'flight-1', 'bookingReference': 'TESTREF',
+        'airlineReferences': [{'airline': 'JQ', 'reference': 'AB12CD'}],
+        'topics': [topic('Dates', hasFee: true), topic('AirlineChange'), topic('Urgent', call: '+61255500100'), topic('SomethingNew')],
+      };
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/bookings/b1', size: phone);
+      links.clear();
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].nonNulls.join('\n');
+      Future<void> choose(String text) async {
+        final box = find.descendant(of: find.widgetWithText(Labelled, 'What do you need?'), matching: find.byType(DropdownButton<String>));
+        await tester.ensureVisible(box);
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(text).last);
+        await tester.pumpAndSettle();
+      }
+
+      await choose('The airline changed my flights');
+      expect(shown(), isNot(contains('EUR 25.00')));
+      await choose('Other dates or flights');
+      expect(shown(), contains('Nuitée flight support charges EUR 25.00 for this'));
+      await press(tester, 'Email flights@desk.example');
+      final email = links.single;
+      expect([email.scheme, email.path], ['mailto', 'flights@desk.example']);
+      expect(email.queryParameters['subject'], 'Booking TESTREF: Other dates or flights');
+      expect(email.queryParameters['body']!.trim().split('\r\n'), ['Booking TESTREF', 'flight-1', 'JQ AB12CD']);
+      expect(shown(), contains('Contact opened on Sat 2 Jan 2027: Other dates or flights'));
+      await choose('Urgent help at the airport');
+      api.isDeskDown = true;
+      await press(tester, 'Call +61255500100');
+      expect(links.last.toString(), 'tel:+61255500100');
+      expect(find.byWidgetPredicate((note) => note is ErrorNote && note.message != null), findsNothing);
+    });
+
     testWidgets('says what cancelling a flight may cost before it asks', (tester) async {
       final api = signedIn()..bookings.clear()..bookings.add(FakeApi.booking(status: 'Completed', product: 'Flight'));
       api.quote = {...api.quote, 'isEstimate': true, 'isAirlineChange': false, 'serviceFee': {'amount': 25, 'currency': 'EUR'}};

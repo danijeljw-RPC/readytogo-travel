@@ -6043,6 +6043,217 @@
         "summary": "The loyalty programmes that a booking was made with"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/service-desk": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetServiceDesk",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceDeskResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "How to reach the supplier's own desk about a flight, and when the customer did"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/service-desk/contacts": {
+      "post": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "KeepServiceDeskContact",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceDeskContactRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Says only that the customer turned to the desk, not that anything was asked or changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceDeskResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "Keeps that the customer turned to the desk"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/programmes": {
       "get": {
         "tags": [
@@ -22193,6 +22404,214 @@
           },
           "currency": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceDeskContactRequest": {
+        "type": "object",
+        "required": [
+          "topic",
+          "channel"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "enum": [
+              "Dates",
+              "Name",
+              "Cabin",
+              "OneTraveller",
+              "Cancellation",
+              "AirlineChange",
+              "Assistance",
+              "Urgent",
+              "Other"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "Email",
+              "Phone"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceDeskTopic": {
+        "type": "object",
+        "required": [
+          "topic",
+          "email",
+          "phone",
+          "hasFee"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "x-extensible-enum": [
+              "Dates",
+              "Name",
+              "Cabin",
+              "OneTraveller",
+              "Cancellation",
+              "AirlineChange",
+              "Assistance",
+              "Urgent",
+              "Other"
+            ]
+          },
+          "email": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Only for urgent help."
+          },
+          "hasFee": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceDesk": {
+        "type": "object",
+        "required": [
+          "name",
+          "hours",
+          "languages",
+          "fee",
+          "bookingId",
+          "bookingReference",
+          "airlineReferences",
+          "topics"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "string"
+          },
+          "languages": {
+            "type": "string"
+          },
+          "fee": {
+            "description": "What the desk charges the customer itself, apart from the airline's charges.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServiceFee"
+              }
+            ]
+          },
+          "bookingId": {
+            "type": "string",
+            "description": "The supplier's ID of the booking."
+          },
+          "bookingReference": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "airlineReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceDeskReference"
+            }
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceDeskTopic"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceDeskReference": {
+        "type": "object",
+        "required": [
+          "airline",
+          "reference"
+        ],
+        "properties": {
+          "airline": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceDeskContact": {
+        "type": "object",
+        "required": [
+          "topic",
+          "channel",
+          "contactedAt"
+        ],
+        "properties": {
+          "topic": {
+            "type": "string",
+            "x-extensible-enum": [
+              "Dates",
+              "Name",
+              "Cabin",
+              "OneTraveller",
+              "Cancellation",
+              "AirlineChange",
+              "Assistance",
+              "Urgent",
+              "Other"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "x-extensible-enum": [
+              "Email",
+              "Phone"
+            ]
+          },
+          "contactedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceDeskResponse": {
+        "type": "object",
+        "required": [
+          "desk",
+          "contacts"
+        ],
+        "properties": {
+          "desk": {
+            "description": "Null where the desk does not help with the booking. Our own support always does.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ServiceDesk"
+              }
+            ]
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceDeskContact"
+            },
+            "description": "The latest first."
           }
         },
         "additionalProperties": false

@@ -17,6 +17,7 @@ import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./sta
 import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightRequest } from "./flight-requests.ts";
 import { chooseLater, laterExtrasBody, offeredLater } from "./later-extras.ts";
 import { paymentBody } from "./party.ts";
+import { deskContactBody, keepDeskContact, shownServiceDesk } from "./service-desk.ts";
 import { emailItinerary, ticketOf } from "./tickets.ts";
 import * as service from "./service.ts";
 import { programmesFor } from "../loyalty/eligibility.ts";
@@ -208,6 +209,18 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const { checkout, component } = await ownedComponent(c);
     await withdrawFlightRequest(c.get("services"), component, pathId(c, "requestId"));
     return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/service-desk", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await shownServiceDesk(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .post("/:checkoutId/components/:componentId/service-desk/contacts", async (c) => {
+    idempotencyKey(c);
+    const body = await readBody(c, deskContactBody);
+    const { checkout, component } = await ownedComponent(c);
+    const refused = await keepDeskContact(c.get("services"), checkout, component, body);
+    if (refused) throw problem(c, failure(409, refused));
+    return c.json(await shownServiceDesk(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/memberships", async (c) => {
     const { component } = await ownedComponent(c);
