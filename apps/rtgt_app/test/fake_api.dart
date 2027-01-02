@@ -122,6 +122,8 @@ class FakeApi {
 
   /// What there is something for sale in.
   List<String> esimCurrencies = ['AUD'];
+  /// What fits on an eSIM, when that is not all plans on one page.
+  List<List<Map<String, Object?>>>? topUpPages;
   List<Map<String, Object?>> esimPlans = [esimPlan(), esimPlan(id: 'p2', name: 'Europe endless', amount: 30, megabytes: null, places: ['FR', 'IT'], daily: 1000, kbps: 512)];
 
   final esimSearches = <Map<String, dynamic>>[];
@@ -215,7 +217,8 @@ class FakeApi {
     if (esim == null) return (404, {'code': 'esim_not_found'});
     switch ((call.split(' ').first, rest.firstOrNull)) {
       case ('GET', 'top-ups'):
-        return (200, {'currency': asked.last.queryParameters['currency'], 'plans': esimPlans});
+        final page = int.parse(asked.last.queryParameters['page']!);
+        return (200, {'currency': asked.last.queryParameters['currency'], 'plans': topUpPages?[page - 1] ?? esimPlans, 'hasMore': topUpPages != null && page < topUpPages!.length});
       case ('POST', 'installation'):
         return (200, esimInstallation);
       case ('POST', 'claim'):
