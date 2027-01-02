@@ -697,5 +697,6 @@
   "exitRow": "Uscita di emergenza",
   "extraLegroom": "Più spazio per le gambe",
   "standardSeat": "Posto standard",
-  "free": "Gratis"
+  "free": "Gratis",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

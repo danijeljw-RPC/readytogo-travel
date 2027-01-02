@@ -697,5 +697,6 @@
   "exitRow": "Hàng thoát hiểm",
   "extraLegroom": "Thêm chỗ để chân",
   "standardSeat": "Chỗ tiêu chuẩn",
-  "free": "Miễn phí"
+  "free": "Miễn phí",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }
