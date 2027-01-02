@@ -782,5 +782,6 @@
   "numberUnknown": "不确定是否已被接受",
   "errorMembership": "请检查计划和会员号。",
   "errorMembershipExists": "该计划已保存。",
-  "errorMembershipLimit": "无法保存更多计划。"
+  "errorMembershipLimit": "无法保存更多计划。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

@@ -782,5 +782,6 @@
   "numberUnknown": "Chưa rõ có được chấp nhận hay không",
   "errorMembership": "Hãy kiểm tra chương trình và số hội viên.",
   "errorMembershipExists": "Chương trình này đã được lưu.",
-  "errorMembershipLimit": "Không thể lưu thêm chương trình."
+  "errorMembershipLimit": "Không thể lưu thêm chương trình.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

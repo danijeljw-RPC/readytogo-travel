@@ -782,5 +782,6 @@
   "numberUnknown": "Nicht bekannt, ob sie angenommen wurde",
   "errorMembership": "Bitte prüfen Sie das Programm und die Mitgliedsnummer.",
   "errorMembershipExists": "Dieses Programm ist bereits gespeichert.",
-  "errorMembershipLimit": "Es können keine weiteren Programme gespeichert werden."
+  "errorMembershipLimit": "Es können keine weiteren Programme gespeichert werden.",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

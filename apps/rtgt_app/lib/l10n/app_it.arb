@@ -782,5 +782,6 @@
   "numberUnknown": "Non si sa se sia stato accettato",
   "errorMembership": "Controlla il programma e il numero di tessera.",
   "errorMembershipExists": "Questo programma è già salvato.",
-  "errorMembershipLimit": "Non è possibile salvare altri programmi."
+  "errorMembershipLimit": "Non è possibile salvare altri programmi.",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

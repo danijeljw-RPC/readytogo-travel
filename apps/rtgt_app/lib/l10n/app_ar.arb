@@ -782,5 +782,6 @@
   "numberUnknown": "لا يُعرف ما إذا كان قد قُبل",
   "errorMembership": "تحقق من البرنامج ورقم العضوية.",
   "errorMembershipExists": "هذا البرنامج محفوظ بالفعل.",
-  "errorMembershipLimit": "لا يمكن حفظ المزيد من البرامج."
+  "errorMembershipLimit": "لا يمكن حفظ المزيد من البرامج.",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }
