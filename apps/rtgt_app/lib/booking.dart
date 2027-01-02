@@ -52,6 +52,7 @@ class StayOffer {
         score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!,
         usualPrice = _number(json['usualPrice']), promotions = [...(json['promotions'] as List? ?? const []).cast<String>()],
         perks = [for (final perk in json['perks'] as List? ?? const []) HotelPerk.fromJson(perk as Json)],
+        amenities = {...(json['amenities'] as List? ?? const []).cast<String>()}, kilometres = _number(json['distanceKm']),
         steps = [
           for (final step in json['cancellationSteps'] as List? ?? const [])
             (from: _moment((step as Json)['from'])!, fromLocal: _moment(step['fromLocal'] == null ? null : '${step['fromLocal']}Z'), amount: _number(step['amount'])!),
@@ -65,6 +66,12 @@ class StayOffer {
   final String name;
   final String room;
   final String board;
+
+  /// What the hotel is known to have. Nothing says that it lacks the others.
+  final Set<String> amenities;
+
+  /// From the middle of the place that was searched for.
+  final double? kilometres;
   final Money price;
   final bool isRefundable;
   final DateTime? freeUntil;

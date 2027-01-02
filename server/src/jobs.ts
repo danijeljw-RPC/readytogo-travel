@@ -20,6 +20,7 @@ import type { Services } from "./lib/api.ts";
 import { checkAwards } from "./rewards/check.ts";
 import { awardPoints, settlePoints } from "./rewards/earn.ts";
 import { forgetCodes } from "./rewards/payouts.ts";
+import { sweepHotelLibrary } from "./search/hotel-library.ts";
 import { sweepRedemptions } from "./rewards/redemptions.ts";
 import { tellOfTerms } from "./rewards/terms-news.ts";
 import { alertStaff } from "./support/alerts.ts";
@@ -32,6 +33,7 @@ export type JobServices = Omit<Services, "authenticate" | "allow">;
 const jobs: [name: string, run: (services: JobServices) => Promise<void>][] = [
   ["webhook events", processEvents],
   ["checkout sweep", sweepCheckouts],
+  ["old hotel details", sweepHotelLibrary],
   ["points used", sweepRedemptions],
   ["lost orders", findLostOrders],
   ["booking checks", checkBookings],

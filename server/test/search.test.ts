@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { localTime, withOffset } from "../src/lib/dates.ts";
 import { capabilitiesFor } from "../src/search/capabilities.ts";
 import { sellingNow } from "../src/search/selling.ts";
@@ -133,6 +133,8 @@ describe("search API", () => {
   });
 
   describe("the page of one hotel", () => {
+    // The same hotel says something else in each test.
+    beforeEach(() => database.db.run("truncate booking.hotel_details"));
     const room = (id: string | null, name: string, board: string, amount: number, supplierOffer: string) => ({
       offerId: supplierOffer, rateType: "standard", suggestedSellingPrice: { amount, currency: "AUD" }, offerRetailRate: { amount, currency: "AUD" },
       rates: [{ mappedRoomId: id, name, boardName: board, retailRate: { taxesAndFees: [] }, cancellationPolicies: { refundableTag: "NRFN" } }],

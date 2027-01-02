@@ -1,11 +1,11 @@
 import type { Words } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { items, type Json, number, text } from "../suppliers/json.ts";
-import type { LiteApiClient } from "../suppliers/liteapi.ts";
 import type { OfferFacts } from "./facts.ts";
 import type { SearchContext } from "./flights.ts";
-import { fetchHotel, type HotelContent, hotelContent, paragraphs, photosOf, supplierLanguage } from "./hotel-content.ts";
+import { type HotelContent, hotelContent, paragraphs, photosOf, supplierLanguage } from "./hotel-content.ts";
 import { findRoomRates, type HotelOffer, type RoomRate } from "./liteapi-hotels.ts";
+import { hotelDetails, type Library } from "./hotel-library.ts";
 import { type Occupancy, occupanciesOf } from "./occupancy.ts";
 import type { IssuedOffer } from "./offers.ts";
 
@@ -45,8 +45,9 @@ type HotelOfferRecord = IssuedOffer & { hotelId: string; facts: OfferFacts & { p
 
 /** Asks for the rooms again, so the prices are current. The hotel's own words and reviews are extras that may fail. */
 export async function readHotelPage(
-  client: LiteApiClient, offer: HotelOfferRecord, words: Words, context: SearchContext, onFailure: (error: SupplierError) => void,
+  library: Library, offer: HotelOfferRecord, words: Words, context: SearchContext,
 ): Promise<{ page: HotelPage; issued: IssuedOffer[] }> {
+  const { client, onFailure } = library;
   const { hotelId, facts, party, currency, pointOfSale } = offer;
   const { checkIn, checkOut } = facts;
   const orNothing = async (work: Promise<Json>): Promise<Json> => {
@@ -62,7 +63,7 @@ export async function readHotelPage(
     findRoomRates(client, hotelId, {
       destination: facts.property, checkIn, checkOut, adults: party.adults, childAges: party.childAges, rooms: party.rooms, requestedCurrency: currency, pointOfSale,
     }, context),
-    orNothing(fetchHotel(client, hotelId, words.locale)),
+    orNothing(hotelDetails(library, hotelId, words.locale)),
     orNothing(client.getData(`data/reviews?hotelId=${encodeURIComponent(hotelId)}&limit=30&language=${supplierLanguage(words.locale)}`, "hotel reviews", 10_000)),
   ]);
   const kept = withoutRepeats(rates);

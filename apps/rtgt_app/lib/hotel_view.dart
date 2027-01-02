@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'booking.dart';
+import 'l10n/app_localizations.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -112,6 +113,13 @@ class _FoldedState extends State<Folded> {
     ]);
   }
 }
+
+/// What a hotel can be chosen by, in the order that it is shown.
+Map<String, String> amenityNames(Texts texts) => {
+      'FreeWifi': texts.amenityFreeWifi, 'Parking': texts.amenityParking, 'Pool': texts.amenityPool, 'AirConditioning': texts.amenityAirConditioning,
+      'WheelchairAccessible': texts.amenityWheelchairAccessible, 'AccessibleParking': texts.amenityAccessibleParking, 'FamilyRooms': texts.amenityFamilyRooms, 'PetsAllowed': texts.amenityPetsAllowed,
+      'Restaurant': texts.amenityRestaurant, 'Fitness': texts.amenityFitness, 'AirportShuttle': texts.amenityAirportShuttle,
+    };
 
 /// Without a needless ".0".
 String scoreText(double score) => score == score.roundToDouble() ? '${score.round()}' : '$score';
