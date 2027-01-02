@@ -356,6 +356,10 @@ async function followUp(services: BookingServices, sale: Row): Promise<void> {
   const now = services.now();
   if (sale.status === "Preparing") return void await cancel(services, sale, null);
   if (sale.status === "AwaitingPayment") {
+    // Nobody can tell what became of its payment. It was never confirmed, so nothing was sold and nothing can be any more. The check of its money tells staff.
+    if (now.getTime() >= sale.expiresAt.getTime() + 3 * hour && !isPaid(await paymentOf(services, sale).catch((error: unknown) => (ignoreSupplier(error), "OutcomeUnknown" as const)))) {
+      return void await cancel(services, sale, componentOf((await loadCheckout(services.db, sale.checkoutId))!, sale).providerBookingReference);
+    }
     const after = await completeLater(services, sale);
     if (after.status !== "AwaitingPayment") return;
     if (now.getTime() < sale.expiresAt.getTime() + 15 * minute) return void await lookAgain(services.db, sale, new Date(now.getTime() + 5 * minute));
