@@ -46,7 +46,7 @@ export const forgetUnmet = async ({ db, now }: Pick<Services, "db" | "now">): Pr
   await db.run("delete from esim.unmet_searches where month < $1", [monthsBack(now(), keptMonths)]);
 };
 
-export interface UnmetRow extends Unmet { searches: number; /** Published plans that work in all of the places. */ plans: number }
+export interface UnmetRow extends Unmet { searches: number; /** Published plans with data in all of the places. */ plans: number }
 /** The most frequent ones of this month and those before it. */
 export const unmetSearches = (db: Db, now: Date, { months, kind, place }: { months: number; kind: UnmetKind | null; place: string | null }, offset: number, limit: number | null): Promise<UnmetRow[]> => db.query(
   `with found as (
@@ -54,6 +54,8 @@ export const unmetSearches = (db: Db, now: Date, { months, kind, place }: { mont
       where month >= $1 and ($2::varchar is null or kind = $2) and ($3::varchar is null or $3 = any(places)) group by kind, places, lacking order by searches desc, places, kind, lacking offset $4 limit $5),
    reach as materialized (
      select n.product_id, array_agg(distinct coalesce(m.place_code, c.code)::varchar) as places from esim.products_at($6) n join esim.product_versions v on v.id = n.version_id
-       join esim.coverage_countries c on c.coverage_id = v.coverage_id left join esim.place_codes m on m.supplier_code = c.code group by n.product_id)
+       join esim.coverage_countries c on c.coverage_id = v.coverage_id
+         and exists (select 1 from esim.version_allowances a where a.version_id = v.id and a.service = 'Data' and (a.is_unlimited or a.amount > 0) and (a.used_in is not distinct from 'Roaming') = (c.kind = 'Roaming'))
+       left join esim.place_codes m on m.supplier_code = c.code group by n.product_id)
    select f.kind, f.places, f.lacking, f.searches::float8 as searches, (select count(*) from reach r where r.places @> f.places) as plans from found f order by f.searches desc, f.places, f.kind, f.lacking`,
   [monthsBack(now, months - 1), kind, place, offset, limit, now]);
