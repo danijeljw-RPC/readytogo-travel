@@ -304,16 +304,20 @@ class Labelled extends StatelessWidget {
 
 /// A tick box with its words beside it.
 class TickRow extends StatelessWidget {
-  const TickRow({super.key, required this.label, required this.value, required this.onChanged, this.isEnabled = true});
+  const TickRow({super.key, required this.label, this.detail, required this.value, required this.onChanged, this.isEnabled = true});
 
   final String label;
+
+  /// Smaller, below the label.
+  final String? detail;
   final bool value;
   final ValueChanged<bool> onChanged;
   final bool isEnabled;
 
   @override
   Widget build(BuildContext context) => CheckboxListTile(
-        value: value, hoverColor: Colors.transparent, onChanged: isEnabled ? (next) => onChanged(next ?? false) : null, title: Text(label), contentPadding: EdgeInsets.zero,
+        value: value, hoverColor: Colors.transparent, onChanged: isEnabled ? (next) => onChanged(next ?? false) : null, title: Text(label),
+        subtitle: detail == null ? null : Text(detail!, style: context.font(16, color: Brand.muted)), contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading, activeColor: Brand.blue,
       );
 }

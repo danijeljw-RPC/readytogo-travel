@@ -698,5 +698,7 @@
   "extraLegroom": "Mehr Beinfreiheit",
   "standardSeat": "Standardsitz",
   "free": "Kostenlos",
+  "includedBags": "Inklusivgepäck",
+  "mostBags": "Bis zu {count} pro Reisenden",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -698,5 +698,7 @@
   "extraLegroom": "مساحة إضافية للأرجل",
   "standardSeat": "مقعد عادي",
   "free": "مجاني",
+  "includedBags": "الأمتعة المشمولة",
+  "mostBags": "حتى {count} لكل مسافر",
   "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

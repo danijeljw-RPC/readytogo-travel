@@ -547,7 +547,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         ),
       if (booking == null) ...[const SizedBox(height: 28), _form(context)]
       else if (_extras case final extras?)
-        ExtrasStep(offered: extras, names: booking.names, isBusy: isBusy, error: error, onDone: _takeExtras, onBack: () => setState(() { _extras = null; error = null; }))
+        ExtrasStep(offered: extras, names: booking.names, included: widget.choice.flight?.fare?.bags, isBusy: isBusy, error: error, onDone: _takeExtras, onBack: () => setState(() { _extras = null; error = null; }))
       else _summary(context, booking),
     ]);
   }

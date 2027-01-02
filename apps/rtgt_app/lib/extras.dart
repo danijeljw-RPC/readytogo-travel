@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'booking.dart';
 import 'fields.dart';
+import 'flight_view.dart';
 import 'l10n/app_localizations.dart';
 import 'screens/bookings.dart';
 import 'seat_map.dart';
@@ -32,10 +33,13 @@ class BookedExtra {
 }
 
 class ExtraBag {
-  ExtraBag.fromJson(Json json) : type = json['type'] as String, pieces = json['pieces'] as int, most = json['most'] as int?;
+  ExtraBag.fromJson(Json json) : type = json['type'] as String, pieces = json['pieces'] as int, weight = (json['weightKg'] as num?)?.toDouble(), most = json['most'] as int?;
 
   final String type;
   final int pieces;
+
+  /// In kilograms. Null when the airline does not say.
+  final double? weight;
 
   /// For one traveller on one flight, over all bags of this type. Null when the airline does not say.
   final int? most;
@@ -131,12 +135,15 @@ String _nameOf(Texts texts, String category) => switch (category) {
 
 /// Chooses what to add, for each traveller on each flight. Everything can be skipped.
 class ExtrasStep extends StatefulWidget {
-  const ExtrasStep({super.key, required this.offered, required this.names, required this.isBusy, required this.error, required this.onDone, required this.onBack});
+  const ExtrasStep({super.key, required this.offered, required this.names, required this.included, required this.isBusy, required this.error, required this.onDone, required this.onBack});
 
   final OfferedExtras offered;
 
   /// Of the travellers, by their IDs.
   final Map<String, String> names;
+
+  /// What the fare has already. Null when that is not known.
+  final List<Bag>? included;
   final bool isBusy;
   final String? error;
 
@@ -224,11 +231,20 @@ class _ExtrasStepState extends State<ExtrasStep> {
     final count = _chosen[(travellerId: traveller.id, extraId: extra.id)] ?? 0;
     final most = _mostOf(traveller, extra);
     final key = ValueKey((traveller.id, extra.id));
+    final bag = extra.bag!;
+    final limit = bag.most ?? extra.most * bag.pieces;
+    final detail = [
+      bagText(context, Bag(switch (bag.type) { 'Checked' => BagKind.checked, 'Cabin' => BagKind.cabin, _ => BagKind.other }, bag.pieces, bag.weight)),
+      if (limit > 1) context.texts.mostBags(limit),
+    ].join(' · ');
     return extra.most == 1
-        ? TickRow(key: key, label: label, value: count > 0, isEnabled: count > 0 || most > 0, onChanged: (value) => _set(traveller, extra, value ? 1 : 0))
+        ? TickRow(key: key, label: label, detail: detail, value: count > 0, isEnabled: count > 0 || most > 0, onChanged: (value) => _set(traveller, extra, value ? 1 : 0))
         : Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: CountField(key: key, label: label, value: count, most: most, onChanged: (value) => _set(traveller, extra, value)));
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              CountField(key: key, label: label, value: count, most: most, onChanged: (value) => _set(traveller, extra, value)),
+              Text(detail, style: context.font(16, color: Brand.muted)),
+            ]));
   }
 
   @override
@@ -249,7 +265,12 @@ class _ExtrasStepState extends State<ExtrasStep> {
                 if (_seatsOf[index] case final onThis? when onThis.any((seat) => seat.isSold)) ...[_segmentTitle(segment), _seats(index, onThis)],
               if (bags.isNotEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Divider()),
             ],
-            if (bags.isNotEmpty) Heading(texts.extraBags, style: context.type.headlineSmall),
+            if (bags.isNotEmpty) ...[
+              if (widget.included case final included?) ...[
+                Fact(texts.includedBags, [if (included.isEmpty) texts.noBags, for (final bag in included) bagText(context, bag)]), const SizedBox(height: 18),
+              ],
+              Heading(texts.extraBags, style: context.type.headlineSmall),
+            ],
             for (final (index, segment) in segments.indexed) if (bags.any((bag) => bag.segment == index)) ...[
               _segmentTitle(segment),
               for (final traveller in travellers) if (bags.any((bag) => bag.segment == index && OfferedExtras.suits(bag, traveller))) ...[

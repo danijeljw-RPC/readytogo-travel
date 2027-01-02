@@ -161,6 +161,15 @@ describe("seats and bags of a held flight", () => {
       expect(await app.booked()).toEqual([[bagName, 81.44]]);
     });
 
+    it("stay when a bag comes off", async () => {
+      const app = await startSeats();
+      app.supplier.reply(attach, attached(3, ["Seat 3A", bagName]));
+      await app.change(app.pick("Seat 3A", bagName));
+      app.supplier.reply(attach, attached(4, ["Seat 3A"], [bagName]));
+      expect(await app.change(app.pick("Seat 3A"))).toEqual({ status: 200, code: null });
+      expect([app.sent(), (await app.get(app.checkout)).currentRevision.total, await app.booked()]).toEqual([["first-seat-3A"], 172.16, [["3A", 52.8]]]);
+    });
+
     it("are not sent when somebody else has taken the seat since, or for two at once", async () => {
       const app = await startSeats();
       app.offers(offered((services) => { services.find(({ name }) => name === "Seat 3A").metadata.seat.available = false; }));

@@ -1350,6 +1350,15 @@
   "extraLegroom": "Extra legroom",
   "standardSeat": "Standard seat",
   "free": "Free",
+  "includedBags": "Included baggage",
+  "mostBags": "Up to {count} for each traveller",
+  "@mostBags": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }
