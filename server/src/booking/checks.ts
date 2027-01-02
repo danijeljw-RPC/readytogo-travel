@@ -171,8 +171,15 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     }
     // The customer paid for what they were promised, so staff ask the supplier about a perk that the booking does not have.
     const accepted = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts;
-    if (!previous && state.status === "Confirmed" && accepted?.product === "Hotel" && missingPerks(accepted.stay?.perks ?? [], state.hotel?.perks).length > 0) {
-      await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: "accepted_perks_missing" });
+    const promised = state.status === "Confirmed" && accepted?.product === "Hotel" ? accepted.stay?.perks ?? [] : [];
+    const missing = missingPerks(promised, state.hotel?.perks);
+    if (missing.length > 0) {
+      const perksBefore = previous && (JSON.parse(previous.metadata_json) as { trip?: Trip }).trip?.hotel?.perks;
+      const missedBefore = missingPerks(promised, perksBefore);
+      // Once staff have dealt with it, only a further loss is news.
+      const isNews = (perksBefore && missing.some((perk) => !missedBefore.includes(perk)))
+        || !(await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and reason = $2", [componentId, perksMissing]));
+      if (isNews) await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: perksMissing });
     }
     if (found.hotel) {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
@@ -211,6 +218,7 @@ export const resolveCase = (db: Db, now: Date, id: string, staffSubject: string,
   return true;
 });
 
+const perksMissing = "accepted_perks_missing";
 const neverConfirmed = "booking_never_confirmed";
 /** The day after the last one of a trip has begun. A trip without known dates counts as over, so that staff can still decide. */
 export const hasEnded = (lastDay: string | null, now: Date): boolean => lastDay === null || now.getTime() >= Date.parse(lastDay) + day;
