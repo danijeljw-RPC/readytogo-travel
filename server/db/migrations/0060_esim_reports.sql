@@ -36,6 +36,8 @@ create table esim.unknown_orders (
   reference varchar(200) not null,
   sku varchar(200),
   currency char(3) check (currency ~ '^[A-Z]{3}$'),
+  -- As the supplier said it, and what that is in the currency. Until its unit is checked nobody knows the second.
+  total numeric(18, 6),
   cost numeric(18, 6),
   ordered_at timestamptz not null,
   found_at timestamptz not null,
@@ -48,8 +50,9 @@ create table esim.unknown_orders (
 );
 create function esim.guard_unknown_order() returns trigger language plpgsql as $$
 begin
-  if tg_op = 'DELETE' or old.explained_at is not null
-    or to_jsonb(new) - '{explanation,explained_by,explained_at}'::text[] is distinct from to_jsonb(old) - '{explanation,explained_by,explained_at}'::text[] then
+  if tg_op = 'DELETE' or old.cost is not null and new.cost is distinct from old.cost
+    or old.explained_at is not null and (new.explanation, new.explained_by, new.explained_at) is distinct from (old.explanation, old.explained_by, old.explained_at)
+    or to_jsonb(new) - '{explanation,explained_by,explained_at,cost}'::text[] is distinct from to_jsonb(old) - '{explanation,explained_by,explained_at,cost}'::text[] then
     raise exception 'an order that we did not know stays as it was found';
   end if;
   return new;
@@ -90,7 +93,7 @@ create view esim.money_entries as
   union all
   select order_id, null, 'StripeFee', created_at, currency, fee, null from moved where fee <> 0
   union all
-  select u.order_id, u.id, 'SupplierCost', a.ended_at, a.currency, a.cost, null from esim.supplier_orders a join esim.order_units u on u.id = a.unit_id where a.status = 'Ordered' and a.cost is not null
+  select u.order_id, u.id, 'SupplierCost', a.spent_at, a.currency, a.cost, null from esim.supplier_orders a join esim.order_units u on u.id = a.unit_id where a.status = 'Ordered' and a.cost is not null
   union all
   select u.order_id, u.id, 'SupplierCredit', c.created_at, c.currency, c.amount, null from esim.supplier_credits c join esim.order_units u on u.id = c.unit_id
   union all

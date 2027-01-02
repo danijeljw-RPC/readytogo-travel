@@ -250,6 +250,49 @@ describe("what staff see of eSIM orders", () => {
     expect((await staff("GET", "/attention")).text).not.toContain("go-2");
   });
 
+  it("count a cost in the month in which it was paid, also when that was found out later", async () => {
+    await buy([3000]);
+    // The last minutes of February in Sydney.
+    now = new Date("2027-02-28T12:50:00Z");
+    supplier.next = ["lost_after"];
+    await jobs();
+    for (let count = 0; count < 8; count++) { later(60); await jobs(); }
+    expect(await database.db.query("select status from esim.supplier_orders")).toEqual([{ status: "Ordered" }]);
+    expect((await amounts("2027-02")).amounts.SupplierCost).toBeGreaterThan(0);
+    expect((await amounts("2027-03")).amounts.SupplierCost ?? 0).toBe(0);
+    await database.db.run("alter table esim.supplier_orders disable trigger user");
+    await database.db.run("update esim.supplier_orders set cost = null, currency = null");
+    await database.db.run("alter table esim.supplier_orders enable trigger user");
+    expect([(await reportMonth(database.db, "2027-02", true)).withoutCost, (await reportMonth(database.db, "2027-03", true)).withoutCost]).toEqual([1, 0]);
+  });
+
+  it("leave out what an unknown order cost until it is checked in which unit the supplier counts", async () => {
+    const { plans } = await buy([3000]);
+    await jobs();
+    const check = (unit: string | null, currency = "USD") => database.db.run(
+      "insert into esim.price_checks (account_id, sku, currency, expected, answered, organisation, organisation_currency, unit, created_by, created_at) select id, 'x', $1::char(3), 4, 400, 'RTGT', $1::char(3), $2, 'x', $3 from esim.supplier_accounts", [currency, unit, now]);
+    await check(null);
+    supplier.prices[plans[0]!.sku] = 400;
+    supplier.add(plans[0]!.sku);
+    later(5 * 60);
+    const seen = async () => {
+      later(61);
+      await findUnknownOrders(services());
+      return (await database.db.query<{ cost: number | null }>("select cost from esim.unknown_orders")).map(({ cost }) => cost);
+    };
+    expect(await seen()).toEqual([null]);
+    expect((await staff("GET", "/attention")).text).toContain("go-2");
+    await check("Minor", "EUR");
+    expect(await seen()).toEqual([null]);
+    // Also one that was explained meanwhile.
+    await database.db.run("update esim.unknown_orders set explanation = 'x', explained_by = 'x', explained_at = $1", [now]);
+    await check("Minor");
+    expect(await seen()).toEqual([4]);
+    await check("Major");
+    expect(await seen()).toEqual([4]);
+    await expect(database.db.run("update esim.unknown_orders set cost = 5")).rejects.toThrow("stays as it was found");
+  });
+
   it("tell everything about an order but who it is for and what installs it", async () => {
     const { id, reference, units } = await buy([3000], { points: 1000 });
     await jobs();
