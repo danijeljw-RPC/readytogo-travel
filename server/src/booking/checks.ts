@@ -13,11 +13,12 @@ import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.t
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { checkFlightRequests, forgetFlightRequests } from "./flight-requests.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
-import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport } from "./hotel-events.ts";
+import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { enqueueCheck, loadCheckouts, saveCheckout } from "./store.ts";
+import { keepUntilTripEnds } from "./trip-end.ts";
 import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf, withEarlierPerks } from "./versions.ts";
 
 // Asks suppliers how our bookings stand, on a schedule and whenever something suggests a change.
@@ -174,6 +175,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
           before: tripBefore, after: trip,
         });
       }
+      if (!previous && !isToldOfChange && isBooked(component.status)) isToldOfChange = await tellOfReplacement(tx, now, checkout, componentId, versionId, trip);
       // One that was never made has a case about its payment, if there is anything left to do.
       if (!isOwnCancellation && !isNeverMade && checkout.status !== "Cancelled" && (hasStopped || (previous && change.severity === "TravelBlocking"))) {
         await openCase(tx, now, {
@@ -202,6 +204,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       const endsOn = state.hotel?.checkOut ?? state.flightSegments.at(-1)?.scheduledArrival.slice(0, 10) ?? null;
       await keepAmounts(tx, now, { componentId, environment: services.suppliers.environment, provider: parseBinding(component.providerBinding)?.provider ?? "", reference, endsOn }, found.amounts);
     }
+    if (isBooked(component.status)) await keepUntilTripEnds(tx, componentId, trip);
     if (found.hotel) {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
       if (isStopped(component.status)) {
