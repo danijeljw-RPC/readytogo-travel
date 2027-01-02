@@ -12,6 +12,7 @@ import { type Checkout, type Component, currentRevision } from "./checkout.ts";
 import { isBooked } from "./customer-messages.ts";
 import type { PersonName } from "./names.ts";
 import type { BookingServices } from "./payment.ts";
+import { type BookedStayAt, holdStay, isStillBooked } from "./stay-amendments.ts";
 import { logSupplierFailure, type StayNames, supplierCheckout } from "./suppliers.ts";
 
 // The names on the booking of a stay: the person who booked, and one guest for each room. Nuitée changes its own record at once and its staff tell the hotel.
@@ -139,36 +140,41 @@ export const answerName = ({ db, now }: Pick<Services, "db" | "now">, checkoutId
 export async function sendGuestNames(services: BookingServices): Promise<void> {
   const { db } = services;
   const now = services.now();
-  const due = await db.query<{ id: string; componentId: string }>(
-    `update booking.guest_name_changes set attempts = attempts + 1, tried_at = $1 where id in (
-       select n.id from booking.guest_name_changes n join booking.component_bookings c on c.id = n.component_booking_id
-        where n.sent_at is null and n.superseded_at is null and n.attempts < $3 and (n.tried_at is null or n.tried_at <= $2) and c.status = 'Confirmed' and c.provider_booking_reference is not null
-        order by n.tried_at nulls first, n.created_at limit 50 for update of n skip locked)
-     returning id, component_booking_id as "componentId"`, [now, new Date(now.getTime() - retryMs), mostAttempts]);
-  for (const componentId of new Set(due.map((row) => row.componentId))) {
-    // Those that were given up on are with staff, and are neither sent again nor in the way of others.
-    const ids = due.flatMap((row) => (row.componentId === componentId ? [row.id] : []));
-    try {
-      await sendFor(services, componentId, ids);
-    } catch (error) {
-      if (error instanceof SupplierError) logSupplierFailure(error);
-      else console.error(JSON.stringify({ message: "names could not be sent", componentId, error: String(error) }));
-      // After silence the booking is read again first, so that nothing is sent twice. A refusal stays one.
-      const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
-      await db.transaction(async (tx) => {
-        if (isRefused) await tx.run("update booking.guest_name_changes set attempts = $2 where id = any($1::uuid[]) and sent_at is null", [ids, mostAttempts]);
-        if (await tx.one("select 1 from booking.guest_name_changes where id = any($1::uuid[]) and sent_at is null and superseded_at is null and attempts >= $2", [ids, mostAttempts])) {
-          await openCase(tx, now, { scope: "guest-names", key: [componentId, "not-sent"], componentId, category, reason: "guest_name_not_sent" });
-        }
-      });
-    }
+  const isDue = "sent_at is null and superseded_at is null and attempts < $2 and (tried_at is null or tried_at <= $1)";
+  const limits = [new Date(now.getTime() - retryMs), mostAttempts];
+  const due = await db.query<BookedStayAt>(
+    `select n.component_booking_id as "componentId", c.provider_binding as binding, c.provider_booking_reference as reference
+       from booking.guest_name_changes n join booking.component_bookings c on c.id = n.component_booking_id
+      where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1, 2, 3 order by min(n.tried_at) nulls first, min(n.created_at) limit 50`, limits);
+  for (const booked of due) {
+    const { componentId } = booked;
+    await holdStay(services, componentId, async () => {
+      // Those that were given up on are with staff, and are neither sent again nor in the way of others.
+      const ids = (await db.query<{ id: string }>(
+        `update booking.guest_name_changes set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue} returning id`, [...limits, now, componentId])).map(({ id }) => id);
+      if (ids.length === 0) return;
+      try {
+        await sendFor(services, booked, ids);
+      } catch (error) {
+        if (error instanceof SupplierError) logSupplierFailure(error);
+        else console.error(JSON.stringify({ message: "names could not be sent", componentId, error: String(error) }));
+        // After silence the booking is read again first, so that nothing is sent twice. A refusal stays one.
+        const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
+        await db.transaction(async (tx) => {
+          if (!await isStillBooked(tx, booked)) return;
+          if (isRefused) await tx.run("update booking.guest_name_changes set attempts = $2 where id = any($1::uuid[]) and sent_at is null", [ids, mostAttempts]);
+          if (await tx.one("select 1 from booking.guest_name_changes where id = any($1::uuid[]) and sent_at is null and superseded_at is null and attempts >= $2", [ids, mostAttempts])) {
+            await openCase(tx, now, { scope: "guest-names", key: [componentId, "not-sent"], componentId, category, reason: "guest_name_not_sent" });
+          }
+        });
+      }
+    });
   }
 }
 
-async function sendFor(services: BookingServices, componentId: string, ids: readonly string[]): Promise<void> {
+async function sendFor(services: BookingServices, booked: BookedStayAt, ids: readonly string[]): Promise<void> {
   const { db, suppliers, payments } = services;
-  const { binding, reference } = (await db.one<{ binding: string; reference: string }>(
-    `select provider_binding as binding, provider_booking_reference as reference from booking.component_bookings where id = $1`, [componentId]))!;
+  const { componentId, binding, reference } = booked;
   const supplier = supplierCheckout(suppliers, parseBinding(binding)?.provider ?? "");
   const waiting = (await nameChangesOf(db, payments.dataKeys, [componentId])).filter(({ id }) => ids.includes(id));
   // Only the last word on each name counts.
@@ -181,6 +187,7 @@ async function sendFor(services: BookingServices, componentId: string, ids: read
     if (missing(await supplier.stayNames!(reference)).size > 0) throw new SupplierError(LITEAPI, "guest names", "Unavailable", 200, "names_not_kept");
   }
   await db.transaction(async (tx) => {
+    if (!await isStillBooked(tx, booked)) return;
     await tx.run("update booking.guest_name_changes set sent_at = $2 where id = any($1::uuid[]) and sent_at is null and superseded_at is null", [waiting.map(({ id }) => id), services.now()]);
     await openCase(tx, services.now(), toConfirm(componentId));
   });
