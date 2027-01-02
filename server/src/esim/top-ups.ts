@@ -12,7 +12,7 @@ type TopUpServices = Pick<Services, "db" | "now" | "esims">;
 export type Refusal = { ok: false; status: 400 | 404 | 409; code: string };
 export const refused = (status: Refusal["status"], code: string): Refusal => ({ ok: false, status, code });
 
-/** Ten requests a second are allowed for everybody together. */
+/** On one page. Ten requests a second are allowed for everybody together. */
 const mostAsked = 12;
 const atOnce = 4;
 
@@ -56,15 +56,16 @@ export async function isCompatible({ esims: { client } }: Pick<Services, "esims"
   }
 }
 
-/** The plans on sale that the supplier would put on this eSIM: those for the most of its countries first, then the cheapest. */
-export async function topUpsFor(services: TopUpServices, customerId: string, unitId: string, currency: string, locale: string) {
+/** A page of the plans on sale that the supplier would put on this eSIM. It can be empty and have more after it. Those for the most of its countries first, then the cheapest. */
+export async function topUpsFor(services: TopUpServices, customerId: string, unitId: string, currency: string, locale: string, page: number) {
   const { db, now } = services;
   const found = await findTarget(services, customerId, unitId);
   if (!found.ok) return found;
   const { iccid, accountId, coverageId, profile } = found.target;
-  const plans = (await plansIn(db, now(), currency, await placesOf(db, coverageId), locale))
+  const all = (await plansIn(db, now(), currency, await placesOf(db, coverageId), locale))
     .filter((row) => row.amountMinor !== null && row.accountId === accountId && (profile === null || row.profile === null || row.profile === profile)).map((row) => planOut(row, currency)).filter((plan) => plan.places.length > 0)
-    .sort((one, other) => other.places.length - one.places.length || one.amount - other.amount || (one.id < other.id ? -1 : 1)).slice(0, mostAsked);
+    .sort((one, other) => other.places.length - one.places.length || one.amount - other.amount || (one.id < other.id ? -1 : 1));
+  const plans = all.slice((page - 1) * mostAsked, page * mostAsked);
   const skus = new Map((await db.query<{ id: string; sku: string }>("select id, sku from esim.products where id = any($1::uuid[])", [plans.map(({ id }) => id)])).map(({ id, sku }) => [id, sku]));
   const answers: (boolean | null)[] = [];
   for (let first = 0; first < plans.length; first += atOnce) {
@@ -72,7 +73,7 @@ export async function topUpsFor(services: TopUpServices, customerId: string, uni
     // It does not answer now, so the others would only wait as well.
     if (answers.every((answer) => answer === null)) return refused(409, "supply_unavailable");
   }
-  return { ok: true as const, currency, plans: plans.filter((_, index) => answers[index]) };
+  return { ok: true as const, currency, plans: plans.filter((_, index) => answers[index]), hasMore: all.length > page * mostAsked };
 }
 const placesOf = async (db: Db, coverageId: number): Promise<string[]> => (await db.query<{ code: string }>(
   "select distinct coalesce(m.place_code, c.code) as code from esim.coverage_countries c left join esim.place_codes m on m.supplier_code = c.code where c.coverage_id = $1", [coverageId])).map(({ code }) => code);
