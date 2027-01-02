@@ -286,6 +286,8 @@ describe("what staff see of eSIM orders", () => {
     const [found] = await unknown();
     expect([found, (await unknown()).length]).toEqual([{ id: found!.id, reference: "go-2", cost: 4, currency: "USD" }, 1]);
     expect(await database.db.query("select reason from booking.operational_cases")).toEqual([{ reason: "esim_order_unknown" }]);
+    const { id: caseId } = (await database.db.one<{ id: string }>("select id from booking.operational_cases"))!;
+    expect(await caseHistory(database.db, caseId)).toMatchObject([{ action: "Commented", actor: "System", note: expect.stringMatching(new RegExp(`^eSIM Go, .+ \\(Test\\): go-2, ${plans[0]!.sku}$`)) }]);
     expect((await staff("GET", "/attention")).text).toContain("go-2");
     expect((await reportMonth(database.db, "2027-02", true)).unknownOrders).toEqual([{ currency: "USD", amount: 4, count: 1 }]);
     const path = `/attention/unknown/${found!.id}`;
