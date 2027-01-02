@@ -603,6 +603,11 @@ const extraRefundCents = (checkout: Checkout, componentId: string, isPaidOnly: b
 /** What was charged for a booking without what goes back for single seats and bags anyway. */
 export const chargedWithoutExtraRefunds = (checkout: Checkout, componentId: string): number =>
   fromCents(Math.max(toCents(chargedFor(checkout, componentId)) - extraRefundCents(checkout, componentId, false), 0));
+/** What the refund of a booking, owed or paid, leaves for another seat or bag that was not delivered. */
+export function leftForExtras(checkout: Checkout, componentId: string): number {
+  const refund = refundOf(checkout, componentId);
+  return fromCents(Math.max(toCents(chargedWithoutExtraRefunds(checkout, componentId)) - toCents(refund?.paidAmount ?? refund?.amount ?? 0), 0));
+}
 /** What was charged for a booking and has not gone back yet. Nobody is ever paid back more. */
 export const refundableLeft = (checkout: Checkout, componentId: string): number =>
   fromCents(Math.max(toCents(chargedFor(checkout, componentId)) - toCents(refundOf(checkout, componentId)?.paidAmount ?? 0) - extraRefundCents(checkout, componentId, true), 0));
@@ -612,7 +617,7 @@ export function recordRefundPaid(checkout: Checkout, componentBookingId: string,
   const refund = refundOf(checkout, componentBookingId);
   if (!refund || refund.amount === 0) return "refund_not_owed";
   if (refund.paidAt) return "refund_already_paid";
-  const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(refundableLeft(checkout, componentBookingId));
+  const isTooMuch = refund.currency === currentRevision(checkout).transactionCurrency && toCents(amount) > toCents(chargedWithoutExtraRefunds(checkout, componentBookingId));
   // Nothing at all may have come back when nobody knew how much would.
   const isEnough = amount > 0 || (amount === 0 && (refund.amount === null || refund.isEstimate));
   if (!isEnough || fromCents(toCents(amount)) !== amount || isTooMuch) return "refund_amount_invalid";
