@@ -720,5 +720,6 @@
   "requestAwaitingPrice": "Preis des Hotels steht noch aus",
   "room": "Zimmer",
   "errorRequestRepeated": "Das haben Sie bereits angefragt.",
-  "errorRequestNotPossible": "Das Hotel kann hier nicht mehr angefragt werden. Bitte kontaktieren Sie uns."
+  "errorRequestNotPossible": "Das Hotel kann hier nicht mehr angefragt werden. Bitte kontaktieren Sie uns.",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

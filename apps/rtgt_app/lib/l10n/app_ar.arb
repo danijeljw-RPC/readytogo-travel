@@ -720,5 +720,6 @@
   "requestAwaitingPrice": "بانتظار سعر الفندق",
   "room": "الغرفة",
   "errorRequestRepeated": "لقد طلبت هذا بالفعل.",
-  "errorRequestNotPossible": "لم يعد بالإمكان طلب هذا من الفندق هنا. تواصل معنا بدلًا من ذلك."
+  "errorRequestNotPossible": "لم يعد بالإمكان طلب هذا من الفندق هنا. تواصل معنا بدلًا من ذلك.",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }
