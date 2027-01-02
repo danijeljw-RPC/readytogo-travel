@@ -64,8 +64,9 @@ export async function hotelFacts(library: Library, hotelIds: readonly string[]):
   const fresh = new Set(kept.filter(({ readAt }) => isFresh(library, readAt, "facts")).map(({ hotelId }) => hotelId));
   const wanted = ids.filter((id) => !fresh.has(id)).sort();
   const reply = wanted.length === 0 ? null : await orNull(library, client.getData(`data/hotels?hotelIds=${wanted.join(",")}&limit=${wanted.length}`, "hotel list", 4_000));
-  if (reply !== null) {
-    const listed = new Map(items(reply, "data").map((hotel) => [text(hotel, "id"), hotel]));
+  // Without a list, it says nothing about any of them.
+  if (Array.isArray(at(reply ?? undefined, "data"))) {
+    const listed = new Map(items(reply ?? undefined, "data").map((hotel) => [text(hotel, "id"), hotel]));
     // One that is not in the list is kept too, so that it is not asked for each time.
     const read = wanted.map((hotelId): KeptFacts => {
       const hotel = listed.get(hotelId);
@@ -115,12 +116,11 @@ export async function hotelDetails(library: Library, hotelId: string, locale: st
   if (kept && isFresh(library, kept.readAt, "details")) return kept.details;
   try {
     const hotel = await fetchHotel(client, hotelId, locale);
-    if (text(hotel, "name")) {
-      const details = Object.fromEntries(keptDetails.flatMap((name) => (at(hotel, name) === undefined ? [] : [[name, at(hotel, name)]])));
-      await db.run(
-        `insert into booking.hotel_details (environment, provider, hotel_id, language, details, read_at) values ($1, $2, $3, $4, $5::jsonb, $6)
-         on conflict (environment, provider, hotel_id, language) do update set details = excluded.details, read_at = excluded.read_at`, [environment, LITEAPI, hotelId, language, JSON.stringify(details), now]);
-    }
+    if (!text(hotel, "name")) return kept?.details ?? hotel;
+    const details = Object.fromEntries(keptDetails.flatMap((name) => (at(hotel, name) === undefined ? [] : [[name, at(hotel, name)]])));
+    await db.run(
+      `insert into booking.hotel_details (environment, provider, hotel_id, language, details, read_at) values ($1, $2, $3, $4, $5::jsonb, $6)
+       on conflict (environment, provider, hotel_id, language) do update set details = excluded.details, read_at = excluded.read_at`, [environment, LITEAPI, hotelId, language, JSON.stringify(details), now]);
     return hotel;
   } catch (error) {
     if (!(error instanceof SupplierError) || !kept) throw error;
