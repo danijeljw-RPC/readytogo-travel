@@ -180,12 +180,14 @@ const statuses: Record<string, PaymentReport["status"]> = {
 };
 export const paymentIntentId = (secret: string): string | null => /^(pi_[A-Za-z0-9_]+?)_secret_[A-Za-z0-9_]*$/.exec(secret)?.[1] ?? null;
 
+/** What was taken may be less than what was authorised. Null when it is not stated. */
+interface ReadPayment { status: PaymentReport["status"]; received: number | null }
 /**
  * Reads the real state of a supplier-hosted payment before anything is booked, using the same
  * publishable key and secret as the payment form. The supplier's own check is not relied on: its
  * sandbox accepted a flight booking whose payment was never completed.
  */
-export async function verifyPayment(suppliers: Suppliers, secret: string, amount: number, currency: string): Promise<PaymentReport["status"]> {
+export async function readPayment(suppliers: Suppliers, secret: string, amount: number, currency: string): Promise<ReadPayment> {
   const read = (method: "GET" | "POST", url: string, headers: Record<string, string>, body?: unknown): Promise<Json> =>
     callSupplier(suppliers.fetcher, {
       provider: LITEAPI, operation: "payment check", method, url, headers, body, timeoutMs: 20_000,
@@ -202,8 +204,14 @@ export async function verifyPayment(suppliers: Suppliers, secret: string, amount
   const status = statuses[text(intent, "status") ?? ""] ?? "OutcomeUnknown";
   const expected = zeroDecimalCurrencies.has(currency) ? amount : toCents(amount);
   const matches = text(intent, "currency")?.toUpperCase() === currency && number(intent, "amount") === expected;
-  return (status === "Captured" || status === "Authorised") && !matches ? "OutcomeUnknown" : status;
+  const received = number(intent, "amount_received");
+  return {
+    status: (status === "Captured" || status === "Authorised") && !matches ? "OutcomeUnknown" : status,
+    received: received === null ? null : zeroDecimalCurrencies.has(currency) ? received : received / 100,
+  };
 }
+export const verifyPayment = async (suppliers: Suppliers, secret: string, amount: number, currency: string): Promise<PaymentReport["status"]> =>
+  (await readPayment(suppliers, secret, amount, currency)).status;
 
 /** The supplier payment form's own name for where it takes payments. */
 export const paymentFormEnvironment = (suppliers: Suppliers): "sandbox" | "live" =>
