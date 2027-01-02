@@ -108,3 +108,12 @@ const storable = (value: unknown): string => JSON.stringify(value, (name, item: 
   }
   return item;
 });
+
+/** For a step that saves everything at once and can be repeated, but whose result may be deleted again. Only the key is kept, and nothing of what was sent. */
+interface UsedKey { customerId: string; operation: string; key: string }
+export const wasUsed = async (tx: Db, { customerId, operation, key }: UsedKey): Promise<boolean> =>
+  await tx.one("select 1 from booking.idempotency_records where customer_id = $1 and operation = $2 and key = $3", [customerId, operation, key]) !== undefined;
+export const markUsed = (tx: Db, now: Date, { customerId, operation, key }: UsedKey): Promise<number> => tx.run(
+  `insert into booking.idempotency_records (id, customer_id, operation, key, fingerprint, status, response_status_code, response_body, created_at, updated_at, expires_at)
+   values ($1, $2, $3, $4, '', 'Completed', 200, 'null', $5, $5, $6) on conflict (customer_id, operation, key) do nothing`,
+  [uuidv7(now), customerId, operation, key, now, new Date(now.getTime() + keepForMs)]);
