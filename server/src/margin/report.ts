@@ -1,6 +1,6 @@
 import type { Db } from "../lib/db.ts";
 import type { Environment } from "../search/capabilities.ts";
-import { amountColumns, type SupplierAmounts } from "./amounts.ts";
+import { amountColumns, orderedAtSql, type SupplierAmounts } from "./amounts.ts";
 import type { EntryKind } from "./ledger.ts";
 
 // What Nuitée says that we earn, next to what it paid and charged. Amounts stay in their own currencies, because nobody has told us at which rate it exchanges them.
@@ -27,8 +27,8 @@ export interface BookingMoney extends SupplierAmounts {
 // $1 the environment, $2 now.
 const bookings = `
   select *, case
-      when other_currencies > 0 then 'OtherCurrency'
       when checked_at >= observed_at and checked_at >= coalesce(settled_at, '-infinity') then 'Checked'
+      when other_currencies > 0 then 'OtherCurrency'
       when status = 'Cancelled' then case when refunded >= total then case when settled = 0 then 'Reversed' else 'ToReturn' end when commission = 0 and settled = 0 then 'None' else 'Unclear' end
       when settled = 0 and (ends_on is null or ends_on >= ($2::timestamptz at time zone 'Australia/Sydney')::date) then 'NotDue'
       when commission is null then 'Unknown'
@@ -37,10 +37,9 @@ const bookings = `
       when settled <> 0 then 'Differs'
       when ends_on + ${lateAfterDays} < ($2::timestamptz at time zone 'Australia/Sydney')::date then 'Overdue'
       else 'Due' end as state
-    from (select distinct on (a.component_booking_id) a.*, c.product, c.status, c.checkout_session_id, (f.first_at at time zone 'Australia/Sydney')::date as booked_on,
+    from (select distinct on (a.component_booking_id) a.*, c.product, c.status, c.checkout_session_id, (${orderedAtSql} at time zone 'Australia/Sydney')::date as booked_on,
                  coalesce(l.settled, 0) as settled, l.settled_at, l.checked_at, coalesce(l.other_currencies, 0) as other_currencies
             from booking.supplier_amounts a join booking.component_bookings c on c.id = a.component_booking_id
-            cross join lateral (select min(observed_at) as first_at from booking.supplier_amounts s where s.component_booking_id = a.component_booking_id) f
             cross join lateral (select sum(amount) filter (where kind = 'Commission' and currency = a.currency) as settled, max(created_at) filter (where kind = 'Commission') as settled_at,
                                        max(created_at) filter (where kind = 'Checked') as checked_at, count(*) filter (where kind = 'Commission' and currency <> a.currency) as other_currencies
                                   from booking.supplier_ledger s where s.component_booking_id = a.component_booking_id) l
