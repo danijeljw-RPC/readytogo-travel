@@ -550,5 +550,6 @@
   "errorPointsLeave": "Sobra muito pouco para cobrar. Use menos pontos, ou o suficiente para o preço inteiro.",
   "errorOrderNotFound": "Não encontramos esse pedido.",
   "esimNotDelivered": "Não entregue",
-  "refundOnItsWay": "Reembolso a caminho"
+  "refundOnItsWay": "Reembolso a caminho",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }
