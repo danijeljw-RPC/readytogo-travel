@@ -16,7 +16,7 @@ import { mostDays } from "./trip-search.ts";
 const booked = new Set<Component["status"]>(["BookingPending", "Confirmed", "Completed", "RequiresSupport"]);
 /** What stands of a booking, as the airline or hotel last described it. */
 const factsOf = (checkout: Checkout): { component: Component; facts: OfferFacts | null }[] => checkout.components
-  .filter(({ id, status }) => booked.has(status) && !checkout.cancellations.some(({ componentId }) => componentId === id))
+  .filter(({ id, status }) => booked.has(status) && !checkout.cancellations.some(({ componentId, request }) => componentId === id && request.acceptedAt !== null))
   .map((component) => {
     const facts = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts ?? null;
     return { component, facts: changedFacts(checkout, component.id, facts) ?? facts };
