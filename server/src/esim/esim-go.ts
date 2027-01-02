@@ -38,8 +38,8 @@ export interface EsimGoClient {
   /** Buys one new eSIM with this bundle, out of our balance. A repeat buys another one. */
   buy(sku: string): Promise<SupplierOrder>;
   order(reference: string): Promise<SupplierOrder>;
-  /** Every order that was made between these times. Null when the answer is no list, or too long. */
-  orders(from: Date, to: Date): Promise<SupplierOrder[] | null>;
+  /** Every order that was made between these times. Null when the answer is no list. */
+  orders(from: Date, to: Date): Promise<SupplierOrder[] | "too_many" | null>;
   installDetails(reference: string): Promise<InstallDetails[]>;
   profile(iccid: string): Promise<ProfileState>;
   /** The newest of this bundle on an eSIM. Null when it is not there. */
@@ -95,7 +95,7 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
         found.push(...list.map(readOrder));
         if (list.length < ordersPerPage) return found;
       }
-      return null;
+      return "too_many";
     },
     async installDetails(reference) {
       const body = await call("install details", `/esims/assignments?${new URLSearchParams({ reference })}`);

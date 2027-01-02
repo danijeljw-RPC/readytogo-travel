@@ -316,6 +316,28 @@ describe("what staff see of eSIM orders", () => {
     await expect(database.db.run("update esim.unknown_orders set cost = 5")).rejects.toThrow("stays as it was found");
   });
 
+  it("find unknown orders also when there are more than one list can hold", async () => {
+    await buy([3000]);
+    await findUnknownOrders(services());
+    // Nobody looked for two days. One minute has more than can ever be listed, in the end.
+    for (let count = 0; count < 48; count++) { later(60); supplier.add("x"); }
+    supplier.mostListed = 5;
+    for (let run = 0; run < 6; run++) { later(61); await findUnknownOrders(services()); }
+    const found = async () => (await database.db.one<{ count: number }>("select count(*) as count from esim.unknown_orders"))!.count;
+    expect(await found()).toBe(48);
+    const busy = now;
+    for (let count = 0; count < 5; count++) supplier.add("x");
+    for (let run = 0; run < 6; run++) { later(61); await findUnknownOrders(services()); }
+    expect(await found()).toBe(48);
+    // It waits just before that minute, and goes on when the list can be read.
+    const { readTo } = (await database.db.one<{ readTo: Date }>(`select read_to as "readTo" from esim.supplier_order_reads`))!;
+    expect(busy.getTime() - readTo.getTime()).toBeLessThan(2 * 60_000);
+    supplier.mostListed = 6;
+    later(61);
+    await findUnknownOrders(services());
+    expect(await found()).toBe(53);
+  });
+
   it("tell everything about an order but who it is for and what installs it", async () => {
     const { id, reference, units } = await buy([3000], { points: 1000 });
     await jobs();
