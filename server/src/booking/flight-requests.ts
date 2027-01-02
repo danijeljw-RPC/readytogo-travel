@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
 import { putAside } from "../retention/aside.ts";
@@ -92,9 +93,11 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
   const open = await openFlights(services, checkout, component);
   const { db, payments: { dataKeys } } = services;
   const now = services.now();
+  const used = { customerId: checkout.customerId, operation: `AskAirline:${component.id}`, key };
   return db.transaction(async (tx) => {
     const locked = await lock(tx, component);
-    if (await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
+    // Its own rows may be gone, and a late repeat must not undo what the customer did since.
+    if (await wasUsed(tx, used) || await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
     if (!locked || !isBooked(locked.status) || !body.flights.every((flight) => open.some(({ identity }) => identity === flight))) return "flight_request_not_possible";
     const before = await flightRequestsOf(tx, dataKeys, [component.id]);
     if (before.length + body.flights.length > mostRequests) return "flight_request_not_possible";
@@ -107,6 +110,7 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
         [uuidv7(now), component.id, key, body.travellerId, flight, seal(dataKeys[0], purpose, component.id, { kind: body.kind, meal, note } satisfies Asked), now, endsOn]);
     }
     await tell(tx, now, component.id, "flight_request_waiting");
+    await markUsed(tx, now, used);
     return null;
   });
 }

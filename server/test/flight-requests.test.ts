@@ -135,6 +135,15 @@ describe("requests to an airline", () => {
     expect(await database.db.query("select 1 from booking.flight_requests")).toEqual([]);
   });
 
+  it("are not brought back by a late repeat after they were withdrawn", async () => {
+    const [out] = await flights();
+    const key = randomUUID();
+    const { body } = await ask({ flights: [out], kind: "Bassinet" }, key);
+    await app.ok("DELETE", path(`/${body.requests[0].id}`));
+    expect((await ask({ flights: [out], kind: "Bassinet" }, key)).body.requests).toEqual([]);
+    expect((await ask({ flights: [out], kind: "Bassinet" })).body.requests).toHaveLength(1);
+  });
+
   it("are only put aside when they are withdrawn or the flight is cancelled while they are under a legal hold", async () => {
     const [out] = await flights();
     await ask({ flights: [out], kind: "Bassinet" });
