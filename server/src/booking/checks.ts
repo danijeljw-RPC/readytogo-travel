@@ -12,7 +12,7 @@ import { applyRetrievedStatus, type Checkout, type Component, currentRevision, e
 import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
-import { forgetArrivalNotes, keepArrivalNotes, keepNotesUntil, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
+import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
