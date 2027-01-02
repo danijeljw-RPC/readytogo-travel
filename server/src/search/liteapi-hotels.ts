@@ -56,9 +56,7 @@ export interface HotelOffer {
 }
 export interface IssuedHotel { offer: HotelOffer; issued: IssuedOffer }
 
-export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSearch, context: SearchContext): Promise<IssuedHotel[]> {
-  const placeId = search.destinationId ?? await resolvePlace(client, search);
-  if (!placeId) return [];
+export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSearch, placeId: string, context: SearchContext): Promise<IssuedHotel[]> {
   // The cheapest may all be private, so whoever may not see those needs more to choose from.
   const found = forCustomer(await askRates(client, search, context, { placeId, limit: maximumHotels, maxRatesPerHotel: context.showsPrivateRates ? mostRatesShown : 10 }), context);
   const shown = new Map<string, number>();
@@ -280,7 +278,8 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   };
 }
 
-async function resolvePlace(client: LiteApiClient, search: HotelSearch): Promise<string | null> {
+/** The place that somebody typed without choosing one. Each look costs something, also when nothing is found. */
+export async function resolvePlace(client: LiteApiClient, search: HotelSearch): Promise<string | null> {
   const places = await findDestinations(client, search.destination);
   // "Melbourne" is also a city in Florida: prefer the customer's own market when it matches.
   const country = new Intl.DisplayNames(["en"], { type: "region" }).of(search.pointOfSale)!.toLowerCase();

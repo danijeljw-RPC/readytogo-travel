@@ -12,10 +12,10 @@ const day = 24 * 60 * 60_000;
 const followedFor = 30 * day;
 const clockSkewMs = 5 * 60_000;
 
-/** When to ask again about a cancelled flight whose refund is not decided. Null when there is nothing to wait for. */
+/** When to ask again about a cancelled flight whose refund is not decided, also when staff have paid what was expected. Null when there is nothing to wait for. */
 export function nextRefundCheck(checkout: Checkout, component: Component, found: Execution, now: Date): Date | null {
   const refund = refundOf(checkout, component.id);
-  const isOpen = component.status === "Cancelled" && found.cancelled === null && refund !== undefined && !refund.paidAt;
+  const isOpen = component.status === "Cancelled" && found.cancelled === null && refund !== undefined;
   return isOpen && now.getTime() - Date.parse(refund.createdAt) < followedFor ? new Date(now.getTime() + day) : null;
 }
 

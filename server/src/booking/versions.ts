@@ -1,5 +1,5 @@
 import { sha256Hex } from "../lib/ids.ts";
-import type { AirlineReference } from "./tickets.ts";
+import { type AirlineReference, byAirline } from "./tickets.ts";
 import type { BookingSegment, RetrievedState } from "./suppliers.ts";
 
 // Each time a supplier's description of a booking changes, we keep a new version of it. To compare
@@ -23,6 +23,10 @@ export const tripOf = (state: RetrievedState): Trip => ({
   flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)), ...ticketOf(state),
 });
 
+/** What a supplier said once about the perks of a hotel and now leaves out is not taken back. Only a list says that there are none. */
+export const withEarlierPerks = (state: RetrievedState, before: Trip | null): RetrievedState =>
+  state.hotel && !state.hotel.perks && before?.hotel?.perks && before.hotel.propertyName === state.hotel.propertyName ? { ...state, hotel: { ...state.hotel, perks: before.hotel.perks } } : state;
+
 /** The booking as JSON in its fixed form. */
 export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringify({
   product: state.product,
@@ -36,7 +40,7 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
     inclusions: state.hotel.inclusions.map((item) => item.trim()).filter(Boolean).sort(ascending),
     cancellationPolicy: state.hotel.cancellationPolicy.trim(),
     // Left out when there are none, as in the versions before perks were read.
-    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted(ascending) } : {}),
+    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted((a, b) => ascending(a.name, b.name)) } : {}),
   },
   flightSegments: state.flightSegments.toSorted((a, b) => ascending(a.identity, b.identity)).map((segment) => ({
     identity: segment.identity.trim(),
@@ -53,9 +57,15 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
 });
 export const snapshotHash = (snapshot: string): string => sha256Hex(snapshot).toUpperCase();
 
+/** Each airline keeps its reference until it gets another, or flies no part of the trip any more. */
+function withEarlierReferences(now: readonly AirlineReference[], flights: readonly BookingSegment[], earlier: readonly AirlineReference[], flightsBefore: readonly BookingSegment[]): AirlineReference[] {
+  const flies = (segments: readonly BookingSegment[], airline: string) => segments.some(({ marketingCarrier }) => marketingCarrier.trim().toUpperCase() === airline);
+  const kept = earlier.filter(({ airline }) => !now.some((each) => each.airline === airline) && (flights.length === 0 || flies(flights, airline) || !flies(flightsBefore, airline)));
+  return [...now, ...kept].sort(byAirline);
+}
 /** What a supplier said once and now leaves out is not taken back. */
 export const withEarlierTicket = (state: RetrievedState, before: Trip | null): RetrievedState => ({
-  ...state, ...(state.airlineReferences?.length === 0 && before?.airlineReferences ? { airlineReferences: before.airlineReferences } : {}),
+  ...state, ...(state.airlineReferences && before?.airlineReferences ? { airlineReferences: withEarlierReferences(state.airlineReferences, state.flightSegments, before.airlineReferences, before.flights) } : {}),
   ...(state.ticketedAt === null && before?.ticketedAt ? { ticketedAt: before.ticketedAt } : {}),
 });
 
@@ -87,7 +97,7 @@ function compare(before: unknown, after: unknown, path: string): Difference[] {
 /** The first match wins. */
 const flags: [pattern: RegExp, flag: string][] = [
   [/scheduled(Departure|Arrival)/, "schedule"], [/^flightSegments$/, "itinerary"], [/origin|destination/, "airport"],
-  [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions|perks/, "inclusion"], [/cancellationPolicy/, "policy"],
+  [/flightNumber/, "flight-number"], [/inclusions|perks/, "inclusion"], [/room/, "room"], [/cancellationPolicy/, "policy"],
   [/propertyName/, "relocation"], [/status/, "status"],
 ];
 const flagFor = (path: string): string => flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
