@@ -204,10 +204,11 @@ class TripPage extends StatelessWidget {
         if (!trip.isArchived) ...[
           const SizedBox(height: 24),
           Wrap(spacing: 12, runSpacing: 12, children: [
-            if (session.hotelsEnabled && session.flightsEnabled && !bookings.any((booking) => booking.state.isStanding))
+            if (session.hotelsEnabled && session.flightsEnabled && !bookings.any((booking) => !booking.isActivity && booking.state.isStanding))
               SunButton(label: texts.stayAndFlight, icon: Icons.luggage_outlined, onPressed: () => context.go('/trips/$id/stays?$bothParameter')),
             if (session.hotelsEnabled) SunButton(label: texts.findStay, icon: Icons.hotel_outlined, onPressed: () => context.go('/trips/$id/stays')),
             if (session.flightsEnabled) SunButton(label: texts.findFlight, icon: Icons.flight, onPressed: () => context.go('/trips/$id/flights')),
+            if (session.activitiesEnabled) SunButton(label: texts.findActivity, icon: Icons.local_activity_outlined, onPressed: () => context.go('/trips/$id/activities')),
           ]),
         ],
         if (bookings.isNotEmpty) ...[

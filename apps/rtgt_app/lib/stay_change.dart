@@ -136,7 +136,7 @@ class _ChangeState extends State<_Change> with Sending {
 
   void _choose(StayOffer offer) => context.push('/trips/${widget.booking.tripId}/checkout',
       extra: Choice(
-        offerId: offer.id, isFlight: false, title: offer.name, price: offer.price, rooms: _found!.rooms, replaces: widget.booking.componentId,
+        offerId: offer.id, product: Product.stay, title: offer.name, price: offer.price, rooms: _found!.rooms, replaces: widget.booking.componentId,
         adults: _found!.rooms.fold<int>(0, (sum, room) => sum + room.adults), children: _found!.rooms.fold<int>(0, (sum, room) => sum + room.children)));
 
   String _moneyBack(CancellationQuote quote) {

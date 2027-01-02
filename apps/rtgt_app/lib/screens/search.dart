@@ -32,12 +32,12 @@ class SearchPage extends StatelessWidget {
 }
 
 /// A trip's own dates, unless they have passed or cannot be booked yet.
-DateTimeRange? _datesOf(Trip trip) {
+DateTimeRange? datesOf(Trip trip) {
   final (start, end) = (trip.start, trip.end);
-  return start == null || end == null || !end.isAfter(start) || start.isBefore(_bookable().$1) || end.isAfter(_bookable().$2) ? null : DateTimeRange(start: start, end: end);
+  return start == null || end == null || !end.isAfter(start) || start.isBefore(bookableDays().$1) || end.isAfter(bookableDays().$2) ? null : DateTimeRange(start: start, end: end);
 }
 
-(DateTime, DateTime) _bookable() {
+(DateTime, DateTime) bookableDays() {
   final today = DateUtils.dateOnly(DateTime.now());
   return (today, today.add(const Duration(days: 330)));
 }
@@ -119,8 +119,8 @@ class _SearchPanelState extends State<SearchPanel> {
   }
 }
 
-class _Results extends StatelessWidget {
-  const _Results({required this.isBusy, required this.count, required this.children});
+class SearchResults extends StatelessWidget {
+  const SearchResults({super.key, required this.isBusy, required this.count, required this.children});
 
   final bool isBusy;
 
@@ -195,7 +195,7 @@ class _StaySearch extends StatefulWidget {
 class _StaySearchState extends State<_StaySearch> with Sending {
   late String _destination = widget.trip.destination ?? '';
   Place? _place;
-  late DateTimeRange? _dates = _datesOf(widget.trip);
+  late DateTimeRange? _dates = datesOf(widget.trip);
   int _adults = 1;
   int _rooms = 1;
   final _ages = <int>[];
@@ -250,7 +250,7 @@ class _StaySearchState extends State<_StaySearch> with Sending {
                 show: (dates) => context.isWide
                     ? tripDates(context, dates.start, dates.end)
                     : '${shortDate(context, dates.start, withWeekday: true)} – ${shortDate(context, dates.end, withWeekday: true)}',
-                pick: () => showDateRangePicker(context: context, firstDate: _bookable().$1, lastDate: _bookable().$2, initialDateRange: _dates)),
+                pick: () => showDateRangePicker(context: context, firstDate: bookableDays().$1, lastDate: bookableDays().$2, initialDateRange: _dates)),
             ]),
             FieldRow.short([
               CountField(label: texts.adults, value: _adults, least: 1, most: 8, onChanged: (value) => setState(() => _adults = value)),
@@ -268,7 +268,7 @@ class _StaySearchState extends State<_StaySearch> with Sending {
           ],
         ),
       ),
-      _Results(isBusy: isBusy, count: _found?.length, children: [
+      SearchResults(isBusy: isBusy, count: _found?.length, children: [
         FieldRow([
           ChoiceField<StaySort>(
             label: texts.sortBy, value: _sort, onChanged: (value) => setState(() => _sort = value),
@@ -354,8 +354,8 @@ class _FlightSearch extends StatefulWidget {
 class _FlightSearchState extends State<_FlightSearch> with Sending {
   Airport? _from;
   Airport? _to;
-  late DateTime? _leaves = _datesOf(widget.trip)?.start;
-  late DateTime? _returns = _datesOf(widget.trip)?.end;
+  late DateTime? _leaves = datesOf(widget.trip)?.start;
+  late DateTime? _returns = datesOf(widget.trip)?.end;
   bool _isReturn = true;
   int _adults = 1;
   int _children = 0;
@@ -410,12 +410,12 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
   }
 
   void _choose(FlightOffer offer) => context.push('/trips/${widget.trip.id}/checkout', extra: Choice(
-      offerId: offer.id, isFlight: true, title: '${offer.carrier}, ${offer.legs.first.first.origin} – ${offer.legs.first.last.destination}',
+      offerId: offer.id, product: Product.flight, title: '${offer.carrier}, ${offer.legs.first.first.origin} – ${offer.legs.first.last.destination}',
       price: offer.price, adults: _asked.adults, children: _asked.children, infants: _asked.infants, isBoth: widget.isBoth, flight: offer.flight));
 
   PickField<DateTime> _day(String label, DateTime? value, DateTime first, ValueChanged<DateTime> onPicked) => PickField<DateTime>(
         label: label, empty: context.texts.chooseDate, value: value, error: context.texts.errorDates, show: (day) => context.isWide ? dateText(context, day) : shortDate(context, day, withWeekday: true), onPicked: onPicked,
-        pick: () => showDatePicker(context: context, firstDate: first, lastDate: _bookable().$2, initialDate: value == null || value.isBefore(first) ? first : value));
+        pick: () => showDatePicker(context: context, firstDate: first, lastDate: bookableDays().$2, initialDate: value == null || value.isBefore(first) ? first : value));
 
   @override
   Widget build(BuildContext context) {
@@ -430,11 +430,11 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
     SuggestField<Airport> airport(String label, void Function(Airport?) onChanged) => SuggestField<Airport>(
         label: label, search: api.airports, show: (airport) => airport.label, detail: (airport) => airport.name, onChanged: (airport, _) => onChanged(airport));
     final dates = [
-      _day(texts.departureDate, _leaves, _bookable().$1, (day) => setState(() {
+      _day(texts.departureDate, _leaves, bookableDays().$1, (day) => setState(() {
             _leaves = day;
             if (_returns?.isBefore(day) ?? false) _returns = null;
           })),
-      if (_isReturn) _day(texts.returnDate, _returns, _leaves ?? _bookable().$1, (day) => setState(() => _returns = day)),
+      if (_isReturn) _day(texts.returnDate, _returns, _leaves ?? bookableDays().$1, (day) => setState(() => _returns = day)),
     ];
     final cabin = ChoiceField<String>(
       label: texts.cabin, value: _cabin, onChanged: (value) => _cabin = value,
@@ -474,7 +474,7 @@ class _FlightSearchState extends State<_FlightSearch> with Sending {
       ),
       if (_last case final last? when !isBusy && context.session.flightDatesEnabled)
         Padding(key: ValueKey(last), padding: const EdgeInsets.only(bottom: 16), child: FlightDates(last, onSearch: _searchDates)),
-      _Results(isBusy: isBusy, count: _found?.length, children: [
+      SearchResults(isBusy: isBusy, count: _found?.length, children: [
         FieldRow([
           ChoiceField<FlightSort>(
             label: texts.sortBy, value: _sort, onChanged: (value) => setState(() => _sort = value),

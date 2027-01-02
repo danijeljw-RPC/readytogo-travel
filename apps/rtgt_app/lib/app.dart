@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'l10n/app_localizations.dart';
 import 'booking.dart';
 import 'screens/account.dart';
+import 'screens/activities.dart';
 import 'screens/bookings.dart';
 import 'screens/checkout.dart';
 import 'screens/esim_checkout.dart';
@@ -164,6 +165,14 @@ GoRouter _createRouter(Session session, String? initialLocation) {
               redirect: (_, state) => (isFlight ? session.flightsEnabled : session.hotelsEnabled) ? null : '/trips/${state.pathParameters['id']}',
               pageBuilder: (_, state) => NoTransitionPage(
                 key: state.pageKey, child: PageBody(SearchPage(key: state.pageKey, tripId: state.pathParameters['id']!, isFlight: isFlight, isBoth: session.flightsEnabled && state.uri.queryParameters.containsKey(bothParameter))))),
+          for (final (path, page) in <(String, Widget Function(GoRouterState))>[
+            ('activities', (state) => ActivitySearchPage(key: state.pageKey, tripId: state.pathParameters['id']!)),
+            ('activities/:activity', (state) => ActivityPage(
+                key: state.pageKey, tripId: state.pathParameters['id']!, id: state.pathParameters['activity']!, from: DateTime.tryParse(state.uri.queryParameters['day'] ?? ''))),
+          ])
+            GoRoute(
+              path: '/trips/:id/$path', redirect: (_, state) => session.activitiesEnabled ? null : '/trips/${state.pathParameters['id']}',
+              pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page(state)))),
           GoRoute(path: '/trips/:id/stays/:offer', redirect: (_, state) => session.hotelsEnabled ? null : '/trips/${state.pathParameters['id']}', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(HotelPage(key: state.pageKey, tripId: state.pathParameters['id']!, offerId: state.pathParameters['offer']!, isBoth: session.flightsEnabled && state.uri.queryParameters.containsKey(bothParameter))))),
           GoRoute(

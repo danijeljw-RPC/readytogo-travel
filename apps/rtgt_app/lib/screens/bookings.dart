@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../activities.dart';
 import '../api.dart';
 import '../booking.dart';
 import '../costs.dart';
@@ -86,7 +87,7 @@ class BookingDetails extends StatelessWidget {
       ]);
     }
     if (title == null) return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [Text(booking.detail), people]);
-    Widget group(String kind) => FactGrid(minimumWidth: booking.isFlight ? 220 : 120, [
+    Widget group(String kind) => FactGrid(minimumWidth: booking.isStay ? 120 : 220, [
           for (final line in lines) if (line.kind == kind && !line.isLong) Fact(line.label, line.values),
           if (kind == 'time') ...byRoom,
         ]);
@@ -283,7 +284,7 @@ class BookingCard extends StatelessWidget {
       onTap: () => context.go('/bookings/${booking.id}'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 14, children: [
         Row(spacing: 14, children: [
-          flight != null ? AirlineLogo(flight.carrierCode) : PictureBox.icon(booking.isFlight ? Icons.flight_takeoff : Icons.hotel_outlined),
+          flight != null ? AirlineLogo(flight.carrierCode) : PictureBox.icon(switch (booking.product) { Product.flight => Icons.flight_takeoff, Product.activity => Icons.local_activity_outlined, Product.stay => Icons.hotel_outlined }),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (title == null)
@@ -380,7 +381,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
 
   /// The booking stands without these details, so a failure is not shown.
   Future<void> _findHotel() async {
-    if (_isHotelAsked || widget.booking.isFlight || !const {BookingState.booked, BookingState.cancelling}.contains(widget.booking.state)) return;
+    if (_isHotelAsked || !widget.booking.isStay || !const {BookingState.booked, BookingState.cancelling}.contains(widget.booking.state)) return;
     _isHotelAsked = true;
     final reading = ++_hotelReadings;
     try {
@@ -393,7 +394,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
 
   /// What the hotel has sent since. A cancelled stay has none of it any more.
   Future<void> _findArrival() async {
-    if (!mounted || widget.booking.isFlight) return;
+    if (!mounted || !widget.booking.isStay) return;
     if (!const {BookingState.booked, BookingState.cancelling}.contains(widget.booking.state)) return setState(() => _arrival = null);
     try {
       final arrival = await context.session.api.arrival(widget.booking);
@@ -418,23 +419,32 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
     }
   }
 
-  bool _isStanding({required bool isFlight}) => [widget.booking, ..._others].any((booking) => booking.isFlight == isFlight && booking.state.isStanding);
+  bool _isStanding(Product product) => [widget.booking, ..._others].any((booking) => booking.product == product && booking.state.isStanding);
+
+  /// Whether a later try at the same thing stands. A trip can have any number of activities.
+  bool _isMadeGood(Booking tried) =>
+      tried.isActivity ? [widget.booking, ..._others].any((booking) => booking.isActivity && booking.title == tried.title && booking.state.isStanding) : _isStanding(tried.product);
 
   bool get _isOver => _trip?.end?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false;
 
   /// What to look for next: the other half of the trip, or another try at this one. Null when there is nothing left to book.
-  ({bool isFlight})? get _nextSearch {
+  Product? get _nextSearch {
     final trip = _trip;
     if (trip == null || trip.isArchived || _isOver) return null;
-    final Booking(:isFlight, :state) = widget.booking;
-    final wanted = switch (state) { BookingState.booked => !isFlight, BookingState.failed => isFlight, _ => null };
-    final isSold = wanted != null && (wanted ? context.session.flightsEnabled : context.session.hotelsEnabled);
-    return !isSold || _isStanding(isFlight: wanted) ? null : (isFlight: wanted);
+    final Booking(:product, :state) = widget.booking;
+    final wanted = switch ((state, product)) {
+      (BookingState.booked, Product.stay) => Product.flight, (BookingState.booked, Product.flight) => Product.stay, (BookingState.failed, _) => product, _ => null,
+    };
+    final session = context.session;
+    final isSold = switch (wanted) {
+      null => false, Product.stay => session.hotelsEnabled, Product.flight => session.flightsEnabled, Product.activity => session.activitiesEnabled,
+    };
+    return !isSold || (wanted == product ? _isMadeGood(widget.booking) : _isStanding(wanted!)) ? null : wanted;
   }
 
   /// Leaves out tries that came to nothing, once a later one stands.
   Iterable<Booking> get _restOfTrip => _others.where((booking) =>
-      booking.state.isStanding || (const {BookingState.failed, BookingState.cancelled}.contains(booking.state) && !_isStanding(isFlight: booking.isFlight)));
+      booking.state.isStanding || (const {BookingState.failed, BookingState.cancelled}.contains(booking.state) && !_isMadeGood(booking)));
 
   /// Most bookings settle within a minute. The rest are reported by email.
   void _watch() {
@@ -513,7 +523,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
             child: Semantics(
               liveRegion: true,
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(booking.isFlight ? texts.flight : texts.stay, style: context.type.titleSmall), const SizedBox(height: 6),
+                Text(switch (booking.product) { Product.flight => texts.flight, Product.activity => texts.activity, Product.stay => texts.stay }, style: context.type.titleSmall), const SizedBox(height: 6),
                 Heading(stateText(texts, state), style: context.isWide ? context.type.displaySmall : null),
                 if (state == BookingState.confirming || state == BookingState.checking) ...[const SizedBox(height: 14), Text(texts.doNotPayAgain)],
                 if (state == BookingState.failed && booking.refund == null) ...[const SizedBox(height: 14), Text(texts.notCharged)],
@@ -521,7 +531,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
               ]),
             ),
           ),
-          if (context.isWide) Scene(booking.isFlight ? 'flight' : 'hotel', height: 190),
+          if (context.isWide) Scene(switch (booking.product) { Product.flight => 'flight', Product.activity => 'trip', Product.stay => 'hotel' }, height: 190),
         ]),
       ),
       const SizedBox(height: 20),
@@ -549,16 +559,17 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       if (_arrival case final arrival? when arrival.number != null || arrival.notes != null) ...[
         const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: ArrivalView(arrival))),
       ],
-      if (!booking.isFlight && booking.extras.isNotEmpty && const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state))
+      if (booking.isStay && booking.extras.isNotEmpty && const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state))
         BoughtAddOnsView(booking, key: const ValueKey('add-ons')),
-      if (!booking.isFlight) StayChangeView(booking, key: const ValueKey('change')),
-      if (!booking.isFlight && state == BookingState.booked) GuestNamesView(booking, key: const ValueKey('names')),
-      if (!booking.isFlight && const {BookingState.booked, BookingState.confirming}.contains(state)) StayRequestsView(booking, key: const ValueKey('requests')),
+      if (booking.isStay) StayChangeView(booking, key: const ValueKey('change')),
+      if (booking.isStay && state == BookingState.booked) GuestNamesView(booking, key: const ValueKey('names')),
+      if (booking.isStay && const {BookingState.booked, BookingState.confirming}.contains(state)) StayRequestsView(booking, key: const ValueKey('requests')),
       if (booking.isFlight && const {BookingState.booked, BookingState.cancelling}.contains(state)) TicketView(booking, key: const ValueKey('ticket')),
       if (booking.isFlight && const {BookingState.booked, BookingState.cancelling}.contains(state)) ServiceDeskView(booking, key: const ValueKey('desk')),
       if (booking.isFlight && state == BookingState.booked) LaterExtrasView(booking, key: const ValueKey('extras')),
       if (booking.isFlight && state == BookingState.booked) FlightRequestsView(booking, key: const ValueKey('requests')),
-      if (const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state)) BookedMembershipsView(booking, key: const ValueKey('memberships')),
+      if (booking.isActivity && const {BookingState.booked, BookingState.cancelling, BookingState.cancelled}.contains(state)) ActivityTicketView(booking, key: const ValueKey('activity')),
+      if (!booking.isActivity && const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state)) BookedMembershipsView(booking, key: const ValueKey('memberships')),
       if (_hotel case final hotel? when !hotel.isEmpty) ...[
         const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: HotelView(hotel))),
       ],
@@ -570,8 +581,11 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       Wrap(spacing: 12, runSpacing: 12, children: [
         if (next != null)
           SunButton(
-            label: next.isFlight ? texts.findFlight : texts.findStay, icon: next.isFlight ? Icons.flight : Icons.hotel_outlined,
-            onPressed: () => context.go('/trips/${booking.tripId}/${next.isFlight ? 'flights' : 'stays'}${next.isFlight && (!booking.isFlight || _isStanding(isFlight: false)) ? '?$bothParameter' : ''}')),
+            label: switch (next) { Product.flight => texts.findFlight, Product.activity => texts.findActivity, Product.stay => texts.findStay },
+            icon: switch (next) { Product.flight => Icons.flight, Product.activity => Icons.local_activity_outlined, Product.stay => Icons.hotel_outlined },
+            onPressed: () => context.go('/trips/${booking.tripId}/${switch (next) {
+              Product.flight => 'flights${!booking.isFlight || _isStanding(Product.stay) ? '?$bothParameter' : ''}', Product.activity => 'activities', Product.stay => 'stays',
+            }}')),
         if (state == BookingState.unpaid) SunButton(label: texts.payNow, onPressed: _payNow, isBusy: isBusy),
         if (state == BookingState.booked && context.session.esimsEnabled && _trip != null && !_trip!.isArchived && !_isOver)
           OutlinedButton(onPressed: () => context.go(tripEsimsPath(booking.tripId)), child: Text(texts.findEsims)),

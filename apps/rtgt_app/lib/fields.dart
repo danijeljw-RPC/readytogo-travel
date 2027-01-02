@@ -104,7 +104,7 @@ class _SuggestFieldState<T extends Object> extends State<SuggestField<T>> {
 /// A button that shows what was picked, and says when nothing was.
 class PickField<T extends Object> extends StatelessWidget {
   const PickField({
-    super.key, required this.label, required this.empty, required this.value, required this.show, required this.pick, required this.onPicked, required this.error,
+    super.key, required this.label, required this.empty, required this.value, required this.show, required this.pick, required this.onPicked, this.error,
   });
 
   final String label;
@@ -113,7 +113,8 @@ class PickField<T extends Object> extends StatelessWidget {
   final String Function(T) show;
   final Future<T?> Function() pick;
   final ValueChanged<T> onPicked;
-  final String error;
+  /// Why it cannot stay empty. Null when it can.
+  final String? error;
 
   @override
   Widget build(BuildContext context) => FormField<T>(
@@ -132,7 +133,7 @@ class PickField<T extends Object> extends StatelessWidget {
               icon: const Icon(Icons.calendar_today_outlined, size: 19), label: FittedBox(fit: BoxFit.scaleDown, child: Text(value == null ? empty : show(value!))),
             ),
           ),
-          if (field.hasError && value == null)
+          if (error case final error? when field.hasError && value == null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Semantics(liveRegion: true, child: Text(error, style: context.font(15, weight: 650, color: Brand.error))),
