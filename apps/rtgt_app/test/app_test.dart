@@ -3649,6 +3649,58 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('compares the fares of one flight and takes the chosen one', (tester) async {
+      Map<String, Object?> other(String id, String name, num price, List<String?> cabins, {bool isRefundable = false, int? left, Map<String, String> perks = const {}}) => {
+            'offerId': id, 'price': {'minimumTotal': price, 'returnedCurrency': 'AUD'}, 'expiresAt': '2027-01-09T00:00:00Z', 'fare': {...FakeApi.fare(isRefundable: isRefundable), 'name': name},
+            'perks': [for (final MapEntry(:key, :value) in perks.entries) {'kind': key, 'status': value}], 'seatsLeft': left, 'cabins': cabins,
+          };
+      final found = FakeApi.flight(price: 210.1);
+      for (final segment in found['segments']! as List) { (segment as Map<String, Object?>)['cabin'] = 'Economy'; }
+      found.addAll({
+        'perks': [{'kind': 'SeatChoice', 'status': 'Paid'}], 'seatsLeft': 2,
+        'otherFares': [
+          other('flex', 'Flexi', 260.4, ['Economy', 'Economy'], isRefundable: true, left: 9, perks: {'SeatChoice': 'Included', 'Lounge': 'NotOffered'}),
+          other('mixed', 'Half', 700, ['Business', null]),
+        ],
+      });
+      final api = signedIn()..flights = [found, FakeApi.flight(id: 'f2', isDirect: false)];
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      // The other flight has one fare only.
+      expect(find.text('Compare 3 fares'), findsOneWidget);
+      expect(find.text('2 seats left at this price'), findsOneWidget);
+      await press(tester, 'Compare 3 fares');
+      int shown(String text) => [for (final each in tester.widgetList<Text>(find.byType(Text))) each.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].where((each) => each == text).length;
+      for (final (text, times) in [
+        // One of them is in the form.
+        ('Economy', 3), ('ZZ12: Business', 1), ('ZZ12: Not known', 1), ('Seat choice: For a fee', 1), ('Seat choice: Included', 1), ('Seat choice: Not known', 1),
+        ('Lounge: Not offered', 1), ('Lounge: Not known', 2), ('AUD 50.30 more', 1), ('AUD 489.90 more', 1), ('AUD 260.40', 1), ('9 seats left at this price', 0),
+      ]) { expect(shown(text), times, reason: text); }
+
+      // A dearer fare has what the cheapest lacks, and the flight stays in the list with it.
+      await tick(tester, 'Refundable only');
+      expect(find.text('Compare 3 fares'), findsOneWidget);
+      expect(shown('AUD 50.30 less'), 1);
+      await tester.tap(find.text('Choose').first);
+      await tester.pumpAndSettle();
+      expect(shown('Flexi'), 1);
+      await tick(tester, 'Sam Taylor');
+      await press(tester, 'Choose a date');
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), '02/03/1990');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Female').last);
+      await tester.pumpAndSettle();
+      await suggest(tester, field('Nationality'), 'ger', 'Germany');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      expect(api.sent['POST v1/checkouts']!['offerIds'], ['flex']);
+    });
+
     testWidgets('says what is on board each flight, and what nobody knows', (tester) async {
       final handle = tester.ensureSemantics();
       Map<String, Object?> item(String kind, {bool isAvailable = true, bool? isPaid, List<String> options = const []}) => {'kind': kind, 'isAvailable': isAvailable, 'isPaid': isPaid, 'options': options};

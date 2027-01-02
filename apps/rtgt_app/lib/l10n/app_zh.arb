@@ -819,5 +819,18 @@
   "optionLightMeal": "简餐",
   "optionSnack": "小食",
   "seatPitch": "座椅间距：{centimetres} 厘米（{inches} 英寸）",
+  "compareFares": "比较 {count} 种票价",
+  "seatsLeft": "此价格仅剩 {count} 个座位",
+  "priceMore": "贵 {amount}",
+  "priceLess": "便宜 {amount}",
+  "seatChoice": "选座",
+  "lounge": "贵宾室",
+  "priorityCheckIn": "优先值机",
+  "prioritySecurity": "优先安检",
+  "priorityBoarding": "优先登机",
+  "priorityBaggage": "行李优先",
+  "chauffeur": "专车接送",
+  "included": "包含",
+  "notOffered": "不提供",
   "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

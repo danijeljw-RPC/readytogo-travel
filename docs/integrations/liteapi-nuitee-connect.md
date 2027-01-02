@@ -285,6 +285,19 @@ Nuitée's pages list the categories "meal", "pet" and "assistance" among a booki
 
 In three searches in the sandbox (Sydney to Melbourne, Sydney to Singapore, New York to London), nearly every flight had such an entry.
 
+### Fares for the same flights (sandbox read on 2027-01-02)
+
+Each journey has `offers`: the fares that can be had for exactly these flights and people. `server/src/search/fares.ts` chooses what is compared.
+
+- **One search.** We ask with `filters.cabinClassMatch: "at_least"`, so fares in better cabins come along. A flight is only listed when it has a fare that is wholly in the cabin asked for, and that fare is shown first.
+- **What is compared.** At most seven others, in the same currency, the cheapest of each name and cabin. Each better cabin keeps a place. Each fare has its own `offerId`, and choosing it starts a new checkout with its own final check, so no seat, bag or payment of another fare comes along.
+- **Cabins.** Taken for each flight from `segmentFares`, since one fare can mix them. When the final check names another cabin than the one chosen, the fare counts as gone.
+- **Names.** `fare.family` covers the first leg only. With `mixedFareFamily` we show both names.
+- **Extras of a fare.** From `fare.features` and `seats.seatReservation`. What is left out is "not known". `mileage_accrual` is not shown, as we cannot promise points.
+- **Seats left.** `seatsRemaining` never goes above 9 in the sandbox, so 9 is not shown.
+
+Changing to another fare after the tickets are issued is not possible here. It goes through Nuitée's First Line.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

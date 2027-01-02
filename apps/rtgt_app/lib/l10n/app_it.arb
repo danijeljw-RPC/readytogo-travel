@@ -819,5 +819,18 @@
   "optionLightMeal": "Pasto leggero",
   "optionSnack": "Snack",
   "seatPitch": "Distanza tra i sedili: {centimetres} cm ({inches} in)",
+  "compareFares": "Confronta {count} tariffe",
+  "seatsLeft": "{count, plural, =1{1 posto rimasto a questo prezzo} other{{count} posti rimasti a questo prezzo}}",
+  "priceMore": "{amount} in più",
+  "priceLess": "{amount} in meno",
+  "seatChoice": "Scelta del posto",
+  "lounge": "Lounge",
+  "priorityCheckIn": "Check-in prioritario",
+  "prioritySecurity": "Controlli di sicurezza prioritari",
+  "priorityBoarding": "Imbarco prioritario",
+  "priorityBaggage": "Bagagli prioritari",
+  "chauffeur": "Auto con autista",
+  "included": "Incluso",
+  "notOffered": "Non offerto",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

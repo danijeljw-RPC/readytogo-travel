@@ -329,8 +329,8 @@ const stayFacts = (stay: StaffComponent["stay"]): [string, Html | string][] => {
   ];
 };
 
-const flightsTable = (flights: readonly FlightSegment[]) => html`<h3>Flights</h3>${table(["Flight", "Route", "Leaves", "Operated by", "Planned aircraft", "On board"], flights.map((flight) => [
-  `${flight.marketingCarrier}${flight.flightNumber}`, `${flight.origin} – ${flight.destination}`, flight.departure.slice(0, 16).replace("T", " "), flight.operatedBy ?? none, flight.onboard?.aircraft ?? none,
+const flightsTable = (flights: readonly FlightSegment[]) => html`<h3>Flights</h3>${table(["Flight", "Route", "Leaves", "Cabin", "Operated by", "Planned aircraft", "On board"], flights.map((flight) => [
+  `${flight.marketingCarrier}${flight.flightNumber}`, `${flight.origin} – ${flight.destination}`, flight.departure.slice(0, 16).replace("T", " "), flight.cabin ? words(flight.cabin) : none, flight.operatedBy ?? none, flight.onboard?.aircraft ?? none,
   flight.onboard ? describeOnboard(flight.onboard) : "Not known"]))}`;
 
 async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 200 | 400 | 409 = 200) {
