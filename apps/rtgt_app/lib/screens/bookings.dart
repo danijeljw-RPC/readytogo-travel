@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../booking.dart';
 import '../flight_view.dart';
+import '../hotel_addons.dart';
 import '../hotel_view.dart';
 import '../l10n/app_localizations.dart';
 import '../flight_requests.dart';
@@ -513,6 +514,8 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       if (_arrival case final arrival? when arrival.number != null || arrival.notes != null) ...[
         const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: ArrivalView(arrival))),
       ],
+      if (!booking.isFlight && booking.extras.isNotEmpty && const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state))
+        BoughtAddOnsView(booking, key: const ValueKey('add-ons')),
       if (!booking.isFlight && const {BookingState.booked, BookingState.confirming}.contains(state)) StayRequestsView(booking, key: const ValueKey('requests')),
       if (booking.isFlight && state == BookingState.booked) LaterExtrasView(booking, key: const ValueKey('extras')),
       if (booking.isFlight && state == BookingState.booked) FlightRequestsView(booking, key: const ValueKey('requests')),

@@ -12,6 +12,7 @@ import { applyRetrievedStatus, type Checkout, type Component, currentRevision, e
 import { applyExtras, isWaitingForExtras, nextExtraDeadline, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { checkFlightRequests, forgetFlightRequests } from "./flight-requests.ts";
+import { keepAddOnCodes } from "./hotel-addons.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
 import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
@@ -140,6 +141,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     else applyRetrievedStatus(checkout, component, state.status, now, { fate, isCharged });
     const extras = isBooked(component.status) && state.status === "Confirmed" ? applyExtras(checkout, componentId, found.services ?? null, now) : null;
     await saveCheckout(tx, checkout);
+    if (found.addOns && isBooked(component.status)) await keepAddOnCodes(tx, now, services.payments.dataKeys, component, checkout, found.addOns);
     if (extras) {
       await openExtraCases(tx, now, componentId, extras);
       if (extras.failed.length > 0) await enqueueExtrasFailed(tx, now, checkout, componentId, extras.failed);

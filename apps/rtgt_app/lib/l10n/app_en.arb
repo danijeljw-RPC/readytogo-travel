@@ -1409,6 +1409,10 @@
   "removeExtras": "Remove",
   "errorExtraTaken": "This traveller already has one on this flight.",
   "errorExtrasClosed": "Nothing can be added to this flight any more.",
+  "uberVoucher": "Uber voucher",
+  "noAddOn": "None",
+  "openVoucher": "Open voucher",
+  "addOnsLost": "Extras no longer available",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

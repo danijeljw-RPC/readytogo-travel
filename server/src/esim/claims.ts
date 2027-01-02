@@ -45,11 +45,14 @@ export interface Installation { iccid: string; smdpAddress: string; activationCo
 async function installationOf(db: Db, keys: DataKeys, unitId: string): Promise<Installation> {
   const { iccid, details } = (await db.one<{ iccid: string; details: string }>("select iccid, protected_details as details from esim.delivered_esims where unit_id = $1", [unitId]))!;
   const { matchingId, smdpAddress: given } = installDetailsOf(keys, unitId, details);
-  const smdpAddress = given.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+  return { iccid, ...installationFor(given.replace(/^https?:\/\//i, "").replace(/\/+$/, ""), matchingId) };
+}
+/** Everything that can install an eSIM, from the two parts of its code. */
+export function installationFor(smdpAddress: string, matchingId: string): Omit<Installation, "iccid"> {
   const qr = `LPA:1$${smdpAddress}$${matchingId}`;
   // The same addresses as eSIM Go gives for its eSIMs: iOS 17.4 and later, and Android phones that know them.
   const setup = (host: string) => `https://${host}/esim_qrcode_provisioning?carddata=${qr}`;
-  return { iccid, smdpAddress, activationCode: matchingId, qr, appleUrl: setup("esimsetup.apple.com"), androidUrl: setup("esimsetup.android.com") };
+  return { smdpAddress, activationCode: matchingId, qr, appleUrl: setup("esimsetup.apple.com"), androidUrl: setup("esimsetup.android.com") };
 }
 export async function showToOwner({ db, now, payments }: ClaimServices, customerId: string, unitId: string): Promise<Result<{ installation: Installation }>> {
   const problem = problemWith(await findOwn(db, customerId, unitId));

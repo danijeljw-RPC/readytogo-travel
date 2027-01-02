@@ -61,7 +61,7 @@ describe("retention", () => {
     expect(Object.fromEntries(Object.entries(policies).map(([name, policy]) => [name, policy.period]))).toEqual({
       BookingRelatedSupportTicket: "7 years", GeneralSupportTicket: "2 years", SupportAttachment: "90 days", SecurityAuditRecord: "2 years",
       WebhookPayloadBody: "90 days", NotificationRenderedContent: "90 days", AbandonedCheckoutState: "30 days", CanonicalBookingEvidence: "7 years",
-      SuccessfulSupplierPayload: "90 days", ExceptionalSupplierPayload: "1 year", TravellerSensitiveFieldMinimisation: "90 days", CustomerAccountClosure: "90 days", PayoutRecipient: "90 days", ArrivalNotes: "7 days", StayRequests: "7 days", FlightRequests: "7 days",
+      SuccessfulSupplierPayload: "90 days", ExceptionalSupplierPayload: "1 year", TravellerSensitiveFieldMinimisation: "90 days", CustomerAccountClosure: "90 days", PayoutRecipient: "90 days", ArrivalNotes: "7 days", StayRequests: "7 days", AddOnCodes: "30 days", FlightRequests: "7 days",
     });
   });
 

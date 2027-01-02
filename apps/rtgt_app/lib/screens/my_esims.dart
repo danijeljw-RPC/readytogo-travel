@@ -452,7 +452,7 @@ class EsimInstaller extends StatelessWidget {
           Text(texts.enterByHandHow),
           if (!isAndroid) ...[CopyLine(texts.smdpAddress, address), CopyLine(texts.activationCode, code)],
           if (!isApple) CopyLine(texts.androidCode, qr),
-          CopyLine('ICCID', iccid),
+          if (iccid != null) CopyLine('ICCID', iccid),
         ]),
       ),
     );

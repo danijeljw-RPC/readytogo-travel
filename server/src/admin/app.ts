@@ -132,7 +132,7 @@ type StaffExtra = StaffBooking["components"][number]["extras"][number];
 const extrasTable = (c: Ctx, { checkoutId, travellers }: StaffBooking, extras: readonly StaffExtra[]) => {
   const canChange = (extra: StaffExtra) => extra.status === "Waiting" || (extra.refund !== null && !extra.refund.paidAt);
   const path = (extra: StaffExtra) => `/staff/bookings/${checkoutId}/extras/${extra.id}`;
-  return html`<h3>Seats and bags</h3>${table(["What", "Flight", "Traveller", "Price", "Status", "Refund"], extras.map((extra) => [
+  return html`<h3>${extras.some(({ category }) => category === "esim" || category === "ride") ? "eSIM and rides" : "Seats and bags"}</h3>${table(["What", "Flight", "Traveller", "Price", "Status", "Refund"], extras.map((extra) => [
     extra.seat ?? (extra.quantity > 1 ? `${extra.quantity} × ${extra.name}` : extra.name), extra.origin && extra.destination ? `${extra.origin} – ${extra.destination}` : none,
     travellers.find(({ travellerId }) => travellerId === extra.travellerId)?.name ?? none, displayMoney(extra.currency, extra.amount),
     pill(words(extra.status), extra.status === "Confirmed" ? "good" : extra.status === "Failed" ? "bad" : "wait"),
@@ -590,7 +590,7 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", FlightRequests: "Requests to an airline", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
+  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", FlightRequests: "Requests to an airline", AddOnCodes: "eSIM and ride codes", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
 const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }

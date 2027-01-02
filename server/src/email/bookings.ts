@@ -271,8 +271,8 @@ export function extrasFailedEmail(to: string, booked: Booked, { extras, currency
   const isKnown = refunds.every((refund) => refund !== null);
   const sum = refunds.reduce<number>((total, refund) => total + toCents(refund ?? 0), 0);
   return {
-    to, words, subject: t`The airline could not add your extras`,
-    paragraphs: [t`Your flight is booked, but the airline did not add these extras.`, ...(!isKnown ? [t`We are checking what you get back for them.`] : sum > 0 ? [t`We will refund what you paid for them.`] : []), ...(isCharged ? [] : [t`You were not charged for them.`])],
+    to, words, subject: booked.product === "Hotel" ? t`Your extras could not be added` : t`The airline could not add your extras`,
+    paragraphs: [booked.product === "Hotel" ? t`Your stay is booked, but these extras were not added.` : t`Your flight is booked, but the airline did not add these extras.`, ...(!isKnown ? [t`We are checking what you get back for them.`] : sum > 0 ? [t`We will refund what you paid for them.`] : []), ...(isCharged ? [] : [t`You were not charged for them.`])],
     facts: [...referenceOf(words, booked), chosen(words, booked), { label: t`Not added`, value: extras.map(({ name, flight }) => [name, flight].filter(Boolean).join(" · ")) },
       ...(isKnown && sum > 0 ? [{ label: t`Refund`, value: money(currency, fromCents(sum)) }] : [])],
     closing: [seeBooking(words)],

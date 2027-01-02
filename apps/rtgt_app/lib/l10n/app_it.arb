@@ -750,5 +750,9 @@
   "removeExtras": "Rimuovi",
   "errorExtraTaken": "Questo viaggiatore ne ha già uno su questo volo.",
   "errorExtrasClosed": "Non è più possibile aggiungere nulla a questo volo.",
+  "uberVoucher": "Voucher Uber",
+  "noAddOn": "Nessuno",
+  "openVoucher": "Apri voucher",
+  "addOnsLost": "Extra non più disponibili",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

@@ -74,6 +74,11 @@ const sweeps: Sweep[] = [
     act: (db, id) => forgetArrivalNotes(db, id),
   },
   {
+    recordClass: "AddOnCodes", scope: "add-on-codes", failure: "delete_failed",
+    candidates: "select component_booking_id as id, component_booking_id as subject, max(ends_on)::timestamptz as trigger_at from booking.add_on_codes group by component_booking_id",
+    act: (db, id) => db.run("delete from booking.add_on_codes where component_booking_id = $1", [id]),
+  },
+  {
     recordClass: "StayRequests", scope: "stay-requests", failure: "delete_failed",
     candidates: "select id, component_booking_id as subject, least(stay_ends_on::timestamptz, withdrawn_at) as trigger_at from booking.stay_requests",
     act: (db, id) => db.run("delete from booking.stay_requests where id = $1", [id]),
