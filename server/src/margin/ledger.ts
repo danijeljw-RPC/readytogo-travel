@@ -1,5 +1,5 @@
 import type { Services } from "../lib/api.ts";
-import { isDate } from "../lib/dates.ts";
+import { isDate, latestDay } from "../lib/dates.ts";
 import { hasCents } from "../lib/money.ts";
 import type { Environment } from "../search/capabilities.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
@@ -25,7 +25,7 @@ export const addEntry = ({ db, now }: Pick<Services, "db" | "now">, input: Entry
   const amount = kind === "Checked" ? 0 : input.amount;
   if (!/^[A-Z]{3}$/.test(currency)) return "currency_invalid";
   if (kind !== "Checked" && (!hasCents(amount) || amount === 0 || Math.abs(amount) > 9_999_999)) return "amount_invalid";
-  if (!isDate(bookedOn) || bookedOn > now().toISOString().slice(0, 10)) return "day_invalid";
+  if (!isDate(bookedOn) || bookedOn > latestDay(now())) return "day_invalid";
   if (!statement.trim() || statement.length > 200) return "statement_invalid";
   if (note.length > 500) return "note_invalid";
   if (isContested && (amount >= 0 || !note)) return "contested_invalid";
