@@ -1,4 +1,4 @@
-import { openCase } from "../booking/cases.ts";
+import { addCaseEvent, openCase } from "../booking/cases.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
@@ -58,15 +58,19 @@ export async function findUnknownOrders({ db, now, esims }: Pick<Services, "db" 
   await saveCosts(db, accountId);
 }
 async function keepUnknown(db: Db, accountId: number, found: SupplierOrder[], until: Date, at: Date): Promise<void> {
+  const account = (await db.one<{ issuer: string; account: string; environment: string }>("select issuer, account, environment from esim.supplier_accounts where id = $1", [accountId]))!;
   await db.transaction(async (tx) => {
     for (const { reference, createdAt, currency, total, lines } of found) {
       if (!reference) continue;
+      const sku = lines.map((line) => line.sku).join(", ").slice(0, 200) || null;
       const known = currency && isCurrency(currency) ? currency : null;
       const isNew = await tx.run(
         `insert into esim.unknown_orders (account_id, reference, sku, currency, total, ordered_at, found_at) select $1::bigint, $2::varchar, $3::varchar, $4::char(3), $5::numeric, $6::timestamptz, $7::timestamptz
           where not exists (select 1 from esim.supplier_orders where account_id = $1 and reference = $2) on conflict do nothing`,
-        [accountId, reference, lines.map(({ sku }) => sku).join(", ").slice(0, 200) || null, known, total, createdAt ?? until, at]) > 0;
-      if (isNew) await openCase(tx, at, { scope: "esim-unknown-order", key: [String(accountId), reference], componentId: null, category: "EsimDelivery", reason: "esim_order_unknown" });
+        [accountId, reference, sku, known, total, createdAt ?? until, at]) > 0;
+      if (!isNew) continue;
+      const caseId = await openCase(tx, at, { scope: "esim-unknown-order", key: [String(accountId), reference], componentId: null, category: "EsimDelivery", reason: "esim_order_unknown" });
+      if (caseId) await addCaseEvent(tx, at, caseId, "System", { action: "comment", note: `${account.issuer}, ${account.account} (${account.environment}): ${[reference, sku].filter(Boolean).join(", ")}` });
     }
     await tx.run("update esim.supplier_order_reads set read_to = greatest(read_to, $2) where account_id = $1", [accountId, until]);
   });
