@@ -18,7 +18,7 @@ create table esim.usage_alerts (
   kind varchar(20) not null check (kind in ('LowData', 'Ending')),
   is_on boolean not null,
   changed_at timestamptz not null,
-  -- Once for each eSIM, also when it is switched off and on again.
+  -- When the email was queued. Once for each eSIM, also when it is switched off and on again, unless it was not sent after all.
   sent_at timestamptz,
   primary key (unit_id, kind)
 );
