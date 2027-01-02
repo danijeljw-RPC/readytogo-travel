@@ -3203,6 +3203,30 @@ void main() {
       expect(api.sent['POST v1/checkouts/b1/payment-session'], isNotNull);
       expect(sent(), isNull);
 
+      // It takes other documents than before. The price is the same, so nothing has to be accepted again.
+      api.sent.clear();
+      await tick(tester, 'Add a passport or ID (optional)');
+      FakeApi.passengerRules = {'document': 'Optional', 'documentTypes': ['passport'], 'nationalities': null};
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Identity card').last);
+      await tester.pumpAndSettle();
+      await type(tester, {'Identity card number': 'L01X00T47'});
+      await suggest(tester, field('Issuing country'), 'ger', 'Germany');
+      await pickDay('Choose a date', '28/04/${DateTime.now().year + 3}');
+      api.refusals['POST v1/checkouts/b1/payment-session'] = (400, {'code': 'travel_document_type_not_accepted', 'checkout': api.bookings.last = FakeApi.booking(product: 'Flight', status: 'ReadyForPayment')});
+      await press(tester, 'Continue to payment');
+      expect(find.text('Document'), findsNothing);
+      api.sent.clear();
+      await press(tester, 'Continue to payment');
+      // What was typed is not the number of a passport.
+      expect(api.sent, isEmpty);
+      await type(tester, {'Passport number': 'PZ 7654321'});
+      await press(tester, 'Continue to payment');
+      expect(api.sent.keys.where((call) => call.contains('accept')), isEmpty);
+      expect(sent()?['type'], 'passport');
+      await tick(tester, 'Add a passport or ID (optional)');
+
       // The airline wants one after all.
       api.sent.clear();
       FakeApi.passengerRules = {'document': 'Required', 'documentTypes': ['passport'], 'nationalities': null};
