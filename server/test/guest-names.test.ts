@@ -153,6 +153,14 @@ describe("names on a hotel booking", () => {
     expect([await statuses(), await cases()]).toEqual([["Sent"], ["guest_name_to_confirm"]]);
   });
 
+  it("are kept until 90 days after the stay as it is now", async () => {
+    app.supplier.reply(amend, { status: "PENDING" });
+    await change(1, "Marlow");
+    answer("Marlowe Pemberton", "Marlow Pemberton", { checkout: "2027-02-20" });
+    await check();
+    expect(await database.db.query("select stay_ends_on::text as day from booking.guest_name_changes")).toEqual([{ day: "2027-02-20" }]);
+  });
+
   it("are refused when they make no sense, are someone else's, or cannot change any more", async () => {
     expect((await change(1, "Marlowe")).body.code).toBe("guest_name_unchanged");
     expect((await change(2, "Marlow")).body.code).toBe("guest_name_invalid");
