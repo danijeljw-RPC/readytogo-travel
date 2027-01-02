@@ -548,5 +548,6 @@
   "errorTotalTooSmall": "Tổng tiền này quá nhỏ để thu.",
   "errorCurrency": "Hãy chọn loại tiền khác.",
   "errorPointsLeave": "Số tiền còn lại quá nhỏ để thu. Hãy dùng ít điểm hơn, hoặc đủ cho toàn bộ giá.",
-  "errorOrderNotFound": "Chúng tôi không tìm thấy đơn hàng đó."
+  "errorOrderNotFound": "Chúng tôi không tìm thấy đơn hàng đó.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

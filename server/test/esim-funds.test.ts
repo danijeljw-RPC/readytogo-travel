@@ -64,6 +64,34 @@ describe("our balance at eSIM Go", () => {
     expect(JSON.stringify(placed.body)).not.toMatch(/balance|cost|fund/i);
   });
 
+  it("can be spent to the last cent", async () => {
+    supplier.prices[sold.sku] = 4.4;
+    supplier.organisationNow.balance = 13.2;
+    // 3 × 4.4 is 13.200000000000001 in floating point.
+    const placed = await order(await quote(3));
+    expect([placed.status, await left()]).toEqual([201, 0]);
+    now = later(validationLastsMs / 60_000);
+    expect(await recheckSupply(services(), placed.body.id, "Payment")).toBeNull();
+    expect(await left()).toBe(0);
+  });
+
+  it("is what was asked for last, even if an earlier answer is saved after it", async () => {
+    const [first, second] = [await quote(), await quote()];
+    let answer: () => void = () => {};
+    const waiting = new Promise<void>((resolve) => { answer = resolve; });
+    supplier.change = async (reply) => { await waiting; return reply; };
+    const slow = order(first);
+    await expect.poll(() => supplier.asked.length).toBe(1);
+    now = later(1);
+    supplier.change = (reply) => reply;
+    supplier.organisationNow = { ...supplier.organisationNow, balance: 15 };
+    expect((await order(second)).status).toBe(201);
+    answer();
+    // It was told 100 before, but 15 is what there is now, and the other order holds 10 of that.
+    expect((await slow).body.code).toBe("supply_unavailable");
+    expect(await fundsNow(database.db, account)).toMatchObject({ reading: { balance: 15 }, left: 5 });
+  });
+
   it("is never promised twice, when two orders want the last of it", async () => {
     supplier.organisationNow.balance = 15;
     const quotes = [await quote(1, "ann"), await quote(1, "bo")];
@@ -197,6 +225,8 @@ describe("our balance at eSIM Go", () => {
     const { body: placed } = await order(await quote());
     now = later(1);
     await database.db.run("update esim.fund_holds set outcome = 'Spent', ended_at = $2 where order_id = $1", [placed.id, now]);
+    await database.db.run(
+      "insert into esim.supplier_orders (unit_id, account_id, sku, status, reference, currency, cost, started_at, spent_at, ended_at) values ($1, $2, 'x', 'Ordered', 'go-1', 'AUD', 10, $3, $3, $3)", [placed.units[0].id, account, now]);
     expect(await left()).toBe(90);
     now = later(2);
     supplier.organisationNow.balance = 90;

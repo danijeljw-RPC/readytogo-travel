@@ -6,7 +6,7 @@ import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
 import { SupplierError } from "../suppliers/http.ts";
-import { concernsPlan, recheckSupply } from "./funds.ts";
+import { concernsPlan, recheckSupply, releaseUnpaidFunds } from "./funds.ts";
 import { addEvent, type OrderStatus } from "./order-events.ts";
 import { stripeAmount } from "./payable.ts";
 import type { Intent, StripeClient } from "./stripe.ts";
@@ -62,11 +62,25 @@ export async function startPayment(services: PaymentServices, customerId: string
   if (open?.status === "Processing" || open?.status === "Succeeded") return answer(open);
 
   const problem = await recheckSupply(services, orderId, "Payment");
-  if (problem) return refused(409, concernsPlan(problem) ? "plan_unavailable" : "supply_unavailable");
+  if (problem) {
+    // The page that is open already could still take the money, so it is closed before the supplier's money is let go.
+    if (open && await closePayment(services, orderId) !== "closed") {
+      const left = await paymentOf(db, orderId);
+      if (left?.status === "Processing" || left?.status === "Succeeded") return answer(left);
+    } else if (open) {
+      await db.transaction(async (tx) => {
+        const { status } = (await tx.one<{ status: OrderStatus }>("select status from esim.orders where id = $1 for update", [orderId]))!;
+        if (status === "AwaitingPayment") await releaseUnpaidFunds(tx, orderId, now());
+      });
+    }
+    return refused(409, concernsPlan(problem) ? "plan_unavailable" : "supply_unavailable");
+  }
 
   const payment = open ?? await db.transaction(async (tx) => {
     const { status } = (await tx.one<{ status: OrderStatus }>("select status from esim.orders where id = $1 for update", [orderId]))!;
     if (status !== "AwaitingPayment") return undefined;
+    // Another tab may have found since that the eSIMs cannot be had.
+    if (!(await tx.one("select 1 from esim.fund_holds where order_id = $1 and outcome is null", [orderId]))) return null;
     const at = now();
     const id = uuidv7(at);
     const token = randomBytes(32).toString("hex");
@@ -76,6 +90,7 @@ export async function startPayment(services: PaymentServices, customerId: string
       [id, orderId, stripe.isLive, order.currency, order.due, stripeAmount(order.currency, order.due), sha256Hex(token), seal(dataKeys[0], purpose, id, token), returnTo, at]);
     return paymentOf(tx, orderId);
   });
+  if (payment === null) return refused(409, "supply_unavailable");
   if (!payment) return refused(409, "order_not_payable");
   if (payment.providerId) return answer(payment);
   const intent = await stripe.create({ id: payment.id, orderId, reference: payment.reference, currency: payment.currency, amount: payment.providerAmount }).catch(async (error: unknown) => {
@@ -107,16 +122,22 @@ const fits = (intent: Intent, { id, providerId, isLive, currency, providerAmount
   intent.id === providerId && intent.paymentId === id && intent.isLive === isLive && intent.currency === currency && intent.amount === providerAmount && (intent.status !== "succeeded" || intent.received === providerAmount);
 
 /** For staff. Each payment has one of each kind until it is resolved. */
-export const paymentCase = (paymentId: string, reason: string, more: string[] = []) => ({ scope: "esim-payment", key: [paymentId, ...more], componentId: null, category: "EsimPayment", reason });
+export const paymentCase = ({ id, orderId }: Pick<EsimPayment, "id" | "orderId">, reason: string, more: string[] = []) => ({ scope: "esim-payment", key: [id, ...more], componentId: null, esimOrderId: orderId, category: "EsimPayment", reason });
+
+/**
+ * Counts the answers that are asked for. Every change at Stripe has an event, and is asked about after it happened. So the answer that was asked for last
+ * knows the most, whichever arrives first.
+ */
+const nextRead = async (db: Db, id: string): Promise<number> => (await db.one<{ reads: number }>("update esim.payments set reads = reads + 1 where id = $1 returning reads", [id]))!.reads;
 
 /** Saves what Stripe says about a payment, and lets the order go on once it is paid. False when it is not about this payment. */
-async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPayment, intent: Intent): Promise<boolean> {
+async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPayment, intent: Intent, read: number): Promise<boolean> {
   const status = statuses[intent.status];
   if (!status || !fits(intent, payment)) {
     console.error(JSON.stringify({ message: "a Stripe payment does not fit its eSIM order", paymentId: payment.id, orderId: payment.orderId, status: intent.status }));
     await db.transaction(async (tx) => {
       await tx.run("update esim.payments set has_wrong_answer = true, updated_at = $2 where id = $1 and not has_wrong_answer", [payment.id, now()]);
-      await openCase(tx, now(), paymentCase(payment.id, "esim_payment_does_not_fit"));
+      await openCase(tx, now(), paymentCase(payment, "esim_payment_does_not_fit"));
     });
     return false;
   }
@@ -130,16 +151,16 @@ async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPaym
       await addEvent(tx, payment.orderId, "Paid", "paid", "stripe", at);
     }
     await tx.run("update esim.payments set has_wrong_answer = false where id = $1 and has_wrong_answer", [payment.id]);
-    if (!intent.charge) return;
+    if (!intent.charge || await tx.run("update esim.payments set saved_read = $2 where id = $1 and saved_read < $2", [payment.id, read]) === 0) return;
     const { refunded, isDisputed } = intent.charge;
     const before = (await tx.one<{ refunded: number; isDisputed: boolean }>(`select provider_refunded as refunded, is_disputed as "isDisputed" from esim.payments where id = $1`, [payment.id]))!;
     if (refunded === before.refunded && (before.isDisputed || !isDisputed)) return;
     await tx.run("update esim.payments set provider_refunded = $2, is_disputed = is_disputed or $3, updated_at = $4 where id = $1", [payment.id, refunded, isDisputed, at]);
     // Nobody but staff sends money back, and the eSIMs may still be on their way.
-    if (refunded > before.refunded) await openCase(tx, at, paymentCase(payment.id, "esim_payment_refunded_at_stripe", [String(refunded)]));
+    if (refunded > before.refunded) await openCase(tx, at, paymentCase(payment, "esim_payment_refunded_at_stripe", [String(refunded)]));
     // It was taken back, and the customer is still without it.
-    if (refunded < before.refunded) await openCase(tx, at, paymentCase(payment.id, "esim_payment_refund_failed", [String(refunded)]));
-    if (isDisputed && !before.isDisputed) await openCase(tx, at, paymentCase(payment.id, "esim_payment_disputed"));
+    if (refunded < before.refunded) await openCase(tx, at, paymentCase(payment, "esim_payment_refund_failed"));
+    if (isDisputed && !before.isDisputed) await openCase(tx, at, paymentCase(payment, "esim_payment_disputed"));
   });
   return true;
 }
@@ -149,8 +170,9 @@ export async function settlePayment(services: PaymentServices, payment: EsimPaym
   const { db, esimPayments: { stripe } } = services;
   // A test key cannot see live payments, nor the other way round.
   if (!stripe || !payment.providerId || stripe.isLive !== payment.isLive) return { payment, intent: null, outcome: "unanswered" };
+  const read = await nextRead(db, payment.id);
   const intent = await stripe.read(payment.providerId).catch(failed);
-  const isSaved = intent !== null && await save(services, payment, intent);
+  const isSaved = intent !== null && await save(services, payment, intent, read);
   return { payment: (await findPayment(db, payment.id))!, intent: isSaved ? intent : null, outcome: isSaved ? "saved" : intent ? "wrong_answer" : "unanswered" };
 }
 
@@ -167,8 +189,9 @@ export async function closePayment(services: PaymentServices, orderId: string): 
   if (!payment.providerId && await giveUp(db, payment.id, now()) > 0) return "closed";
   if (!stripe || stripe.isLive !== payment.isLive || !payment.providerId) return "busy";
   // Refused when it is paid or the bank is busy with it. Then its state says which.
+  const read = await nextRead(db, payment.id);
   const ended = await stripe.cancel(payment.providerId).catch(failed);
-  if (ended) await save(services, payment, ended);
+  if (ended) await save(services, payment, ended, read);
   const { payment: { status } } = ended ? { payment: (await findPayment(db, payment.id))! } : await settlePayment(services, payment);
   return status === "Cancelled" ? "closed" : status === "Succeeded" ? "paid" : "busy";
 }

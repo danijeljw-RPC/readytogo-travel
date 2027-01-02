@@ -11,6 +11,8 @@ export class FakeStripe {
   pageOf = 100;
   /** Runs before an answer is given. */
   before: (path: string) => Promise<void> = async () => {};
+  /** Runs once an answer is decided, and before it arrives. */
+  after: (path: string) => Promise<void> = async () => {};
   /** What its list of events holds, the newest first. */
   events: { id: string; type: string; created: number; livemode: boolean; account?: string; data: { object: Record<string, unknown> } }[] = [];
   #answers = new Map<string, [number, unknown]>();
@@ -29,7 +31,9 @@ export class FakeStripe {
     const [status, body] = saved || (failed ? [failed, { error: { type: "api_error", message: "x" } }] as const : this.#answer(init.method!, path, form));
     if (key && status !== 409) this.#answers.set(key, [status, body]);
     if (failed === null) throw new TypeError("connection lost");
-    return new Response(JSON.stringify(body), { status });
+    const answer = JSON.stringify(body);
+    await this.after(path);
+    return new Response(answer, { status });
   }
   #answer(method: string, path: string, form: Record<string, string>): [number, unknown] {
     if (path.startsWith("/events?")) {

@@ -41,7 +41,7 @@ export async function keepEvent(db: Db, now: Date, { id, type, account, paymentI
     [id, type, paymentIntent, source, now]);
 }
 
-interface Item { id: string; provider_id: string; attempts: number }
+interface Item { id: string; type: string; provider_id: string; attempts: number }
 export async function processPaymentEvents(services: PaymentServices, limit = 100): Promise<void> {
   const { db, now } = services;
   for (let count = 0; count < limit; count++) {
@@ -64,7 +64,9 @@ async function processEvent(services: PaymentServices, item: Item): Promise<void
       `update esim.payment_events set status = $3, error_code = $4, next_attempt_at = $5, completed_at = $6, lease_owner = null, lease_expires_at = null
         where id = $1 and status = 'Processing' and attempts = $2`,
       [item.id, item.attempts, mayRetry ? "Retrying" : outcome === "unanswered" ? "Failed" : "Completed", outcome === "saved" ? null : outcome, mayRetry ? retryAt(item.attempts, at) : null, mayRetry ? null : at]) > 0;
-    if (isOurClaim && outcome === "unanswered" && !mayRetry) await openCase(tx, at, paymentCase(payment!.id, "esim_payment_not_checked"));
+    // It may have failed before anybody saw it go through, and then the payment looks as if nothing had happened.
+    if (isOurClaim && payment && item.type === "refund.failed") await openCase(tx, at, paymentCase(payment, "esim_payment_refund_failed"));
+    if (isOurClaim && outcome === "unanswered" && !mayRetry) await openCase(tx, at, paymentCase(payment!, "esim_payment_not_checked"));
   });
 }
 
