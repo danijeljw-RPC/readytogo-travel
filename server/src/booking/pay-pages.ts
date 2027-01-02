@@ -130,11 +130,12 @@ function flightWays(words: Words, ways: readonly (readonly FlightSegment[])[]) {
 }
 
 /** Seats and bags that are bought after ticketing. The flight itself is booked, whatever happens here. */
-const laterOutcome = ({ status }: LaterExtras): Outcome => ({ Preparing: "pending", AwaitingPayment: "unpaid", Confirming: "pending", Sold: "confirmed", Failed: "failed", Cancelled: "cancelled" } as const)[status];
+const laterOutcome = ({ status }: LaterExtras): Outcome => ({ Preparing: "pending", AwaitingPayment: "unpaid", Confirming: "pending", Sold: "confirmed", Failed: "failed", Clearing: "cancelled", Cancelled: "cancelled" } as const)[status];
 const laterMessage = ({ t }: Words, status: LaterExtras["status"]): [title: string, body: string] => {
   switch (status) {
     case "Sold": return [t`Your extras are added`, t`There is nothing more to pay. You can close this page.`];
     case "Failed": return [t`The airline could not add your extras`, t`You were not charged for them.`];
+    case "Clearing":
     case "Cancelled": return [t`Your seats or bags have changed`, t`Go back to your booking and choose again.`];
     default: return [t`Your extras are being confirmed`, t`This can take a few minutes. There is nothing more to pay.`];
   }
