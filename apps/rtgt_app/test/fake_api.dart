@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -84,7 +85,7 @@ class FakeApi {
     List<String>? technologies,
   }) => {
         'id': id, 'versionId': 1, 'name': name, 'family': 'Fixed', 'amount': amount, 'validityDays': days, 'activation': activation, 'data': {'megabytes': megabytes, 'isUnlimited': megabytes == null}, 'roamingData': null,
-        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'placeCount': places.length,
+        'highSpeed': daily == null && inAll == null ? null : {'megabytes': daily ?? inAll, 'per': daily == null ? 'Plan' : '24 hours'}, 'throttleKbps': kbps, 'hotspot': hotspot, 'technologies': technologies, 'places': places, 'roamingPlaces': <String>[], 'placeCount': places.length,
       };
   static Map<String, Object?> esimOption({num amount = 12.5, int count = 1, int installations = 1, List<Map<String, Object?>>? bundles, List<Map<String, Object?>> gaps = const [], int days = 7}) => {
         'coversTrip': gaps.isEmpty, 'amount': amount, 'totalAmount': amount * count, 'bundleCount': bundles?.length ?? 1, 'installationCount': installations, 'fastMegabytes': 5000, 'amountPerGigabyte': 2.5,
@@ -94,6 +95,11 @@ class FakeApi {
     final all = [for (var index = 0; index < options.length; index++) index];
     return {'count': count, 'data': data, 'isComplete': isComplete, 'gaps': gaps, 'ranking': {'cheapest': all, 'fewestInstallations': fewest ?? all, 'bestValue': value ?? all}, 'options': options};
   }
+
+  /// What the server says about a unit, so that the app is never tested with more than it gets.
+  static List<dynamic> _fieldsOf(String schema) =>
+      (((jsonDecode(File('../../docs/api/openapi.json').readAsStringSync()) as Map)['components'] as Map)['schemas'] as Map)[schema]['required'] as List;
+  static final _unitFields = _fieldsOf('EsimQuoteUnit');
 
   /// What was quoted and ordered last.
   Map<String, Object?>? esimQuote;
@@ -149,8 +155,7 @@ class FakeApi {
           return body['code'] == esimCode ? (200, {'key': _esimKey, 'expiresAt': '2027-01-02T04:04:00Z'}) : (400, {'code': 'code_wrong'});
         case 'POST v1/esims/claims/installation' when body['key'] == _esimKey:
           final {'unit': Map<String, dynamic> unit, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt} = myEsims.values.first;
-          const shown = ['name', 'family', 'places', 'from', 'to', 'validityDays', 'activation', 'data', 'roamingData', 'highSpeed', 'throttleKbps', 'hotspot', 'technologies'];
-          return (200, {'plan': {for (final key in shown) key: unit[key]}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt, 'usage': myEsims.values.first['usage'], 'installation': esimInstallation});
+          return (200, {'plan': {for (final key in _fieldsOf('EsimTravellerPlan')) key: unit[key]}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': checkedAt, 'usage': myEsims.values.first['usage'], 'installation': esimInstallation});
       }
       return (400, {'code': 'code_expired'});
     }
@@ -198,7 +203,7 @@ class FakeApi {
               if (device++ >= 0)
                 for (final asked in (wish['plans'] as List).cast<Map<String, dynamic>>())
                   {
-                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (key != 'id' && key != 'placeCount') key: value,
+                    for (final MapEntry(:key, :value) in esimPlans.firstWhere((plan) => plan['id'] == asked['planId']).entries) if (_unitFields.contains(key)) key: value,
                     'planId': asked['planId'], 'device': device, 'places': asked['places'] ?? const <String>[], 'from': asked['from'], 'to': asked['to'],
                   },
             ],

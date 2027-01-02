@@ -57,6 +57,12 @@ create function fx.rates_at(at timestamptz) returns table (currency char(3), per
     cross join lateral (select * from fx.rates where currency = c.code and created_at <= at order by as_of desc, id desc limit 1) r
 $$;
 -- The bank rests at weekends and on holidays, at most from a Thursday to the Tuesday after Easter.
+-- One line of fx.rates_at, for many products at a time: a join with all of them would look up every currency for each product.
+create function fx.rate_of(wanted char(3), at timestamptz) returns table (per_eur numeric, as_of date) language sql stable rows 1 as $$
+  select 1::numeric, (at at time zone 'UTC')::date where wanted = 'EUR'
+  union all
+  (select per_eur, as_of from fx.rates where currency = wanted and created_at <= at order by as_of desc, id desc limit 1)
+$$;
 create function fx.is_stale(as_of date, at timestamptz) returns boolean language sql immutable as $$ select (at at time zone 'UTC')::date - as_of > 5 $$;
 -- How much of the second currency one of the first is, and the older of the two days. No row when either is unknown.
 create function fx.rate(from_currency char(3), to_currency char(3), at timestamptz) returns table (rate numeric, as_of date) language sql stable as $$

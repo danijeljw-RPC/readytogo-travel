@@ -168,7 +168,7 @@ class EsimPlan {
         validityDays = json['validityDays'] as int?, activation = json['activation'] as String?, data = EsimData.read(json['data']), roamingData = EsimData.read(json['roamingData']),
         highSpeedMegabytes = ((json['highSpeed'] as Json?)?['megabytes'] as num?)?.toInt(), isHighSpeedDaily = (json['highSpeed'] as Json?)?['per'] == '24 hours',
         throttleKbps = json['throttleKbps'] as int?, hotspot = json['hotspot'] as bool?, technologies = json['technologies'] == null ? const [] : _strings(json['technologies']),
-        places = _strings(json['places']), placeCount = json['placeCount'] as int;
+        places = _strings(json['places']), roamingPlaces = _strings(json['roamingPlaces']), placeCount = json['placeCount'] as int;
 
   final String id;
 
@@ -183,6 +183,15 @@ class EsimPlan {
   final EsimData? data;
   final EsimData? roamingData;
 
+  /// What there is in the places that were asked about. Data for home when it works in any of them.
+  EsimData? get dataHere => places.isNotEmpty && places.every(roamingPlaces.contains) ? roamingData : data ?? roamingData;
+
+  /// Data that only some of those places have to do with. When none was asked about, that is the data for roaming of a plan that has both.
+  EsimData? get dataElsewhere {
+    final isOnlyForSome = places.isEmpty ? data != null : places.any(roamingPlaces.contains) && !places.every(roamingPlaces.contains);
+    return isOnlyForSome ? roamingData : null;
+  }
+
   /// What comes at full speed, each day or in all. Null when the supplier does not say.
   final int? highSpeedMegabytes;
   final bool isHighSpeedDaily;
@@ -194,6 +203,9 @@ class EsimPlan {
 
   /// Of the places that were asked about, those where it works.
   final List<String> places;
+
+  /// Of those, the ones where it only roams.
+  final List<String> roamingPlaces;
 
   /// Everywhere that it works.
   final int placeCount;
@@ -731,13 +743,13 @@ String speedText(BuildContext context, int kbps) =>
     asWritten(context, kbps < 1000 ? '${_numberText(context, kbps)} kbps' : '${_numberText(context, kbps / 1000)} Mbps');
 
 /// Never more than the supplier says: what is unknown is called that.
-String planData(Texts texts, BuildContext context, EsimPlan plan) => switch (plan.data ?? plan.roamingData) {
+String planData(Texts texts, BuildContext context, EsimData? data) => switch (data) {
       EsimData(megabytes: final amount?) => megabytesText(context, amount), EsimData() => texts.unlimitedData, null => texts.dataNotStated,
     };
 
 /// What happens to the speed, and whether that is each day or once. Null when there is nothing to say.
 String? planSpeed(Texts texts, BuildContext context, EsimPlan plan) {
-  final isUnlimited = (plan.data ?? plan.roamingData)?.isUnlimited ?? false;
+  final isUnlimited = plan.dataHere?.isUnlimited ?? false;
   final slow = plan.throttleKbps == null ? null : speedText(context, plan.throttleKbps!);
   final fast = plan.highSpeedMegabytes == null ? null : megabytesText(context, plan.highSpeedMegabytes!);
   return switch ((fast, slow)) {
