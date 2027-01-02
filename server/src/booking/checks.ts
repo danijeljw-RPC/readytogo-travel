@@ -193,8 +193,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     if (found.hotel) {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
       if (isStopped(component.status)) await forgetArrivalNotes(tx, componentId);
+      // Those of the hotel before open nothing at this one, and may be newer.
+      else if (trip.hotel && tripBefore?.hotel && trip.hotel.propertyName !== tripBefore.hotel.propertyName) await forgetArrivalNotes(tx, componentId);
       // Nothing that comes after the stay is of use, and its door codes should not come back.
-      else if (isBooked(component.status) && state.hotel && !hasLongEnded("Hotel", state.hotel.checkOut, now)) {
+      if (isBooked(component.status) && state.hotel && !hasLongEnded("Hotel", state.hotel.checkOut, now)) {
         const hasNotes = found.hotel.arrival !== null && await keepArrivalNotes(tx, now, services.payments.dataKeys, componentId, found.hotel.arrival, state.hotel.checkOut);
         // An email about a change shows the number too.
         const hasNumber = isChanged && !isToldOfChange && tripBefore !== null && trip.confirmation !== tripBefore.confirmation;
