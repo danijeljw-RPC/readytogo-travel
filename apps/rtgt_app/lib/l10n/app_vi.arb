@@ -641,5 +641,6 @@
   "errorDocumentExpired": "Có giấy tờ đi lại hết hạn trước chuyến bay cuối cùng.",
   "errorNationality": "Giá vé này không bán cho tất cả quốc tịch bạn đã nhập. Hãy chọn chuyến khác.",
   "passportNumber": "Số hộ chiếu",
-  "identityCardNumber": "Số thẻ căn cước"
+  "identityCardNumber": "Số thẻ căn cước",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

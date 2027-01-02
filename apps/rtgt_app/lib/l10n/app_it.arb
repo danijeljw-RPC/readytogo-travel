@@ -641,5 +641,6 @@
   "errorDocumentExpired": "Un documento di viaggio scade prima dell’ultimo volo.",
   "errorNationality": "Questa tariffa non è disponibile per tutte le nazionalità indicate. Scegli un altro volo.",
   "passportNumber": "Numero del passaporto",
-  "identityCardNumber": "Numero della carta d’identità"
+  "identityCardNumber": "Numero della carta d’identità",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
