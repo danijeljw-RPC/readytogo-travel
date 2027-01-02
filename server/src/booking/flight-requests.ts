@@ -3,6 +3,7 @@ import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
+import { notHeldFor } from "../retention/policies.ts";
 import { parseBinding } from "../search/offers.ts";
 import { hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
@@ -116,7 +117,9 @@ export const withdrawFlightRequest = ({ db, now }: Pick<Services, "db" | "now">,
   const removed = await tx.run("delete from booking.flight_requests where id = $1 and component_booking_id = $2 and status <> 'Declined'", [id, component.id]);
   if (removed > 0) await tell(tx, now(), component.id, "flight_request_withdrawn");
 });
-export const forgetFlightRequests = (db: Db, componentId: string): Promise<number> => db.run("delete from booking.flight_requests where component_booking_id = $1", [componentId]);
+/** Those under a legal hold are deleted after the trip, once it is released. */
+export const forgetFlightRequests = (db: Db, componentId: string): Promise<number> =>
+  db.run(`delete from booking.flight_requests where component_booking_id = $1 and ${notHeldFor("FlightRequests", "$1")}`, [componentId]);
 
 /** The airline's answer was for a flight that is no longer on the booking, so staff ask again for the new one. */
 export async function checkFlightRequests(tx: Db, now: Date, componentId: string, flights: readonly BookingSegment[]): Promise<void> {
