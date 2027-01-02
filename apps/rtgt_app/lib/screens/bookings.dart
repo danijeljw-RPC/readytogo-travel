@@ -329,6 +329,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
   Hotel? _hotel;
   bool _isHotelAsked = false;
   Arrival? _arrival;
+  int _arrivalReadings = 0;
 
   /// Count the questions, because an earlier answer may be in another language.
   int _hotelReadings = 0;
@@ -389,10 +390,12 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
   /// What the hotel has sent since. A cancelled stay has none of it any more.
   Future<void> _findArrival() async {
     if (!mounted || widget.booking.isFlight) return;
+    // Whatever was asked for before may be about a booking that no longer stands.
+    final reading = ++_arrivalReadings;
     if (!const {BookingState.booked, BookingState.cancelling}.contains(widget.booking.state)) return setState(() => _arrival = null);
     try {
       final arrival = await context.session.api.arrival(widget.booking);
-      if (mounted) setState(() => _arrival = arrival);
+      if (mounted && reading == _arrivalReadings) setState(() => _arrival = arrival);
     } on ApiFailure {
       return;
     }
