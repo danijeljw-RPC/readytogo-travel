@@ -117,7 +117,7 @@ class _RateRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final board = boardText(context, offer);
     final name = [
-      ownDirection(context, room), board ?? context.texts.breakfastIncluded, cancellationText(context, offer, withTime: true), ?payAtPropertyText(context, offer), moneyText(context, offer.price),
+      ownDirection(context, room), board ?? context.texts.breakfastIncluded, cancellationText(context, offer, withTime: true), ...conditionTexts(context, offer), moneyText(context, offer.price),
     ].join(', ');
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 10, children: [
       if (board != null) Text(board, style: context.font(17, weight: 650)),

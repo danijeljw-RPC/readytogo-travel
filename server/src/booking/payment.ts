@@ -3,7 +3,7 @@ import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { mayUseVouchers } from "../search/launch.ts";
-import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer } from "../search/offers.ts";
+import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replaceStay } from "../search/offers.ts";
 import type { Breakdown } from "../search/price.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
@@ -57,7 +57,7 @@ export async function preparePayment(
   const supplierSearchId = offer.supplierSearchId ?? null;
   if (supplierSearchId && await isSearchUsed(db, provider, supplierSearchId)) return "search_used";
   if (voucherCode !== null && !(await mayUseVouchers(db, suppliers))) return "voucher_refused";
-  const hold = await supplierCheckout(suppliers, provider).hold(offer, party, voucherCode).catch((error: unknown) => {
+  const hold = await supplierCheckout(suppliers, provider).hold(offer, party, voucherCode, services.now()).catch((error: unknown) => {
     if (error instanceof SupplierError) logSupplierFailure(error);
     throw error;
   });
@@ -69,10 +69,13 @@ export async function preparePayment(
     await replaceOffer(db, {
       ...offer, total, currency: hold.currency, breakdown, terms: hold.terms,
       productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
-      ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms } } : {}),
+      ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms, ...(offer.facts.product === "Hotel" && hold.stay ? { stay: hold.stay } : {}) } } : {}),
     });
     return "offer_changed";
   }
+  // House rules come only now. The payment page shows them, and the booking keeps them.
+  const stay = offer.facts?.product === "Hotel" ? hold.stay : undefined;
+  if (stay && offer.facts?.product === "Hotel" && JSON.stringify(stay) !== JSON.stringify(offer.facts.stay)) await replaceStay(db, offer, stay);
   // The customer never saw it, so a new one is not another price to accept.
   if (JSON.stringify(breakdown) !== JSON.stringify(offer.breakdown ?? null)) await replaceBreakdown(db, offer, breakdown);
   if (toCents(hold.charged) !== toCents(accepted)) {

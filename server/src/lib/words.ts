@@ -66,6 +66,9 @@ export function localDetail({ t, locale, date, money }: Words, detail: string): 
   const rules: [RegExp, (...found: string[]) => string][] = [
     [/Free cancellation until (.+? \d\d:\d\d) local time at the hotel\./, (until) => t`Free cancellation until ${until!} local time at the hotel.`],
     [/Free cancellation until (.+? \d\d:\d\d) UTC\./, (until) => t`Free cancellation until ${until!} UTC.`],
+    [/Cancelling after (.+? \d\d:\d\d) local time at the hotel costs up to ([A-Z]{3}) ([\d.]+)(?=\.)\./g, (from, currency, amount) => t`Cancelling after ${from!} local time at the hotel costs up to ${money(currency!, Number(amount))}.`],
+    [/Cancelling after (.+? \d\d:\d\d) UTC costs up to ([A-Z]{3}) ([\d.]+)(?=\.)\./g, (from, currency, amount) => t`Cancelling after ${from!} UTC costs up to ${money(currency!, Number(amount))}.`],
+    [/A deposit of ([A-Z]{3}) ([\d.]+) is payable at the property\./, (currency, amount) => t`A deposit of ${money(currency!, Number(amount))} is payable at the property.`],
     [/Refundable under the property's cancellation policy\./, () => t`Refundable under the property's cancellation policy.`],
     [/([A-Z]{3}) ([\d.]+) is payable at the property\./, (currency, amount) => t`${money(currency!, Number(amount))} is payable at the property.`],
     [/Refund rules set by the airline\./, () => t`Refund rules set by the airline.`],

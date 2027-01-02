@@ -642,5 +642,12 @@
   "errorNationality": "Dieser Tarif gilt nicht für alle angegebenen Staatsangehörigkeiten. Bitte anderen Flug wählen.",
   "passportNumber": "Reisepassnummer",
   "identityCardNumber": "Ausweisnummer",
+  "cancellationCosts": "Stornierung kostet bis zu {amount}",
+  "cancellationAfter": "Stornierung nach {time} kostet bis zu {amount}",
+  "depositAtProperty": "Kaution vor Ort: {amount}",
+  "otherCharge": "Sonstige Gebühr",
+  "paidAtProperty": "Vor Ort zu zahlen",
+  "stayTotal": "Gesamtpreis des Aufenthalts",
+  "remindDeadline": "Einen Tag vor Ende der kostenlosen Stornierung per E-Mail erinnern",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

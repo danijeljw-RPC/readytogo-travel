@@ -71,7 +71,7 @@ class BookingDetails extends StatelessWidget {
     }
     if (title == null) return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [Text(booking.detail), people]);
     Widget group(String kind) => FactGrid(minimumWidth: booking.isFlight ? 220 : 120, [
-          for (final line in lines) if (line.kind == kind) Fact(line.label, line.values),
+          for (final line in lines) if (line.kind == kind && !line.isLong) Fact(line.label, line.values),
           if (kind == 'time') ...byRoom,
         ]);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [
@@ -80,6 +80,7 @@ class BookingDetails extends StatelessWidget {
         for (final line in lines) if (line.kind == 'room') Text(ownDirection(context, line.values.join(', ')), style: context.font(17)),
       ]),
       group('time'), group('terms'),
+      for (final line in lines) if (line.isLong) Folded(line.label, [for (final note in line.values) Text(ownDirection(context, note))]),
     ]);
   }
 }
@@ -142,6 +143,10 @@ class BookingAmounts extends StatelessWidget {
             detail: switch (booking.points) { final points? when !isLive => pointsText(context, points), _ => null }),
         ],
         if (focus case final focus?) Landing(focus, child: total) else total,
+        if (booking.atProperty case final arrival?) ...[
+          AmountRow(context.texts.paidAtProperty, moneyText(context, arrival)),
+          AmountRow(context.texts.stayTotal, moneyText(context, Money(arrival.currency, ((booking.total.amount + arrival.amount) * 100).round() / 100))),
+        ],
     ]);
   }
 }
@@ -221,7 +226,7 @@ class BookingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Booking(:flight, :title, :lines) = booking;
-    final room = [for (final line in lines) if (line.kind == 'room') ...line.values].join(', ');
+    final room = {for (final line in lines) if (line.kind == 'room') line.values.first}.join(', ');
     final when = [
       if (flight != null)
         for (final leg in flight.legs) ShortWay(leg)
@@ -424,6 +429,12 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
     await widget.reload();
   }
 
+  Future<void> _remind(bool isOn) async {
+    final api = context.session.api;
+    await send(() => api.remindOfDeadline(widget.booking, isOn: isOn), checksForm: false);
+    if (mounted && error == null) await widget.reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
@@ -460,6 +471,15 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
             BookingAmounts(booking, totalLabel: texts.total),
             if (booking.refund != null || booking.agreedRefund != null) ?_moneyBack(context, booking),
             ?_pointsBack(context, booking),
+            if (booking.deadline case (:final remindAt, :final isOn) when state == BookingState.booked && remindAt.isAfter(DateTime.now()))
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: TickRow(
+                  label: texts.remindDeadline, value: isOn,
+                  onChanged: (value) {
+                    if (!isBusy) unawaited(_remind(value));
+                  }),
+              ),
           ]),
         ),
       ),

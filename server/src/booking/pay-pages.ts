@@ -162,7 +162,8 @@ async function show(c: Ctx) {
   <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>
   ${chosen.lines.length === 0 ? html`<p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>` : html`<p class="chosen">${offer?.facts?.product === "Flight" ? offer.facts.carrier : chosen.title}</p>
   ${offer?.facts?.product === "Flight" ? flightWays(words, offer.facts.ways) : ""}
-  <dl>${chosen.lines.filter(({ kind }) => offer?.facts?.product !== "Flight" || kind !== "time").map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>`}
+  <dl>${chosen.lines.filter(({ kind }) => kind !== "notes" && (offer?.facts?.product !== "Flight" || kind !== "time")).map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>
+  ${chosen.lines.filter(({ kind }) => kind === "notes").map(({ label, values }) => html`<details><summary>${label}</summary>${values.map((value) => html`<p><bdi>${value}</bdi></p>`)}</details>`)}`}
   ${parts}<div class="total"><span>${secret === null ? t`Total` : t`Total to pay now`}</span><strong>${total}</strong></div>
 </section>`;
   const unpaid = c.req.query("unpaid") === undefined ? ""

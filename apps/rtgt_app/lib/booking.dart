@@ -49,7 +49,15 @@ class StayOffer {
         price = _priceOf(json), isRefundable = json['refundable'] as bool, freeUntil = _moment(json['freeCancellationUntil']),
         freeUntilLocal = _moment(json['freeCancellationUntilLocal'] == null ? null : '${json['freeCancellationUntilLocal']}Z'),
         address = json['address'] as String?, image = json['imageUrl'] as String?, stars = _number(json['starRating']),
-        score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!;
+        score = _number(json['guestRating']), hasBreakfast = json['breakfastIncluded'] == true, payAtProperty = _number(json['payAtProperty'])!,
+        steps = [
+          for (final step in json['cancellationSteps'] as List? ?? const [])
+            (from: _moment((step as Json)['from'])!, fromLocal: _moment(step['fromLocal'] == null ? null : '${step['fromLocal']}Z'), amount: _number(step['amount'])!),
+        ],
+        charges = [
+          for (final charge in json['propertyCharges'] as List? ?? const [])
+            (name: (charge as Json)['name'] as String?, amount: _number(charge['amount'])!, isDeposit: charge['isDeposit'] as bool),
+        ];
 
   final String id;
   final String name;
@@ -67,6 +75,12 @@ class StayOffer {
   final double? score;
   final bool hasBreakfast;
   final double payAtProperty;
+
+  /// From when cancelling costs how much at the most, in the order of time. Empty when nobody says.
+  final List<({DateTime from, DateTime? fromLocal, double amount})> steps;
+
+  /// What the property collects. A deposit is no part of the price.
+  final List<({String? name, double amount, bool isDeposit})> charges;
 }
 
 class Segment {
@@ -243,6 +257,10 @@ class Booking {
           {'currency': final String currency, 'isEstimate': final bool isEstimate, 'refundAmount': final amount, 'pointsReturned': final num? points} => (amount: _number(amount), currency: currency, isEstimate: isEstimate, points: points),
           _ => null,
         },
+        deadline = switch (_part(json)['deadline']) {
+          {'remindAt': final String at, 'isOn': final bool isOn} => (remindAt: DateTime.parse(at), isOn: isOn),
+          _ => null,
+        },
         guests = [
           for (final person in json['travellers'] as List)
             (name: '${(person as Json)['givenName']} ${person['familyName']}', room: person['roomNumber'] as int?, isLead: person['isLead'] == true),
@@ -276,6 +294,9 @@ class Booking {
   /// Null unless a cancellation is under way.
   final AgreedRefund? agreedRefund;
 
+  /// The email before free cancellation ends, which can be asked for until it would go out. Null when there is no such moment.
+  final ({DateTime remindAt, bool isOn})? deadline;
+
   /// Null without any, and until payment opens.
   final BookedPoints? paidPoints;
   final List<Guest> guests;
@@ -296,8 +317,8 @@ class Booking {
 
   /// The hotel, or the airline and route. Null for bookings made before the details were kept, which have only [detail].
   String? get title => _shown['title'] as String?;
-  List<({String kind, String label, List<String> values})> get lines =>
-      [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>())];
+  List<({String kind, String label, List<String> values, bool isLong})> get lines =>
+      [for (final line in _shown['lines'] as List? ?? const []) (kind: (line as Json)['kind'] as String? ?? 'terms', label: line['label'] as String, values: (line['values'] as List).cast<String>(), isLong: line['isLong'] == true)];
   late final FlightDetails? flight = _shown['flight'] == null ? null : FlightDetails.fromJson(_shown['flight'] as Json);
   String get detail => _chosen['productDetail'] as String;
   int get number => revision['number'] as int;
@@ -306,6 +327,9 @@ class Booking {
   String get termsHash => revision['termsHash'] as String;
   Money _money(dynamic amount) => Money(revision['currency'] as String, _number(amount)!);
   Money get total => _money(revision['total']);
+
+  /// What the property collects on arrival, on top of [total]. Null when that is nothing, or not known.
+  Money? get atProperty => (_number(_chosen['payAtProperty']) ?? 0) > 0 ? _money(_chosen['payAtProperty']) : null;
 
   /// Before the discount.
   Money get price => _money(revision['price']);
@@ -566,6 +590,9 @@ extension BookingApi on Api {
       CancellationQuote.fromJson(await get('${_part(booking)}/cancellation-quote') as Json);
   Future<Booking> cancelBooking(Booking booking, double? refund) async =>
       Booking.fromJson(await postOnce('${_part(booking)}/cancellation', {'acceptedRefundAmount': refund}) as Json);
+
+  Future<Booking> remindOfDeadline(Booking booking, {required bool isOn}) async =>
+      Booking.fromJson(await put('${_part(booking)}/cancellation-reminder', {'isOn': isOn}) as Json);
 
   Future<List<HelpRequest>> helpRequests() => _list('v1/support/tickets', HelpRequest.fromJson);
   Future<HelpRequest> helpRequest(String id) async => HelpRequest.fromJson(await get('v1/support/tickets/$id') as Json);

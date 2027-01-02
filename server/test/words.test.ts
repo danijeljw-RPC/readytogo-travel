@@ -7,7 +7,7 @@ import { supportEmail } from "../src/email/messages.ts";
 import { languages, translations } from "../src/lib/translations.ts";
 import { keyOf, localDetail, wordsFor, wordsIn } from "../src/lib/words.ts";
 import { describeFlight, splitLegs } from "../src/search/flights.ts";
-import { fareOf, type FlightFare, flightTerms, hotelTerms } from "../src/search/terms.ts";
+import { fareOf, type FlightFare, flightTerms, type HotelConditions, hotelTerms } from "../src/search/terms.ts";
 
 const sources = readdirSync(`${import.meta.dirname}/../src`, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".ts"));
 const used = new Set(sources.flatMap((path) =>
@@ -16,6 +16,7 @@ const used = new Set(sources.flatMap((path) =>
 
 const terms = (name: string, bags: FlightFare["bags"], refund: boolean | null, change: boolean | null) =>
   flightTerms({ name, bags, refund: { allowed: refund, isFree: false, fee: null }, change: { allowed: change, isFree: false, fee: null } });
+const stayTerms = (given: Partial<HotelConditions>): HotelConditions => ({ refundable: true, freeUntil: null, steps: [], board: "Room Only", payAtProperty: 0, deposit: 0, ...given });
 const [checked, cabin] = [{ kind: "checked" as const, pieces: 1, weightKg: null }, { kind: "cabin" as const, pieces: 2, weightKg: null }];
 const booked = {
   product: "Flight" as const, amount: 1284.6, currency: "AUD", paymentStatus: "Captured", isCollected: true, travellers: ["Sam Taylor"], refundPaid: null, trip: null,
@@ -66,7 +67,7 @@ describe("customers' languages", () => {
 
   it("explain the conditions, and leave English as it was accepted", () => {
     const stay = `Harbour Hotel, Queen Room, 7 Feb 2027 to 9 Feb 2027. ${
-      hotelTerms(true, new Date("2027-02-05T10:00:00Z"), "Australia/Sydney", "Room Only", 20.09, "AUD")}`;
+      hotelTerms(stayTerms({ freeUntil: new Date("2027-02-05T10:00:00Z"), payAtProperty: 20.09 }), "Australia/Sydney", "AUD")}`;
     expect(localDetail(wordsIn("en-AU"), stay)).toBe(stay);
     expect(localDetail(wordsIn("es"), stay)).toBe(
       "Harbour Hotel, Queen Room, 7 feb 2027 – 9 feb 2027. Solo alojamiento. "
@@ -80,8 +81,8 @@ describe("customers' languages", () => {
     expect(localDetail(wordsIn("it"), "Room Only. Non-refundable.")).toBe("Solo pernottamento. Non rimborsabile.");
     // Every phrase we can write is known, so none is left in English.
     for (const conditions of [
-      hotelTerms(false, null, null, "Breakfast Included", 0, "AUD"), hotelTerms(true, null, null, "Room Only", 0, "AUD"),
-      hotelTerms(true, new Date("2027-02-05T10:00:00Z"), null, "Room Only", 0, "AUD"),
+      hotelTerms(stayTerms({ refundable: false, board: "Breakfast Included" }), null, "AUD"), hotelTerms(stayTerms({}), null, "AUD"),
+      ...[null, "Australia/Sydney"].map((timeZone) => hotelTerms(stayTerms({ freeUntil: new Date("2027-02-05T10:00:00Z"), steps: [{ from: new Date("2027-02-05T10:00:00Z"), amount: 120 }, { from: new Date("2027-02-06T10:00:00Z"), amount: 1240.5 }], deposit: 50 }), timeZone, "AUD")),
       terms("X", [], null, null), terms("X", [{ ...checked, weightKg: 23.5 }, { ...cabin, weightKg: 7 }], false, true), terms("X", [], true, true),
       flightTerms({ ...fareOf(terms("X", [{ ...checked, kind: "personal" }, { ...checked, kind: "other" }], true, true))!,
         refund: { allowed: true, isFree: false, fee: { amount: 50, currency: "AUD" } }, change: { allowed: true, isFree: true, fee: null } }),

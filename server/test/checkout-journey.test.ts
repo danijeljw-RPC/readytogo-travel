@@ -120,10 +120,11 @@ describe("paying and booking", () => {
     const checkout = await app.acceptOffer(true);
     const [chosen] = (await app.get(checkout)).currentRevision.components;
     expect(chosen.title).toBe("Novotel Melbourne South Wharf");
-    expect(chosen.lines).toEqual([
+    expect(chosen.lines).toEqual(([
       { kind: "room", label: "Room", values: ["Superior Room with 1 King Bed"] }, { kind: "time", label: "Check-in", values: ["11 Feb 2027"] }, { kind: "time", label: "Check-out", values: ["13 Feb 2027"] },
       { kind: "terms", label: "Meals", values: ["Room Only"] }, { kind: "terms", label: "Cancellation", values: ["Non-refundable"] },
-    ]);
+      { kind: "terms", label: "Included taxes and fees", values: ["19, VAT National taxes on accommodation: AUD 65.49"] },
+    ]).map((line) => ({ ...line, isLong: false })));
     const html = (await app.page(await app.openPayment(checkout))).body;
     expect(html).toContain("<dt>Check-in</dt><dd><bdi>11 Feb 2027</bdi></dd>");
 
@@ -170,7 +171,8 @@ describe("paying and booking", () => {
     const { title, lines } = (await app.get(checkout)).currentRevision.components[0];
     await database.db.run("update booking.checkout_revision_components set facts = null");
     const [chosen] = (await app.get(checkout)).currentRevision.components;
-    expect(chosen).toMatchObject({ title, lines });
+    // The charges were not part of the sentence.
+    expect(chosen).toMatchObject({ title, lines: lines.filter(({ label }: any) => label !== "Included taxes and fees") });
     expect(lines.length).toBeGreaterThan(4);
     expect(chosen.productDetail).toContain("Novotel");
   });

@@ -1,6 +1,7 @@
 import type { FlightSegment } from "../search/flights.ts";
 import type { VerifiedFlight } from "../search/liteapi-flights.ts";
 import type { IssuedOffer } from "../search/offers.ts";
+import type { StayDetails } from "../search/facts.ts";
 import type { Breakdown } from "../search/price.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -26,6 +27,8 @@ export interface Hold {
   charged: number;
   currency: string;
   terms: string;
+  /** What the hotel says now. Only for stays. */
+  stay?: StayDetails;
 }
 
 export interface BookingSegment {
@@ -104,7 +107,7 @@ export interface SupplierCheckout {
   /** The price, flights and conditions as they are now, for a supplier whose hold does not show them all. Holds nothing. */
   verify?(offer: IssuedOffer): Promise<VerifiedFlight>;
   /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
-  hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold | "voucher_refused">;
+  hold(offer: IssuedOffer, party: Party, voucherCode: string | null, now: Date): Promise<Hold | "voucher_refused">;
   /** Only for a booking that has certainly not been sent before. */
   book(request: BookingRequest): Promise<Execution>;
   /** Looks for the order of a booking whose answer never arrived. Null when the supplier does not show one, or cannot be asked. */

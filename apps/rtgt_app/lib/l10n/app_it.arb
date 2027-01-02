@@ -642,5 +642,12 @@
   "errorNationality": "Questa tariffa non è disponibile per tutte le nazionalità indicate. Scegli un altro volo.",
   "passportNumber": "Numero del passaporto",
   "identityCardNumber": "Numero della carta d’identità",
+  "cancellationCosts": "Annullare costa fino a {amount}",
+  "cancellationAfter": "Annullare dopo il {time} costa fino a {amount}",
+  "depositAtProperty": "Deposito in struttura: {amount}",
+  "otherCharge": "Altro costo",
+  "paidAtProperty": "Da pagare in struttura",
+  "stayTotal": "Totale del soggiorno",
+  "remindDeadline": "Avvisami via email un giorno prima della fine della cancellazione gratuita",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

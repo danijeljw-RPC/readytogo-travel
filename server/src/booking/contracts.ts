@@ -1,12 +1,14 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type Checkout, type Component, currentRevision, isOpenToChange, priceOf, type Refund, refundedPayment, refundOf } from "./checkout.ts";
+import { deadlineOf, remindAt } from "./deadline-reminders.ts";
 import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
 import { lastAccepted } from "./cancellations.ts";
 import { isUnfinished } from "./unfinished-cancellations.ts";
 import { describe, type OfferFacts } from "../search/facts.ts";
 import { fareOf } from "../search/terms.ts";
+import { fromCents, toCents } from "../lib/money.ts";
 import { localDetail, type Words, wordsFor } from "../lib/words.ts";
 
 export const createBody = z.strictObject({
@@ -27,6 +29,7 @@ export const couponBody = z.strictObject({ code: z.string().nullable() });
 export const pointsBody = z.strictObject({ points: z.int().nullable() });
 export const emptyBody = z.strictObject({});
 /** The customer sends back the quoted refund, so a changed quote is shown again, never silently applied. */
+export const reminderBody = z.strictObject({ isOn: z.boolean() });
 export const cancellationBody = z.strictObject({ acceptedRefundAmount: z.number().nullish() });
 
 /** A refund without who recorded it, for staff. */
@@ -45,6 +48,16 @@ const cancellationOf = (checkout: Checkout, { id, status }: Pick<Component, "id"
   if (!isUnfinished(status, request)) return null;
   const { requestedAt, refundAmount, cancellationFee, currency, isEstimate, pointsReturned = null } = lastAccepted(request);
   return { requestedAt, refundAmount, cancellationFee, currency: currency ?? currentRevision(checkout).transactionCurrency, isEstimate, pointsReturned };
+};
+
+/** What the property collects on arrival, without deposits. */
+const arrivalSum = (facts: OfferFacts | null | undefined): number =>
+  facts?.product === "Hotel" ? fromCents((facts.stay?.atProperty ?? []).reduce((sum, { amount }) => sum + toCents(amount), 0)) : 0;
+
+/** When a booked stay can no longer be cancelled for free, and whether the customer is reminded of it. */
+const reminderOf = (checkout: Checkout, component: Pick<Component, "id" | "offerId" | "status" | "remindsOfDeadline">) => {
+  const deadline = deadlineOf(checkout, component);
+  return deadline && { freeUntil: deadline.until.toISOString(), remindAt: remindAt(deadline.until).toISOString(), isOn: component.remindsOfDeadline };
 };
 
 /** A flight as separate details. Null for hotels, and for flights booked before those were kept. */
@@ -80,9 +93,9 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
     acceptance: checkout.acceptance,
     travellers: checkout.travellers.map(({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel, roomNumber, isLead }) =>
       ({ travellerId, givenName, familyName, isMinor, guardianAuthorityConfirmedAt, ageAtTravel, roomNumber, isLead })),
-    components: checkout.components.map(({ id, product, offerId, status, failureCode }) => ({
+    components: checkout.components.map(({ id, product, offerId, status, failureCode, remindsOfDeadline }) => ({
       id, product, offerId, status, failureCode, refund: customerRefund(refundOf(checkout, id)), points: isOpenToChange(checkout) || currentRevision(checkout).points === null ? null : checkout.redemption,
-      cancellation: cancellationOf(checkout, { id, status }),
+      cancellation: cancellationOf(checkout, { id, status }), deadline: reminderOf(checkout, { id, offerId, status, remindsOfDeadline }),
       itinerary: changedFacts(checkout, id, revision.components.find((component) => component.offerId === offerId)?.facts),
     })),
     payments: checkout.payments.map((payment) => {
@@ -95,6 +108,12 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
 }
 export type CheckoutSnapshot = ReturnType<typeof toResponse>;
 
+/** House rules can be long. They are marked instead of being a kind of their own, which apps from before would leave out. */
+const sent = (words: Words, ...about: [facts: OfferFacts | null | undefined, detail?: string]) => {
+  const { title, lines } = describe(words, ...about);
+  return { title, lines: lines.map(({ kind, label, values }) => ({ kind: kind === "notes" ? "terms" : kind, label, values, isLong: kind === "notes" })) };
+};
+
 /** The checkout as customers see it, in the language their request asks for. */
 export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, headers: Headers) {
   const words = wordsFor(headers, customerLocale);
@@ -106,12 +125,12 @@ export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, header
         // Kept by a server that had already worded it.
         if (!("facts" in component)) return component as never;
         const { product, offerId, productDetail, facts, minimumTotal, currency } = component;
-        return { product, offerId, productDetail: localDetail(words, productDetail), ...describe(words, facts, productDetail), flight: flightOf(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, minimumTotal, currency };
+        return { product, offerId, productDetail: localDetail(words, productDetail), ...sent(words, facts, productDetail), flight: flightOf(facts), payAtProperty: arrivalSum(facts), passengerRules: facts?.product === "Flight" ? facts.passengers ?? null : null, minimumTotal, currency };
       }),
     },
     components: checkout.components.map(({ itinerary, ...component }) => (
       // An answer that was kept before cancellations were part of it has none.
-      { ...component, cancellation: component.cancellation ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...describe(words, itinerary), flight: flightOf(itinerary) }) })),
+      { ...component, cancellation: component.cancellation ?? null, deadline: component.deadline ?? null, itinerary: itinerary && ("lines" in itinerary ? itinerary as never : { ...sent(words, itinerary), flight: flightOf(itinerary) }) })),
   };
 }
 export type CheckoutResponse = ReturnType<typeof worded>;

@@ -17,7 +17,7 @@ describe("the language of answers", () => {
   const speaking = (app: ReturnType<typeof startJourney>) => (language: string | null, method: string, path: string, body?: unknown, key: string = randomUUID()) =>
     app.customer.send(method, path, body, { "idempotency-key": key, ...(language === null ? {} : { "accept-language": language }) });
   const labelsOf = (checkout: any) => checkout.currentRevision.components[0].lines.map(({ label }: any) => label);
-  const english = ["Room", "Check-in", "Check-out", "Meals", "Cancellation"];
+  const english = ["Room", "Check-in", "Check-out", "Meals", "Cancellation", "Included taxes and fees"];
   const german = english.map((label) => wordsIn("de").t([label] as unknown as TemplateStringsArray));
   const arabic = english.map((label) => wordsIn("ar").t([label] as unknown as TemplateStringsArray));
 

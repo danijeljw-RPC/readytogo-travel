@@ -329,11 +329,13 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
     if (prepared === "voucher_refused") return dropDiscount();
     if (prepared === "offer_changed") return await reprice() ?? released(502, checkout, "supplier_unavailable");
     const { session, breakdown } = prepared;
+    const offered = await findOffer(db, component.offerId);
+    // What the hotel said at the final price check, which the payment page shows.
+    if (component.facts?.product === "Hotel" && offered?.facts?.product === "Hotel" && offered.facts.stay) component.facts = { ...component.facts, stay: offered.facts.stay };
     // The final price check may have had a new breakdown of the same price. An earlier attempt left its own with the offer.
     if (breakdown !== undefined) component.breakdown = breakdown;
     else {
-      const held = await findOffer(db, component.offerId);
-      if (held?.total === component.minimumTotal) component.breakdown = held.breakdown ?? null;
+      if (offered?.total === component.minimumTotal) component.breakdown = offered.breakdown ?? null;
     }
     const prebook = await findPrebookByPayment(db, session.paymentReference);
     const isCollected = readDetails(services.payments.dataKeys, prebook!)?.paymentSecret !== null;

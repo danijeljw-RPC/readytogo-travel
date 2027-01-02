@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { formatMoney } from "../lib/money.ts";
-import type { OfferFacts } from "./facts.ts";
+import type { OfferFacts, StayDetails } from "./facts.ts";
 import { canBook, type Environment } from "./capabilities.ts";
 import type { Breakdown } from "./price.ts";
 import { isBlocked, type Selling } from "./selling.ts";
@@ -80,6 +80,12 @@ export const replaceBreakdown = (db: Db, { offerId, total, currency }: IssuedOff
   db.run(
     `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{breakdown}', $4::text::jsonb)::text
       where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, JSON.stringify(breakdown)]);
+
+/** Gives a stay what the hotel says at the final price check. Nothing changes if another checkout has given the offer a new price meanwhile. */
+export const replaceStay = (db: Db, { offerId, total, currency }: IssuedOffer, stay: StayDetails): Promise<number> =>
+  db.run(
+    `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{facts,stay}', $4::text::jsonb)::text
+      where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, JSON.stringify(stay)]);
 
 /** Whether we would sell this offer now, however long it still stands. */
 export const isOnSale = (selling: Selling, offer: IssuedOffer): boolean =>

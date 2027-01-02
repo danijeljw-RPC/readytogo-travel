@@ -92,14 +92,35 @@ String? boardText(BuildContext context, StayOffer offer) => switch (offer.board.
 /// What a cancellation costs, and until when it is free. Rates of one room can differ by only the hour, which [withTime] adds.
 String cancellationText(BuildContext context, StayOffer offer, {bool withTime = false}) {
   final texts = context.texts;
-  if (!offer.isRefundable) return texts.nonRefundable;
+  if (!offer.isRefundable) {
+    final now = DateTime.now();
+    final due = offer.steps.where((step) => !step.from.isAfter(now)).lastOrNull;
+    return due == null ? texts.nonRefundable : texts.cancellationCosts(moneyText(context, Money(offer.price.currency, due.amount)));
+  }
   final until = offer.freeUntil;
   if (until == null) return texts.refundable;
-  // On the hotel's clock, or else named as UTC.
-  final local = offer.freeUntilLocal;
-  final shown = local ?? until.toUtc();
+  return texts.freeCancellationUntil(_atHotel(context, until, offer.freeUntilLocal, withTime: withTime));
+}
+
+/// On the hotel's clock, or else named as UTC.
+String _atHotel(BuildContext context, DateTime moment, DateTime? local, {required bool withTime}) {
+  final shown = local ?? moment.toUtc();
   final text = [dateText(context, shown), if (withTime) clockText(context, shown)].join(', ');
-  return texts.freeCancellationUntil(local == null ? '$text UTC' : text);
+  return local == null ? '$text UTC' : text;
+}
+
+/// What cancelling costs later on, and what is paid on arrival, one by one.
+List<String> conditionTexts(BuildContext context, StayOffer offer) {
+  final texts = context.texts;
+  final now = DateTime.now();
+  String money(double amount) => moneyText(context, Money(offer.price.currency, amount));
+  return [
+    for (final (:from, :fromLocal, :amount) in offer.steps)
+      if (from.isAfter(now)) texts.cancellationAfter(_atHotel(context, from, fromLocal, withTime: true), money(amount)),
+    ?payAtPropertyText(context, offer),
+    for (final (:name, :amount, :isDeposit) in offer.charges)
+      if (isDeposit) texts.depositAtProperty(money(amount)) else '${ownDirection(context, name ?? texts.otherCharge)}: ${money(amount)}',
+  ];
 }
 
 /// What is paid on arrival. Null when that is nothing.
@@ -125,7 +146,7 @@ class StayTags extends StatelessWidget {
         else if (offer.freeUntil != null) Tag.good(cancellation, icon: Icons.event_available)
         else Tag(cancellation, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
       ]),
-      if (payAtPropertyText(context, offer) case final arrival?) Text(arrival, style: context.font(16, color: Brand.muted)),
+      for (final line in withTime ? conditionTexts(context, offer) : [?payAtPropertyText(context, offer)]) Text(line, style: context.font(16, color: Brand.muted)),
     ]);
   }
 }

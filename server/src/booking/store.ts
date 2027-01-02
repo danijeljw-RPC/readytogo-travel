@@ -44,7 +44,7 @@ const loadSql = `
       from booking.checkout_acceptances a where a.checkout_session_id = s.id),
     'travellers', ${rows("id offerId travellerId givenName familyName isMinor guardianAuthorityConfirmedAt ageAtTravel roomNumber isLead",
       "booking.traveller_snapshots", "x.id")} where x.checkout_session_id = s.id),
-    'components', ${rows("id product offerId providerBinding status providerBookingReference failureCode createdAt updatedAt currentCanonicalHash currentVersionNumber lastReconciledAt nextDepartureAt",
+    'components', ${rows("id product offerId providerBinding status providerBookingReference failureCode createdAt updatedAt currentCanonicalHash currentVersionNumber lastReconciledAt nextDepartureAt remindsOfDeadline",
       "booking.component_bookings", "x.product desc")} where x.checkout_session_id = s.id),
     'payments', ${rows("id provider providerPaymentReference amount currency status providerReturnReference failureCode isCollected createdAt updatedAt",
       "booking.payment_attempts", "x.created_at, x.id")} where x.checkout_session_id = s.id),
