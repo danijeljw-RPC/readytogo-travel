@@ -4119,6 +4119,320 @@
         "summary": "What a guest takes to the hotel"
       }
     },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/requests": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetStayRequests",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      },
+      "post": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "AskHotel",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskHotelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayRequests"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/requests/{requestId}": {
+      "delete": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "WithdrawStayRequest",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "requestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayRequests"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "What a guest takes to the hotel"
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/receipt": {
       "get": {
         "tags": [
@@ -17970,6 +18284,169 @@
               "null"
             ],
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StayRequestCharge": {
+        "type": "object",
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "amount": {
+            "type": "number",
+            "format": "double"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "What the hotel collects itself. It is no part of the total of the booking."
+      },
+      "StayRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "roomNumber",
+          "kind",
+          "arrivalTime",
+          "note",
+          "status",
+          "charge",
+          "canWithdraw",
+          "createdAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roomNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "type": "string",
+            "x-extensible-enum": [
+              "QuietRoom",
+              "ConnectingRoom",
+              "AccessibleRoom",
+              "Cot",
+              "ExtraBed",
+              "ArrivalTime",
+              "Parking",
+              "Other"
+            ],
+            "description": "More kinds may follow. Show one that is not known as another request."
+          },
+          "arrivalTime": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Requested",
+              "Accepted",
+              "Declined",
+              "AwaitingQuote"
+            ]
+          },
+          "charge": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/StayRequestCharge"
+              }
+            ]
+          },
+          "canWithdraw": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StayRequests": {
+        "type": "object",
+        "required": [
+          "canAsk",
+          "roomCount",
+          "requests"
+        ],
+        "properties": {
+          "canAsk": {
+            "type": "boolean"
+          },
+          "roomCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StayRequest"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "AskHotelRequest": {
+        "type": "object",
+        "required": [
+          "roomNumber",
+          "kind"
+        ],
+        "properties": {
+          "roomNumber": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 1,
+            "maximum": 99
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "QuietRoom",
+              "ConnectingRoom",
+              "AccessibleRoom",
+              "Cot",
+              "ExtraBed",
+              "ArrivalTime",
+              "Parking",
+              "Other"
+            ]
+          },
+          "arrivalTime": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Such as 22:30. Only for ArrivalTime, which needs it."
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 300,
+            "description": "Needed for Other."
           }
         },
         "additionalProperties": false

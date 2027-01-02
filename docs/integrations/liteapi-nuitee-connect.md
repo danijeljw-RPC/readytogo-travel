@@ -97,6 +97,19 @@ From Nuitée's pages "Revenue Management and Commission", "Exclusive Rates & Per
 
 Questions for Nuitée: are exclusive rates switched on for our account, are customers with a free account a closed group for every supplier, and may a saving against `initialPrice` be advertised in Australia?
 
+### Requests to hotels (documentation read on 2027-01-02)
+
+From Nuitée's pages "Complete a booking" and "Amend holder or room guest name on a booking". `server/src/booking/stay-requests.ts` keeps what guests ask for, such as a cot or a quiet room, for each room.
+
+- **Switch.** "Requests to hotels" on the staff page "Suppliers" is off. Nobody can ask for anything until it is on.
+- **Before payment.** The requests go out with the booking, as `remarks` of the guest that each room is booked for. Until then the customer can take them back.
+- **After booking.** `PUT /bookings/{bookingId}/amend` gets only `occupancyNumber` and `remarks`. The name of the holder or a guest is never sent, and `payment-policy.ts` refuses a request that has one. The remarks of a room are replaced as a whole, so they hold everything that was asked for and not turned down.
+- **Check.** The booking is read before and after. A request counts as sent once the booking shows it, so nothing is sent again when only an answer was lost. Without success after four tries, or at once after a refusal, staff get a case. They also get one when a name on the booking is another one afterwards.
+- **Answer.** Nuitée gives no answer from the hotel: an amendment stays `PENDING`, and its staff pass it on. Our staff record the answer on the booking's page: accepted, declined or waiting for a price.
+- **Charge.** What the hotel wants for it is paid at the hotel. Customers see it beside the request. It is in no total of ours.
+- **Privacy.** A request can say something about a guest's health. It is stored encrypted, kept out of logs, and deleted when the stay is cancelled or 7 days after it ends.
+- **Not confirmed.** Whether a real booking shows the remarks of each room after an amendment. If it does not, every later request ends with staff. Try it in the sandbox before switching this on.
+
 ### Perks from hotels (documentation read on 2027-01-02)
 
 From Nuitée's pages "Exclusive Rates & Perks", "Prebook" and "Retrieve booking". All 477 sandbox offers and eight final price checks had an empty `perks` list, so this was only tested with made-up replies.

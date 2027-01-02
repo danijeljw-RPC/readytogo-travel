@@ -12,6 +12,7 @@ import { setDeadlineReminder } from "./deadline-reminders.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
 import { extrasBody } from "./extras.ts";
 import { changeServices, offeredExtras } from "./flight-services.ts";
+import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./stay-requests.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
 import { listProblemCases } from "./cases.ts";
@@ -123,6 +124,22 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/:checkoutId/components/:componentId/arrival", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     return c.json(await arrivalOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/requests", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await shownRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .post("/:checkoutId/components/:componentId/requests", async (c) => {
+    const [key, body] = [idempotencyKey(c), await readBody(c, stayRequestBody)];
+    const { checkout, component } = await ownedComponent(c);
+    const refused = await askHotel(c.get("services"), checkout, component, body, key);
+    if (refused) throw problem(c, failure(refused === "stay_request_invalid" ? 400 : 409, refused));
+    return c.json(await shownRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .delete("/:checkoutId/components/:componentId/requests/:requestId", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    if (!await withdrawRequest(c.get("services"), component, pathId(c, "requestId"))) throw problem(c, failure(409, "stay_request_not_possible"));
+    return c.json(await shownRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/receipt", async (c) => {
     const { checkout, component } = await ownedComponent(c);

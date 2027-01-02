@@ -17,6 +17,8 @@ const isPaidByCustomer = (body: unknown): boolean => {
 /** Anything that says how to pay, however deep. Whether to use the payment form is checked by itself. */
 const mentionsPayment = (value: unknown): boolean => Array.isArray(value) ? value.some(mentionsPayment)
   : isObject(value) && Object.entries(value).some(([name, inner]) => (name !== "usePaymentSdk" && /payment|billing|card|credit|wallet|protection/i.test(name)) || mentionsPayment(inner));
+const saysOnlyRemarks = (body: unknown): boolean => isObject(body) && Object.keys(body).join() === "guests" && Array.isArray(body["guests"]) && body["guests"].length > 0
+  && body["guests"].every((guest) => isObject(guest) && Object.keys(guest).sort().join() === "occupancyNumber,remarks" && Number.isInteger(guest["occupancyNumber"]) && typeof guest["remarks"] === "string");
 const saysNothing = (body: unknown): boolean => body === undefined || (isObject(body) && Object.keys(body).length === 0);
 
 /** What may be sent, and what it has to look like. An address that is not here is refused. */
@@ -31,6 +33,8 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
   // Cancelling gives money back to whoever paid.
   ["PUT", /^bookings\/[^/?]+$/, saysNothing],
   ["POST", /^flights\/bookings\/[^/?]+\/cancellations$/, saysNothing],
+  // Remarks for the hotel. Names are never changed this way.
+  ["PUT", /^bookings\/[^/?]+\/amend$/, saysOnlyRemarks],
 ];
 
 /**

@@ -9,6 +9,7 @@ import '../extras.dart';
 import '../fields.dart';
 import '../flight_view.dart';
 import '../rewards.dart';
+import '../stay_requests.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'bookings.dart';
@@ -653,6 +654,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           ]),
         ),
         const SizedBox(height: 12),
+        if (!widget.choice.isFlight) StayRequestsView(booking, key: const ValueKey('requests')),
         if (_hasExtras) OutlinedButton(onPressed: isBusy ? null : _changeExtras, child: Text(texts.changeExtras)),
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
         if (_isChanged) ...[

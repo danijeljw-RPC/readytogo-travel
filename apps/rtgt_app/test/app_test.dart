@@ -2829,6 +2829,85 @@ void main() {
       links.clear();
     });
 
+    group('requests to the hotel', () {
+      Future<void> choose(WidgetTester tester, String label, String option) async {
+        final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+        await tester.ensureVisible(box);
+        await tester.pumpAndSettle();
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('are made for a room, with a time or a note', (tester) async {
+        final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+        api.stayRequests = {'canAsk': true, 'roomCount': 2, 'requests': <Object>[]};
+        await open(tester, api, at: '/bookings/b1');
+        await press(tester, 'Ask the hotel');
+        await press(tester, 'Save');
+        expect(api.calls, isNot(contains('POST v1/checkouts/b1/components/c1/requests')));
+        await choose(tester, 'Room', 'Room 2');
+        await choose(tester, 'Request', 'Arrival time');
+        await press(tester, 'Choose a time');
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        await press(tester, 'Save');
+        expect(api.sent['POST v1/checkouts/b1/components/c1/requests'], {'roomNumber': 2, 'kind': 'ArrivalTime', 'arrivalTime': '15:00', 'note': null});
+        expect(find.text('Requested'), findsOneWidget);
+        expect(find.textContaining('Room 2 · Arrival time · '), findsOneWidget);
+
+        await press(tester, 'Ask the hotel');
+        await choose(tester, 'Room', 'Room 1');
+        await choose(tester, 'Request', 'Something else');
+        final asked = api.calls.where((call) => call.startsWith('POST') && call.endsWith('/requests')).length;
+        await press(tester, 'Save');
+        expect(api.calls.where((call) => call.startsWith('POST') && call.endsWith('/requests')).length, asked);
+        await type(tester, {'Note': ' High floor '});
+        await press(tester, 'Save');
+        expect(api.sent['POST v1/checkouts/b1/components/c1/requests'], {'roomNumber': 1, 'kind': 'Other', 'arrivalTime': null, 'note': 'High floor'});
+        expect(find.text('High floor'), findsOneWidget);
+      });
+
+      testWidgets('show what the hotel said, apart from the price of the booking', (tester) async {
+        final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+        api.stayRequests = {
+          'canAsk': false, 'roomCount': 1,
+          'requests': [
+            FakeApi.stayRequest('q1', 'ExtraBed', status: 'Accepted', charge: {'amount': 45.5, 'currency': 'AUD'}), FakeApi.stayRequest('q2', 'Parking', status: 'Declined'),
+            FakeApi.stayRequest('q3', 'Cot', status: 'AwaitingQuote'), FakeApi.stayRequest('q4', 'QuietRoom'),
+          ],
+        };
+        await open(tester, api, at: '/bookings/b1');
+        for (final text in ['Extra bed', 'Accepted by the hotel', 'Declined by the hotel', "Waiting for the hotel's price", 'Requested']) { expect(find.text(text), findsOneWidget, reason: text); }
+        expect(find.textContaining('AUD 45.50'), findsOneWidget);
+        expect(find.textContaining('AUD 450.50'), findsWidgets);
+        expect(find.textContaining('AUD 496.00'), findsNothing);
+        for (final text in ['Ask the hotel', 'Remove']) { expect(find.text(text), findsNothing); }
+      });
+
+      testWidgets('are made while booking, and can be taken back before payment', (tester) async {
+        final api = signedIn()..stayRequests = {'canAsk': true, 'roomCount': 1, 'requests': <Object>[]};
+        await open(tester, api, at: '/trips/a', size: desktop);
+        for (final button in ['Find a stay', 'Search', 'See rooms', 'Choose']) { await press(tester, button); }
+        await tick(tester, 'Sam Taylor');
+        await type(tester, {'Mobile number': '0400 000 000'});
+        await press(tester, 'Continue');
+        await press(tester, 'Ask the hotel');
+        expect(find.text('Room'), findsNothing);
+        await choose(tester, 'Request', 'Cot');
+        await press(tester, 'Save');
+        expect(find.text('Cot'), findsOneWidget);
+        expect(find.text('Requested'), findsNothing);
+        await press(tester, 'Remove');
+        expect(api.calls, contains('DELETE v1/checkouts/b1/components/c1/requests/q1'));
+        expect(find.text('Cot'), findsNothing);
+        await tick(tester, 'I accept this price and these conditions');
+        await press(tester, 'Continue to payment');
+        expect(api.sent['POST v1/checkouts/b1/acceptance'], containsPair('acceptedTotal', 450.5));
+      });
+    });
+
     testWidgets('have no arrival details once cancelled', (tester) async {
       final api = signedIn()..bookings.add(FakeApi.booking(status: 'Cancelled'));
       await open(tester, api, at: '/bookings/b1');

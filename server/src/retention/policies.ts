@@ -24,6 +24,7 @@ export const policies = {
   TravellerSensitiveFieldMinimisation: { period: "90 days", action: "Delete", subject: null },
   PayoutRecipient: { period: "90 days", action: "DeIdentify", subject: "customer" },
   ArrivalNotes: { period: "7 days", action: "Delete", subject: "componentBooking" },
+  StayRequests: { period: "7 days", action: "Delete", subject: "componentBooking" },
   CustomerAccountClosure: { period: "90 days", action: "DeIdentify", subject: "customer" },
 } as const satisfies Record<string, Policy>;
 
@@ -34,3 +35,7 @@ export const policyVersion = 1;
 export const subjectColumns: Record<Subject, string> = {
   customer: "customer_id", componentBooking: "component_booking_id", supportTicket: "support_ticket_id",
 };
+/** SQL that is true for a booking on which no legal hold keeps this class. For what is deleted before its period is over. */
+export const notHeldFor = (recordClass: SweptClass, componentBookingId: string): string =>
+  `not exists (select 1 from retention.legal_hold_scopes h join retention.legal_holds l on l.id = h.legal_hold_id and l.released_at_utc is null
+     where h.record_class = '${recordClass}' and h.component_booking_id = ${componentBookingId})`;
