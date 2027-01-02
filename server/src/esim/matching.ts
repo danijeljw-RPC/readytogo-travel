@@ -37,6 +37,8 @@ export interface Match {
   /** What no plan covers. */ gaps: Gap[]; /** False when there were too many combinations to compare them all. */ isComplete: boolean;
 }
 
+/** In a trip. */
+export const mostDays = 365;
 export const mostBundles = 8;
 const shown = 10;
 /** How many days of plans are tried for one request before the search stops. Well below a second. */
