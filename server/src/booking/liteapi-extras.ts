@@ -117,7 +117,10 @@ export function liteApiBooked(booking: Json): BookedService[] | undefined {
     if (name === null || passengerIndex === null || status === null) return [];
     const category = categories[text(service, "category") ?? ""] ?? "other";
     const segment = segments.find((each) => text(each, "segmentKey") === text(service, "segmentKey"));
+    const extra = liteApiExtra(service, "");
     return [{
+      // Nuitée may name the type of this very traveller where its offer was for more than one.
+      extraIds: extra ? (["ALL", "ADT", "CHD"] as const).map((type) => extraId({ ...extra, passengerTypes: typesOf(type) })) : [],
       passengerIndex, category, name, seat: category === "seat" ? seatOf(service, name)?.number ?? null : null, origin: text(segment, "originCode"), destination: text(segment, "destinationCode"),
       quantity: number(service, "quantity") ?? 1, status, supplierStatus: written.slice(0, 50),
     }];
