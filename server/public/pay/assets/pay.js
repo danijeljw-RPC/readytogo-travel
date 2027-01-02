@@ -43,6 +43,16 @@
       options: { business: { name: "Ready To Go Travel" } },
     });
     form.handlePayment();
+    // Seats or bags may be changed in another window. This form is then for a total that nobody wants any more.
+    const look = async () => {
+      if (document.hidden) { return; }
+      try {
+        const response = await fetch(base + "/standing");
+        if (response.ok && !(await response.json()).isCurrent) { location.reload(); }
+      } catch { /* It is asked again. */ }
+    };
+    document.addEventListener("visibilitychange", look);
+    setInterval(look, 20000);
     setTimeout(() => {
       if (!document.querySelector("#payment-form form")) {
         show(words.notLoaded);

@@ -20,6 +20,8 @@ export type PaymentRequest = z.output<typeof paymentBody>;
 
 export interface Contact { givenName: string; familyName: string; email: string; phoneCountryCode: string; phoneNumber: string }
 export interface Passenger {
+  /** Missing on what was kept before seats and bags could be chosen. */
+  travellerId?: string;
   givenName: string; familyName: string; dateOfBirth: string; gender: string; nationality: string; title: string | null;
   /** Only on its way to the supplier. Missing on what is kept. */
   document?: TravelDocument | null;
@@ -97,7 +99,7 @@ export function createParty(
     const valid = details.dateOfBirth <= today && details.dateOfBirth > oldest && /^[MFX]$/.test(gender)
       && /^[a-z]{2}$/i.test(details.nationality) && (title === null || ["mr", "ms", "mrs", "miss", "dr"].includes(title));
     return traveller && valid ? [{
-      givenName: traveller.givenName, familyName: traveller.familyName, dateOfBirth: details.dateOfBirth, gender,
+      travellerId: traveller.travellerId, givenName: traveller.givenName, familyName: traveller.familyName, dateOfBirth: details.dateOfBirth, gender,
       nationality: details.nationality.toUpperCase(), title,
     }] : [];
   });

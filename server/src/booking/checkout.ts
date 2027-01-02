@@ -1,6 +1,6 @@
 import type { CancellationRequest } from "./cancellations.ts";
 import type { CheckedTrip } from "./itinerary.ts";
-import type { OfferFacts } from "../search/facts.ts";
+import type { OfferFacts, SelectedService } from "../search/facts.ts";
 import type { Breakdown } from "../search/price.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -240,6 +240,31 @@ export function repriceCheckout(checkout: Checkout, offers: readonly CheckoutOff
   if (offers.some((offer) => offer.expiresAt <= now.toISOString())) return "checkout_offer_expired";
   revise(checkout, offers, discount, now);
   return null;
+}
+
+/** Seats or bags were changed while it was held, so its price is the one that is held and nothing else may change it. */
+export const isPriceHeld = (checkout: Checkout): boolean => currentRevision(checkout).components.some(({ facts }) => facts?.product === "Flight" && facts.services !== undefined);
+
+/** A held flight has other seats or bags, and so another total and another payment. The customer accepts it again, and the payment before can no longer be made. */
+export function replaceHeldPrice(
+  checkout: Checkout, held: { total: number; currency: string; breakdown: Breakdown | null; services: SelectedService[]; expiresAt: string }, now: Date,
+): void {
+  const current = currentRevision(checkout);
+  const offers = offersOf(current).map((offer) => ({
+    ...offer, minimumTotal: held.total, currency: held.currency, breakdown: held.breakdown, expiresAt: held.expiresAt,
+    ...(offer.facts?.product === "Flight" ? { facts: { ...offer.facts, services: held.services } } : {}),
+  }));
+  const revision = createRevision(current.number + 1, offers, null, now);
+  checkout.revisions.push(revision);
+  checkout.expiresAt = revision.expiresAt;
+  checkout.acceptance = null;
+  const payment = lastPayment(checkout);
+  if (checkout.status === "PaymentPending" && payment) {
+    payment.failureCode = "payment_replaced";
+    move(payment, "Failed", now);
+    for (const component of checkout.components) move(component, "OfferSelected", now);
+  }
+  move(checkout, "AwaitingAcceptance", now);
 }
 
 /** Puts a coupon or points on the price as it stands, or takes them off with null. */
@@ -596,6 +621,6 @@ const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts),
+    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts), component.facts?.product === "Flight" ? component.facts.services ?? [] : [],
   ]),
 ]);

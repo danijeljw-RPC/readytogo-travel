@@ -4,7 +4,10 @@ import type { FlightSegment } from "./flights.ts";
 /** What was chosen, as separate details. The conditions are the same English ones the customer accepts. */
 export type OfferFacts =
   | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string; timeZone?: string | null }
-  | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string; /** Missing until the supplier has been asked, and for one that is not. */ passengers?: PassengerRules };
+  | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string; /** Missing until the supplier has been asked, and for one that is not. */ passengers?: PassengerRules; /** Seats and bags that the price includes. */ services?: SelectedService[] };
+
+/** A seat or bag for one traveller, by the supplier's own ID, which customers never see. */
+export interface SelectedService { travellerId: string; serviceId: string; quantity: number }
 
 /** What the airline needs to know about the people who fly. */
 export interface PassengerRules {

@@ -3,7 +3,7 @@ import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-c
 import { checkCoupon, discountFor, findByEnteredCode, holdsUse, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
 import { checkPoints, pointsFitting } from "../rewards/checkout-points.ts";
 import { canComeBack, giveBack, type Hold, holdPoints, keepsPoints, makeVoucher, pointsForRefund, type Redemption, reportUnreturned, requireHeld, returnPointsOf } from "../rewards/redemptions.ts";
-import { fingerprint, once, type OnceReply, type OnceResult } from "../lib/idempotency.ts";
+import { fingerprint, once } from "../lib/idempotency.ts";
 import { wholeSecond } from "../lib/dates.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
@@ -14,45 +14,28 @@ import { SupplierError } from "../suppliers/http.ts";
 import { acceptCancellation, askCancellation, withdrawCancellation } from "./cancellations.ts";
 import {
   type AcceptanceRequest, acceptRevision, beginBooking, beginPayment, changeDiscount, chargedFor, type Checkout, type CheckoutOffer, type Component,
-  confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, priceOf, recordBooking,
+  confirmPaymentCaptured, createCheckout, currentRevision, type Discount, isOpenToChange, isPaid, isPriceHeld, isSameAcceptance, lastPayment, offersOf, openRecoveryCase, priceOf, recordBooking,
   dropPayment, isDropped, type Payment, recordCancellation, recordPayment, reopenPayment, repriceCheckout, restorePayment,
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
+import { payHeld, settleServices } from "./flight-services.ts";
+import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
-import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
+import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { sellingNow } from "../search/selling.ts";
 import { type CancellationQuote, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
-/** What an idempotency record keeps. */
-type Stored = Omit<CheckoutResult, "status">;
-type Reply = OnceReply<Stored>;
-
-const pendingRetrySeconds = 15;
 /** Longer than any supplier may take to answer, so a second attempt never overlaps the first. */
 const holdLeaseMs = 2.5 * 60_000;
 /** With points, a voucher is made and perhaps looked for first, and may be switched off after it. */
 const pointsLeaseMs = 5 * 60_000;
 /** Duffel may take 130 seconds for each of the offer check, the order and the lookup. */
 const bookLeaseMs = 7 * 60_000;
-
-const completed = (status: number, checkout: Checkout | null, errorCode: string | null = null, session: PaymentSession | null = null): Reply =>
-  ({ outcome: "Completed", status, value: { value: checkout && toResponse(checkout, session), errorCode, retryAfterSeconds: null } });
-/** Nothing was charged or booked, so the same key may be used again. */
-const released = (status: number, checkout: Checkout | null, errorCode: string): Reply =>
-  ({ ...completed(status, checkout, errorCode), outcome: "Released" });
-const waitingValue = (checkout: Checkout): Stored =>
-  ({ value: toResponse(checkout, null, pendingRetrySeconds), errorCode: null, retryAfterSeconds: pendingRetrySeconds });
-const waiting = (checkout: Checkout): Reply => ({ outcome: "Completed", status: 202, value: waitingValue(checkout) });
-/** 202 while the supplier or the payment is still deciding, otherwise 200. */
-const settled = (checkout: Checkout, pending: boolean): Reply => (pending ? waiting(checkout) : completed(200, checkout));
-
-const resultOf = (result: OnceResult<Stored>): CheckoutResult => result.outcome === "Conflict" || !result.value
-  ? failure(409, "idempotency_conflict") : { ...result.value, status: result.status as ContentfulStatusCode };
 
 const compact = (id: string) => id.replaceAll("-", "");
 
@@ -209,7 +192,7 @@ export async function changeCoupon(services: BookingServices, checkout: Checkout
     now, pending: { status: 202, value: waitingValue(checkout) }, leaseMs: 0,
   }, async () => {
     for (let current = checkout, attempt = 1; ; attempt++) {
-      if (!isOpenToChange(current)) return completed(409, current, "coupon_change_not_allowed");
+      if (!isOpenToChange(current) || isPriceHeld(current)) return completed(409, current, "coupon_change_not_allowed");
       const revision = currentRevision(current);
       let discount: Discount | null = null;
       if (code !== null) {
@@ -243,7 +226,7 @@ export async function changePoints(services: BookingServices, checkout: Checkout
     now, pending: { status: 202, value: waitingValue(checkout) }, leaseMs: 0,
   }, async () => {
     for (let current = checkout, attempt = 1; ; attempt++) {
-      if (!isOpenToChange(current)) return completed(409, current, "points_change_not_allowed");
+      if (!isOpenToChange(current) || isPriceHeld(current)) return completed(409, current, "points_change_not_allowed");
       const revision = currentRevision(current);
       let discount: Discount | null = null;
       if (points !== null) {
@@ -270,7 +253,7 @@ export async function changePoints(services: BookingServices, checkout: Checkout
 export async function openPayment(services: BookingServices, checkout: Checkout, request: PaymentRequest, key: string): Promise<CheckoutResult> {
   const { db, now, payments } = services;
   let makeParty: (() => ReturnType<typeof createParty>) | null = null;
-  if (checkout.status === "ReadyForPayment") {
+  if (checkout.status === "ReadyForPayment" && !isPriceHeld(checkout)) {
     if (request.returnTo != null && !Object.hasOwn(payments.returnTargets, request.returnTo)) return failure(400, "return_target_invalid");
     const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
     if (!offer) return failure(400, "checkout_offer_not_found");
@@ -311,6 +294,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
 
 async function holdAndPay(services: BookingServices, checkout: Checkout, makeParty: (() => ReturnType<typeof createParty>) | null, returnTo: string): Promise<Reply> {
   const { db, now } = services;
+  if (isPriceHeld(checkout)) return await resolveOnSale(services, checkout) ? payHeld(services, checkout) : released(503, checkout, "booking_capability_unavailable");
   if (!makeParty) return completed(409, checkout, "checkout_not_ready_for_payment");
   let party: Party;
   const accepted = currentRevision(checkout);
@@ -336,7 +320,7 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
   const open = async (voucherCode: string | null, redemption: Redemption | null = null): Promise<Reply> => {
     let prepared: Awaited<ReturnType<typeof preparePayment>>;
     try {
-      prepared = await preparePayment(services, checkout.id, component, party, returnTo, `checkout-payment:${compact(checkout.id)}:${accepted.number}${redemption ? `:${compact(redemption.id)}` : ""}`,
+      prepared = await preparePayment(services, checkout.id, component, party, returnTo, paymentOperation(checkout.id, accepted.number, redemption?.id),
         { voucherCode, total: accepted.total });
     } catch (error) {
       return refusedOffer(checkout, error);
@@ -421,6 +405,7 @@ export async function returnPayment(services: BookingServices, checkout: Checkou
     const payment = lastPayment(checkout);
     if (payment && (isPaid(payment) || payment.status === "RefundRequired")) return completed(200, checkout);
     if (!payment || checkout.status !== "PaymentPending") return completed(409, checkout, "payment_not_pending");
+    if (await isChanging(services, payment)) return released(409, checkout, "flight_services_changing");
     let report;
     try {
       report = await checkPayment(services, payment.providerPaymentReference, completionReference);
@@ -449,6 +434,9 @@ async function saveOrReload({ db }: BookingServices, checkout: Checkout): Promis
     throw error;
   }
 }
+
+/** Whether other seats or bags were sent and not answered yet. A payment made meanwhile may be for what is held no more. */
+const isChanging = async ({ db }: BookingServices, payment: Payment): Promise<boolean> => (await findPrebookByPayment(db, payment.providerPaymentReference))?.askedServices != null;
 
 const isUndecided = (checkout: Checkout) => checkout.status === "PaymentPending" || checkout.status === "BookingPending";
 
@@ -612,21 +600,45 @@ export async function retrieveBooking(services: BookingServices, reference: stri
 export async function completePayment(
   services: BookingServices, checkoutId: string, paymentReference: string, completionReference: string,
 ): Promise<Checkout | null> {
-  const load = () => loadCheckout(services.db, checkoutId);
+  const load = async () => {
+    const found = await loadCheckout(services.db, checkoutId);
+    return found && lastPayment(found)?.providerPaymentReference === paymentReference ? found : null;
+  };
+  /**
+   * Another window may send other seats or bags at any moment, and may even have opened the next payment. So the booking is read first and the state
+   * of its payment after it: whatever is sent later than that makes what was read too old to be saved.
+   */
+  const reload = async () => {
+    const found = await load();
+    const payment = await findPrebookByPayment(services.db, paymentReference);
+    if (payment?.askedServices) throw paymentUnknown();
+    return payment?.replacedAt ? null : found;
+  };
   const key = () => `hosted-${compact(uuidv7(services.now()))}`;
   let checkout = await load();
-  if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (!checkout) return null;
+  const held = await findPrebookByPayment(services.db, paymentReference);
+  if (held?.replacedAt) return null;
+  if (held?.askedServices) {
+    const settled = await settleServices(services, held);
+    if (settled === "Unknown") throw paymentUnknown();
+    checkout = settled === "Changed" ? null : await reload();
+    if (!checkout) return null;
+  }
   if (isDropped(checkout)) {
     const { status } = await checkPayment(services, paymentReference, completionReference);
     if (status !== "Authorised" && status !== "Captured" && status !== "Processing") return checkout;
     restorePayment(checkout, services.now());
-    checkout = await saveOrReload(services, checkout);
+    await saveOrReload(services, checkout);
+    checkout = await reload();
+    if (!checkout) return null;
   }
   if (checkout.status === "PaymentPending") {
     const returned = await returnPayment(services, checkout, completionReference, key());
     // Not knowing is different from not paid, and must never be shown as a failed payment.
-    if (returned.errorCode === "payment_check_unavailable") throw new Problem(502, returned.errorCode, "Payment check unavailable");
-    checkout = (await load())!;
+    if (returned.errorCode === "payment_check_unavailable") throw paymentUnknown();
+    checkout = await reload();
+    if (!checkout) return null;
   }
   if (isUndecided(checkout) && isPaid(lastPayment(checkout)) && checkout.components.every((component) => !component.providerBookingReference)) {
     await book(services, checkout, key());
@@ -634,6 +646,8 @@ export async function completePayment(
   }
   return checkout;
 }
+
+const paymentUnknown = () => new Problem(502, "payment_check_unavailable", "Payment check unavailable");
 
 /** Gives up on a payment, unless it was made after all. */
 export async function abandonPayment(services: BookingServices, checkoutId: string, paymentReference: string): Promise<Checkout | null> {
@@ -673,6 +687,7 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
     } else if (checkout.status === "PaymentPending") {
       // The payment page or the sweep is about to book it, and saving anything could get in its way.
       if (isPaid(lastPayment(checkout))) return { ...waitingValue(checkout), status: 202 };
+      if (await isChanging(services, lastPayment(checkout)!)) return { ...waitingValue(checkout), status: 202 };
       const report = await checkPayment(services, lastPayment(checkout)!.providerPaymentReference, null);
       if (report.status !== "ActionRequired") {
         const code = recordPayment(checkout, report, now()) ?? (report.status === "OutcomeUnknown" ? "payment_outcome_unknown" : null);
