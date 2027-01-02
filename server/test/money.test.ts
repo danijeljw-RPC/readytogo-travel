@@ -285,7 +285,7 @@ describe("with a database", () => {
     const route = "POST /commissions/report";
     const start = () => {
       const supplier = new SupplierStub();
-      supplier.reply(route, { success: true, data: [{ date: "2026-12-24", amount: 41.5, percentage: 11.43 }, { date: "2026-12-25", amount: 9 }, { date: "2020-01-01", amount: 5 }, { date: "2026-12-26" }] });
+      supplier.reply(route, { success: true, data: [{ date: "2026-12-24", amount: 41.5, percentage: 11.43 }, { date: "2026-12-25", amount: 9 }, { date: "2020-01-01", amount: 5 }] });
       let at = now;
       return { supplier, run: (hours = 0) => { at = new Date(at.getTime() + hours * 3_600_000); return readCommissionReports({ db: database.db, now: () => at, suppliers: supplier.suppliers() }); } };
     };
@@ -303,6 +303,24 @@ describe("with a database", () => {
       supplier.reply(route, { success: true, data: [{ date: "2026-12-25", amount: 7 }] });
       await run(25);
       expect(await kept()).toEqual([{ day: "2026-12-25", amount: 7 }]);
+    });
+
+    it.each([
+      ["no list", { success: true }], ["something else than a list", { success: true, data: { date: "2026-12-25", amount: 1 } }], ["a day without an amount", { data: [{ date: "2026-12-25", amount: 1 }, { date: "2026-12-26" }] }],
+      ["an amount without a day", { data: [{ amount: 1 }] }], ["a day that does not exist", { data: [{ date: "2026-11-31", amount: 1 }] }],
+    ])("keeps what it had when the answer has %s, and asks again", async (_, answer) => {
+      const { supplier, run } = start();
+      await turn("MarginReports", true);
+      await run();
+      const before = await kept();
+      supplier.reply(route, answer);
+      await run(25);
+      expect(await kept()).toEqual(before);
+      expect(await database.db.one("select failed_at is not null as failed from booking.commission_report_reads")).toEqual({ failed: true });
+      supplier.reply(route, { success: true, data: [] });
+      await run(1);
+      expect(await kept()).toEqual([]);
+      expect(await database.db.one("select failed_at is not null as failed from booking.commission_report_reads")).toEqual({ failed: false });
     });
 
     it("keeps what it had when Nuitée does not answer", async () => {
