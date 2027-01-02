@@ -10,6 +10,7 @@ import { listProblemCases } from "./cases.ts";
 import { extraSalesOf } from "./extra-sales.ts";
 import { refundResponse } from "./contracts.ts";
 import { stayRecords } from "./hotel-events.ts";
+import { messageRecords } from "./organiser-messages.ts";
 import { loadCheckout, loadCheckouts } from "./store.ts";
 import { isUnfinished } from "./unfinished-cancellations.ts";
 
@@ -81,7 +82,8 @@ const ticketNow = (checkout: Checkout, { id }: Component) => {
 export async function getBooking(db: Db, checkoutId: string) {
   const checkout = await loadCheckout(db, checkoutId);
   if (!checkout) return null;
-  const [stays, versions, problemCases, requests] = await Promise.all([stayRecords(db, checkout.components.map(({ id }) => id)), versionsOf(db, checkout), listProblemCases(db, { checkoutId }), cancellationsOf(db, checkout)]);
+  const ids = checkout.components.map(({ id }) => id);
+  const [messages, stays, versions, problemCases, requests] = await Promise.all([messageRecords(db, ids), stayRecords(db, ids), versionsOf(db, checkout), listProblemCases(db, { checkoutId }), cancellationsOf(db, checkout)]);
   const revision = currentRevision(checkout);
   const travellers = new Map(checkout.travellers.map((traveller) => [traveller.travellerId, traveller]));
   return {
@@ -100,6 +102,8 @@ export async function getBooking(db: Db, checkoutId: string) {
       ticket: component.product === "Flight" ? ticketNow(checkout, component) : null,
       /** Null for a flight. */
       stay: stays.has(component.id) ? { hotelConfirmation: checkout.trips.find(({ componentId }) => componentId === component.id)?.latest?.hotelConfirmation ?? null, ...stays.get(component.id)! } : null,
+      /** That an organiser has written, but never what. */
+      organiserMessages: messages.get(component.id)!,
       /** What the supplier has accepted and not finished. */
       cancellation: requests.find(({ id }) => id === component.id)?.request ?? null,
       changes: versions.filter((version) => version.component_booking_id === component.id).reverse()

@@ -23,6 +23,7 @@ export const policies = {
   ExceptionalSupplierPayload: { period: "1 year", action: "Delete", subject: null },
   TravellerSensitiveFieldMinimisation: { period: "90 days", action: "Delete", subject: null },
   PayoutRecipient: { period: "90 days", action: "DeIdentify", subject: "customer" },
+  OrganiserMessages: { period: "30 days", action: "Delete", subject: "componentBooking" },
   ArrivalNotes: { period: "7 days", action: "Delete", subject: "componentBooking" },
   StayRequests: { period: "7 days", action: "Delete", subject: "componentBooking" },
   GuestNames: { period: "90 days", action: "Delete", subject: "componentBooking" },

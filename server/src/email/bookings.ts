@@ -290,6 +290,11 @@ export function voucherNewsEmail(to: string, booked: Booked, words = english): E
   return { to, words, subject: words.t`Your tickets are ready`, paragraphs: [ticketsReady(words)], facts: [...referenceOf(words, booked), chosen(words, booked)], closing: [help(words)] };
 }
 
+export function organiserMessageEmail(to: string, booked: Booked, words = english): Email {
+  const { t } = words;
+  return { to, words, subject: t`A message about your activity`, paragraphs: [t`The organiser has sent you a message. Sign in to Ready To Go Travel to read it.`], facts: [...referenceOf(words, booked), chosen(words, booked)], closing: [help(words)] };
+}
+
 export function stayNewsEmail(to: string, booked: Booked, { hasNumber, hasNotes }: StayNews, words = english): Email {
   const { t } = words;
   return {
@@ -431,6 +436,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "stay-news-v1": return stayNewsEmail(to, booked, payload as StayNews, words);
     case "ticket-news-v1": return ticketNewsEmail(to, booked, payload as TicketNews, words);
     case "voucher-news-v1": return voucherNewsEmail(to, booked, words);
+    case "organiser-message-v1": return organiserMessageEmail(to, booked, words);
     case "itinerary-v1": return itineraryEmail(to, booked, words);
     case "booking-change-v1": return bookingChangeEmail(to, booked, payload as SupplierChange, words);
   }

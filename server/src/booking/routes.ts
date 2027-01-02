@@ -29,6 +29,7 @@ import { choicesOf } from "../loyalty/memberships.ts";
 import { listProblemCases } from "./cases.ts";
 import { parseBinding } from "../search/offers.ts";
 import { isBooked } from "./customer-messages.ts";
+import { readMessages } from "./organiser-messages.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 import { findBookings, getBooking, getHistory } from "./views.ts";
 
@@ -152,6 +153,11 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .get("/:checkoutId/components/:componentId/arrival", async (c) => {
     const { checkout, component } = await ownedComponent(c);
     return c.json(await arrivalOf(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/messages", async (c) => {
+    const { component } = await ownedComponent(c);
+    const { db, payments } = c.get("services");
+    return c.json({ messages: component.product === "Experience" ? await readMessages(db, payments.dataKeys, component.id) : [] }, 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/voucher", async (c) => {
     const { component } = await ownedComponent(c);

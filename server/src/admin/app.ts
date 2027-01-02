@@ -375,7 +375,8 @@ ${booking.components.map((component, index) => html`<section class="panel">
 <p>${component.detail}</p>
 ${facts([
     ["Supplier", component.supplier], ["Supplier reference", supplierReference(component)],
-    ["Booking ID", code(component.componentBookingId)], ...ticketFacts(component.ticket), ...stayFacts(component.stay), ...pointsFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
+    ["Booking ID", code(component.componentBookingId)], ...ticketFacts(component.ticket), ...stayFacts(component.stay),
+    ...component.organiserMessages.map(({ receivedAt, files }): [string, Html] => ["Message from the organiser", html`Sent to the customer, ${time(receivedAt)}${files === 0 ? "" : `, with ${files === 1 ? "a file" : `${files} files`} to ask Nuitée for`}`]), ...pointsFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),
@@ -652,7 +653,7 @@ const holdable: Partial<Record<RecordClass, string>> = {
   BookingRelatedSupportTicket: "Support ticket about a booking", GeneralSupportTicket: "General support ticket",
   SupportAttachment: "Support ticket attachments", SecurityAuditRecord: "Support ticket access records",
   WebhookPayloadBody: "Supplier messages about a booking", NotificationRenderedContent: "Customer notifications about a booking",
-  ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", GuestNames: "Names on a hotel booking", FlightRequests: "Requests to an airline", AddOnCodes: "eSIM and ride codes", MembershipNumbers: "Loyalty programmes of a booking", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
+  OrganiserMessages: "Messages from an organiser", ArrivalNotes: "Arrival instructions for a stay", StayRequests: "Requests to a hotel", GuestNames: "Names on a hotel booking", FlightRequests: "Requests to an airline", AddOnCodes: "eSIM and ride codes", MembershipNumbers: "Loyalty programmes of a booking", AbandonedCheckoutState: "Unfinished checkouts", PayoutRecipient: "Recipients of points payouts", CustomerAccountClosure: "Closed customer account",
 };
 const holdNotices: Record<string, Notice> = { placed: ["The hold is in place."], released: ["The hold is released."] };
 interface HoldForm { matter: string; reason: string; review: string; records: string; subject: string }

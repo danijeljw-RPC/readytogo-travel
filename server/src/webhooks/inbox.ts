@@ -3,11 +3,13 @@ import type { ComponentStatus, Product } from "../booking/checkout.ts";
 import { isBooked } from "../booking/customer-messages.ts";
 import { askStaff, isPaidElsewhere } from "../booking/hotel-events.ts";
 import { findReplacement, followReplacement, type Replacement } from "../booking/replaced.ts";
-import { enqueueCheck } from "../booking/store.ts";
+import { keepMessage, organiserEvent, sealMessage } from "../booking/organiser-messages.ts";
+import { enqueueCheck, loadCheckout } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
+import type { DataKeys } from "../lib/api.ts";
 import { claimNext, retryAt } from "../lib/queue.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -25,11 +27,12 @@ export interface SupplierEvent {
 const inbox = "booking.webhook_inbox";
 const arrivalEvent = "booking.checkinInstruction";
 
-/** What a hotel writes to its guest may hold door codes, so it is never kept as it came. The check that follows fetches it. */
-const withoutSecrets = ({ eventName, rawBody }: SupplierEvent): string => (eventName === arrivalEvent ? JSON.stringify({ ...JSON.parse(rawBody) as object, response: "null" }) : rawBody);
+/** What a hotel writes to its guest may hold door codes, so it is never kept as it came. The check that follows fetches it. An organiser's message comes only once. */
+const withoutSecrets = ({ eventName, rawBody }: SupplierEvent, keys: DataKeys, now: Date): string => eventName === arrivalEvent ? JSON.stringify({ ...JSON.parse(rawBody) as object, response: "null" })
+  : eventName === organiserEvent ? sealMessage(keys, rawBody, now) : rawBody;
 
 /** Stores an event once. A LiteAPI event that comes back with different content is set aside. */
-export async function acceptEvent(db: Db, now: Date, event: SupplierEvent): Promise<"accepted" | "duplicate" | "conflict"> {
+export async function acceptEvent(db: Db, now: Date, keys: DataKeys, event: SupplierEvent): Promise<"accepted" | "duplicate" | "conflict"> {
   const identity = [event.provider, event.isLive ? "Production" : "Sandbox", event.eventId];
   const hash = sha256Hex(event.rawBody).toUpperCase();
   const stored = await db.run(
@@ -37,7 +40,7 @@ export async function acceptEvent(db: Db, now: Date, event: SupplierEvent): Prom
        (id, provider, environment, event_id, event_name, raw_body, payload_hash, sandbox, correlation_id, status, attempts, next_attempt_at, received_at)
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'Pending', 0, $10, $10)
      on conflict (provider, environment, event_id) do nothing`,
-    [uuidv7(now), ...identity, event.eventName, withoutSecrets(event), hash, !event.isLive, event.correlationId, now]);
+    [uuidv7(now), ...identity, event.eventName, withoutSecrets(event, keys, now), hash, !event.isLive, event.correlationId, now]);
   if (stored) return "accepted";
   if (event.provider === DUFFEL) return "duplicate";
   const conflicts = await db.run(
@@ -58,7 +61,7 @@ const bookingEvents: Record<Provider, ReadonlySet<string>> = {
     "flight.book.cancelled", "flight.book.failed", "flight.book.expired",
     "flight.book.schedule_changed", "flight.book.provider_notification", "flight.book.compensation", "flight.book.services_sold", "flight.book.services_failed",
     "experience.book.pending.confirmation", "experience.book.confirmed", "experience.book.voucher.available", "experience.book.updated.datetime",
-    "experience.book.updated.price", "experience.book.cancelled", "experience.book.failed",
+    "experience.book.updated.price", "experience.book.cancelled", "experience.book.failed", organiserEvent,
   ]),
   [DUFFEL]: new Set([
     "order.created", "order.updated", "order.airline_initiated_change_detected", "air.order.changed", "order_cancellation.created",
@@ -137,14 +140,20 @@ async function process(db: Db, now: Date, item: Item, replacement: Replacement |
   }
   const replaced = replacement === "unanswered" ? null : replacement;
   const isFollowed = replaced !== null && await followReplacement(db, now, replaced);
-  const component = await db.one<{ id: string; product: Product; status: ComponentStatus; isCancelling: boolean }>(
-    `select id, product, status, cancellation_request is not null as "isCancelling" from booking.component_bookings
+  const component = await db.one<{ id: string; product: Product; status: ComponentStatus; isCancelling: boolean; checkoutId: string }>(
+    `select id, checkout_session_id as "checkoutId", product, status, cancellation_request is not null as "isCancelling" from booking.component_bookings
       where id = $3 or (provider_booking_reference = any($1) and starts_with(provider_binding, $2 || ':')) order by id = $3 desc nulls last limit 1`,
     [references, item.provider, replaced?.componentId ?? null]);
   if (component) {
     if (replaced && !isFollowed) await report("WebhookCorrelation", "replaced_booking_not_followed", component.id);
     const question = isFollowed ? null : questionIn(item, component);
     if (question) await askStaff(db, now, component.id, question);
+    // Where or when to meet may have changed with it.
+    if (item.event_name === organiserEvent) {
+      if (!await keepMessage(db, now, (await loadCheckout(db, component.checkoutId))!, component.id, item.raw_body)) await report("WebhookPayload", "organiser_message_unreadable", component.id);
+      // It is kept with the booking now, and is deleted there. A second copy would stay longer.
+      else await db.run(`update ${inbox} set raw_body = '' where id = $1`, [item.id]);
+    }
     await enqueueCheck(db, component, "Webhook", item.correlation_id, now);
     await finish("Completed", null, component.id);
   } else if (references.length > 0 && mayAskAgain) {
