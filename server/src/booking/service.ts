@@ -786,7 +786,7 @@ export async function cancel(
     if (component.status === "Cancelled") return completed(200, checkout);
     if (component.status !== "Confirmed" || !reference) return released(409, checkout, "booking_not_cancellable");
     const checkSoon = (tx = db) => enqueueCheck(tx, component, "CustomerCancellation", `checkout:${compact(checkout.id)}`, now());
-    let asked: Awaited<ReturnType<typeof askCancellation>> | undefined;
+    let asked: Awaited<ReturnType<typeof askCancellation>> = null;
     let finished: boolean;
     try {
       const { supplier, product } = await bookedWith(services, reference);
@@ -794,11 +794,12 @@ export async function cancel(
       if (!quote.canCancel) return released(409, checkout, quote.reasonCode ?? "booking_not_cancellable");
       if (cents(quote.refundAmount) !== cents(acceptedRefund)) return released(409, checkout, "cancellation_quote_changed");
       // Kept before the supplier is asked, so whoever sees the cancellation first knows who wanted it.
-      asked = await askCancellation(db, component.id, {
+      asked = await askCancellation(db, component.id, reference, {
         requestedAt: now().toISOString(), refundAmount: quote.refundAmount,
         cancellationFee: quote.cancellationFee, currency: quote.currency, isEstimate: quote.isEstimate,
         ...(quote.pointsReturned === undefined ? {} : { pointsReturned: quote.pointsReturned }),
       });
+      if (!asked) return released(409, (await loadCheckout(db, checkout.id))!, "cancellation_quote_changed");
       finished = await supplier.cancel(product, reference);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
@@ -807,8 +808,9 @@ export async function cancel(
       return released(502, checkout, "supplier_unavailable");
     }
     if (!finished) {
+      const request = asked;
       await db.transaction(async (tx) => {
-        const accepted = await acceptCancellation(tx, component.id, asked, now());
+        const accepted = await acceptCancellation(tx, component.id, request, now());
         // The customer already knows of a refund that was accepted before.
         if (accepted.refundAcceptedAt === accepted.lastAcceptedAt) await enqueueCancellationRequested(tx, now(), checkout, component.id, accepted);
         await checkSoon(tx);
