@@ -238,11 +238,16 @@ export const foundNow = (lookup: Promise<Execution | null>): Promise<Execution |
   return null;
 });
 
-/** Nuitée explains a refusal of these details by repeating some of them, such as the day a passport expires. Only its code is logged. */
 export const flightPrebook = "flight prebook";
+/** These send names, documents or what guests asked for, and a refusal may repeat some of it, such as the day a passport expires. Only its code is logged. */
+const personal: ReadonlySet<string> = new Set([
+  flightPrebook,
+  "hotel booking",
+  "stay requests",
+]);
 
 /** Supplier errors never hold credentials or customer details, so the message is safe to log. */
 export const logSupplierFailure = (error: SupplierError): void => console.warn(JSON.stringify({
   // A supplier may repeat the voucher code it was sent.
-  message: "supplier request failed", error: error.message, description: error.operation === flightPrebook ? null : error.supplierDescription?.replace(/\bRTG[TP]-\w+/gi, "[voucher]") ?? null,
+  message: "supplier request failed", error: error.message, description: personal.has(error.operation) ? null : error.supplierDescription?.replace(/\bRTG[TP]-\w+/gi, "[voucher]") ?? null,
 }));
