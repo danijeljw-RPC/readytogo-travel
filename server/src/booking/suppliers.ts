@@ -5,6 +5,7 @@ import type { FlightSegment } from "../search/flights.ts";
 import type { VerifiedFlight } from "../search/liteapi-flights.ts";
 import type { IssuedOffer } from "../search/offers.ts";
 import type { HotelAddOn, StayDetails } from "../search/facts.ts";
+import type { BookedPerk } from "../search/perks.ts";
 import type { Breakdown } from "../search/price.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -64,7 +65,7 @@ export interface RetrievedState {
   /** When the ticket was issued, as the supplier says. */
   ticketedAt?: string | null;
   hotel: {
-    propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string; /** Names. Null when the supplier does not say, and missing in versions kept before they were read. */ perks?: string[] | null;
+    propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string; /** Null when the supplier does not say, and missing in versions kept before they were read. */ perks?: BookedPerk[] | null;
   } | null;
   flightSegments: BookingSegment[];
   total: number | null;

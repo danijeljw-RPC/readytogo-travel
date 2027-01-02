@@ -137,6 +137,20 @@ describe("a flight that the customer cancels", () => {
     expect(await written(messages[0]!)).toMatch(/^Your refund amount is known\n[\s\S]*does not refund anything/);
   });
 
+  it("is asked about until the airline decides, also once staff have paid the estimate", async () => {
+    await cancelled(final(0, 0));
+    await checkBookings(app.services);
+    expect(await payRefund(app.services, checkout.id, checkout.componentId, 90.8, "staff-1")).toBeNull();
+    await check();
+    expect((await due())!.getTime() - app.services.now().getTime()).toBe(24 * 60 * 60_000);
+    answer("CANCELLED_WITH_CHARGES", final(62.4, 56.96));
+    app.advance(24 * 60);
+    await checkBookings(app.services);
+    expect(await cases()).toEqual(["final_refund_differs_from_paid"]);
+    expect(await refund()).toMatchObject({ paidAmount: 90.8 });
+    expect(await due()).toBeNull();
+  });
+
   it("is given up on after a month without a decision", async () => {
     await cancelled();
     app.advance(30 * 24 * 60);
