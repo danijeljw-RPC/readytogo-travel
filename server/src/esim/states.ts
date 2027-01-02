@@ -19,7 +19,8 @@ export function stateOf(delivery: "Preparing" | "Ready" | "Failed", isRefunded: 
   if (isRefunded) return "Refunded";
   const isOver = row?.endsAt && row.endsAt <= now && (row.plan === "Active" || row.plan === "Depleted");
   if (isOver || row?.plan === "Expired" || row?.plan === "Lapsed") return "Expired";
-  if (row?.plan === "Depleted") return "Used";
+  // A report that nothing is left can come before the supplier's own answers say so.
+  if (row?.plan === "Depleted" || (row?.plan === "Active" && row.remainingBytes === 0 && row.isUnlimited !== true)) return "Used";
   if (row?.plan === "Revoked" || row?.profile === "Unavailable" || row?.profile === "Deactivated") return "Unusable";
   if (row?.plan === "Active") return "Active";
   return row?.profile === "Installed" ? "Installed" : "Ready";

@@ -163,13 +163,13 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
       BackLink(texts.myEsims, () => context.go(myEsimsPath)),
       _About(unit.plan, standing, details: _deviceAndDates(context, unit)),
       if (error != null) ErrorNote(error),
-      if (isLive)
+      if (isLive || standing.state == EsimState.used)
         Panel(
           child: SizedBox(
             width: double.infinity,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Heading(texts.emailReminders, style: context.type.titleLarge),
-              if (!hasNoLimit(unit.plan, standing)) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
+              if (isLive && !hasNoLimit(unit.plan, standing)) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
               TickRow(label: texts.remindEnding, value: alerts.ending, onChanged: (isOn) => _remind((lowData: alerts.lowData, ending: isOn))),
             ]),
           ),
