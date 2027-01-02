@@ -801,5 +801,6 @@
   "separateBeds": "Giường riêng",
   "highFloor": "Tầng cao",
   "lowFloor": "Tầng thấp",
-  "errorRequestConflict": "Yêu cầu này trái với một yêu cầu khác cho cùng phòng."
+  "errorRequestConflict": "Yêu cầu này trái với một yêu cầu khác cho cùng phòng.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

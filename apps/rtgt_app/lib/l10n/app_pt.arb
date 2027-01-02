@@ -801,5 +801,6 @@
   "separateBeds": "Camas separadas",
   "highFloor": "Andar alto",
   "lowFloor": "Andar baixo",
-  "errorRequestConflict": "Isto contradiz outro pedido para o mesmo quarto."
+  "errorRequestConflict": "Isto contradiz outro pedido para o mesmo quarto.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

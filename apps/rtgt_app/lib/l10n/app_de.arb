@@ -801,5 +801,6 @@
   "separateBeds": "Getrennte Betten",
   "highFloor": "Hohe Etage",
   "lowFloor": "Niedrige Etage",
-  "errorRequestConflict": "Das widerspricht einem anderen Wunsch für dasselbe Zimmer."
+  "errorRequestConflict": "Das widerspricht einem anderen Wunsch für dasselbe Zimmer.",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

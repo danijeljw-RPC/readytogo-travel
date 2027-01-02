@@ -801,5 +801,6 @@
   "separateBeds": "Letti separati",
   "highFloor": "Piano alto",
   "lowFloor": "Piano basso",
-  "errorRequestConflict": "È in contrasto con un'altra richiesta per la stessa camera."
+  "errorRequestConflict": "È in contrasto con un'altra richiesta per la stessa camera.",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
