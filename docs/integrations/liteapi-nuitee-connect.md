@@ -195,9 +195,9 @@ Questions for Nuitée:
 - Which of our fees are taken from the commission, and where does a statement show them?
 - Does opening one hotel count as a search for the 5,000 to 1?
 
-### Seats and bags while a flight is held (documentation read on 2027-01-02)
+### Seats and bags while a flight is held (documentation and sandbox, 2027-01-02)
 
-`POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).
+`POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. Customers reach it at `/api/v1/checkouts/{checkoutId}/extras`, while the switch **Extra bags on flights** is on for Nuitée. It is off until staff turn it on.
 
 - The new total, the selection and the new payment are saved together. The checkout gets a new revision, and the customer has to accept it. The payment page then has a new link, and no second prebook is made.
 - The caller says which revision the customer was looking at. Of two windows, one changes it and the other is told.
@@ -206,11 +206,31 @@ Questions for Nuitée:
 - An old payment page closes by itself within 20 seconds, or when its window is looked at. Money that still arrives in the old payment never pays for a booking. It opens a problem case with the reason `replaced_payment_taken`, and the customer cannot open another payment for that checkout until support has sorted it out. Our code cannot cancel or refund such a payment. Staff do that with Nuitée.
 - A checkout with a coupon or points cannot be changed, and a changed one cannot get them, because the voucher was made for another total.
 
-Not seen in the sandbox: the answers come from the documentation, and `test/recordings/flight-services.json` is made up. To confirm with Nuitée:
+`server/src/booking/extras.ts` has what we show and the rules for it, and `server/src/booking/liteapi-extras.ts` reads Nuitée's list:
+
+- Only seats and bags are sold. Nuitée also lists meals, lounges, pets and help at the airport, but its documentation describes attaching only seats and bags. All of these are shown as something to ask for, without a price, and so is every category that we do not know. We add no fee of our own.
+- Each choice is for one traveller on one flight. Our IDs are made from the flight, the kind and the name or seat number. Nuitée's own IDs are looked up when something is changed, and so is the price.
+- Nobody gets two seats on one flight, and no seat is given twice. Infants get nothing. Seats next to an emergency exit, and seats with the restriction `no_child`, are only for travellers who are 18 or older. A seat with a restriction that we do not know is not sold.
+- We keep to `maxQuantity` and `maxBagsAllowed` ourselves. Without them, one traveller may have one of each bag.
+- A customer may take things off while the switch is off, but cannot add any.
+
+Seen in the sandbox with made-up travellers, on eight flights of seven airlines. Nothing was booked or paid. `test/recordings/flight-extras.json` and `test/recordings/flight-services.json` are shortened from these answers:
+
+- The prebook lists seats, bags and the rest in `servicesAttachable`. For four of twelve flights there was nothing, with `notSupported` and `providerErrors` beside it, or the offer was sold out.
+- Every time the prebook is read, the same seat or bag has another `serviceId`. The ones from before still worked.
+- In the answer to a change, `booking.selectedServices` is **still the selection from before it**. `booking.bookedServices` is right: what is on the flight has the status `pending`, and what was there before has `replaced`.
+- After a change, `GET /flights/prebooks/{prebookId}` shows the newest payment and price.
+- Nuitée refuses a seat for two people, two seats for one person, and seats or bags for an infant. It **took three of a bag** whose `maxQuantity` was 1.
+- `seatType` is `window`, `middle` or `aisle` for some airlines, and `bulkhead` for one. Nuitée's guide mentions only `standard`, `extra_legroom` and `exit_row`.
+- The total can differ by a cent from the flight and the extras added up, because each is converted by itself.
+
+To confirm with Nuitée:
 
 - Does Nuitée cancel the old payment? Its documentation only says to use the new one.
 - Does the time to pay stay the same after a change? We keep the first end time.
-- Does `GET /flights/prebooks/{prebookId}` always show the newest payment? We rely on it after a missing answer.
+- What do travellers get back for a seat or bag when the flight is cancelled or changed? Nothing in the answers says so.
+- On a journey with a connection, one airline listed its bags only for the first flight. Do they cover the whole way?
+- Can the "second bag" be bought without the first?
 
 ### Who is charged (documentation read on 2027-01-02)
 

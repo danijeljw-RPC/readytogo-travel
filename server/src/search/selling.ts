@@ -26,7 +26,7 @@ export const features = {
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
   SeatMaps: { name: "Seat maps", providers: [LITEAPI], isBuilt: false },
   LaterSeatsAndBags: { name: "Seats and bags after ticketing", providers: [LITEAPI], isBuilt: false },
-  Extras: { name: "Extras", providers: [LITEAPI], isBuilt: false },
+  Extras: { name: "Extra bags on flights", providers: [LITEAPI], isBuilt: true },
   Margin: { name: "Our own margin", providers: [LITEAPI], isBuilt: true },
   MarginReports: { name: "Commission reports from the supplier", providers: [LITEAPI], isBuilt: true },
 } as const satisfies Record<string, { name: string; providers: readonly string[]; isBuilt: boolean }>;

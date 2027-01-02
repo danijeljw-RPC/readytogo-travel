@@ -13,6 +13,7 @@ import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { readHotelEvents } from "./hotel-events.ts";
+import { liteApiAttached, liteApiOffered } from "./liteapi-extras.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
   type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, foundNow, incomplete, logSupplierFailure, notBooked,
@@ -237,16 +238,14 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
 const flightServices = "flight services";
 const heldPrice = (reply: Json, operation: string): HeldPrice => {
   const data = need(firstItem(reply, "data"), operation);
-  const selected = at(data, "booking", "selectedServices");
   const currency = need(text(data, "currency"), operation);
   const total = need(number(data, "price"), operation);
+  const services = liteApiAttached(data, currency);
   return {
     transactionId: need(text(data, "transactionId"), operation), paymentSecret: need(text(data, "secretKey"), operation), total, currency,
     // Nuitée's taxes and fees are those of the flights alone.
-    breakdown: Array.isArray(selected) && selected.length === 0 ? breakdownOf(total, flightCharges(at(data, "booking", "journey"), currency)) : null,
-    services: Array.isArray(selected) ? selected.map((service: Json) => ({
-      passengerIndex: need(number(service, "passengerIndex"), operation), serviceId: need(text(service, "serviceId"), operation), quantity: number(service, "quantity") ?? 1,
-    })) : null,
+    breakdown: services?.length === 0 ? breakdownOf(total, flightCharges(at(data, "booking", "journey"), currency)) : null,
+    services, offered: liteApiOffered(data, currency),
   };
 };
 

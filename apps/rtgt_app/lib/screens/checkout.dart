@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../booking.dart';
+import '../extras.dart';
 import '../fields.dart';
 import '../flight_view.dart';
 import '../rewards.dart';
@@ -119,6 +120,11 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   ({String bookingId, int number, int? points})? _sent;
   String _key = '';
 
+  /// What can be added to the flight, while the customer chooses. They are asked once before they pay.
+  OfferedExtras? _extras;
+  bool _hasExtras = false;
+  Uri? _page;
+
   /// The API has the customer's yes to this price.
   bool _isPriceSettled = false;
 
@@ -214,6 +220,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         // The supplier was asked again, and it is no longer what the results showed.
         _isChanged = booking.number > 1;
         _usable = _entered = null;
+        _hasExtras = false;
       });
       unawaited(_findPoints());
     });
@@ -293,6 +300,8 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           if (mounted) context.go('/bookings/${booking.id}');
           return;
         }
+        _page = page;
+        if (!_hasExtras && booking.isFlight && await _offerExtras()) return;
         await session.openPage(page);
       } on ApiFailure catch (failure) {
         final latest = failure.booking;
@@ -312,6 +321,52 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
       }
     });
   }
+
+  /// Shows what can be added, and tells whether there is anything. The flight can be paid for without it, so a failure is not shown.
+  Future<bool> _offerExtras() async {
+    final OfferedExtras offered;
+    try {
+      offered = await context.session.api.offeredExtras(_booking!.id);
+    } on ApiFailure {
+      return false;
+    }
+    if (!mounted || !offered.hasChoice) return false;
+    setState(() { _extras = offered; _hasExtras = true; });
+    return true;
+  }
+
+  Future<void> _changeExtras() => send(() async {
+        _isDiscountError = false;
+        if (!await _offerExtras()) throw const ApiFailure(409, 'flight_services_unavailable');
+      }, checksForm: false);
+
+  /// Goes on with what was chosen. Another choice is another price, to be accepted first.
+  Future<void> _takeExtras(List<ChosenExtra> chosen, bool isSame) => send(() async {
+        final session = context.session;
+        final shown = _booking!;
+        if (isSame && _isPriceSettled) return session.openPage(_page!);
+        if (isSame) return setState(() => _extras = null);
+        final Booking latest;
+        try {
+          latest = await session.api.changeExtras(shown, chosen);
+        } on ApiFailure catch (failure) {
+          if (!mounted) return;
+          final refused = failure.booking;
+          if (refused != null && refused.number != shown.number) {
+            _extras = null;
+            return _showChanged(refused);
+          }
+          // What is offered may have changed, and with it the choice.
+          if (failure.code == 'flight_services_unavailable') await _offerExtras();
+          rethrow;
+        }
+        if (!mounted) return;
+        setState(() {
+          _booking = latest;
+          _extras = null;
+          _isAccepted = _isPriceSettled = _isChanged = false;
+        });
+      }, checksForm: false);
 
   /// Whether the booking went on somewhere else, and shows it there. One that has expired fails: its offer is gone.
   bool _isElsewhere(Booking latest) {
@@ -490,7 +545,10 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
             ]),
           ),
         ),
-      if (booking == null) ...[const SizedBox(height: 28), _form(context)] else _summary(context, booking),
+      if (booking == null) ...[const SizedBox(height: 28), _form(context)]
+      else if (_extras case final extras?)
+        ExtrasStep(offered: extras, names: booking.names, isBusy: isBusy, error: error, onDone: _takeExtras, onBack: () => setState(() { _extras = null; error = null; }))
+      else _summary(context, booking),
     ]);
   }
 
@@ -595,6 +653,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           ]),
         ),
         const SizedBox(height: 12),
+        if (_hasExtras) OutlinedButton(onPressed: isBusy ? null : _changeExtras, child: Text(texts.changeExtras)),
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
         if (_isChanged) ...[
           const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, texts.priceChanged].join('\n')),

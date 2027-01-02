@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'api.dart';
+import 'extras.dart';
 
 typedef Json = Map<String, dynamic>;
 DateTime? _moment(dynamic value) => value == null ? null : DateTime.parse(value as String);
@@ -296,6 +297,9 @@ class Booking {
           for (final person in json['travellers'] as List)
             (name: '${(person as Json)['givenName']} ${person['familyName']}', room: person['roomNumber'] as int?, isLead: person['isLead'] == true),
         ],
+        names = {
+          for (final person in json['travellers'] as List) (person as Json)['travellerId'] as String: '${person['givenName']} ${person['familyName']}',
+        },
         state = _stateOf(json);
 
   static Json _part(Json json) => (json['components'] as List).first as Json;
@@ -333,9 +337,15 @@ class Booking {
   final List<Guest> guests;
   final BookingState state;
 
+  /// Names by the travellers' IDs.
+  final Map<String, String> names;
+
   List<String> get travellers => [for (final guest in guests) guest.name];
 
   Json get _chosen => (revision['components'] as List).first as Json;
+
+  /// Seats and bags in the price.
+  List<BookedExtra> get extras => [for (final extra in _chosen['extras'] as List? ?? const []) BookedExtra.fromJson(extra as Json)];
 
   /// Which travel documents the airline takes. Null when it needs none.
   ({bool isRequired, List<String> types})? get documents => switch (_chosen['passengerRules']) {

@@ -415,6 +415,18 @@ class FakeApi {
         'freeCancellationUntil': freeUntil, 'freeCancellationUntilLocal': ?freeUntilLocal, 'payAtProperty': 0, 'amenities': amenities, 'distanceKm': distance,
       };
 
+  /// What can be added to the flight that is held. Nothing unless a test says so.
+  List<Map<String, Object?>> extras = [];
+  List<Map<String, Object?>> chosenExtras = [];
+  static Map<String, Object?> extraBag(String id, String name, {num amount = 50, int most = 1, int? mostInAll, int segment = 0}) => {
+        'id': id, 'category': 'bag', 'name': name, 'kind': 'Prepaid', 'amount': amount, 'isAvailable': true, 'most': most, 'passengerTypes': ['adult', 'child'], 'isAdultsOnly': false,
+        'seat': null, 'bag': {'type': 'Checked', 'pieces': 1, 'weightKg': 23, 'most': mostInAll}, 'segment': segment,
+      };
+  static Map<String, Object?> extraOnRequest(String category) => {
+        'id': category, 'category': category, 'name': 'MEAL SY', 'kind': 'OnRequest', 'amount': null, 'isAvailable': true, 'most': 1, 'passengerTypes': ['adult', 'child'], 'isAdultsOnly': false,
+        'seat': null, 'bag': null, 'segment': 0,
+      };
+
   static Map<String, Object?> bag(String kind, {int pieces = 1, num? weight}) => {'kind': kind, 'pieces': pieces, 'weightKg': weight};
   static Map<String, Object?> rule(bool? isAllowed, {bool isFree = false, num? fee}) =>
       {'allowed': isAllowed, 'isFree': isFree, 'fee': fee == null ? null : {'amount': fee, 'currency': 'AUD'}};
@@ -696,6 +708,29 @@ class FakeApi {
         if (entered != null && entered != couponCode) return refusedWith(404, 'coupon_not_found');
         final next = ((bookings.last['currentRevision']! as Map)['number'] as int) + 1;
         bookings.last = entered == null ? booking(revision: next) : booking(total: 430.5, discount: 20, coupon: couponCode, revision: next);
+        return (200, bookings.last);
+      case ['GET v1', 'checkouts', _, 'extras']:
+        return (200, {
+          'isOpen': extras.isNotEmpty, 'revisionNumber': 1, 'currency': 'AUD', 'chosen': chosenExtras,
+          'travellers': [{'travellerId': 't1', 'type': 'adult', 'isMinor': false, 'mayHave': true}, {'travellerId': 't2', 'type': 'infant', 'isMinor': true, 'mayHave': false}],
+          'segments': [for (final (from, to, number) in [('SYD', 'HBA', 'ZZ12'), ('HBA', 'SYD', 'ZZ13')]) {'origin': from, 'destination': to, 'number': number, 'departure': '2027-01-09T09:05:00'}],
+          'extras': extras,
+        });
+      case ['PUT v1', 'checkouts', _, 'extras']:
+        chosenExtras = (body['extras'] as List).cast();
+        final next = ((bookings.last['currentRevision']! as Map)['number'] as int) + 1;
+        num total = 450.5;
+        final booked = [
+          for (final chosen in chosenExtras)
+            if (extras.firstWhere((extra) => extra['id'] == chosen['extraId']) case final extra) {
+              ...chosen, 'category': extra['category'], 'name': extra['name'], 'seat': (extra['seat'] as Map?)?['number'], 'amount': extra['amount'], 'origin': 'SYD', 'destination': 'HBA',
+            },
+        ];
+        for (final extra in booked) {
+          total += (extra['amount']! as num) * (extra['quantity']! as int);
+        }
+        bookings.last = booking(product: 'Flight', revision: next, total: total);
+        (((bookings.last['currentRevision']! as Map)['components'] as List).first as Map)['extras'] = booked;
         return (200, bookings.last);
       case ['GET v1', 'checkouts', _, 'points']:
         return (200, (bookings.last['currentRevision']! as Map)['couponCode'] != null ? noPoints('points_with_coupon') : usable);

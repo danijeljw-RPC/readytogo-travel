@@ -116,6 +116,11 @@ String failureText(Texts texts, ApiFailure failure) => switch (failure.code) {
       'dates_past' || 'dates_invalid' => texts.errorDates,
       'trip_too_long' => texts.errorTripTooLong(365),
       'flight_search_already_used' => texts.errorSearchAgain,
+      'flight_services_unavailable' => texts.errorExtraGone,
+      'flight_services_invalid' => texts.errorExtraInvalid,
+      'flight_services_changing' => texts.errorExtrasChanging,
+      'flight_services_with_discount' => texts.errorExtrasDiscount,
+      'flight_not_held' => texts.errorOfferGone,
       'supplier_unavailable' || 'payment_check_unavailable' => texts.errorSupplier,
       'supplier_rejected_details' => texts.errorRejected,
       'traveller_party_mismatch' || 'invalid_checkout_travellers' => texts.errorParty,
@@ -299,15 +304,16 @@ class Labelled extends StatelessWidget {
 
 /// A tick box with its words beside it.
 class TickRow extends StatelessWidget {
-  const TickRow({super.key, required this.label, required this.value, required this.onChanged});
+  const TickRow({super.key, required this.label, required this.value, required this.onChanged, this.isEnabled = true});
 
   final String label;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final bool isEnabled;
 
   @override
   Widget build(BuildContext context) => CheckboxListTile(
-        value: value, hoverColor: Colors.transparent, onChanged: (next) => onChanged(next ?? false), title: Text(label), contentPadding: EdgeInsets.zero,
+        value: value, hoverColor: Colors.transparent, onChanged: isEnabled ? (next) => onChanged(next ?? false) : null, title: Text(label), contentPadding: EdgeInsets.zero,
         controlAffinity: ListTileControlAffinity.leading, activeColor: Brand.blue,
       );
 }

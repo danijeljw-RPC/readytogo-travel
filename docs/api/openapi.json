@@ -3144,6 +3144,229 @@
         ]
       }
     },
+    "/api/v1/checkouts/{checkoutId}/extras": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "The seats and bags that can be added to the flight that is held.",
+        "operationId": "GetCheckoutExtras",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutExtrasResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "supplier_unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "description": "Asks the airline each time. What is only on request cannot be added. isOpen is false when nothing can be added: nothing is held, the time has run out, a coupon or points are used, or it is not for sale."
+      },
+      "put": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "summary": "Changes the seats and bags of the flight that is held.",
+        "description": "Takes all that should be on the booking, also what is on it already. An empty list takes everything off. The new total is a new revision that must be accepted, and payment opens again with another page.",
+        "operationId": "ChangeCheckoutExtras",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "A new unique value for each action. Send the same value again when retrying it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutExtrasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "flight_services_invalid when a traveller may not have it, for too many, or for a seat given twice, request_failed, or idempotency_key_required.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "checkout_not_found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "flight_not_held, flight_services_unavailable when it is no longer offered, flight_services_with_discount, flight_services_changing, checkout_revision_changed, payment_already_started, checkout_offer_unavailable, or idempotency_conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "supplier_unavailable, or payment_check_unavailable. It may have been changed all the same, so read the checkout again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/checkouts/{checkoutId}/payment-session": {
       "post": {
         "tags": [
@@ -10154,7 +10377,8 @@
           "lines",
           "flight",
           "passengerRules",
-          "payAtProperty"
+          "payAtProperty",
+          "extras"
         ],
         "type": "object",
         "properties": {
@@ -10245,6 +10469,16 @@
             "type": "number",
             "format": "double",
             "description": "What the property collects on arrival, on top of the price. Without deposits."
+          },
+          "extras": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CheckoutExtra"
+            },
+            "description": "The seats and bags in the price. Null for a stay."
           }
         },
         "additionalProperties": false
@@ -17236,6 +17470,363 @@
           "foundAt": {
             "type": "string",
             "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChosenExtra": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "extraId",
+          "quantity"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "extraId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutExtrasRequest": {
+        "type": "object",
+        "required": [
+          "revisionNumber",
+          "extras"
+        ],
+        "properties": {
+          "revisionNumber": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of the price that the customer was looking at."
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChosenExtra"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutExtra": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "extraId",
+          "quantity",
+          "category",
+          "name",
+          "seat",
+          "amount",
+          "origin",
+          "destination"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "extraId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "category": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "As the airline calls it."
+          },
+          "seat": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as 12A."
+          },
+          "amount": {
+            "type": "number",
+            "format": "double",
+            "description": "For one."
+          },
+          "origin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "destination": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExtraSeat": {
+        "type": "object",
+        "required": [
+          "number",
+          "row",
+          "column",
+          "type",
+          "position"
+        ],
+        "properties": {
+          "number": {
+            "type": "string"
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "column": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Standard, ExtraLegroom or ExitRow."
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Window, Middle or Aisle."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExtraBag": {
+        "type": "object",
+        "required": [
+          "type",
+          "pieces",
+          "weightKg",
+          "most"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Checked, Cabin or Other."
+          },
+          "pieces": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "weightKg": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "most": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For one traveller on one flight, over all bags of this type."
+          }
+        },
+        "additionalProperties": false
+      },
+      "OfferedExtra": {
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "name",
+          "kind",
+          "amount",
+          "isAvailable",
+          "most",
+          "passengerTypes",
+          "isAdultsOnly",
+          "seat",
+          "bag",
+          "segment"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "description": "seat, bag, meal, lounge, pet, assistance or other. Only seats and bags can be added."
+          },
+          "name": {
+            "type": "string",
+            "description": "As the airline calls it."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Free, Prepaid or OnRequest."
+          },
+          "amount": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "For one. Null on request."
+          },
+          "isAvailable": {
+            "type": "boolean"
+          },
+          "most": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many one traveller may have."
+          },
+          "passengerTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isAdultsOnly": {
+            "type": "boolean"
+          },
+          "seat": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExtraSeat"
+              }
+            ]
+          },
+          "bag": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExtraBag"
+              }
+            ]
+          },
+          "segment": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Which of the segments it is for, counted from 0."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExtraSegment": {
+        "type": "object",
+        "required": [
+          "origin",
+          "destination",
+          "number",
+          "departure"
+        ],
+        "properties": {
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "departure": {
+            "type": "string",
+            "description": "The local time there."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ExtraTraveller": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "type",
+          "isMinor",
+          "mayHave"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "type": {
+            "type": "string",
+            "description": "adult, child or infant, on the day of the flight."
+          },
+          "isMinor": {
+            "type": "boolean"
+          },
+          "mayHave": {
+            "type": "boolean",
+            "description": "Whether there is anything for them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutExtrasResponse": {
+        "type": "object",
+        "required": [
+          "isOpen",
+          "revisionNumber",
+          "currency",
+          "chosen",
+          "travellers",
+          "segments",
+          "extras"
+        ],
+        "properties": {
+          "isOpen": {
+            "type": "boolean"
+          },
+          "revisionNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "chosen": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChosenExtra"
+            }
+          },
+          "travellers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraTraveller"
+            }
+          },
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExtraSegment"
+            }
+          },
+          "extras": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferedExtra"
+            }
           }
         },
         "additionalProperties": false

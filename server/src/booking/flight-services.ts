@@ -3,8 +3,11 @@ import { fingerprint, once } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import type { SelectedService } from "../search/facts.ts";
+import { findOffer, type IssuedOffer } from "../search/offers.ts";
+import { type Feature, hasFeature, sellingNow } from "../search/selling.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { openCase } from "./cases.ts";
+import { choose, type ChosenExtra, type ExtraCategory, flyersOf, isSold, mayHave, selected } from "./extras.ts";
 import { beginPayment, type Checkout, currentRevision, isOpenToChange, isPriceHeld, lastPayment, replaceHeldPrice } from "./checkout.ts";
 import { type CheckoutResult, failure } from "./contracts.ts";
 import { type BookingServices, checkPayment, paymentIntentId, sessionOf } from "./payment.ts";
@@ -20,24 +23,49 @@ import { type HeldPrice, logSupplierFailure, supplierCheckout } from "./supplier
 /** Longer than both attempts to change a selection may take. */
 export const changeLeaseMs = 4 * 60_000;
 const giveUpAfterMs = 24 * 60 * 60_000;
-const maximumServices = 60;
 
-const ordered = (services: readonly SelectedService[]) => services.map(({ travellerId, serviceId, quantity }) => ({ travellerId, serviceId, quantity }))
-  .sort((a, b) => (`${a.travellerId} ${a.serviceId}` < `${b.travellerId} ${b.serviceId}` ? -1 : 1));
-const isSame = (a: readonly SelectedService[], b: readonly SelectedService[]) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
-const isValid = (services: readonly SelectedService[]) => services.length <= maximumServices
-  && new Set(services.map(({ travellerId, serviceId }) => `${travellerId} ${serviceId}`)).size === services.length
-  && services.every(({ serviceId, quantity }) => serviceId.trim() !== "" && serviceId.length <= 4000 && Number.isInteger(quantity) && quantity >= 1 && quantity <= 20);
+const ordered = <T extends ChosenExtra>(services: readonly T[]): T[] => [...services].sort((a, b) => (`${a.travellerId} ${a.extraId}` < `${b.travellerId} ${b.extraId}` ? -1 : 1));
+const asChosen = (services: readonly ChosenExtra[]) => JSON.stringify(ordered(services).map(({ travellerId, extraId, quantity }) => [travellerId, extraId, quantity]));
+
+/** What we may sell with a flight of this supplier right now. */
+async function soldWith({ db, suppliers }: BookingServices, offer: Pick<IssuedOffer, "provider" | "pointOfSale">): Promise<Set<ExtraCategory>> {
+  const selling = await sellingNow(db, suppliers);
+  const may = (feature: Feature) => hasFeature(selling, feature, offer.provider, offer.pointOfSale);
+  return new Set<ExtraCategory>([...(may("SeatMaps") ? ["seat" as const] : []), ...(may("Extras") ? ["bag" as const] : [])]);
+}
+
+/** What the customer can add to the flight that is held for them, and what is on it. Nothing can be added when `isOpen` is false. */
+export async function offeredExtras(services: BookingServices, checkout: Checkout) {
+  const { db, now, payments, suppliers } = services;
+  const component = currentRevision(checkout).components.find(({ facts }) => facts?.product === "Flight");
+  const chosen = ((component?.facts?.product === "Flight" && component.facts.services) || []).map(({ travellerId, extraId, quantity }) => ({ travellerId, extraId, quantity }));
+  const closed = { isOpen: false, revisionNumber: currentRevision(checkout).number, currency: currentRevision(checkout).transactionCurrency, chosen, travellers: [], segments: [], extras: [] };
+  const held = await findHeld(db, checkout.id);
+  if (!component || !held || held.askedServices || !held.supplierPrebookId || held.orderedAt || held.expiresAt <= now() || currentRevision(checkout).discount !== 0 || !isHeldFor(checkout, held)) return closed;
+  const supplier = supplierCheckout(suppliers, held.provider);
+  const party = readDetails(payments.dataKeys, held)?.party;
+  const offer = await findOffer(db, held.offerId);
+  if (!supplier.changeServices || !party || !offer) return closed;
+  const sold = await soldWith(services, offer);
+  if (sold.size === 0) return closed;
+  const { offered: { segments, extras } } = await supplier.heldPrice!(held.supplierPrebookId);
+  // What is not sold is only there to be asked for, unless it would be sold if we were allowed to.
+  const shown = extras.filter(({ category }) => sold.has(category) || !isSold(category));
+  return {
+    ...closed, isOpen: true, travellers: flyersOf(party.passengers, checkout.travellers, offer.travelDate).map((flyer) => ({ travellerId: flyer.travellerId, mayHave: shown.filter((extra) => mayHave(extra, flyer)).length > 0, isMinor: flyer.isMinor, type: flyer.type })),
+    segments: segments.map(({ key: _, ...segment }) => segment),
+    extras: shown.map(({ serviceId: _, segmentKey, ...extra }) => ({ ...extra, segment: segments.findIndex(({ key }) => key === segmentKey) })),
+  };
+}
 
 /**
  * Replaces everything that is attached to a held flight. An empty list takes all of it off. The revision is the one that the customer was looking at,
  * so that two windows cannot overwrite each other. On success the checkout has a new total to accept, and payment opens again with a new page.
  */
-export async function changeServices(services: BookingServices, checkout: Checkout, revisionNumber: number, wanted: readonly SelectedService[], key: string): Promise<CheckoutResult> {
-  if (!isValid(wanted)) return failure(400, "flight_services_invalid");
+export async function changeServices(services: BookingServices, checkout: Checkout, revisionNumber: number, chosen: readonly ChosenExtra[], key: string): Promise<CheckoutResult> {
   return resultOf(await once<Stored>(services.db, {
     customerId: checkout.customerId, operation: `flight-services:${checkout.id.replaceAll("-", "")}`, key, now: services.now,
-    fingerprint: fingerprint({ revisionNumber, wanted: ordered(wanted) }), pending: { status: 202, value: waitingValue(checkout) }, leaseMs: changeLeaseMs,
+    fingerprint: fingerprint({ revisionNumber, wanted: asChosen(chosen) }), pending: { status: 202, value: waitingValue(checkout) }, leaseMs: changeLeaseMs,
   }, async () => {
     const { db, suppliers, payments, now } = services;
     if (currentRevision(checkout).number !== revisionNumber) return released(409, checkout, "checkout_revision_changed");
@@ -58,9 +86,24 @@ export async function changeServices(services: BookingServices, checkout: Checko
       || held.orderedAt || held.expiresAt <= now() || !isHeldFor(checkout, held)) return released(409, checkout, "flight_not_held");
     // The voucher of a coupon or of points was made for the price without these.
     if (currentRevision(checkout).discount !== 0) return completed(409, checkout, "flight_services_with_discount");
-    if (isSame(wanted, held.services)) return completed(200, checkout);
+    if (asChosen(chosen) === asChosen(held.services)) return completed(200, checkout);
     const passengers = party.passengers.map(({ travellerId }) => travellerId);
-    if (wanted.some(({ travellerId }) => !passengers.includes(travellerId))) return completed(400, checkout, "flight_services_invalid");
+    let wanted: SelectedService[] = [];
+    if (chosen.length > 0) {
+      const offer = await findOffer(db, held.offerId);
+      if (!offer) return completed(409, checkout, "flight_not_held");
+      const sold = await soldWith(services, offer);
+      try {
+        // The supplier's IDs are others each time, so they are only known now. So are its prices.
+        const found = choose((await supplier.heldPrice!(held.supplierPrebookId)).offered, flyersOf(party.passengers, checkout.travellers, offer.travelDate), chosen, sold);
+        if (!found.ok) return found.code === "flight_services_invalid" ? completed(400, checkout, found.code) : released(409, checkout, found.code);
+        wanted = found.services;
+      } catch (error) {
+        if (!(error instanceof SupplierError)) throw error;
+        logSupplierFailure(error);
+        return released(502, checkout, "supplier_unavailable");
+      }
+    }
     try {
       const { status } = await checkPayment(services, held.paymentReference, null);
       if (status !== "ActionRequired") return released(409, checkout, "payment_already_started");
@@ -120,7 +163,7 @@ async function replaceHeld(services: BookingServices, asked: Prebook, found: Hel
   }
   const passengers = details.party.passengers.map(({ travellerId }) => travellerId);
   // What the supplier says is attached counts. Only when it does not say is it what was asked for.
-  const attached = found.services?.map(({ passengerIndex, serviceId, quantity }) => ({ travellerId: passengers[passengerIndex] ?? "", serviceId, quantity })) ?? asked.askedServices!;
+  const attached = found.services?.map(({ passengerIndex, extra, quantity }) => selected(extra, found.offered.segments, passengers[passengerIndex] ?? "", quantity)) ?? asked.askedServices!;
   const now = services.now();
   const total = fromCents(toCents(found.total));
   for (;;) {

@@ -10,6 +10,8 @@ import type { Checkout, Component } from "./checkout.ts";
 import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, reminderBody, returnBody, toResponse, worded } from "./contracts.ts";
 import { setDeadlineReminder } from "./deadline-reminders.ts";
 import { bookedHotel, stayOf } from "./hotel-details.ts";
+import { extrasBody } from "./extras.ts";
+import { changeServices, offeredExtras } from "./flight-services.ts";
 import { paymentBody } from "./party.ts";
 import * as service from "./service.ts";
 import { listProblemCases } from "./cases.ts";
@@ -74,6 +76,20 @@ export const checkoutRoutes = new Hono<AppEnv>()
   .put("/:checkoutId/points", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, pointsBody)];
     return respond(c, await service.changePoints(c.get("services"), await owned(c), body.points, key));
+  })
+  .get("/:checkoutId/extras", async (c) => {
+    const checkout = await owned(c);
+    try {
+      return c.json(await offeredExtras(c.get("services"), checkout), 200, { "cache-control": "private, no-store" });
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+      throw problem(c, failure(502, "supplier_unavailable"));
+    }
+  })
+  .put("/:checkoutId/extras", async (c) => {
+    const [key, { revisionNumber, extras }] = [idempotencyKey(c), await readBody(c, extrasBody)];
+    return respond(c, await changeServices(c.get("services"), await owned(c), revisionNumber, extras, key));
   })
   .post("/:checkoutId/payment-session", async (c) => {
     const [key, body] = [idempotencyKey(c), await readBody(c, paymentBody)];

@@ -67,6 +67,11 @@ class BookingDetails extends StatelessWidget {
         FlightView(flight),
         if (flight.fare == null) FactGrid(minimumWidth: 220, [for (final line in lines) if (line.kind == 'terms') Fact(line.label, line.values)]),
         const Divider(), people,
+        if (booking.extras case final extras when extras.isNotEmpty)
+          FactGrid(minimumWidth: 220, [
+            for (final MapEntry(key: id, value: name) in booking.names.entries)
+              if (extras.any((extra) => extra.travellerId == id)) Fact('${texts.extras} · $name', [for (final extra in extras) if (extra.travellerId == id) extra.text]),
+          ]),
       ]);
     }
     if (title == null) return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 18, children: [Text(booking.detail), people]);

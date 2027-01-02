@@ -3003,6 +3003,100 @@ void main() {
       expect(api.calls.where((call) => call.endsWith('/points')), isEmpty);
     });
 
+    /// Up to the flight's price, accepted, before the customer goes on to pay.
+    Future<void> acceptFlight(WidgetTester tester, FakeApi api) async {
+      api.flights = [FakeApi.flight()];
+      await open(tester, api, at: '/trips/a/flights', size: desktop);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await press(tester, 'Choose a date');
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), '02/03/1990');
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Female').last);
+      await tester.pumpAndSettle();
+      await suggest(tester, field('Nationality'), 'ger', 'Germany');
+      await type(tester, {'Mobile number': '400000000'});
+      await press(tester, 'Continue');
+      await tick(tester, 'I accept this price and these conditions');
+      opened.clear();
+    }
+
+    testWidgets('offers extra bags before payment, and asks for the new total to be accepted', (tester) async {
+      final api = signedIn()..extras = [
+        FakeApi.extraBag('e1', 'First bag', amount: 50, mostInAll: 2), FakeApi.extraBag('e2', 'Heavy bag', amount: 70.25, most: 3, mostInAll: 2), FakeApi.extraBag('e3', 'Bag home', segment: 1), FakeApi.extraOnRequest('meal'), FakeApi.extraOnRequest('wifi'),
+      ];
+      await acceptFlight(tester, api);
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      expect(find.text('Extra bags'), findsOneWidget);
+      expect(find.text('SYD – HBA'), findsOneWidget);
+      // Only what can be bought has a price. The airline's own code for the rest says nothing.
+      expect(find.text('Meals'), findsOneWidget);
+      expect(find.text('Other services'), findsOneWidget);
+      expect(find.textContaining('MEAL SY'), findsNothing);
+
+      await tick(tester, 'First bag · AUD 50.00');
+      await tester.tap(find.byTooltip('More: Heavy bag · AUD 70.25'));
+      await tester.pumpAndSettle();
+      expect(find.text('AUD 120.25'), findsOneWidget);
+      // Two are all that the airline takes.
+      expect(tester.widget<IconButton>(find.ancestor(of: find.byTooltip('More: Heavy bag · AUD 70.25'), matching: find.byType(IconButton)).first).onPressed, isNull);
+      await press(tester, 'Continue');
+      expect(api.sent['PUT v1/checkouts/b1/extras'], {
+        'revisionNumber': 1, 'extras': [{'travellerId': 't1', 'extraId': 'e1', 'quantity': 1}, {'travellerId': 't1', 'extraId': 'e2', 'quantity': 1}],
+      });
+      expect(opened, isEmpty);
+      expect(find.text('AUD 570.75'), findsOneWidget);
+      expect(find.text('First bag · SYD – HBA'), findsOneWidget);
+      expect(find.textContaining('price has changed'), findsNothing);
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      await tick(tester, 'I accept this price and these conditions');
+      await press(tester, 'Continue to payment');
+      // They are asked only once.
+      expect(opened, hasLength(1));
+
+      await press(tester, 'Change extras');
+      expect(find.text('AUD 120.25'), findsOneWidget);
+      await tick(tester, 'First bag · AUD 50.00');
+      api.refusals['PUT v1/checkouts/b1/extras'] = (409, {'code': 'flight_services_unavailable'});
+      await press(tester, 'Continue');
+      expect(find.text('This is no longer available. Choose again.'), findsOneWidget);
+      await press(tester, 'Back');
+      expect(find.text('Total to pay now'), findsOneWidget);
+      expect(find.text('This is no longer available. Choose again.'), findsNothing);
+    });
+
+    testWidgets('lets the customer pay without extras', (tester) async {
+      final api = signedIn()..extras = [FakeApi.extraBag('e1', 'First bag')];
+      await acceptFlight(tester, api);
+      await press(tester, 'Continue to payment');
+      expect(opened, isEmpty);
+      await press(tester, 'Continue to payment');
+      expect(opened, hasLength(1));
+      expect(api.sent['PUT v1/checkouts/b1/extras'], isNull);
+    });
+
+    testWidgets('goes straight to payment when nothing can be added or nobody knows', (tester) async {
+      for (final prepare in <void Function(FakeApi)>[
+        (api) => api.extras = [FakeApi.extraOnRequest('meal')], (api) => api.refusals['GET v1/checkouts/b1/extras'] = (502, {'code': 'supplier_unavailable'}),
+      ]) {
+        final api = signedIn();
+        prepare(api);
+        await acceptFlight(tester, api);
+        await press(tester, 'Continue to payment');
+        expect(opened, hasLength(1));
+        expect(find.text('Change extras'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('asks for a travel document only as the airline says', (tester) async {
       addTearDown(() => FakeApi.passengerRules = null);
       final api = signedIn();
