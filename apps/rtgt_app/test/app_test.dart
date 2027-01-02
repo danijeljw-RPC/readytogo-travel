@@ -7362,6 +7362,12 @@ void main() {
       api.myEsims['u1']!.addAll({'state': 'Used', 'usage': usage(left: 0)});
       await look();
       expect(find.text('0 MB of 5 GB'), findsOneWidget);
+      // The plan has still to end, and a reminder of that must be possible to stop.
+      expect(find.text('When data is running low'), findsNothing);
+      await tick(tester, 'Before the plan ends');
+      expect(api.sent['PUT v1/esims/mine/u1/alerts'], {'lowData': true, 'ending': false});
+      api.myEsims['u1']!['state'] = 'Expired';
+      await look();
       expect(find.text('Email reminders'), findsNothing);
     });
 
