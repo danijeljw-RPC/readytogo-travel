@@ -47,6 +47,26 @@ describe("the countries of a booked trip", () => {
     expect(shown([first, way("SG 03-01 23:00, GB 03-02 05:00")])).toEqual(["SG 03-01 03-01 optional", "GB 03-02 03-02"]);
     // A night at the airport's hotel is a stay.
     expect(shown([out], [stay("SG", "03-01", "03-02")])[0]).toBe("SG 03-01 03-02");
+    // The flights say that they are there for longer than the hotel.
+    const long = way("AU 03-01 08:00, SG 03-01 13:00 03-04 23:00, GB 03-05 05:00");
+    expect(shown([long], [stay("SG", "03-02", "03-03")])).toEqual(["SG 03-01 03-04", "GB 03-05 03-05"]);
+    expect(shown([long], [stay("SG", "03-01", "03-02"), stay("MY", "03-02", "03-03"), stay("SG", "03-03", "03-04")])).toEqual(["SG 03-01 03-02", "MY 03-02 03-03", "SG 03-03 03-04", "GB 03-05 03-05"]);
+  });
+
+  it("know from flights inside a country that somebody is still there", () => {
+    const [there, inside] = [way("AU 03-01 08:00, GB 03-02 05:00"), way("GB 03-08 09:00, GB 03-08 10:00")];
+    expect(shown([there, inside], [stay("GB", "03-02", "03-05")])).toEqual(["GB 03-02 03-08"]);
+    expect(shown([there, inside], [stay("GB", "03-02", "03-05")], "03-10")).toEqual(["GB 03-02 03-10"]);
+    expect(shown([there, inside, way("GB 03-12 08:00, AU 03-13 10:00")])).toEqual(["GB 03-02 03-12"]);
+    // The same as part of a longer flight, on the way there and on the way back.
+    const [on, home] = [way("AU 03-01 08:00, US 03-01 06:00 03-01 22:00, US 03-02 06:00"), way("US 03-07 22:00, US 03-08 06:00 03-08 09:00, AU 03-09 18:00")];
+    expect(shown([on])).toEqual(["US 03-01 03-02"]);
+    expect(shown([way("AU 03-01 08:00, GB 03-01 20:00"), home], [stay("GB", "03-01", "03-07")])).toEqual(["GB 03-01 03-07", "US 03-07 03-08"]);
+    expect(shown([on, home])).toEqual(["US 03-01 03-08"]);
+    // No stopover, when they flew on inside the country.
+    expect(shown([way("AU 03-01 08:00, NZ 03-01 13:00"), way("NZ 03-01 15:00, NZ 03-01 16:00"), way("NZ 03-02 08:00, US 03-02 09:00")])).toEqual(["NZ 03-01 03-02", "US 03-02 03-02"]);
+    // At home it says nothing about the days abroad.
+    expect(shown([way("AU 03-01 06:00, AU 03-01 07:00"), there, way("GB 03-06 08:00, AU 03-07 10:00"), way("AU 03-07 12:00, AU 03-07 13:00")], [], "03-09")).toEqual(["GB 03-02 03-06"]);
   });
 
   it("count a second visit by itself", () => {
@@ -141,6 +161,11 @@ describe("eSIMs for a trip", () => {
     });
     // On the way already.
     now = new Date("2027-03-05T12:00:00Z");
+    expect(await planned()).toMatchObject({ from: "2027-03-05", stops: [{ place: "GB", from: "2027-03-05", to: "2027-03-12" }, { place: "SG" }] });
+    // West of here it can still be the day before. The app knows which day it is there.
+    now = new Date("2027-03-14T02:00:00Z");
+    expect(await planned()).toMatchObject({ from: "2027-03-13", to: "2027-03-13", stops: [{ place: "SG" }] });
+    now = new Date("2027-03-06T02:00:00Z");
     expect(await planned()).toMatchObject({ from: "2027-03-05", stops: [{ place: "GB", from: "2027-03-05", to: "2027-03-12" }, { place: "SG" }] });
     now = new Date("2027-04-05T12:00:00Z");
     expect(await planned()).toMatchObject({ from: null, to: null, stops: [], unplaced: [] });

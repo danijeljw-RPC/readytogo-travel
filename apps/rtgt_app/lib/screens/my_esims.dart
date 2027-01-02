@@ -189,13 +189,13 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
         ),
       if (canTopUp) OutlinedButton(onPressed: () => context.push(topUpsPath(_esim.id)), child: Text(texts.topUp)),
       if (error != null) ErrorNote(error),
-      if (isLive)
+      if (isLive || standing.state == EsimState.used)
         Panel(
           child: SizedBox(
             width: double.infinity,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Heading(texts.emailReminders, style: context.type.titleLarge),
-              if (hasLimit) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
+              if (isLive && hasLimit) TickRow(label: texts.remindLowData, value: alerts.lowData, onChanged: (isOn) => _remind((lowData: isOn, ending: alerts.ending))),
               TickRow(label: texts.remindEnding, value: alerts.ending, onChanged: (isOn) => _remind((lowData: alerts.lowData, ending: isOn))),
             ]),
           ),
