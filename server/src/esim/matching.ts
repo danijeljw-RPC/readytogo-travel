@@ -35,6 +35,7 @@ export interface Option {
 export interface Match {
   options: Option[]; /** Places of options, the best first. */ ranking: { cheapest: number[]; fewestInstallations: number[]; bestValue: number[] };
   /** What no plan covers. */ gaps: Gap[]; /** False when there were too many combinations to compare them all. */ isComplete: boolean;
+  /** More than the limit when that is why the search stopped. */ work: number;
 }
 
 export const mostBundles = 8;
@@ -239,6 +240,7 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     if (!before || (option.fastMegabytes ?? -1) > (before.fastMegabytes ?? -1)) found.set(key, option);
   };
   let isComplete = true;
+  let searched = 0;
   const start = firstOpen(wanted);
   if (start >= 0) {
     for (const candidate of candidates) {
@@ -306,6 +308,7 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
     };
     work = 0;
     search([], wanted, 0);
+    searched = work;
 
     // Nothing covers it all, so the plans that cover the most are shown with what they leave out.
     if (found.size === 0) {
@@ -352,13 +355,29 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
   const bestValue = ranked(byValue, byPrice, byInstallations);
   const kept = [...new Set([...cheapest, ...fewestInstallations, ...bestValue])];
   const placesOf = (list: Ranked[]) => list.map((one) => kept.indexOf(one));
-  return { options: kept.map(({ option }) => option), ranking: { cheapest: placesOf(cheapest), fewestInstallations: placesOf(fewestInstallations), bestValue: placesOf(bestValue) }, gaps, isComplete };
+  return { options: kept.map(({ option }) => option), ranking: { cheapest: placesOf(cheapest), fewestInstallations: placesOf(fewestInstallations), bestValue: placesOf(bestValue) }, gaps, isComplete, work: searched };
 }
 
-/** Enough to take one plan as often as an option may have it. */
+/** What one plan gets at first, which is enough for most of them, and what all of them get together. */
 const workAlone = 20_000;
-/** Whether one plan, taken once or more often, covers all of the trip. Its price does not count, unlike for what is offered. */
-export const isCoveredByOne = (plans: Plan[], trip: Trip, need: Need): boolean => {
+const mostWorkAlone = mostWork / 2;
+/** Whether one plan, taken once or more often, covers all of the trip. Its price does not count, unlike for what is offered. Null when that takes too long to find out. */
+export function isCoveredByOne(plans: Plan[], trip: Trip, need: Need, workLimit = mostWorkAlone): boolean | null {
   const places = [...new Set(trip.stops.flatMap((stop) => stop.places))];
-  return plans.some((plan) => places.every((place) => plan.base.includes(place) || plan.roaming.includes(place)) && match([plan], trip, need, workAlone).options.some(({ gaps }) => gaps.length === 0));
-};
+  let open = plans.filter((plan) => places.every((place) => plan.base.includes(place) || plan.roaming.includes(place)));
+  let left = workLimit;
+  for (const most of [workAlone, workLimit]) {
+    const unclear: Plan[] = [];
+    for (const plan of open) {
+      const limit = Math.min(most, left);
+      if (limit <= 0) return null;
+      const { options, work } = match([plan], trip, need, limit);
+      if (options.some(({ gaps }) => gaps.length === 0)) return true;
+      if (work > limit) unclear.push(plan);
+      left -= work;
+    }
+    if (unclear.length === 0) return false;
+    open = unclear;
+  }
+  return null;
+}

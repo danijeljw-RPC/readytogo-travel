@@ -6,12 +6,14 @@ import { hasDataSql } from "./shop-plans.ts";
 
 export type UsageTemplate = "esim-low-data-v1" | "esim-ending-v1";
 export const usageKinds: Record<UsageTemplate, string> = { "esim-low-data-v1": "LowData", "esim-ending-v1": "Ending" };
+/** Suppliers can have several codes for one place. */
+const placeOf = (country: string): string => `coalesce((select place_code from esim.place_codes where supplier_code = ${country}.code), ${country}.code)`;
 /** Whether the plan of unit n has data in all countries where the plan of unit m has some, and was not paid back. */
 const coversSql = `exists (select 1 from esim.order_units u join esim.orders o on o.id = u.order_id join esim.quote_units q on q.quote_id = o.quote_id and q.number = u.number join esim.product_versions v on v.id = q.version_id
   where u.id = n.unit_id and not ${refundedSql}
     and not exists (select 1 from esim.order_units mu join esim.orders mo on mo.id = mu.order_id join esim.quote_units mq on mq.quote_id = mo.quote_id and mq.number = mu.number join esim.product_versions mv on mv.id = mq.version_id
                       join esim.coverage_countries mc on mc.coverage_id = mv.coverage_id and ${hasDataSql("mv", "mc")}
-                     where mu.id = m.unit_id and not exists (select 1 from esim.coverage_countries c where c.coverage_id = v.coverage_id and c.code = mc.code and ${hasDataSql("v", "c")})))`;
+                     where mu.id = m.unit_id and not exists (select 1 from esim.coverage_countries c where c.coverage_id = v.coverage_id and ${placeOf("c")} = ${placeOf("mc")} and ${hasDataSql("v", "c")})))`;
 /** Nothing is due while another plan for the same countries waits on the eSIM: it goes on with that one. A fifth is left, or the plan ends within a day. Short plans hear of it when a quarter of their time is left. $1 is now. */
 export const dueSql = `a.is_on and c.status = 'Active' and not ${refundedSql}
   and not exists (select 1 from esim.plans_on_esims m join esim.plans_on_esims n on n.esim_unit_id = m.esim_unit_id and n.unit_id <> m.unit_id join esim.esim_states x on x.unit_id = n.unit_id

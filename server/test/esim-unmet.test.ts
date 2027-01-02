@@ -73,6 +73,15 @@ describe("searches that no single plan covers", () => {
     expect(await counted()).toEqual([]);
   });
 
+  it("are not counted when nobody can say whether one plan covers them", () => {
+    const options = [{ bundles: ["a", "b"].map((productId) => ({ productId, firstDay: 0, lastDay: 1, places: ["FR"] })), amountMinor: 1, installations: 1, fastMegabytes: null, amountPerGigabyte: null, gaps: [] }];
+    const answers = (...found: (boolean | null)[]) => unmetIn(["FR"], true, found.map((one) => ({ gaps: [], options, isCoveredByOne: () => one })));
+    expect(answers(null)).toBeNull();
+    expect(answers(true, null)).toBeNull();
+    // One traveller that no single plan is enough for is enough to know.
+    expect(answers(null, false)).toMatchObject({ kind: "SeveralPlans" });
+  });
+
   it("do not keep the customer from an answer, and are forgotten after two years", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await countUnmet({ ...database.db, run: async () => { throw new Error("down"); } }, now, { kind: "NoPlan", places: ["JP"], lacking: ["JP"] });
