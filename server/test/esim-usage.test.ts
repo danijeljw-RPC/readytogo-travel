@@ -124,6 +124,18 @@ describe("the use of eSIMs", () => {
     expect(await database.db.one("select count(*) as n from esim.usage_reports")).toEqual({ n: 0 });
   });
 
+  it("stays used up when the supplier still gives an older answer", async () => {
+    const [unit] = await delivered() as [string];
+    const { iccid } = await boughtAs(unit);
+    supplier.plans[iccid] = { assignment: "r-0", state: "Active", initialBytes: 5e9, remainingBytes: 1e6, isUnlimited: false, endsAt: new Date(start.getTime() + 240 * hour) };
+    const look = async () => (await as("ann").send("GET", `/esims/mine/${unit}`)).body;
+    expect(await look()).toMatchObject({ state: "Active", usage: { leftMegabytes: 1 } });
+    later(hour);
+    await report(unit, 0);
+    expect(await look()).toMatchObject({ state: "Used", usage: { leftMegabytes: 0 } });
+    expect(await list()).toMatchObject([{ state: "Used" }]);
+  });
+
   it("is only taken from the supplier, and only for our eSIM and its plan", async () => {
     const [unit] = await delivered() as [string];
     const body = await bodyFor(unit, 1e9);
