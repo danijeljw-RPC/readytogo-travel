@@ -104,10 +104,13 @@ create view esim.money_entries as
   union all
   select u.order_id, u.id, 'SupplierCredit', c.created_at, c.currency, c.amount, null from esim.supplier_credits c join esim.order_units u on u.id = c.unit_id
   union all
-  -- What Stripe's rate made of the money, next to ours of the moment when it first moved. Only for what is counted above, or for money that came back whole.
-  select order_id, null, 'Exchange', min(created_at), 'AUD', esim.aud(sum(amount), currency, min(created_at)) - esim.aud(sum(paid_amount), paid_currency, min(created_at)), null
-    from moved where currency <> paid_currency group by order_id, kind, source, currency, paid_currency
-   having kind = 'Charge' or sum(paid_amount) = 0 or exists (select 1 from esim.refunds r where r.provider_id = source and r.status = 'Succeeded')
+  -- What Stripe's rate made of the money, next to ours of the moment when it first moved. Money that came back whole counts as well, and of a refund or dispute only the part that is counted above.
+  select order_id, null, 'Exchange', at, 'AUD',
+         (esim.aud(amount, currency, at) - esim.aud(paid_amount, paid_currency, at)) * case when kind = 'Charge' or paid_amount = 0 then 1 else least(1, counted / abs(paid_amount)) end, null
+    from (select order_id, kind, currency, paid_currency, min(created_at) as at, sum(amount) as amount, sum(paid_amount) as paid_amount,
+                 (select coalesce(sum(r.money_minor / 10::numeric ^ s.digits), 0) from esim.refunds r join sold s on s.unit_id = r.unit_id where r.provider_id = source and r.status = 'Succeeded') as counted
+            from moved where currency <> paid_currency group by order_id, kind, source, currency, paid_currency) whole
+   where kind = 'Charge' or paid_amount = 0 or counted > 0
   union all
   select s.order_id, s.unit_id, 'PointsUsed', e.created_at, 'AUD', s.points_aud, s.points from rewards.entries e join sold s on s.unit_id = e.esim_unit_id where e.kind = 'Redeemed'
   union all
