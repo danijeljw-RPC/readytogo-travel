@@ -292,7 +292,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
     if (!offer) return failure(400, "checkout_offer_not_found");
     makeParty = () => createParty(checkout, offer, request, now().toISOString().slice(0, 10));
     const created = makeParty();
-    if (!created.ok) return failure(400, created.code);
+    if (!created.ok) return { ...failure(400, created.code), value: toResponse(checkout, null) };
     const chosen = await readChoices(db, checkout, offer.offerId, offer.product, request.memberships ?? []);
     if (!chosen) return failure(400, "membership_invalid");
     choices = chosen;
