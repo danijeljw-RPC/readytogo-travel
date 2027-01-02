@@ -1,5 +1,5 @@
 import { sha256Hex } from "../lib/ids.ts";
-import type { AirlineReference } from "./tickets.ts";
+import { type AirlineReference, byAirline } from "./tickets.ts";
 import type { BookingSegment, RetrievedState } from "./suppliers.ts";
 
 // Each time a supplier's description of a booking changes, we keep a new version of it. To compare
@@ -53,9 +53,15 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
 });
 export const snapshotHash = (snapshot: string): string => sha256Hex(snapshot).toUpperCase();
 
+/** Each airline keeps its reference until it gets another, or flies no part of the trip any more. */
+function withEarlierReferences(now: readonly AirlineReference[], flights: readonly BookingSegment[], earlier: readonly AirlineReference[], flightsBefore: readonly BookingSegment[]): AirlineReference[] {
+  const flies = (segments: readonly BookingSegment[], airline: string) => segments.some(({ marketingCarrier }) => marketingCarrier.trim().toUpperCase() === airline);
+  const kept = earlier.filter(({ airline }) => !now.some((each) => each.airline === airline) && (flights.length === 0 || flies(flights, airline) || !flies(flightsBefore, airline)));
+  return [...now, ...kept].sort(byAirline);
+}
 /** What a supplier said once and now leaves out is not taken back. */
 export const withEarlierTicket = (state: RetrievedState, before: Trip | null): RetrievedState => ({
-  ...state, ...(state.airlineReferences?.length === 0 && before?.airlineReferences ? { airlineReferences: before.airlineReferences } : {}),
+  ...state, ...(state.airlineReferences && before?.airlineReferences ? { airlineReferences: withEarlierReferences(state.airlineReferences, state.flightSegments, before.airlineReferences, before.flights) } : {}),
   ...(state.ticketedAt === null && before?.ticketedAt ? { ticketedAt: before.ticketedAt } : {}),
 });
 
