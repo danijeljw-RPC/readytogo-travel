@@ -18,6 +18,8 @@ create table esim.esim_states (
 -- Lets somebody else install one eSIM, and nothing more. The link goes to one address, and a code sent there has to be typed too.
 create table esim.claims (
   id uuid primary key,
+  -- Which one is the later of two for the same eSIM.
+  number bigint generated always as identity,
   unit_id uuid not null references esim.delivered_esims (unit_id) on delete restrict,
   protected_email varchar(2000) not null,
   -- Tells whether two claims are for the same address.
@@ -26,6 +28,8 @@ create table esim.claims (
   token_hash char(64) not null unique,
   created_at timestamptz not null,
   expires_at timestamptz not null check (expires_at > created_at),
+  -- When its email went out. Until then the link opens nothing, and the one from before still counts.
+  sent_at timestamptz,
   revoked_at timestamptz,
   code_hash char(64),
   code_expires_at timestamptz,
@@ -38,7 +42,7 @@ create table esim.claims (
   constraint claims_code_check check ((code_hash is null) = (code_expires_at is null)),
   constraint claims_key_check check ((key_hash is null) = (key_expires_at is null))
 );
-create unique index claims_live_key on esim.claims (unit_id) where revoked_at is null;
+create unique index claims_live_key on esim.claims (unit_id) where revoked_at is null and sent_at is not null;
 create index claims_unit_idx on esim.claims (unit_id, created_at);
 create index claims_expiry_idx on esim.claims (expires_at);
 create table esim.claim_codes_sent (

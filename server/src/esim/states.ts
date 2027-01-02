@@ -25,7 +25,7 @@ export function stateOf(delivery: "Preparing" | "Ready" | "Failed", isRefunded: 
 }
 /** Null when nobody told us. One that was installed once counts, because it may not install again. */
 export const wasInstalled = (row: StateRow | undefined): boolean | null =>
-  (!row?.readAt || (row.profile === null && row.plan === null) ? null : row.firstInstalledAt !== null || row.profile === "Installed" || ["Active", "Depleted", "Expired"].includes(row.plan ?? ""));
+  (row?.firstInstalledAt ? true : !row?.readAt || (row.profile === null && row.plan === null) ? null : row.profile === "Installed" || ["Active", "Depleted", "Expired"].includes(row.plan ?? ""));
 
 export const statesOf = async (db: Db, unitIds: string[]): Promise<Map<string, StateRow>> => new Map((await db.query<StateRow & { unitId: string }>(
   `select unit_id as "unitId", profile, first_installed_at as "firstInstalledAt", plan, read_at as "readAt" from esim.esim_states where unit_id = any($1::uuid[])`, [unitIds])).map((row) => [row.unitId, row]));
