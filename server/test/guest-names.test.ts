@@ -105,8 +105,10 @@ describe("names on a hotel booking", () => {
 
   it("go to staff after a refusal at once, and when the booking does not take them", async () => {
     await change(1, "Marlow");
-    app.supplier.reply(amend, { error: { code: 4000 } }, 400);
+    app.supplier.reply(amend, { error: { code: 4000, message: "invalid guest", description: "invalid guest: Marlow Pemberton" } }, 400);
     for (let i = 0; i < 3; i++) { await sendGuestNames(app.services); app.advance(11); }
+    const logged = JSON.stringify(logs.map((log) => log.mock.calls));
+    expect([logged.includes("supplier request failed"), logged.includes("Marlow")]).toEqual([true, false]);
     expect([sent().length, await statuses(), await cases()]).toEqual([1, ["Requested"], ["guest_name_not_sent"]]);
     await change(null, "Marlow");
     app.supplier.reply(amend, {});
