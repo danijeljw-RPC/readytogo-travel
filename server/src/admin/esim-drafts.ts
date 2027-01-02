@@ -1,8 +1,8 @@
 import { type Context, Hono } from "hono";
 import { html } from "hono/html";
-import { copyPrices, draftChanges, draftPrices, editDraft, findDraft } from "../esim/drafts.ts";
+import { copyPrices, draftChanges, draftPrices, editDraft, findDraft, isDraftOf } from "../esim/drafts.ts";
 import { families, type Family } from "../esim/items.ts";
-import { exactUnits, templates } from "../esim/uploads.ts";
+import { exactUnits, mostRows, templates } from "../esim/uploads.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
 import { csv } from "../lib/csv.ts";
@@ -20,7 +20,8 @@ const pricesArea = "/staff/esims/prices";
 const area = `${pricesArea}/drafts`;
 const messages: Record<string, string> = {
   currency_invalid: "Enter a currency code, such as AUD.", family_invalid: "Choose a family.", amount_invalid: "Enter a price with the decimals of its currency, or a change in percent such as 5 or -10.", sku_required: "Enter the SKU that the price is for.",
-  change_required: "Enter either a price or a change in percent.", sku_ambiguous: "The draft has prices of more than one supplier account with this SKU.", draft_used: "A price list was made from this draft. Copy it to change it.", nothing_changed: "No price matches, or none would change.",
+  change_required: "Enter either a price or a change in percent.", sku_ambiguous: "The draft has prices of more than one supplier account with this SKU.", draft_used: "A price list was made from this draft. Copy it to change it.", file_too_large: "The draft has more prices than one file can hold. Show one currency and download that.", other_account: "The draft has prices of another supplier account than the one that is set up now, so a file of it could not be uploaded again.",
+  nothing_changed: "No price matches, or none would change.",
 };
 
 /** Used wherever there is something to copy. */
@@ -54,7 +55,7 @@ async function showDraft(c: Ctx, problem?: string, typed: Edit = noEdit) {
   const path = `${area}/${draft.id}`;
   const changed = Number(/^\d{1,7}$/.exec(c.req.query("changed") ?? "")?.[0] ?? 0);
   return page(c, draft.name, html`<p><a href="${pricesArea}">eSIM prices</a></p>
-<div class="title"><h1>${draft.name}</h1><div class="actions"><a class="button" href="${path}/prices.csv">Download CSV</a><a class="button primary" href="${pricesArea}/preview?draft=${draft.id}">Compare and publish</a></div></div>
+<div class="title"><h1>${draft.name}</h1><div class="actions"><a class="button" href="${path}/prices.csv${currency ? `?currency=${currency}` : ""}">Download CSV</a><a class="button primary" href="${pricesArea}/preview?draft=${draft.id}">Compare and publish</a></div></div>
 ${problem ? notice([messages[problem] ?? words(problem), true]) : changed > 0 ? notice([`${changed} ${changed === 1 ? "price" : "prices"} changed.`]) : ""}
 <section class="panel">${facts([["Created", `${time(draft.createdAt)} (${draft.createdBy})`], ["Published", draft.isUsed ? "Yes" : "No"]])}</section>
 ${copyForm(c, { draft: draft.id })}
@@ -89,11 +90,15 @@ async function editFromForm(c: Ctx) {
 }
 /** In the form that an upload of selling prices takes. */
 async function downloadDraft(c: Ctx) {
-  const { db } = c.get("services");
+  const { db, esims } = c.get("services");
   const id = pathId(c, "id");
   if (!await findDraft(db, id)) throw requestFailed(404);
-  const rows = await draftPrices(db, id, null, 0, 100_000);
-  return download(`esim-prices-${id}`, csv(templates.Retail.headings, rows.map(({ sku, currency, amountMinor }) => [sku, currency, (amountMinor / 10 ** digitsOf(currency)).toFixed(digitsOf(currency))])));
+  if (!await isDraftOf(db, id, esims.account)) return showDraft(c, "other_account");
+  const currency = c.req.query("currency") ?? null;
+  if (currency !== null && !isCurrency(currency)) throw requestFailed(400);
+  const rows = await draftPrices(db, id, currency, 0, mostRows + 1);
+  if (rows.length > mostRows) return showDraft(c, "file_too_large");
+  return download(`esim-prices-${currency ? `${currency.toLowerCase()}-` : ""}${id}`, csv(templates.Retail.headings, rows.map(({ sku, currency, amountMinor }) => [sku, currency, (amountMinor / 10 ** digitsOf(currency)).toFixed(digitsOf(currency))])));
 }
 
 const editors = (handler: (c: Ctx) => Promise<Response>) => (c: Context<AppEnv>) => { if (!canEditEsims(c)) throw requestFailed(403); return handler(c); };
