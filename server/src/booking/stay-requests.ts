@@ -158,10 +158,11 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
   const now = services.now();
   const isDue = "sent_at is null and attempts < $2 and (tried_at is null or tried_at <= $1)";
   const limits = [new Date(now.getTime() - retryMs), mostAttempts];
-  const due = await db.query<{ componentId: string }>(
-    `select r.component_booking_id as "componentId" from booking.stay_requests r join booking.component_bookings c on c.id = r.component_booking_id
-      where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1 order by min(r.tried_at) nulls first, min(r.created_at) limit 50`, limits);
-  for (const { componentId } of due) {
+  const due = await db.query<Booked>(
+    `select r.component_booking_id as "componentId", c.provider_binding as binding, c.provider_booking_reference as reference from booking.stay_requests r join booking.component_bookings c on c.id = r.component_booking_id
+      where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1, 2, 3 order by min(r.tried_at) nulls first, min(r.created_at) limit 50`, limits);
+  for (const booked of due) {
+    const { componentId } = booked;
     // All remarks of a room are written as one, so two runs could each take away what the other one wrote.
     const endsAt = new Date(services.now().getTime() + longestRunMs);
     const isOurs = await db.run(
@@ -170,13 +171,14 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
     try {
       // Another run may have brought them there while this one was busy.
       if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, now, componentId]) === 0) continue;
-      await sendFor(services, componentId);
+      await sendFor(services, booked);
     } catch (error) {
       if (error instanceof SupplierError) logSupplierFailure(error);
       else console.error(JSON.stringify({ message: "stay requests could not be sent", componentId, error: String(error) }));
       // A refusal will not turn into anything else. Silence may, so it is asked again what the booking says before anything is sent twice.
       const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
       await db.transaction(async (tx) => {
+        if (!await isStillBooked(tx, booked)) return;
         if (isRefused) await tx.run("update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null", [componentId, mostAttempts]);
         if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and sent_at is null and attempts >= $2", [componentId, mostAttempts])) await tell(tx, now, componentId, "stay_requests_not_sent");
       });
@@ -188,10 +190,14 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
 const tell = (db: Db, now: Date, componentId: string, reason: "stay_requests_not_sent" | "stay_guest_changed") =>
   openCase(db, now, { scope: "stay-requests", key: [componentId], componentId, category: "StayRequests", reason });
 
-async function sendFor(services: BookingServices, componentId: string): Promise<void> {
+interface Booked { componentId: string; binding: string; reference: string }
+/** False once another booking has taken its place. What the supplier said of this one then says nothing of that one. */
+const isStillBooked = async (tx: Db, { componentId, reference }: Booked): Promise<boolean> =>
+  await tx.one("select 1 from booking.component_bookings where id = $1 and provider_booking_reference = $2 for share", [componentId, reference]) !== undefined;
+
+async function sendFor(services: BookingServices, booked: Booked): Promise<void> {
   const { db, suppliers, payments } = services;
-  const { binding, reference } = (await db.one<{ binding: string; reference: string }>(
-    `select provider_binding as binding, provider_booking_reference as reference from booking.component_bookings where id = $1`, [componentId]))!;
+  const { componentId, binding, reference } = booked;
   const supplier = supplierCheckout(suppliers, parseBinding(binding)?.provider ?? "");
   const requests = await stayRequestsOf(db, payments.dataKeys, [componentId]);
   const wanted = remarksOf(requests);
@@ -207,8 +213,7 @@ async function sendFor(services: BookingServices, componentId: string): Promise<
   // Only the remarks were sent, so a name that is another one now was not changed by us on purpose.
   if (after.names !== before.names) await tell(db, services.now(), componentId, "stay_guest_changed");
   if (missing(after.rooms).length > 0) throw new SupplierError(LITEAPI, "stay requests", "Unavailable", 200, "remarks_not_kept");
-  // If another booking has taken its place in the meantime, that one was told nothing.
-  await db.run(
-    `update booking.stay_requests r set sent_at = $2 from booking.component_bookings c
-      where r.id = any($1::uuid[]) and r.sent_at is null and c.id = r.component_booking_id and c.provider_booking_reference = $3`, [requests.map(({ id }) => id), services.now(), reference]);
+  await db.transaction(async (tx) => {
+    if (await isStillBooked(tx, booked)) await tx.run("update booking.stay_requests set sent_at = $2 where id = any($1::uuid[]) and sent_at is null", [requests.map(({ id }) => id), services.now()]);
+  });
 }
