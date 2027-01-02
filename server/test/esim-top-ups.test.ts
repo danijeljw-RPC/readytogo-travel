@@ -4,6 +4,7 @@ import { createAdminApp } from "../src/admin/app.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { deliverEsims } from "../src/esim/deliveries.ts";
 import { sendUsageAlerts } from "../src/esim/usage.ts";
+import { refundByStaff } from "../src/esim/refunds.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
@@ -258,6 +259,20 @@ describe("top-ups", () => {
     expect(await look()).toMatchObject({ state: "Active", usage: { leftMegabytes: 5000 }, topUps: [{ state: "Active", usage: { leftMegabytes: 400 } }] });
     expect(await database.db.query("select assignment from esim.esim_states order by assignment")).toEqual([{ assignment: `a-${iccid}` }, { assignment: "go-2-0" }]);
   });
+
+  it.each([["the same countries and more", ["FR", "DE"], false, 0], ["another country", ["DE"], false, 1], ["the same country, but was refunded", ["FR"], true, 1]])(
+    "is counted on for reminders when it covers %s", async (_, places, isRefunded, emails) => {
+      const product = await plan();
+      const unit = await esim(product);
+      await as("ann").send("PUT", `/esims/mine/${unit}/alerts`, { lowData: true, ending: false });
+      const { units: [{ id }] } = await topUp(unit, await plan({}, places));
+      await deliverEsims(services());
+      expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
+      if (isRefunded) expect(await refundByStaff(services(), id, 3000, { id: randomUUID(), reason: "x", by: "staff-1" })).toBeNull();
+      await report(await iccidOf(unit), product.sku, `a-${await iccidOf(unit)}`, 5e8);
+      await sendUsageAlerts(services());
+      expect(await database.db.query("select 1 from booking.notification_outbox where template = 'esim-low-data-v1'")).toHaveLength(emails);
+    });
 
   it("leaves a top-up that went to another eSIM to staff", async () => {
     const product = await plan();
