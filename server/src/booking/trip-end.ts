@@ -7,6 +7,7 @@ const kept: [table: string, lastDay: string][] = [
   ["booking.stay_requests", "stay_ends_on"],
   ["booking.flight_requests", "trip_ends_on"],
   ["booking.membership_choices", "trip_ends_on"],
+  ["booking.flight_request_withdrawals", "trip_ends_on"],
 ];
 
 /** The trip may end on another day than when these were saved. */
