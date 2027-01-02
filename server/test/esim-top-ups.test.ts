@@ -225,6 +225,24 @@ describe("top-ups", () => {
     expect(await database.db.one("select assignment from esim.delivered_top_ups where unit_id = $1", [id])).toEqual({ assignment: "go-2-0" });
   });
 
+  it("is active while one of its plans is, and keeps what was known of one that the supplier leaves out", async () => {
+    const product = await plan();
+    const unit = await esim(product);
+    const iccid = await iccidOf(unit);
+    const look = async () => { later(hour); return (await as("ann").send("GET", `/esims/mine/${unit}`)).body; };
+    supplier.plans[iccid] = { state: "queued", initialBytes: 5e9, remainingBytes: 5e9 };
+    expect(await look()).toMatchObject({ state: "Ready", usage: { leftMegabytes: 5000 } });
+    const { units: [{ id }] } = await topUp(unit, product);
+    const answer = supplier.plansOn.bind(supplier);
+    vi.spyOn(supplier, "plansOn").mockImplementation(async (of) => (await answer(of)).filter(({ assignment }) => assignment !== `a-${iccid}`));
+    await deliverEsims(services());
+    expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
+    supplier.added[iccid]![0] = { ...supplier.added[iccid]![0]!, state: "active", initialBytes: 5e9, remainingBytes: 4e8 };
+    // The first plan waits, such as for another country, and the second one is in use.
+    expect(await look()).toMatchObject({ state: "Active", usage: { leftMegabytes: 5000 }, topUps: [{ state: "Active", usage: { leftMegabytes: 400 } }] });
+    expect(await database.db.query("select assignment from esim.esim_states order by assignment")).toEqual([{ assignment: `a-${iccid}` }, { assignment: "go-2-0" }]);
+  });
+
   it("leaves a top-up that went to another eSIM to staff", async () => {
     const product = await plan();
     const unit = await esim(product);
