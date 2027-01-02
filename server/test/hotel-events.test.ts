@@ -291,11 +291,29 @@ describe("a stay after it is booked", () => {
       expect((await app.ok("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation-quote`)).canCancel).toBe(true);
     });
 
-    it("shows the new hotel when the old booking was never checked", async () => {
+    it("shows and tells of the new hotel when the old booking was never checked", async () => {
       await book();
+      // The confirmation waits no longer for a check that does not work.
+      app.supplier.fail("GET /v3.0/bookings/hotel-booking-1");
+      app.advance(20);
+      await deliver();
+      expect(sent.splice(0).map(({ template }) => template)).toEqual(["booking-confirmed-v1"]);
       await replaced({ hotel: { ...standard().hotel, hotelId: "lp2", name: "Harbour Inn" } });
       await check();
       expect((await app.get(checkout)).components[0].itinerary.title).toBe("Harbour Inn");
+      const messages = await later();
+      expect(messages.map(({ template }) => template)).toEqual(["booking-change-v1"]);
+      const text = await written(messages[0]!);
+      for (const part of ["The hotel has changed.", "Harbour Inn", "Novotel Melbourne South Wharf"]) expect(text).toContain(part);
+      await check();
+      expect(await later()).toEqual([]);
+    });
+
+    it("tells nobody of another hotel when the old booking was never checked and the new one is at the same", async () => {
+      await book();
+      await replaced({ hotel: { ...standard().hotel, name: "NOVOTEL Melbourne, South Wharf" } });
+      await check();
+      expect((await later()).map(({ template }) => template)).not.toContain("booking-change-v1");
     });
 
     it("keeps the accepted name of a hotel whose booking was replaced after a check, and never takes the old reference for the hotel's number", async () => {
