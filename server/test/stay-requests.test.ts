@@ -4,7 +4,7 @@ import { createAdminApp } from "../src/admin/app.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { followReplacement } from "../src/booking/replaced.ts";
-import { answerRequest, sendStayRequests } from "../src/booking/stay-requests.ts";
+import { answerRequest, forgetStayRequests, sendStayRequests } from "../src/booking/stay-requests.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
@@ -206,6 +206,18 @@ describe("requests to a hotel", () => {
     const { refundAmount } = await app.ok("GET", `${stay}/cancellation-quote`);
     await app.ok("POST", `${stay}/cancellation`, { acceptedRefundAmount: refundAmount });
     expect((await app.get(checkout)).components[0].status).toBe("Cancelled");
+    expect(await isSent()).toEqual([]);
+  });
+
+  it("stay when the customer cancels while they are under a legal hold", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    await database.db.run(`with held as (insert into retention.legal_holds (id, matter_reference, reason, authorized_owner_subject, created_at_utc, review_by_utc) values (gen_random_uuid(), 'M-1', 'x', 'x', now(), now()) returning id)
+      insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) select gen_random_uuid(), id, 'StayRequests', $1 from held`, [checkout.componentId]);
+    await forgetStayRequests(database.db, checkout.componentId);
+    expect(await isSent()).toEqual([false]);
+    await database.db.run("update retention.legal_holds set released_at_utc = now()");
+    await forgetStayRequests(database.db, checkout.componentId);
     expect(await isSent()).toEqual([]);
   });
 
