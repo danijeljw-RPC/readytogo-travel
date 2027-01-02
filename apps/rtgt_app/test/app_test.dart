@@ -6093,6 +6093,21 @@ void main() {
       expect(find.byType(QrImageView), findsNothing);
     });
 
+    testWidgets('keep the newest news when the language changes without a connection', (tester) async {
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
+      final session = await open(tester, api, at: '/esims/mine/u1');
+      await press(tester, 'How to install');
+      api.esimNews = {'u1': {'state': 'Installed', 'isInstalled': true, 'checkedAt': '2027-01-02T03:04:00Z'}};
+      await comeBack(tester);
+      expect(find.byType(QrImageView), findsNothing);
+      api.esimRefusals['GET v1/esims/mine/u1'] = (503, 'unavailable');
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(api.esimRefusals, isEmpty);
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.byType(SunButton), findsNothing);
+    });
+
     testWidgets('are sent to another traveller, and taken back', (tester) async {
       final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
       await open(tester, api, at: '/esims/mine/u1');
