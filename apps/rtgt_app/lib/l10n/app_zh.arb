@@ -847,5 +847,6 @@
   "refundUpTo": "您最多可退回 {amount}。最终金额由航空公司决定。",
   "cancelsEveryone": "这将取消 {names} 的所有航班。",
   "airlineChangedFirst": "航空公司更改了您的航班，您可能有权获得更多退款。取消前请先咨询我们。",
-  "serviceFeeMay": "Nuitée 可能另收 {amount} 服务费。"
+  "serviceFeeMay": "Nuitée 可能另收 {amount} 服务费。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

@@ -5,7 +5,7 @@ import { testClient, useDatabase } from "./harness.ts";
 import { described, expectSchema } from "./openapi.ts";
 
 const now = new Date("2027-02-01T00:00:00.000Z");
-interface Plan { id: string; name: string; amount: number; places: string[]; placeCount: number }
+interface Plan { id: string; name: string; amount: number; places: string[]; roamingPlaces: string[]; placeCount: number }
 
 describe("the eSIM plans that customers browse", () => {
   const database = useDatabase();
@@ -38,6 +38,20 @@ describe("the eSIM plans that customers browse", () => {
     expect(await names("place=FR&page=2")).toEqual(["Plan 30", "Endless"]);
     expect(await names("place=FR&data=unlimited")).toEqual(["Endless"]);
     expect((await list("place=FR&data=fixed")).total).toBe(31);
+  });
+
+  it("are unlimited by the data that counts where the customer goes", async () => {
+    const endless = { ...data, amount: null, isUnlimited: true };
+    await sell("Endless at home", ["FR"], { roaming: ["GB"], allowances: [endless, { ...data, usedIn: "Roaming", amount: 500 }] });
+    await sell("Endless abroad", ["IT"], { roaming: ["GB"], allowances: [data, { ...endless, usedIn: "Roaming" }], prices: { AUD: 5000 } });
+    for (const [query, unlimited, fixed] of [["place=GB", ["Endless abroad"], ["Endless at home"]], ["place=FR", ["Endless at home"], []], ["place=IT", [], ["Endless abroad"]]] as const) {
+      expect([await names(`${query}&data=unlimited`), await names(`${query}&data=fixed`)], query).toEqual([unlimited, fixed]);
+    }
+    expect((await list("place=GB")).plans.map(({ name, roamingPlaces }) => [name, roamingPlaces])).toEqual([["Endless at home", ["GB"]], ["Endless abroad", ["GB"]]]);
+    expect((await list("place=FR")).plans).toMatchObject([{ places: ["FR"], roamingPlaces: [] }]);
+    // For more than one place it has to be so in all that the plan covers.
+    const region = (await listGroups(database.db)).find(({ places }) => places.includes("FR") && places.includes("GB"))!.key;
+    expect(await names(`region=${region}&data=unlimited`)).toEqual([]);
   });
 
   it("say where they work and on which networks, and which of them are only possible", async () => {

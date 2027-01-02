@@ -1520,5 +1520,7 @@
   "@cancelsEveryone": {"placeholders": {"names": {"type": "String"}}},
   "airlineChangedFirst": "The airline changed your flights, so you may be owed more. Ask us before you cancel.",
   "serviceFeeMay": "Nuitée may also charge a service fee of {amount}.",
-  "@serviceFeeMay": {"placeholders": {"amount": {"type": "String"}}}
+  "@serviceFeeMay": {"placeholders": {"amount": {"type": "String"}}},
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

@@ -847,5 +847,6 @@
   "refundUpTo": "Può ricevere fino a {amount}. L'importo finale lo decide la compagnia aerea.",
   "cancelsEveryone": "Questa operazione annulla tutti i voli di {names}.",
   "airlineChangedFirst": "La compagnia aerea ha modificato i Suoi voli, quindi potrebbe spettarLe di più. Ci contatti prima di annullare.",
-  "serviceFeeMay": "Nuitée può addebitare anche una commissione di servizio di {amount}."
+  "serviceFeeMay": "Nuitée può addebitare anche una commissione di servizio di {amount}.",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
