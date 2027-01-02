@@ -96,7 +96,7 @@ export function bookedAddOns(booking: Json): BookedAddOn[] | null {
     // One without anything to use it with was not delivered yet, whatever it is called.
     const status: ExtraStatus = /^success/i.test(stated) && code ? "Confirmed" : /fail|error|reject|cancel/i.test(stated) ? "Failed" : "Waiting";
     return [{
-      service: { passengerIndex: 0, category: kind, name: "", seat: null, origin: null, destination: null, quantity: 1, status, supplierStatus: stated.slice(0, 50) },
+      service: { extraIds: [], passengerIndex: 0, category: kind, name: "", seat: null, origin: null, destination: null, quantity: 1, status, supplierStatus: stated.slice(0, 50) },
       code: status === "Confirmed" ? code : null, expiresOn: /^\d{4}-\d\d-\d\d/.exec(text(each, "expiryDate") ?? "")?.[0] ?? null,
     }];
   }) ?? null;

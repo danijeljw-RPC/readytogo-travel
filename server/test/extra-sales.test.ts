@@ -2,7 +2,11 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
+import type { Checkout } from "../src/booking/checkout.ts";
 import { checkBookings } from "../src/booking/checks.ts";
+import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { applyExtras } from "../src/booking/extra-sales.ts";
+import { liteApiBooked, liteApiExtra } from "../src/booking/liteapi-extras.ts";
 import { failExtra, payExtraRefund, payRefund } from "../src/booking/refunds.ts";
 import { enqueueCheck, loadCheckout } from "../src/booking/store.ts";
 import { testServices, useDatabase } from "./harness.ts";
@@ -94,7 +98,7 @@ describe("seats and bags that were paid for", () => {
     await app.check();
     expect(await app.states()).toEqual({ [first]: ["Confirmed"], [second]: ["Failed", 81.44, null] });
     expect(await cases()).toEqual(["extra_not_delivered"]);
-    expect((await emails()).map(({ payload }) => payload)).toEqual([{ currency: "AUD", extras: [{ name: second, flight: "SYD – MEL", refund: 81.44 }] }]);
+    expect((await emails()).map(({ payload }) => payload)).toMatchObject([{ currency: "AUD", extras: [{ name: second, flight: "SYD – MEL", refund: 81.44 }] }]);
 
     const [good, bad] = [await app.saleOf(first), await app.saleOf(second)];
     const pay = (sale: string, amount: number) => payExtraRefund(app.services, app.checkout.id, sale, amount, "staff-1");
@@ -129,7 +133,7 @@ describe("seats and bags that were paid for", () => {
     app.says({ [first]: "confirmed", [second]: "cancelled" });
     await app.check();
     expect(await app.states()).toEqual({ [first]: ["Confirmed"], [second]: ["Failed", null, null] });
-    expect((await emails())[0]!.payload.extras).toEqual([{ name: second, flight: "SYD – MEL", refund: null }]);
+    expect((await emails())[0]!.payload.extras).toMatchObject([{ name: second, flight: "SYD – MEL", refund: null }]);
     expect(await payExtraRefund(app.services, app.checkout.id, await app.saleOf(second), 0, "staff-1")).toBeNull();
     expect((await app.get(app.checkout)).payments.at(-1)).toMatchObject({ status: "Captured", refundedAmount: 0 });
   });
@@ -208,6 +212,92 @@ describe("seats and bags that were paid for", () => {
     expect(await pay(200.81)).toBe("refund_amount_invalid");
     expect(await pay(200.8)).toBeNull();
     expect((await app.get(app.checkout)).payments.at(-1)).toMatchObject({ status: "Refunded", refundedAmount: 282.24 });
+  });
+
+  it("leave the refund of the whole booking no more than the rest, in whichever order staff record them", async () => {
+    const app = await start();
+    await app.pay();
+    app.says({ [first]: "confirmed", [second]: "failed" });
+    await app.check();
+    app.says({ [first]: "cancelled", [second]: "cancelled" }, { status: "CANCELLED" });
+    await app.check();
+    const pay = (amount: number) => payRefund(app.services, app.checkout.id, app.checkout.componentId, amount, "staff-1");
+    expect(await pay(282.24)).toBe("refund_amount_invalid");
+    expect(await pay(200.8)).toBeNull();
+    expect(await payExtraRefund(app.services, app.checkout.id, await app.saleOf(second), 81.44, "staff-1")).toBeNull();
+    expect((await app.get(app.checkout)).payments.at(-1)).toMatchObject({ status: "Refunded", refundedAmount: 282.24 });
+  });
+
+  it("owe nothing by themselves when the refund of the whole booking has them already", async () => {
+    const app = await start();
+    await app.pay();
+    app.says({ [first]: "confirmed", [second]: "pending" });
+    await app.check();
+    app.says({ [first]: "cancelled", [second]: "cancelled" }, { status: "CANCELLED" });
+    await app.check();
+    expect(await payRefund(app.services, app.checkout.id, app.checkout.componentId, 282.24, "staff-1")).toBeNull();
+    expect(await failExtra(app.services, app.checkout.id, await app.saleOf(second), "staff-1")).toBeNull();
+    expect(await app.states()).toEqual({ [first]: ["Confirmed"], [second]: ["Failed"] });
+  });
+
+  it("are only in the email when they are still not added by the time that it is sent", async () => {
+    const app = await start();
+    await app.pay();
+    app.says({ [first]: "failed", [second]: "failed" });
+    await app.check();
+    app.says({ [first]: "confirmed", [second]: "failed" });
+    await app.check();
+    const sent: any[] = [];
+    const deliver = () => deliverCustomerMessages({ ...app.services, sendCustomerMessage: async (message) => { if (message.template === "extras-failed-v1") sent.push(message.payload); return { sent: true, reference: "r" }; } });
+    await deliver();
+    expect(sent).toMatchObject([{ extras: [{ name: second, refund: 81.44 }] }]);
+
+    // It fails again, and is added once more before anybody is told.
+    app.says({ [first]: "failed", [second]: "failed" });
+    await app.check();
+    app.says({ [first]: "confirmed", [second]: "failed" });
+    await app.check();
+    await deliver();
+    expect(sent).toHaveLength(1);
+  });
+
+  describe("with the same name", () => {
+    const now = new Date("2026-12-28T08:00:00Z");
+    const bag = (weightKg: number | null, status: string, more: object = {}) => ({
+      serviceId: `s-${weightKg}`, name: "Additional bag", category: "baggage", passengerType: "ADT", passengerIndex: 0, segmentKey: "s1", quantity: 1, status, ...(weightKg && { metadata: { baggage: { bagType: "checked", weightKg } } }), ...more,
+    });
+    const segments = [{ segmentKey: "s1", originCode: "SYD", destinationCode: "MEL" }];
+    /** Two bags for one traveller that were offered to everybody: one of 23 kg and one of 32 kg. */
+    const sold = () => {
+      const extraSales = [23, 32].map((weightKg) => ({
+        id: `${weightKg}`, componentBookingId: "c1", passengerIndex: 0, category: "bag", name: "Additional bag", seat: null, origin: "SYD", destination: "MEL", quantity: 1, amount: weightKg, currency: "AUD", status: "Waiting",
+        extraId: liteApiExtra(bag(weightKg, "", { passengerType: "ALL" }), "AUD")!.id, createdAt: now.toISOString(), updatedAt: now.toISOString(),
+      }));
+      return { extraSales, payments: [], extraRefunds: [], extraEvents: [], refunds: [], components: [{ id: "c1", offerId: "o1" }], revisions: [{ number: 1, discount: 0, components: [{ offerId: "o1", minimumTotal: 100 }] }], currentRevisionNumber: 1 } as unknown as Checkout;
+    };
+    const look = (checkout: Checkout, ...bookedServices: object[]) => {
+      const { late } = applyExtras(checkout, "c1", liteApiBooked({ bookedServices, journey: { segments } } as never) ?? null, now);
+      return [...checkout.extraSales.map(({ status }) => status), late.length];
+    };
+
+    it("are told apart by their weight", () => {
+      expect(look(sold(), bag(23, "confirmed"), bag(32, "failed"))).toEqual(["Confirmed", "Failed", 0]);
+      expect(look(sold(), bag(32, "confirmed"))).toEqual(["Waiting", "Confirmed", 0]);
+      // What is left over can only be the other one.
+      expect(look(sold(), bag(32, "confirmed"), bag(null, "failed"))).toEqual(["Failed", "Confirmed", 0]);
+    });
+
+    it("never share one answer when nothing tells them apart", () => {
+      expect(look(sold(), bag(null, "confirmed"))).toEqual(["Waiting", "Waiting", 0]);
+      expect(look(sold(), bag(null, "failed"))).toEqual(["Waiting", "Waiting", 2]);
+      expect(look(sold(), bag(null, "confirmed"), bag(null, "failed"))).toEqual(["Waiting", "Waiting", 2]);
+      expect(look(sold(), bag(null, "confirmed"), bag(null, "confirmed"))).toEqual(["Confirmed", "Confirmed", 0]);
+      expect(look(sold(), bag(null, "failed"), bag(null, "failed"))).toEqual(["Failed", "Failed", 0]);
+      const checkout = sold();
+      checkout.extraSales[0]!.status = "Failed";
+      // Staff found out which one it is not.
+      expect(look(checkout, bag(null, "confirmed"), bag(null, "failed"))).toEqual(["Failed", "Confirmed", 0]);
+    });
   });
 
   it("are described for the app", async () => {
