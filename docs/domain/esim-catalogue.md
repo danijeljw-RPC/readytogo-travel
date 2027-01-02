@@ -73,7 +73,18 @@ A search that no single plan covers is counted by month with its places, for sta
 
 `GET /api/v1/esims/places` has the countries and regions, `GET /api/v1/esims/plans` the plans for one of them, and `GET /api/v1/esims/plans/{id}` one plan with its countries and networks. `server/src/esim/shop-plans.ts` decides what a customer sees of a plan. What the supplier does not say is null there, and the app shows it as not stated. A hotspot, 5G or a network is never shown as certain unless the supplier confirmed it.
 
-In the app, `lib/screens/esims.dart` is for browsing and `lib/screens/esim_planner.dart` for a trip. Nobody needs a flight or a stay for either. Cruises use the planner with the countries of the ports.
+In the app, `lib/screens/esims.dart` is for browsing and `lib/screens/esim_planner.dart` for a trip. Nobody needs a flight or a stay for either.
+
+## Cruises
+
+`server/src/esim/cruises.ts` and migration 0065. In the app, **Cruises** is the same planner with ports (`GET /api/v1/esims/ports`).
+
+- A port belongs to one country or territory, and that alone decides which plans work there. So Sint Maarten and Saint Martin are two places, and a plan for Europe that leaves out Malta does not cover Valletta. A customer whose port is not in the list chooses its country.
+- Each port is a stop of its own, with its own days. The app shows for each whether the plans work there. Days without a port are days at sea, and need nothing from a plan for countries.
+- Every plan for countries is shown with "In port only — no service at sea", also at checkout and on the payment page.
+- A plan works at sea only when staff have recorded it in `esim.ship_services`: the line, the ship, the service, the product, the provider, where the provider confirms it, the days of the service, and the day until which that proof stands. It is found only for that ship, and only when the whole cruise is within those days and one of the plan lasts for all of it. The name of a plan or a network is never looked at, and none of ours is recorded so far.
+- A plan with such a record is not sold for countries, also after the record has run out or was withdrawn. Only a record that was withdrawn as a mistake does not count.
+- The quote keeps the cruise as the customer described it: the service that was asked for, line, ship, dates, ports with their countries, and days at sea. A plan for a ship is checked again when the order is placed.
 
 ## Importing
 

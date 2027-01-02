@@ -1886,6 +1886,15 @@ export const translations: Record<string, string[]> = {
     "Paga le tue eSIM",
     "Bezahle deine eSIMs",
   ],
+  "In port only — no service at sea": [
+    "仅限靠港时使用，海上无服务",
+    "في الموانئ فقط — لا خدمة في البحر",
+    "Chỉ dùng tại cảng — không có sóng trên biển",
+    "Solo en puerto — sin servicio en el mar",
+    "Só no porto — sem serviço no mar",
+    "Solo in porto — nessun servizio in mare",
+    "Nur im Hafen — kein Empfang auf See",
+  ],
   "Sold by": [
     "销售方",
     "البائع",

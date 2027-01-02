@@ -20,7 +20,7 @@ export interface PlanRow extends VersionRow {
   productId: string; accountId: number; listId: number | null; tier: string | null; profile: string | null;
   amountMinor: number | null; isStopped: boolean; base: string[]; roaming: string[]; baseCount: number; roamingCount: number; placeCount: number;
 }
-/** Every published plan that works in one of the places, also those that cannot be bought now. */
+/** Every published plan that works in one of the places, also those that cannot be bought now. Those for use on a ship are not among them. */
 export const plansIn = (db: Db, at: Date, currency: string, places: string[], locale: string): Promise<PlanRow[]> => db.query(
   `with reach as materialized (
      select c.coverage_id, c.kind, coalesce(m.place_code, c.code) as place from esim.coverage_countries c left join esim.place_codes m on m.supplier_code = c.code),
@@ -33,7 +33,8 @@ export const plansIn = (db: Db, at: Date, currency: string, places: string[], lo
    select p.product_id as "productId", e.account_id as "accountId", o.list_id as "listId", v.tier, v.profile, ${versionColumns("$4")},
           o.amount_minor as "amountMinor", o.product_id is null and q.product_id is not null as "isStopped", n.base, n.roaming, n.at_home as "baseCount", n.away as "roamingCount", n.places as "placeCount"
      from esim.products_at($1) p join esim.product_versions v on v.id = p.version_id join near n on n.coverage_id = v.coverage_id join esim.products e on e.id = p.product_id
-     left join offers o on o.product_id = p.product_id left join prices q on q.product_id = p.product_id`, [at, currency, places, locale]);
+     left join offers o on o.product_id = p.product_id left join prices q on q.product_id = p.product_id
+    where not exists (select 1 from esim.ship_services s where s.product_id = p.product_id and not s.is_mistake)`, [at, currency, places, locale]);
 
 /** The largest single allowance, because nobody says that two of them add up. Data that is not said to be for roaming is for home. */
 function dataIn(allowances: Item["allowances"], isRoaming: boolean): Amount {

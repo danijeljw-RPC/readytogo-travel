@@ -38,6 +38,8 @@ export interface Match {
   /** More than the limit when that is why the search stopped. */ work: number;
 }
 
+/** In a trip. */
+export const mostDays = 365;
 export const mostBundles = 8;
 const shown = 10;
 /** How many days of plans are tried for one request before the search stops. Well below a second. */
@@ -52,6 +54,14 @@ interface Served { use: Use; open: bigint[] }
 
 const fits = (amount: Amount, need: Need["data"]): "data_unknown" | "not_unlimited" | "data_short" | null =>
   amount === null ? "data_unknown" : amount === "Unlimited" ? null : need === "Unlimited" ? "not_unlimited" : amount <= 0 ? "data_short" : null;
+
+/** From the first day of a trip on, on how many days a plan can be used. Null when that depends on when the trip starts, and nobody has said. */
+export function daysFrom({ validityDays, activation }: { validityDays: number; activation: Activation | null }, startsIn: number | null): number | null {
+  // Without a word on when its days start, they may start when it is bought. The day to spare is for time zones.
+  if (activation === "OnAssignment" || activation === null) return startsIn === null ? null : validityDays - 1 - startsIn;
+  // Installing takes a connection, so it is done the day before.
+  return activation === "OnInstall" ? validityDays - 1 : validityDays;
+}
 
 /** Whether the plan can be used, where and for how long, and why not in the other places. */
 function candidateFrom(plan: Plan, trip: Trip, need: Need, bitOf: Map<string, bigint>): { candidate: Candidate | null; reasons: Map<string, GapReason> } {
@@ -74,16 +84,9 @@ function candidateFrom(plan: Plan, trip: Trip, need: Need, bitOf: Map<string, bi
   }
   if ((base | roaming) === 0n) return { candidate: null, reasons };
   if (plan.validityDays === null) return none("validity_unknown");
-  let reach = plan.validityDays;
-  let isFromToday = false;
-  // Installing takes a connection, so it is done the day before.
-  if (plan.activation === "OnInstall") reach -= 1;
-  if (plan.activation === "OnAssignment" || plan.activation === null) {
-    // Without a word on when its days start, they may start when it is bought. The day to spare is for time zones.
-    if (trip.startsIn === null) return none(plan.activation === null ? "activation_unknown" : "dates_needed");
-    reach = plan.validityDays - 1 - trip.startsIn;
-    isFromToday = true;
-  }
+  const reach = daysFrom({ ...plan, validityDays: plan.validityDays }, trip.startsIn);
+  if (reach === null) return none(plan.activation === null ? "activation_unknown" : "dates_needed");
+  const isFromToday = plan.activation === "OnAssignment" || plan.activation === null;
   if (reach < 1) return none(plan.activation === null ? "activation_unknown" : "too_short");
   return { candidate: { plan, price: plan.amountMinor, base, roaming, installKey: plan.profile === null ? null : `${plan.accountId}:${plan.profile}`, reach, isFromToday }, reasons };
 }

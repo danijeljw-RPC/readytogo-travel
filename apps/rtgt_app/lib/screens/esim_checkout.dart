@@ -20,7 +20,7 @@ const mostEsimsAtOnce = 50;
 
 /// Holds the prices of these plans, and opens the page that sells them.
 class BuyButton extends StatefulWidget {
-  const BuyButton(this.currency, this.wishes, {super.key, this.tripId, this.topUpOf});
+  const BuyButton(this.currency, this.wishes, {super.key, this.tripId, this.topUpOf, this.cruise});
 
   final String currency;
   final List<EsimWish> wishes;
@@ -31,13 +31,16 @@ class BuyButton extends StatefulWidget {
   /// The eSIM that gets the plan, if it is for one that the customer has.
   final String? topUpOf;
 
+  /// The cruise that they are for, if any.
+  final EsimCruise? cruise;
+
   @override
   State<BuyButton> createState() => _BuyButtonState();
 }
 
 class _BuyButtonState extends State<BuyButton> with Sending {
   Future<void> _buy() => send(() async {
-        final quote = await context.session.api.quoteEsims(widget.currency, widget.wishes, tripId: widget.tripId, topUpOf: widget.topUpOf);
+        final quote = await context.session.api.quoteEsims(widget.currency, widget.wishes, tripId: widget.tripId, topUpOf: widget.topUpOf, cruise: widget.cruise);
         if (mounted) unawaited(context.push('/esims/quotes/${quote.id}'));
       });
 
@@ -158,7 +161,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final EsimQuote(:units, :total, :expiresAt, :topUpOf) = widget.quote;
+    final EsimQuote(:units, :total, :expiresAt, :topUpOf, :cruise) = widget.quote;
     final plans = topUpOf == null ? EsimSection.plan.address : topUpsPath(topUpOf);
     final chosen = _chosen;
     final usable = _usable;
@@ -171,6 +174,7 @@ class _CheckoutState extends State<_Checkout> with Sending {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Panel(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 16, children: [
+              if (cruise != null) _Cruise(cruise, widget.places),
               _Units(units, widget.places),
               if (usable != null) ...[
                 SizedBox(
@@ -250,6 +254,30 @@ class _Amounts extends StatelessWidget {
 }
 
 /// The plans on each device. Devices with the same plans are shown once.
+/// The cruise that the plans are for, with each port.
+class _Cruise extends StatelessWidget {
+  const _Cruise(this.cruise, this.places);
+
+  final EsimCruiseDetails cruise;
+  final EsimPlaces places;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final EsimCruiseDetails(:line, :ship, :calls, :seaDays, :isInPortOnly) = cruise;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+      if (ship != null || line != null) Heading([?ship, ?line].join(' · '), style: context.type.titleLarge),
+      for (final (:port, :place, :from, :to) in calls)
+        Text([
+          [?port, places.nameOf(place)].join(', '), if (from != null && to != null) from == to ? shortDate(context, from) : '${shortDate(context, from)} – ${shortDate(context, to)}',
+        ].join(' · ')),
+      if (seaDays != null && seaDays > 0) Text(texts.seaDays(seaDays)),
+      if (isInPortOnly) Tag.caution(texts.inPortOnly, icon: Icons.directions_boat_outlined),
+      const Divider(),
+    ]);
+  }
+}
+
 class _Units extends StatelessWidget {
   const _Units(this.units, this.places);
 
@@ -458,7 +486,7 @@ class _OrderState extends State<_Order> with Sending {
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final EsimOrder(:state, :reference, :payUntil, :total, :toPay, :points, :units, :topUpOf) = widget.order;
+    final EsimOrder(:state, :reference, :payUntil, :total, :toPay, :points, :units, :topUpOf, :cruise) = widget.order;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.esims, () => context.go(EsimSection.plan.address)), const SizedBox(height: 12),
       Panel(
@@ -487,6 +515,7 @@ class _OrderState extends State<_Order> with Sending {
       Panel(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 16, children: [
           Fact(texts.orderNumber, [asWritten(context, reference)]),
+          if (cruise != null) _Cruise(cruise, widget.places),
           _Units(units, widget.places),
           _Amounts(total: total, toPay: toPay, label: texts.total, points: points),
           if (points > 0 && const {EsimOrderState.cancelled, EsimOrderState.expired}.contains(state)) AmountRow(texts.pointsReturned, pointsText(context, points)),

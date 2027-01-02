@@ -39,11 +39,14 @@ int? megabytesIn(String gigabytes) {
 
 /// What came of a search.
 class _Found {
-  _Found(this.stops, this.all, this.without);
+  _Found(this.stops, this.all, this.without, {this.cruise});
 
   /// What was asked for.
   final List<EsimStop> stops;
   final EsimResults all;
+
+  /// What it was for, on a cruise.
+  final EsimCruise? cruise;
 
   /// The same without the stopovers that may be left out. Null when there are none.
   final EsimResults? without;
@@ -51,10 +54,12 @@ class _Found {
 
 /// Finds plans for a trip to one or more countries.
 class EsimPlanner extends StatefulWidget {
-  const EsimPlanner(this.places, {super.key, this.isCruise = false, this.trip});
+  const EsimPlanner(this.places, {super.key, this.ports, this.trip});
 
   final EsimPlaces places;
-  final bool isCruise;
+
+  /// Where ships call. With them, it is for a cruise.
+  final List<EsimPort>? ports;
 
   /// What to start with.
   final EsimTripPlan? trip;
@@ -70,6 +75,9 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   final _days = TextEditingController(text: '7');
   late final _groups = [_Group()..count = widget.trip?.travellers ?? 1];
   bool _hotspot = false;
+  EsimService _service = EsimService.inPort;
+  final _line = TextEditingController();
+  final _ship = TextEditingController();
   _Found? _found;
 
   /// The language or currency has changed since the search that is under way was sent.
@@ -84,6 +92,8 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   @override
   void dispose() {
     _days.dispose();
+    _line.dispose();
+    _ship.dispose();
     for (final group in _groups) {
       group.gigabytes.dispose();
     }
@@ -110,8 +120,10 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   Future<void> _search() => send(() async {
         final (stops, api) = ([..._stops], context.session.api);
         final (dates, days, needs, hotspot) = (_hasDates ? _dates : null, _typedDays, [for (final group in _groups) group.need], _hotspot);
+        final cruise = widget.ports == null ? null : EsimCruise(service: _service, line: _line.text.trim(), ship: _ship.text.trim(), dates: dates, stops: stops);
         setState(() => _asked = stops);
-        Future<EsimResults> search(List<EsimStop> stops) => api.searchEsims(currency: widget.places.currency, stops: stops, dates: dates, days: days, needs: needs, hotspot: hotspot);
+        Future<EsimResults> search(List<EsimStop> stops) =>
+            api.searchEsims(currency: widget.places.currency, stops: stops, dates: dates, days: days, needs: needs, hotspot: hotspot, cruise: cruise);
         final needed = [...stops.where((stop) => !stop.isOptional)];
         late List<EsimResults> results;
         do {
@@ -119,15 +131,17 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
           results = await Future.wait([search(stops), if (needed.isNotEmpty && needed.length < stops.length) search(needed)]);
         } while (mounted && _isOutdated);
         final [all, ...others] = results;
-        if (mounted) setState(() { _found = _Found(stops, all, others.firstOrNull); _isWithout = _isWithout && others.isNotEmpty; _chosen.clear(); });
+        if (mounted) setState(() { _found = _Found(stops, all, others.firstOrNull, cruise: cruise); _isWithout = _isWithout && others.isNotEmpty; _chosen.clear(); });
       });
 
   void _add(EsimStop stop) => setState(() {
-        final isKnown = _stops.any((known) => known.region == stop.region && (stop.region != null || known.places.single == stop.places.single));
+        // A ship can call at the same port twice.
+        final isKnown = stop.port == null && _stops.any((known) => known.port == null && known.region == stop.region && (stop.region != null || known.places.single == stop.places.single));
         if (!isKnown) _stops = [..._stops, stop];
       });
 
   Future<void> _choose(_Place place) async {
+    if (place.port case final port?) return _add(EsimStop(port: port, places: [port.place]));
     final region = place.region;
     if (region == null) return _add(EsimStop(places: [place.country!.code]));
     final chosen = await _checklist(region.name, region.countries, {...region.countries});
@@ -156,7 +170,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
     if (changed != null && mounted) setState(() => _stops = [for (final one in _stops) identical(one, stop) ? changed : one]);
   }
 
-  String _nameOf(EsimStop stop) => stop.region == null ? widget.places.nameOf(stop.places.single) : widget.places.region(stop.region!)?.name ?? stop.region!;
+  String _nameOf(EsimStop stop) => stop.port != null ? _portName(stop.port!) : stop.region == null ? widget.places.nameOf(stop.places.single) : widget.places.region(stop.region!)?.name ?? stop.region!;
 
   void _useDates(DateTimeRange dates) => setState(() {
         _dates = dates;
@@ -164,7 +178,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
         _stops = [
           for (final stop in _stops)
             stop.dates == null || (!stop.dates!.start.isBefore(dates.start) && !stop.dates!.end.isAfter(dates.end))
-                ? stop : EsimStop(region: stop.region, places: stop.places, isOptional: stop.isOptional),
+                ? stop : EsimStop(region: stop.region, port: stop.port, places: stop.places, isOptional: stop.isOptional),
         ];
       });
 
@@ -180,21 +194,26 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
     final today = DateUtils.dateOnly(DateTime.now());
     final found = _found;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      if (widget.isCruise) Padding(padding: const EdgeInsets.only(bottom: 16), child: Tag.caution(texts.inPortOnly, icon: Icons.directions_boat_outlined)),
       Form(
         key: form,
         child: SearchPanel(
           isBusy: isBusy, error: error, found: found, summary: _asked.map(_nameOf).join(', '),
           children: [
+            if (widget.ports != null)
+              FieldRow([
+                LabelledField(label: texts.cruiseLine, controller: _line, maxLength: 100), LabelledField(label: texts.shipName, controller: _ship, maxLength: 100),
+                ChoiceField<EsimService>(
+                  label: texts.whereData, value: _service, options: {for (final one in EsimService.values) one: one.label(texts)}, onChanged: (value) => setState(() => _service = value)),
+              ]),
             Row(crossAxisAlignment: CrossAxisAlignment.end, spacing: 8, children: [
               Expanded(
                 child: SuggestField<_Place>(
-                  label: widget.isCruise ? texts.portCountry : texts.countryOrRegion, minimum: 1, isForSeveral: true, show: (place) => place.name,
-                  detail: (place) => place.region == null ? '' : texts.countryCount(place.region!.countries.length),
-                  search: (text) async => matching(_Place.all(places), text, (place) => (place.name, place.others)).take(8).toList(),
+                  label: widget.ports != null ? texts.portOrCountry : texts.countryOrRegion, minimum: 1, isForSeveral: true, show: (place) => place.name,
+                  detail: (place) => place.port?.country ?? (place.region == null ? '' : texts.countryCount(place.region!.countries.length)),
+                  search: (text) async => matching(_Place.all(places, widget.ports), text, (place) => (place.name, place.others)).take(8).toList(),
                   validator: () => _stops.isEmpty ? texts.errorChoose : null,
                   onChanged: (place, _) { if (place != null) unawaited(_choose(place)); })),
-              IconButton.outlined(
+              if (widget.ports == null) IconButton.outlined(
                 tooltip: texts.chooseCountries, icon: const Icon(Icons.checklist), onPressed: _chooseMany,
                 style: IconButton.styleFrom(minimumSize: const Size(56, 56), foregroundColor: Brand.ink, backgroundColor: Brand.white, side: Brand.border,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
@@ -262,6 +281,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
     final results = _isWithout ? found.without ?? found.all : found.all;
     final stops = _isWithout && found.without != null ? [...found.stops.where((stop) => !stop.isOptional)] : found.stops;
     final wanted = {for (final stop in stops) ...stop.places};
+    final cruise = found.cruise?.without(stops);
     final isForSeveral = results.matches.where((match) => match.options.isNotEmpty).length > 1;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       if (found.without != null) ...[
@@ -271,6 +291,8 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
         ]),
         const SizedBox(height: 18),
       ],
+      if (cruise?.seaDays case final days? when days > 0) Padding(padding: const EdgeInsets.only(bottom: 18), child: Text(texts.seaDays(days), style: context.type.titleMedium)),
+      if (results.atSea case final atSea?) ..._atSea(texts, atSea, cruise!),
       if (results.matches.any((match) => match.options.length > 1)) ...[
         SizedBox(
           width: 280,
@@ -291,10 +313,10 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
               Folded(
                 _needText(texts, match), key: ValueKey((_sort, results)), shown: 3, style: context.type.headlineSmall,
                 [for (final option in match.sorted(_sort)) Padding(padding: const EdgeInsets.only(bottom: 8), child: _OptionCard(
-                  widget.places, results, match, option, wanted: wanted,
+                  widget.places, results, match, option, wanted: wanted, ports: cruise?.stops,
                   action: isForSeveral
                       ? ChoiceButton(texts.chooseOption, isChosen: _chosen[match] == option, onPressed: () => setState(() => _chosen[match] = option))
-                      : BuyButton(widget.places.currency, [EsimWish.option(results, match.count, option)], tripId: widget.trip?.tripId)))]),
+                      : BuyButton(widget.places.currency, [EsimWish.option(results, match.count, option)], tripId: widget.trip?.tripId, cruise: cruise)))]),
             if (!match.isComplete && match.options.isNotEmpty) Text(texts.moreCombinations, style: context.font(16, color: Brand.muted)),
           ]),
         ),
@@ -309,12 +331,40 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
                 child: Text(
                   '${texts.deviceCount(_chosen.keys.fold(0, (sum, match) => sum + match.count))} · ${moneyText(context, Money(widget.places.currency, _chosen.values.fold(0.0, (sum, option) => sum + option.total.amount)))}',
                   style: context.type.titleLarge)),
-              BuyButton(widget.places.currency, [for (final MapEntry(key: match, value: option) in _chosen.entries) EsimWish.option(results, match.count, option)], tripId: widget.trip?.tripId),
+              BuyButton(widget.places.currency, [for (final MapEntry(key: match, value: option) in _chosen.entries) EsimWish.option(results, match.count, option)], tripId: widget.trip?.tripId, cruise: cruise),
             ]),
           ),
         ),
     ]);
   }
+
+  /// Only what is proven for the ship. Plans for the ports follow in any case.
+  List<Widget> _atSea(Texts texts, EsimAtSea atSea, EsimCruise cruise) => [
+        if (atSea.plans.isEmpty)
+          Tag.caution(atSea.needsDetails ? texts.seaDetails : texts.noSeaService, icon: Icons.directions_boat_outlined)
+        else ...[
+          Heading(texts.atSea, style: context.type.headlineSmall),
+          for (final EsimShipPlan(:plan, :provider, :service) in atSea.plans)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Panel(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+                  Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.end, children: [
+                    Text(moneyText(context, plan.price), style: context.type.headlineSmall), if (_devices > 1) Text(texts.perDevice),
+                  ]),
+                  Tag.good(service.label(texts), icon: Icons.directions_boat_outlined),
+                  Text(asWritten(context, plan.name), style: context.type.titleMedium),
+                  PlanFacts(plan), Text([provider, cruise.ship].join(' · ')), if (PlanTags.hasAny(plan)) PlanTags(plan),
+                  BuyButton(widget.places.currency, [EsimWish.atSea(_devices, plan, cruise.dates!)], cruise: cruise),
+                ]),
+              ),
+            ),
+        ],
+        const SizedBox(height: 28), Heading(texts.inPort, style: context.type.headlineSmall), const SizedBox(height: 14),
+      ];
+
+  /// Those that were asked about.
+  int get _devices => _found!.all.matches.fold(0, (sum, match) => sum + match.count);
 
   String _needText(Texts texts, EsimMatch match) => '${texts.deviceCount(match.count)} · ${switch (match.data) {
         null => texts.anyAmount, EsimData(megabytes: final amount?) => megabytesText(context, amount), _ => texts.unlimitedData,
@@ -323,16 +373,24 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
 
 /// Something to choose in the search box.
 class _Place {
-  _Place.country(EsimCountry this.country) : region = null, name = country.name, others = [country.code, ...country.aliases];
-  _Place.region(EsimRegion this.region) : country = null, name = region.name, others = region.aliases;
+  _Place.country(EsimCountry this.country) : region = null, port = null, name = country.name, others = [country.code, ...country.aliases];
+  _Place.region(EsimRegion this.region) : country = null, port = null, name = region.name, others = region.aliases;
+  _Place.port(EsimPort this.port) : country = null, region = null, name = port.name, others = port.aliases;
 
-  static List<_Place> all(EsimPlaces places) => [for (final country in places.countries) _Place.country(country), for (final region in places.regions) _Place.region(region)];
+  /// On a cruise each port counts by itself, and a country is for one that is not in the list.
+  static List<_Place> all(EsimPlaces places, List<EsimPort>? ports) => [
+        for (final port in ports ?? const <EsimPort>[]) _Place.port(port), for (final country in places.countries) _Place.country(country),
+        if (ports == null) for (final region in places.regions) _Place.region(region),
+      ];
 
   final EsimCountry? country;
   final EsimRegion? region;
+  final EsimPort? port;
   final String name;
   final List<String> others;
 }
+
+String _portName(EsimPort port) => '${port.name}, ${port.country}';
 
 class _StopChip extends StatelessWidget {
   const _StopChip(this.places, this.stop, {required this.name, required this.onPressed, required this.onDeleted});
@@ -448,7 +506,7 @@ class _StopDialogState extends State<_StopDialog> {
     final region = widget.stop.region == null ? null : widget.places.region(widget.stop.region!);
     return FormDialog(
       title: widget.name, action: texts.save, isBusy: false,
-      onSend: () => Navigator.pop(context, EsimStop(region: widget.stop.region, places: _chosen, dates: _dates, isOptional: _isOptional)),
+      onSend: () => Navigator.pop(context, EsimStop(region: widget.stop.region, port: widget.stop.port, places: _chosen, dates: _dates, isOptional: _isOptional)),
       children: [
         if (trip != null) ...[
           PickField<DateTimeRange>(
@@ -555,7 +613,7 @@ class _EstimatorState extends State<_Estimator> {
 
 /// One way to cover the trip, with what each plan in it is for.
 class _OptionCard extends StatelessWidget {
-  const _OptionCard(this.places, this.results, this.match, this.option, {required this.wanted, required this.action});
+  const _OptionCard(this.places, this.results, this.match, this.option, {required this.wanted, required this.action, this.ports});
 
   final EsimPlaces places;
   final EsimResults results;
@@ -564,6 +622,9 @@ class _OptionCard extends StatelessWidget {
 
   /// The countries of the trip.
   final Set<String> wanted;
+
+  /// Where the ship calls, on a cruise.
+  final List<EsimStop>? ports;
 
   /// Chooses or buys it.
   final Widget action;
@@ -585,10 +646,12 @@ class _OptionCard extends StatelessWidget {
           option.coversTrip ? Tag.good(coverage, icon: Icons.check_circle_outline) : Tag.caution(coverage, icon: Icons.error_outline),
           Tag([texts.installCount(option.installations), if (option.bundles.length > option.installations) texts.planCount(option.bundles.length)].join(' · '),
               icon: Icons.sim_card_outlined, color: Brand.muted, fill: Brand.white),
+          if (ports != null) Tag.caution(texts.inPortOnly, icon: Icons.directions_boat_outlined),
         ]),
         for (final bundle in option.bundles)
           if (results.plans[bundle.planId] case final plan?) _BundleRow(places, plan, bundle, start: results.start),
-        if (option.gaps.isNotEmpty) _Gaps(places, option.gaps, start: results.start),
+        if (ports case final ports?) _Ports(places, ports, option.gaps, start: results.start)
+        else if (option.gaps.isNotEmpty) _Gaps(places, option.gaps, start: results.start),
         action,
       ]),
     );
@@ -629,6 +692,45 @@ class _BundleRow extends StatelessWidget {
         DetailsButton(plan),
       ]);
 }
+
+/// Each port, and whether the plans work there.
+class _Ports extends StatelessWidget {
+  const _Ports(this.places, this.stops, this.gaps, {required this.start});
+
+  final EsimPlaces places;
+  final List<EsimStop> stops;
+  final List<EsimGap> gaps;
+  final DateTime? start;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+      const Divider(),
+      for (final EsimStop(:port, places: codes, :dates) in stops)
+        if (gaps.where((gap) => codes.contains(gap.place) && _isDuring(gap, dates)).firstOrNull case final gap)
+          MergeSemantics(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Icon(gap == null ? Icons.check_circle_outline : Icons.error_outline, size: 22, color: gap == null ? Brand.ok : Brand.caution),
+              Expanded(
+                child: Text([
+                  port == null ? places.nameOf(codes.single) : _portName(port), if (dates != null) _datesText(context, dates), if (gap != null) gapText(texts, gap.reason),
+                ].join(' · '), semanticsLabel: gap == null ? null : '${texts.notCovered}: ${port == null ? places.nameOf(codes.single) : _portName(port)}. ${gapText(texts, gap.reason)}')),
+            ]),
+          ),
+    ]);
+  }
+
+  bool _isDuring(EsimGap gap, DateTimeRange? dates) {
+    final start = this.start;
+    if (start == null || dates == null) return true;
+    DateTime day(int number) => DateTime(start.year, start.month, start.day + number - 1);
+    return !day(gap.lastDay).isBefore(dates.start) && !day(gap.firstDay).isAfter(dates.end);
+  }
+}
+
+String _datesText(BuildContext context, DateTimeRange dates) =>
+    dates.start == dates.end ? shortDate(context, dates.start) : '${shortDate(context, dates.start)} – ${shortDate(context, dates.end)}';
 
 /// What is not covered, when, and why.
 class _Gaps extends StatelessWidget {

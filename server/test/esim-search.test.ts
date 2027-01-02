@@ -133,6 +133,8 @@ describe("the search for a trip", () => {
     const browsed = (await testClient(database.db, { now: () => now }).send("GET", "/esims/plans?currency=AUD&place=FR")).body as object;
     expect((browsed as Answer).plans).toContainEqual(expect.objectContaining({ name: "Without end", validityDays: null }));
     const schema = (method: string, path: string) => described(method, path).responses["200"]!.content!["application/json"]!.schema;
+    // esim-cruises.test.ts has real ones.
+    answers.push({ ...(answers.at(-1) as object), atSea: { status: "Confirmed", plans: [...answers.flatMap((one) => (one as Answer).plans), ...(browsed as Answer).plans].map((plan) => ({ service: "AtSea", provider: "x", plan })) } });
     expectSchema(schema("POST", "/esims/search"), answers, "search");
     expectSchema(schema("GET", "/esims/plans"), [browsed, { ...browsed, plans: (answers as Answer[]).flatMap((answer) => answer.plans) }], "plans");
   });

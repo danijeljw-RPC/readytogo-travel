@@ -12,6 +12,7 @@ import { lockMember } from "../rewards/members.ts";
 import { lockActive } from "../rewards/payouts.ts";
 import { audFor } from "../rewards/points.ts";
 import { valueAt } from "../rewards/settings.ts";
+import { cruiseBody, readCruise, type SavedCruise, shipPlansIn } from "./cruises.ts";
 import { concernsPlan, holdFunds, releaseFunds, reportShortage, type SupplyProblem, validateSupply } from "./funds.ts";
 import { addEvent, type EventReason, type OrderStatus } from "./order-events.ts";
 import { closePayment, type PaymentServices } from "./payments.ts";
@@ -46,6 +47,7 @@ export const quoteBody = z.strictObject({
   checkoutId: z.guid().toLowerCase().optional(), tripId: z.guid().toLowerCase().optional(),
   /** The eSIM that gets one more plan. */
   topUpOf: z.guid().toLowerCase().optional(),
+  cruise: cruiseBody.optional(),
 }).refine(({ devices }) => devices.reduce((sum, { count, plans }) => sum + count * plans.length, 0) <= mostUnits)
   .refine(({ topUpOf, devices }) => topUpOf === undefined || (devices.length === 1 && devices[0]!.count === 1 && devices[0]!.plans.length === 1));
 export const orderBody = z.strictObject({ quoteId: z.guid().toLowerCase(), /** What the customer saw. */ total: z.number().positive(),
@@ -60,7 +62,7 @@ type Made = { ok: true; id: string; isNew: boolean } | Refusal;
 /** Offers what was asked for at today's prices. The same key gives the same quote. */
 export async function makeQuote(services: OrderServices, customerId: string, request: QuoteRequest, key: string): Promise<Made> {
   const { db, now } = services;
-  const { currency, devices, checkoutId = null, tripId = null, topUpOf = null } = request;
+  const { currency, devices, checkoutId = null, tripId = null, topUpOf = null, cruise: described = null } = request;
   const hash = sha256Hex(JSON.stringify(request));
   const answerBefore = async (): Promise<Made | null> => {
     const earlier = await db.one<{ id: string; hash: string }>(`select id, request_hash as hash from esim.quotes where customer_id = $1 and request_key = $2`, [customerId, key]);
@@ -71,6 +73,8 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   if (!isCurrency(currency) || !isPayable(currency)) return refused(400, "currency_invalid");
   if (checkoutId !== null && !(await db.one("select 1 from booking.checkout_sessions where id = $1 and customer_id = $2", [checkoutId, customerId]))) return refused(404, "checkout_not_found");
   if (tripId !== null && !(await db.one("select 1 from consumer.trips where id = $1 and customer_id = $2", [tripId, customerId]))) return refused(404, "trip_not_found");
+  const cruise = described && await readCruise(db, described);
+  if (described && !cruise) return refused(400, "port_unknown");
   const at = now();
   const asked = devices.flatMap(({ plans }) => plans);
   const offers = new Map((await offersAt(db, at, currency, [...new Set(asked.map(({ planId }) => planId))])).map((offer) => [offer.productId, offer]));
@@ -82,6 +86,8 @@ export async function makeQuote(services: OrderServices, customerId: string, req
     if (offer.versionId !== versionId) return refused(409, "plan_changed");
     if (!wanted.every((place) => reach.get(planId)?.includes(place))) return refused(400, "place_not_covered");
   }
+  const onShip = await shipPlansIn(db, at, [...offers.values()].map(({ versionId }) => versionId), cruise);
+  if (!onShip.areProven) return refused(409, "plan_unavailable");
   if (topUpOf !== null) {
     const problem = await topUpProblem(services, customerId, topUpOf, asked[0]!.planId);
     if (problem) return problem;
@@ -103,9 +109,9 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   try {
     await db.transaction(async (tx) => {
       await tx.run(
-        `insert into esim.quotes (id, customer_id, request_key, request_hash, currency, total_minor, aud_rate, aud_rate_as_of, total_aud, checkout_session_id, created_at, expires_at, points_per_aud, trip_id, top_up_of)
-         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, round($6::bigint * power(10::numeric, -$9::integer) * $7::numeric, 2), $10, $11, $12, $13, $14, $15)`,
-        [id, customerId, key, hash, currency, total, rate.rate, rate.asOf, digitsOf(currency), checkoutId, at, new Date(at.getTime() + quoteLastsMs), pointsPerAud, tripId, topUpOf]);
+        `insert into esim.quotes (id, customer_id, request_key, request_hash, currency, total_minor, aud_rate, aud_rate_as_of, total_aud, checkout_session_id, created_at, expires_at, points_per_aud, trip_id, top_up_of, cruise)
+         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, round($6::bigint * power(10::numeric, -$9::integer) * $7::numeric, 2), $10, $11, $12, $13, $14, $15, $16)`,
+        [id, customerId, key, hash, currency, total, rate.rate, rate.asOf, digitsOf(currency), checkoutId, at, new Date(at.getTime() + quoteLastsMs), pointsPerAud, tripId, topUpOf, cruise && JSON.stringify({ ...cruise, isInPortOnly: !onShip.hasAny } satisfies SavedCruise)]);
       await tx.run(
         `insert into esim.quote_units (quote_id, number, device, product_id, version_id, list_id, amount_minor, cost, cost_currency, cost_converted, cost_as_of, places, starts_on, ends_on)
          select $1, u.number, u.device, u."productId", u."versionId", u."listId", u."amountMinor", c.amount, c.currency, c.converted, c.as_of, array(select jsonb_array_elements_text(u.places)), u."from", u."to"
@@ -120,9 +126,9 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   return { ok: true, id, isNew: true };
 }
 
-interface QuoteRow { id: string; currency: string; totalMinor: number; createdAt: Date; expiresAt: Date; checkoutId: string | null; tripId: string | null; topUpOf: string | null; orderId: string | null }
+interface QuoteRow { id: string; currency: string; totalMinor: number; createdAt: Date; expiresAt: Date; checkoutId: string | null; tripId: string | null; topUpOf: string | null; cruise: SavedCruise | null; orderId: string | null }
 interface UnitRow { quoteId: string; number: number; device: number; planId: string; versionId: number; amountMinor: number; places: string[]; /** Those that are not its own. */ away: string[]; from: string | null; to: string | null }
-const quoteColumns = `q.id, q.currency, q.total_minor as "totalMinor", q.created_at as "createdAt", q.expires_at as "expiresAt", q.checkout_session_id as "checkoutId", q.trip_id as "tripId", q.top_up_of as "topUpOf"`;
+const quoteColumns = `q.id, q.currency, q.total_minor as "totalMinor", q.created_at as "createdAt", q.expires_at as "expiresAt", q.checkout_session_id as "checkoutId", q.trip_id as "tripId", q.top_up_of as "topUpOf", q.cruise`;
 /** The units of quotes as their customers see them. What they cost us is not read at all. */
 async function unitsOf(db: Db, quotes: Pick<QuoteRow, "id" | "currency">[], locale: string) {
   const rows = await db.query<UnitRow>(
@@ -145,9 +151,9 @@ export async function findQuote(db: Db, customerId: string, id: string, locale: 
   return { ...quote, total: totalMinor / 10 ** digitsOf(row.currency), units: (await unitsOf(db, [row], locale)).get(id)! };
 }
 
-const ownQuote = (db: Db, customerId: string, id: string) => db.one<PricedQuote & { id: string; expiresAt: Date; orderId: string | null; topUpOf: string | null; planId: string }>(
+const ownQuote = (db: Db, customerId: string, id: string) => db.one<PricedQuote & { id: string; expiresAt: Date; orderId: string | null; topUpOf: string | null; planId: string; cruise: SavedCruise | null }>(
   `select q.id, q.currency, q.total_minor as "totalMinor", q.aud_rate::text as "audRate", q.points_per_aud as "pointsPerAud", q.expires_at as "expiresAt", o.id as "orderId",
-          q.top_up_of as "topUpOf", (select product_id from esim.quote_units where quote_id = q.id order by number limit 1) as "planId"
+          q.top_up_of as "topUpOf", q.cruise, (select product_id from esim.quote_units where quote_id = q.id order by number limit 1) as "planId"
      from esim.quotes q left join esim.orders o on o.quote_id = q.id where q.id = $1 and q.customer_id = $2`, [id, customerId]);
 
 /** What the customer's points can do for a quote, and what these many would. Null when this customer has no such quote. */
@@ -203,6 +209,8 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
     const versions = new Map((await publishedAt(tx, at, [...new Set(units.map(({ productId }) => productId))])).map((offer) => [offer.productId, offer.versionId]));
     if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
     if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
+    // What proves that a plan works on the ship may have been withdrawn.
+    if (!(await shipPlansIn(tx, at, [...versions.values()], quote.cruise)).areProven) return refused(409, "plan_unavailable");
     let worth = 0;
     if (points > 0) {
       const found = await pointsLimits({ ...services, db: tx }, customerId, quote);
@@ -278,12 +286,12 @@ export async function expireOrders(services: PaymentServices, atOnce = 100): Pro
   }
 }
 
-interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; tripId: string | null; topUpOf: string | null; isPaymentProcessing: boolean }
+interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; tripId: string | null; topUpOf: string | null; cruise: SavedCruise | null; isPaymentProcessing: boolean }
 const ordersAtOnce = 50;
 /** A customer's newest orders, or every one that is paid. Or one of them, or all of a trip, or the top-ups of an eSIM. */
 export async function findOrders(db: Db, customerId: string, locale: string, { id = null, tripId = null, topUpOf = null, isPaid = false }: { id?: string | null; tripId?: string | null; topUpOf?: string | null; isPaid?: boolean } = {}) {
   const rows = await db.query<OrderRow>(
-    `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId", q.trip_id as "tripId", q.top_up_of as "topUpOf",
+    `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId", q.trip_id as "tripId", q.top_up_of as "topUpOf", q.cruise,
             exists (select 1 from esim.payments p where p.order_id = o.id and p.status = 'Processing') as "isPaymentProcessing"
        from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) and ($4::boolean is false or o.status = 'Paid') and ($5::uuid is null or q.trip_id = $5) and ($6::uuid is null or q.top_up_of = $6) order by o.created_at desc, o.id desc limit $3`, [customerId, id, isPaid || tripId ? null : ordersAtOnce, isPaid, tripId, topUpOf]);
   const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number; delivery: "Preparing" | "Ready" | "Failed" | null; moneyBack: number; pointsBack: number; isOnItsWay: boolean }>(

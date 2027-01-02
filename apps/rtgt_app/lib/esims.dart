@@ -61,6 +61,96 @@ class EsimPlaces {
   String nameOf(String code) => _byCode[code]?.name ?? code;
 }
 
+/// Where a ship calls. Its country or territory decides which plans work there.
+class EsimPort {
+  EsimPort.fromJson(Json json)
+      : key = json['key'] as String, name = json['name'] as String, aliases = _strings(json['aliases']), place = json['place'] as String, country = json['country'] as String;
+
+  final String key;
+  final String name;
+  final List<String> aliases;
+
+  /// The code of that country.
+  final String place;
+  final String country;
+}
+
+/// Where somebody on a cruise wants to be online.
+enum EsimService {
+  inPort('InPort'), atSea('AtSea'), combined('Combined');
+
+  const EsimService(this.key);
+  static EsimService read(Object? key) => values.firstWhere((one) => one.key == key);
+
+  final String key;
+  String label(Texts texts) => switch (this) { inPort => texts.inPort, atSea => texts.atSea, combined => texts.atSeaAndInPort };
+}
+
+/// A cruise as the customer describes it.
+class EsimCruise {
+  const EsimCruise({required this.service, required this.line, required this.ship, required this.dates, required this.stops});
+
+  final EsimService service;
+  final String line;
+  final String ship;
+  final DateTimeRange? dates;
+  final List<EsimStop> stops;
+
+  /// Days without a port. Null as long as a port has no dates.
+  int? get seaDays {
+    final dates = this.dates;
+    if (dates == null || stops.any((stop) => stop.dates == null)) return null;
+    bool isAtSea(DateTime day) => !stops.any((stop) => !day.isBefore(stop.dates!.start) && !day.isAfter(stop.dates!.end));
+    final first = dates.start;
+    return [
+      for (var day = first; !day.isAfter(dates.end); day = DateTime(day.year, day.month, day.day + 1))
+        if (isAtSea(day)) day,
+    ].length;
+  }
+
+  EsimCruise without(List<EsimStop> stops) => EsimCruise(service: service, line: line, ship: ship, dates: dates, stops: stops);
+
+  Json toJson() => {
+        'service': service.key, if (line.isNotEmpty) 'line': line, if (ship.isNotEmpty) 'ship': ship, if (dates case final at?) ..._range(at),
+        'calls': [
+          for (final stop in stops)
+            {if (stop.port case final port?) 'port': port.key else 'place': stop.places.single, if (stop.dates case final at? when dates != null) ..._range(at)},
+        ],
+      };
+}
+
+Json _range(DateTimeRange dates) => {'from': dayOf(dates.start), 'to': dayOf(dates.end)};
+
+/// The cruise that plans were bought for.
+class EsimCruiseDetails {
+  EsimCruiseDetails.fromJson(Json json)
+      : line = json['line'] as String?, ship = json['ship'] as String?, seaDays = json['seaDays'] as int?, isInPortOnly = json['isInPortOnly'] as bool,
+        calls = _all(json['calls'], (one) => (port: one['port'] as String?, place: one['place'] as String, from: EsimUnit._day(one['from']), to: EsimUnit._day(one['to'])));
+
+  static EsimCruiseDetails? read(Object? json) => json == null ? null : EsimCruiseDetails.fromJson(json as Json);
+
+  final String? line;
+  final String? ship;
+  final int? seaDays;
+
+  /// Nothing that was chosen works at sea.
+  final bool isInPortOnly;
+  final List<({String? port, String place, DateTime? from, DateTime? to})> calls;
+}
+
+/// A plan that is proven to work on the ship.
+class EsimShipPlan {
+  EsimShipPlan.fromJson(Json json, String currency)
+      : service = EsimService.read(json['service']), provider = json['provider'] as String, plan = EsimPlan.fromJson(json['plan'] as Json, currency);
+
+  final EsimService service;
+  final String provider;
+  final EsimPlan plan;
+}
+
+/// What there is at sea. [needsDetails] when the ship or the dates are missing.
+typedef EsimAtSea = ({bool needsDetails, List<EsimShipPlan> plans});
+
 /// An amount of data. No plan is silent about it here: that is a null instead.
 class EsimData {
   const EsimData(this.megabytes);
@@ -213,12 +303,18 @@ class EsimMatch {
 class EsimResults {
   EsimResults.fromJson(Json json)
       : start = json['from'] == null ? null : DateTime.parse(json['from'] as String), matches = _all(json['travellers'], (one) => EsimMatch.fromJson(one, json['currency'] as String)),
-        plans = {for (final plan in _all(json['plans'], (one) => EsimPlan.fromJson(one, json['currency'] as String))) plan.id: plan};
+        plans = {for (final plan in _all(json['plans'], (one) => EsimPlan.fromJson(one, json['currency'] as String))) plan.id: plan},
+        atSea = switch (json['atSea']) {
+          final Json found => (needsDetails: found['status'] == 'DetailsNeeded', plans: _all(found['plans'], (one) => EsimShipPlan.fromJson(one, json['currency'] as String))), _ => null,
+        };
 
   /// The first day, when the trip has dates.
   final DateTime? start;
   final List<EsimMatch> matches;
   final Map<String, EsimPlan> plans;
+
+  /// Null when nobody asked for it.
+  final EsimAtSea? atSea;
 }
 
 /// Plans to buy for one or more devices.
@@ -227,6 +323,9 @@ class EsimWish {
 
   /// One more plan for an eSIM that is there already.
   EsimWish.topUp(EsimPlan plan) : this(1, [(plan: plan, places: const [], days: null)]);
+
+  /// A plan for a ship, for the whole cruise.
+  EsimWish.atSea(this.count, EsimPlan plan, DateTimeRange dates) : plans = [(plan: plan, places: const [], days: (dates.start, dates.end))];
 
   /// What was found for travellers with the same need.
   EsimWish.option(EsimResults results, this.count, EsimOption option)
@@ -393,7 +492,7 @@ class ClaimedEsim {
 class EsimQuote {
   EsimQuote.fromJson(Json json)
       : id = json['id'] as String, total = Money(json['currency'] as String, (json['total'] as num).toDouble()), expiresAt = DateTime.parse(json['expiresAt'] as String),
-        orderId = json['orderId'] as String?, topUpOf = json['topUpOf'] as String?, units = _all(json['units'], (one) => EsimUnit.fromJson(one, json['currency'] as String));
+        orderId = json['orderId'] as String?, topUpOf = json['topUpOf'] as String?, cruise = EsimCruiseDetails.read(json['cruise']), units = _all(json['units'], (one) => EsimUnit.fromJson(one, json['currency'] as String));
 
   final String id;
   final Money total;
@@ -404,6 +503,7 @@ class EsimQuote {
 
   /// The eSIM that it is a top-up for.
   final String? topUpOf;
+  final EsimCruiseDetails? cruise;
   final List<EsimUnit> units;
 }
 
@@ -411,7 +511,7 @@ enum EsimOrderState { unpaid, processing, paid, cancelled, expired }
 
 class EsimOrder {
   EsimOrder.fromJson(Json json)
-      : id = json['id'] as String, reference = json['reference'] as String, payUntil = DateTime.parse(json['payUntil'] as String), points = json['points'] as int, topUpOf = json['topUpOf'] as String?,
+      : id = json['id'] as String, reference = json['reference'] as String, payUntil = DateTime.parse(json['payUntil'] as String), points = json['points'] as int, topUpOf = json['topUpOf'] as String?, cruise = EsimCruiseDetails.read(json['cruise']),
         state = switch (json['status']) {
           'Paid' => EsimOrderState.paid, 'Cancelled' => EsimOrderState.cancelled, 'Expired' => EsimOrderState.expired,
           _ => json['isPaymentProcessing'] as bool ? EsimOrderState.processing : EsimOrderState.unpaid,
@@ -431,6 +531,7 @@ class EsimOrder {
 
   /// The eSIM that it is a top-up for.
   final String? topUpOf;
+  final EsimCruiseDetails? cruise;
   final List<EsimUnit> units;
 }
 
@@ -456,12 +557,15 @@ class EsimPoints {
   final int largest;
 }
 
-/// Somewhere on a trip: a country, or some of the countries of a region.
+/// Somewhere on a trip: a country, some of the countries of a region, or a port.
 class EsimStop {
-  const EsimStop({this.region, required this.places, this.dates, this.isOptional = false});
+  const EsimStop({this.region, this.port, required this.places, this.dates, this.isOptional = false});
 
   /// Its key.
   final String? region;
+
+  /// Where a ship calls.
+  final EsimPort? port;
   final List<String> places;
 
   /// Null for the whole trip.
@@ -522,6 +626,8 @@ extension EsimApi on Api {
     return read();
   }
 
+  Future<List<EsimPort>> esimPorts() async => _all((await get('v1/esims/ports') as Json)['ports'], EsimPort.fromJson);
+
   Future<(List<EsimPlan>, int)> esimPlans({required String currency, String? place, String? region, bool? isUnlimited, int page = 1}) async {
     final query = {'currency': currency, 'place': ?place, 'region': ?region, if (isUnlimited != null) 'data': isUnlimited ? 'unlimited' : 'fixed', 'page': '$page'};
     final answer = await get('v1/esims/plans?${Uri(queryParameters: query).query}') as Json;
@@ -533,13 +639,13 @@ extension EsimApi on Api {
 
   /// Either [dates] or [days] says how long the trip is.
   Future<EsimResults> searchEsims({
-    required String currency, required List<EsimStop> stops, DateTimeRange? dates, int? days, required List<EsimNeed> needs, bool hotspot = false,
+    required String currency, required List<EsimStop> stops, DateTimeRange? dates, int? days, required List<EsimNeed> needs, bool hotspot = false, EsimCruise? cruise,
   }) async => EsimResults.fromJson(await post('v1/esims/search', {
         'currency': currency,
         'stops': [
           for (final stop in stops)
             for (final place in stop.places)
-              {'place': place, if (stop.dates case final at? when dates != null) ...{'from': dayOf(at.start), 'to': dayOf(at.end)}},
+              {if (stop.port case final port?) 'port': port.key else 'place': place, if (stop.dates case final at? when dates != null) ...{'from': dayOf(at.start), 'to': dayOf(at.end)}},
         ],
         if (dates != null) ...{'from': dayOf(dates.start), 'to': dayOf(dates.end)} else 'days': ?days,
         'travellers': [
@@ -547,11 +653,12 @@ extension EsimApi on Api {
             {'count': need.count, if (need.isUnlimited) 'data': {'isUnlimited': true} else if (need.megabytes case final megabytes?) 'data': {'megabytes': megabytes}},
         ],
         'hotspot': hotspot,
+        if (cruise != null && cruise.service != EsimService.inPort) 'ship': {'line': cruise.line, 'name': cruise.ship},
       }) as Json);
 
-  /// With [tripId], the order can be found at that trip. With [topUpOf], the plan goes on that eSIM.
-  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes, {String? tripId, String? topUpOf}) async =>
-      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()], 'tripId': ?tripId, 'topUpOf': ?topUpOf}) as Json);
+  /// With [tripId], the order can be found at that trip. With [topUpOf], the plan goes on that eSIM. A [cruise] is kept with the order.
+  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes, {String? tripId, String? topUpOf, EsimCruise? cruise}) async =>
+      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()], 'tripId': ?tripId, 'topUpOf': ?topUpOf, 'cruise': ?cruise?.toJson()}) as Json);
   /// The plans that fit on an eSIM, and the number of the page after them. Pages on which nothing fits are left out.
   Future<(List<EsimPlan>, int?)> esimTopUps(String id, String currency, int page) async {
     while (true) {

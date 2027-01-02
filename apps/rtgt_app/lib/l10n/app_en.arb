@@ -815,10 +815,9 @@
   "regions": "Regions",
   "global": "Global",
   "cruises": "Cruises",
-  "inPortOnly": "In port only, no service at sea",
+  "inPortOnly": "In port only — no service at sea",
   "currency": "Currency",
   "countryOrRegion": "Country or region",
-  "portCountry": "Country of a port",
   "findCountry": "Find a country",
   "noCountry": "We can't find that country",
   "chooseCountries": "Choose countries",
@@ -1227,6 +1226,23 @@
   "noTopUps": "There are no plans for this eSIM right now.",
   "errorTopUpUnfit": "This plan can't be added to this eSIM. Choose another one.",
   "errorNoTopUp": "This eSIM can't be topped up any more.",
+  "portOrCountry": "Port or country",
+  "cruiseLine": "Cruise line",
+  "shipName": "Ship",
+  "whereData": "Where you need data",
+  "inPort": "In port",
+  "atSea": "At sea",
+  "atSeaAndInPort": "At sea and in port",
+  "noSeaService": "No confirmed service at sea for this ship",
+  "seaDetails": "Add the cruise line, ship and dates to check service at sea",
+  "seaDays": "{count, plural, one{1 day at sea} other{{count} days at sea}}",
+  "@seaDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

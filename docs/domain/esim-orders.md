@@ -40,6 +40,10 @@ A quote can carry the trip's ID, if it is the customer's own. It only shows the 
 
 Offers that Nuitée sells with a booking are another thing (#143), and are never part of this.
 
+## For A Cruise
+
+With `cruise`, a quote keeps the ship, the ports and the days at sea, and says with `isInPortOnly` that nothing in it works at sea. An unknown port is refused with `port_unknown`. A plan for a ship is refused with `plan_unavailable` unless it is proven for that ship and those days and lasts for the whole cruise, see [Cruises](esim-catalogue.md#cruises).
+
 ## Orders
 
 - An order needs the total that the customer saw, and their word that the devices can use eSIMs and are not locked.

@@ -4292,6 +4292,56 @@
         }
       }
     },
+    "/api/v1/esims/ports": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Lists the ports that cruises call at, with their countries.",
+        "operationId": "ListEsimPorts",
+        "parameters": [
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimPortsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esims_off`: eSIMs are not available.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/esims/imports": {
       "post": {
         "tags": [
@@ -7084,7 +7134,7 @@
             }
           },
           "400": {
-            "description": "`currency_invalid`, `place_unknown`, `dates_invalid`, `dates_past`, `trip_too_long` for more than 365 days, or a request that is not as described.",
+            "description": "`currency_invalid`, `place_unknown`, `port_unknown`, `dates_invalid`, `dates_past`, `trip_too_long` for more than 365 days, or a request that is not as described.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7173,7 +7223,7 @@
             }
           },
           "400": {
-            "description": "The request is not valid, `currency_invalid`, `place_not_covered` or `idempotency_key_required`.",
+            "description": "The request is not valid, `currency_invalid`, `place_not_covered`, `port_unknown` or `idempotency_key_required`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13392,7 +13442,14 @@
                     "null",
                     "string"
                   ],
-                  "description": "Key of a region there, for all of its countries. Either this or a place."
+                  "description": "Key of a region there, for all of its countries."
+                },
+                "port": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "Key of a port in `GET /api/v1/esims/ports`. Each stop is one of a place, a region and a port."
                 },
                 "from": {
                   "type": [
@@ -13484,6 +13541,34 @@
             "maximum": 8,
             "default": 8,
             "format": "int32"
+          },
+          "ship": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "line": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "maxLength": 100
+                  },
+                  "name": {
+                    "type": [
+                      "null",
+                      "string"
+                    ],
+                    "maxLength": 100
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "With it, plans that work on this ship at sea are looked for too."
           }
         },
         "additionalProperties": false
@@ -14040,6 +14125,7 @@
           "currency",
           "from",
           "days",
+          "atSea",
           "questions",
           "travellers",
           "plans"
@@ -14063,6 +14149,17 @@
             ],
             "description": "Null as long as nobody has said how long the trip is.",
             "format": "int32"
+          },
+          "atSea": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimAtSea"
+              }
+            ],
+            "description": "Service on the ship itself. Null when it was not asked for. Plans for a country never work at sea."
           },
           "questions": {
             "type": "array",
@@ -14524,6 +14621,7 @@
           "checkoutId",
           "tripId",
           "topUpOf",
+          "cruise",
           "orderId",
           "units"
         ],
@@ -14569,6 +14667,17 @@
             ],
             "format": "uuid",
             "description": "The eSIM that gets one more plan, by the ID of its unit."
+          },
+          "cruise": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimCruise"
+              }
+            ],
+            "description": "The cruise that it is for, as the customer described it."
           },
           "orderId": {
             "type": [
@@ -14824,6 +14933,7 @@
           "checkoutId",
           "tripId",
           "topUpOf",
+          "cruise",
           "units"
         ],
         "type": "object",
@@ -14894,6 +15004,17 @@
             ],
             "format": "uuid",
             "description": "The eSIM that gets one more plan, by the ID of its unit."
+          },
+          "cruise": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimCruise"
+              }
+            ],
+            "description": "The cruise that it is for, as the customer described it."
           },
           "units": {
             "type": "array",
@@ -15005,6 +15126,9 @@
             "type": "string",
             "format": "uuid",
             "description": "One of the customer's eSIMs, which gets one more plan. Then there is one device with one plan."
+          },
+          "cruise": {
+            "$ref": "#/components/schemas/EsimCruiseRequest"
           }
         },
         "additionalProperties": false
@@ -15934,6 +16058,267 @@
           "hasMore": {
             "type": "boolean",
             "description": "Whether there is a page after this one. This one can be empty all the same, when none of its plans fits."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPort": {
+        "required": [
+          "key",
+          "name",
+          "aliases",
+          "place",
+          "country"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What people also type, such as the city that it is the port of."
+          },
+          "place": {
+            "type": "string",
+            "description": "The code of its country or territory, as in the places."
+          },
+          "country": {
+            "type": "string",
+            "description": "The name of that, in the caller's language."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimPortsResponse": {
+        "required": [
+          "ports"
+        ],
+        "type": "object",
+        "properties": {
+          "ports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimPort"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimShipPlan": {
+        "required": [
+          "service",
+          "provider",
+          "plan"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "AtSea",
+              "Combined"
+            ],
+            "description": "`Combined` also works in port."
+          },
+          "provider": {
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/EsimPlan"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimCruise": {
+        "required": [
+          "service",
+          "line",
+          "ship",
+          "from",
+          "to",
+          "seaDays",
+          "calls",
+          "isInPortOnly"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "InPort",
+              "AtSea",
+              "Combined"
+            ],
+            "description": "Where the customer wants to be online."
+          },
+          "line": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ship": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "seaDays": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "Days without a port. Null when a call has no dates."
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "required": [
+                "port",
+                "place",
+                "from",
+                "to"
+              ],
+              "type": "object",
+              "properties": {
+                "port": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "description": "Its name. Null when only the country is known."
+                },
+                "place": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "date"
+                },
+                "to": {
+                  "type": [
+                    "null",
+                    "string"
+                  ],
+                  "format": "date"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "isInPortOnly": {
+            "type": "boolean",
+            "description": "Nothing that was chosen works at sea."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimCruiseRequest": {
+        "required": [
+          "calls"
+        ],
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "enum": [
+              "InPort",
+              "AtSea",
+              "Combined"
+            ],
+            "description": "Where the customer wants to be online.",
+            "default": "InPort"
+          },
+          "line": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "ship": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "calls": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "port": {
+                  "type": "string",
+                  "description": "The key of a port. Without one, `place` is needed."
+                },
+                "place": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "to": {
+                  "type": "string",
+                  "format": "date"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimAtSea": {
+        "required": [
+          "status",
+          "plans"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "DetailsNeeded",
+              "NotConfirmed",
+              "Confirmed"
+            ],
+            "description": "`DetailsNeeded`: the line, the ship or the dates are missing. `NotConfirmed`: no provider is proven to serve this ship for the whole cruise."
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimShipPlan"
+            }
           }
         },
         "additionalProperties": false

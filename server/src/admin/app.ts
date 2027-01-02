@@ -35,6 +35,7 @@ import { cancellationNotices, cancellationPages, declinePath } from "./cancellat
 import { couponPages } from "./coupons.ts";
 import { esimDraftPages } from "./esim-drafts.ts";
 import { esimFundPages } from "./esim-funds.ts";
+import { esimCruisePages } from "./esim-cruises.ts";
 import { esimDeliveryPages } from "./esim-deliveries.ts";
 import { esimAttentionPages, esimOrderPages } from "./esim-orders.ts";
 import { esimPaymentPages } from "./esim-payments.ts";
@@ -625,6 +626,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   app.route("/staff/payouts", only(isPayoutOfficer, payoutPages));
   app.route("/staff/esims/attention", only(canSeeEsims, esimAttentionPages));
   app.route("/staff/esims/orders", only(canSeeEsims, esimOrderPages));
+  app.route("/staff/esims/cruises", only(canSeeEsims, esimCruisePages));
   app.route("/staff/esims/unmet", only(canSeeEsims, esimUnmetPages));
   app.route("/staff/esims/reports", only(canSeeEsims, esimReportPages));
   app.route("/staff/esims/funds", only(canSeeEsims, esimFundPages));
