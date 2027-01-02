@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { changeServices, settleServices } from "../src/booking/flight-services.ts";
-import { askServices, findHeld, listReplaced } from "../src/booking/prebooks.ts";
+import { askServices, findHeld, findPrebook, listReplaced } from "../src/booking/prebooks.ts";
 import { abandonPayment } from "../src/booking/service.ts";
 import { loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
@@ -250,6 +250,21 @@ describe("seats and bags of a held flight", () => {
       expect(await app.get(app.checkout)).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { total: 164.36 } });
       expect(app.supplier.count(book)).toBe(0);
       expect(await cases()).toEqual([{ reason: "replaced_payment_taken" }]);
+    });
+
+    it("have their turn, however many others stay unanswered", async () => {
+      const app = await startInDoubt();
+      const original = (await findHeld(database.db, app.checkout.id))!;
+      await database.db.run(
+        `insert into booking.supplier_prebooks select (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'operation_key', 'other-' || n, 'payment_reference', 'other-' || n,
+           'browser_token_hash', 'other-' || n, 'supplier_prebook_id', 'other', 'asked_at', p.asked_at + interval '1 minute'))).* from booking.supplier_prebooks p, generate_series(1, 50) n where p.id = $1`, [original.id]);
+      app.supplier.fail("GET /v3.0/flights/prebooks/other");
+      app.supplier.reply(look, held(2, 119.36));
+      app.advance(10);
+      await sweepCheckouts(app.services);
+      app.advance(1);
+      await sweepCheckouts(app.services);
+      expect((await findPrebook(database.db, original.id))!.askedServices).toBeNull();
     });
 
     it("are forgotten once the supplier says that nothing has changed, and a payment made meanwhile counts", async () => {
