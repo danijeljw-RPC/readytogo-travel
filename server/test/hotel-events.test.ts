@@ -183,6 +183,19 @@ describe("a stay after it is booked", () => {
     expect(await arrival()).toEqual({ confirmationNumber: null, notes: null, hasReceipt: false });
   });
 
+  it("keeps the instructions for as long as the stay now lasts, also when the supplier does not repeat them", async () => {
+    await booked();
+    answer({ checkinInstructions: instructions });
+    await check();
+    const endsOn = async () => (await database.db.one<{ day: string }>("select stay_ends_on::text as day from booking.arrival_notes"))?.day;
+    for (const checkout of ["2027-02-20", "2027-02-12"]) {
+      answer({ checkout });
+      await check();
+      expect(await endsOn()).toBe(checkout);
+    }
+    expect((await arrival()).notes.instructions).toContain(code);
+  });
+
   it("forgets the instructions as soon as the customer cancels", async () => {
     await booked();
     const cancellationPolicies = { cancelPolicyInfos: [], refundableTag: "RFN" };
