@@ -244,6 +244,7 @@ const personal: ReadonlySet<string> = new Set([
   flightPrebook,
   "hotel booking",
   "stay requests",
+  "guest names",
 ]);
 
 /** Supplier errors never hold credentials or customer details, so the message is safe to log. */
