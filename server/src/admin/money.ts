@@ -57,7 +57,7 @@ const bookingTable = (c: Ctx, rows: readonly BookingMoney[]) => table(["Booked",
 
 /** How many searches for each booking Nuitée's public price list has as the most that is free, read on 2 January 2027. Our contract may say something else. */
 const freeSearches: Partial<Record<UsageKind, number>> = { HotelSearch: 5000, FlightSearch: 1500 };
-const usageNames: Record<UsageKind, string> = { HotelSearch: "Hotel searches", FlightSearch: "Flight searches", PlaceSearch: "Searches for a place" };
+const usageNames: Record<UsageKind, string> = { HotelSearch: "Hotel searches", FlightSearch: "Flight searches", PlaceSearch: "Searches for a place", ExperienceSearch: "Searches for tours and activities" };
 
 async function showMonths(c: Ctx) {
   const { db, now } = c.get("services");

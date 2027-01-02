@@ -4,7 +4,7 @@ import { orderedAtSql } from "./amounts.ts";
 
 // How much we ask suppliers. Searching far more than is booked can cost money, and so does each look for a place.
 
-export type UsageKind = "HotelSearch" | "FlightSearch" | "PlaceSearch";
+export type UsageKind = "HotelSearch" | "FlightSearch" | "PlaceSearch" | "ExperienceSearch";
 export interface Use { environment: Environment; provider: string; kind: UsageKind; isRefused: boolean; /** One request can be many searches. */ searches?: number }
 
 export const countUse = (db: Db, now: Date, { environment, provider, kind, isRefused, searches = 1 }: Use): Promise<number> => db.run(
@@ -20,5 +20,5 @@ export const usageMonths = (db: Db, environment: Environment, provider: string, 
        from (select c.product, ${orderedAtSql} as at from booking.component_bookings c
               where exists (select 1 from booking.supplier_amounts a where a.component_booking_id = c.id and a.environment = $1 and a.provider = $2)) first group by 1, 2)
    select u.month, u.kind, u.count, u.refused, coalesce(m.bookings, 0)::float8 as bookings
-     from used u left join made m on m.month = u.month and m.product = case u.kind when 'HotelSearch' then 'Hotel' when 'FlightSearch' then 'Flight' end order by u.month desc, u.kind limit $3`,
+     from used u left join made m on m.month = u.month and m.product = case u.kind when 'HotelSearch' then 'Hotel' when 'FlightSearch' then 'Flight' when 'ExperienceSearch' then 'Experience' end order by u.month desc, u.kind limit $3`,
   [environment, provider, limit]);

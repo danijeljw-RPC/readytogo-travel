@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { type AppEnv, type Ctx, readBody } from "../lib/api.ts";
 import { locales } from "../consumer/rules.ts";
 import { uuidv7 } from "../lib/ids.ts";
-import { wordsIn } from "../lib/words.ts";
+import { wordsFor, wordsIn } from "../lib/words.ts";
 import { Problem } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -14,6 +14,7 @@ import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { checkDateSearch, findDatePrices } from "./flight-dates.ts";
 import { centreOf, hotelFacts, kilometresBetween, type Library } from "./hotel-library.ts";
 import { readHotelPage, withoutRepeats } from "./hotel-page.ts";
+import { checkExperienceId, checkExperienceSearch, checkParticipants, checkTimesRequest, experienceSearchBody, experienceTimesBody, findTimes, readExperience, searchExperiences } from "./experiences.ts";
 import { findRoomRates, resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
 import { hasFeature, isBlocked, type Selling, sellingNow } from "./selling.ts";
@@ -21,7 +22,7 @@ import { marginsFor } from "../margin/margins.ts";
 import { countUse, type UsageKind } from "../margin/usage.ts";
 import { findAirports, findDestinations } from "./places.ts";
 import type { OfferPrice } from "./price.ts";
-import { checkFlightSearch, checkHotelSearch, flightSearchBody, type HotelSearch, hotelSearchBody, isCountry } from "./requests.ts";
+import { checkFlightSearch, checkHotelSearch, flightSearchBody, type HotelSearch, hotelSearchBody, isCountry, isCurrency } from "./requests.ts";
 
 const invalidSearch = (code: string) => new Problem(400, code, "The search request is invalid.");
 const unavailable = () => new Problem(503, "search_capability_unavailable", "Search is not available for this market.");
@@ -76,6 +77,20 @@ const libraryFor = (c: Ctx, client: LiteApiClient): Library => {
   const { db, now, suppliers: { environment } } = c.get("services");
   return { db, client, environment, now: now(), onFailure: (error) => logFailure(c, error) };
 };
+
+/** Who to ask about experiences and in which language, or a refusal while they are not sold. */
+async function experienceContext(c: Ctx, pointOfSale: string): Promise<{ client: LiteApiClient; locale: string }> {
+  const { db, suppliers } = c.get("services");
+  const { capabilities, environment } = await sellingNow(db, suppliers);
+  if (!suppliers.liteApi || !canSearch(capabilities, environment, pointOfSale, "ExperienceSearch")) throw unavailable();
+  c.header("vary", "accept-language", { append: true });
+  return { client: suppliers.liteApi, locale: wordsFor(c.req.raw.headers).locale };
+}
+/** One that the supplier no longer has is gone, and no reason to search differently. */
+const askAboutExperience = <T>(c: Ctx, work: () => Promise<T>): Promise<T> => askSupplier(c, () => work().catch((error: unknown) => {
+  if (error instanceof SupplierError && error.kind === "NotFound") throw new Problem(404, "experience_not_found", "This experience is not available.");
+  throw error;
+}));
 
 /** Stores what is needed to book each offer, then returns the public part, cheapest first. */
 async function publish<T extends { price: OfferPrice }>(
@@ -166,6 +181,32 @@ export const searchRoutes = new Hono<AppEnv>()
       counted(c, LITEAPI, "HotelSearch", readHotelPage(libraryFor(c, liteApi), { ...offer, hotelId, facts }, wordsIn(locale), context)));
     await saveOffers(db, issued);
     return c.json(page);
+  })
+
+  .post("/experiences", async (c) => {
+    const { now } = c.get("services");
+    const search = checkExperienceSearch(await readBody(c, experienceSearchBody), now());
+    const { client, locale } = await experienceContext(c, search.pointOfSale);
+    const centre = search.destinationId ? await centreOf(libraryFor(c, client), search.destinationId) : null;
+    return c.json({ experiences: await askSupplier(c, () => counted(c, LITEAPI, "ExperienceSearch", searchExperiences(client, search, centre, locale))) });
+  })
+  .get("/experiences/:id", async (c) => {
+    const id = checkExperienceId(c.req.param("id"));
+    const [currency, pointOfSale] = [c.req.query("currency") ?? "", c.req.query("pointOfSale") ?? "AU"];
+    if (!isCurrency(currency)) throw invalidSearch("invalid_currency");
+    const { client, locale } = await experienceContext(c, pointOfSale);
+    return c.json((await askAboutExperience(c, () => readExperience(client, id, currency, locale, c.get("services").now()))).page);
+  })
+  .post("/experiences/:id/times", async (c) => {
+    const id = checkExperienceId(c.req.param("id"));
+    const { now } = c.get("services");
+    const asked = checkTimesRequest(await readBody(c, experienceTimesBody), now());
+    const { client, locale } = await experienceContext(c, asked.pointOfSale);
+    const experience = await askAboutExperience(c, () => readExperience(client, id, asked.requestedCurrency, locale, now()));
+    const problem = checkParticipants(experience.page, asked.participants);
+    if (problem) throw invalidSearch(problem);
+    const options = await askAboutExperience(c, () => counted(c, LITEAPI, "ExperienceSearch", findTimes(client, id, experience, asked, locale, now())));
+    return c.json({ experienceId: id, date: asked.date, options });
   })
 
   .post("/flights/dates", async (c) => {

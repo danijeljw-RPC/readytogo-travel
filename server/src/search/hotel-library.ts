@@ -24,7 +24,7 @@ export type Amenity = keyof typeof amenityIds;
 export const amenitiesOf = (facilityIds: readonly number[] | null): Amenity[] | null =>
   facilityIds && (Object.keys(amenityIds) as Amenity[]).filter((name) => amenityIds[name].some((id) => facilityIds.includes(id)));
 
-interface Point { latitude: number; longitude: number }
+export interface Point { latitude: number; longitude: number }
 const pointIn = (source: Json): Point | null => {
   const [latitude, longitude] = [number(source, "latitude"), number(source, "longitude")];
   // Nobody has a hotel at 0, 0. It stands for nothing known.

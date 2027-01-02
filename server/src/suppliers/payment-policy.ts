@@ -32,6 +32,8 @@ const saysNothing = (body: unknown): boolean => body === undefined || (isObject(
 /** What may be sent, and what it has to look like. An address that is not here is refused. */
 const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unknown) => boolean][] = [
   ["POST", /^(hotels\/rates|flights\/rates(\/matrix)?)$/, (body) => !mentionsPayment(body)],
+  // Asks for the times of an experience and their prices. Nothing is held.
+  ["POST", /^experiences\/tours\/\d+\/booking-options$/, (body) => isObject(body) && Object.keys(body).sort().join() === "currency,date,language,participants" && !mentionsPayment(body)],
   // Asks about a price. Nothing is held.
   ["POST", /^flights\/verify$/, (body) => isObject(body) && Object.keys(body).join() === "offerId"],
   ["POST", /^(rates\/prebook|flights\/prebooks)$/, isHeldForCustomer],
@@ -52,7 +54,7 @@ const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unk
  * What may be read from Nuitée's catalogue. Some of its addresses cost us money for each request, such as the price index, so a new one has to be added here
  * by somebody who has looked at the price. Of these, only the search for places costs something.
  */
-const readable = [/^addons\/esimply\/packages\/[A-Z]{2}$/, /^data\/(hotel|reviews|places)\?/, /^data\/hotels\?(hotelIds|placeId)=/, /^data\/flights\/airports\//, /^flights\/(bookings|prebooks)\/[^/?]+$/, /^flights\/bookings\/[^/?]+\/cancellations$/, /^flights\/bookings\/[^/?]+\/services(\?forceRefresh=true)?$/];
+const readable = [/^addons\/esimply\/packages\/[A-Z]{2}$/, /^data\/(hotel|reviews|places)\?/, /^data\/hotels\?(hotelIds|placeId)=/, /^data\/flights\/airports\//, /^experiences\/tours\?/, /^experiences\/tours\/\d+(\/availability)?\?/, /^flights\/(bookings|prebooks)\/[^/?]+$/, /^flights\/bookings\/[^/?]+\/cancellations$/, /^flights\/bookings\/[^/?]+\/services(\?forceRefresh=true)?$/];
 /** Stops a read that could be charged to us and that nobody has approved. */
 export function requireApprovedRead(provider: string, operation: string, path: string): void {
   if (!readable.some((address) => address.test(path))) throw new SupplierError(provider, operation, "Rejected", null, "read_not_approved");

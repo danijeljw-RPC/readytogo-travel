@@ -4,22 +4,23 @@ import type { Db } from "../lib/db.ts";
 
 // What has to be known before anything is sold live. A question without a good answer keeps it off. Tests need none of it.
 
-export type Sold = "Hotels" | "Flights";
+export type Sold = "Hotels" | "Flights" | "Experiences";
 interface Question { text: string; /** What cannot be sold live without it. */ neededFor: readonly Sold[] }
-const both = ["Hotels", "Flights"] as const;
+const all = ["Hotels", "Flights", "Experiences"] as const;
 /** What only Nuitée can answer. */
 export const questions = {
-  merchant: { text: "Is Nuitée the merchant for every customer payment?", neededFor: both },
-  settlement: { text: "When and how is our commission paid?", neededFor: both },
-  accountCharges: { text: "What can be charged to our own card or credit line, and is any deposit or prefunding needed?", neededFor: both },
-  disputes: { text: "Who carries fees, chargebacks and refunds?", neededFor: both },
-  paymentExpiry: { text: "How long is a card payment held before it expires?", neededFor: both },
-  rateLimits: { text: "How many requests may we send?", neededFor: both },
-  unpaidBookings: { text: "Is a booking refused while its payment is not made?", neededFor: both },
+  merchant: { text: "Is Nuitée the merchant for every customer payment?", neededFor: all },
+  settlement: { text: "When and how is our commission paid?", neededFor: all },
+  accountCharges: { text: "What can be charged to our own card or credit line, and is any deposit or prefunding needed?", neededFor: all },
+  disputes: { text: "Who carries fees, chargebacks and refunds?", neededFor: all },
+  paymentExpiry: { text: "How long is a card payment held before it expires?", neededFor: all },
+  rateLimits: { text: "How many requests may we send?", neededFor: all },
+  unpaidBookings: { text: "Is a booking refused while its payment is not made?", neededFor: all },
   hotelCoverage: { text: "May we sell hotels to customers in Australia?", neededFor: ["Hotels"] },
   flightAccess: { text: "Is live access to flights granted?", neededFor: ["Flights"] },
   carriers: { text: "Are Qantas, Jetstar and Virgin Australia sold?", neededFor: ["Flights"] },
   firstLine: { text: "Is First Line support active, and does it charge travellers directly?", neededFor: ["Flights"] },
+  experienceAccess: { text: "Is live access to tours and activities granted, for customers in Australia?", neededFor: ["Experiences"] },
   flightsProven: { text: "Was a test flight confirmed, then cancelled?", neededFor: ["Flights"] },
 } as const satisfies Record<string, Question>;
 /** What the business agrees to by itself, apart from the answers. Each is off until then, and stops nothing else. */
@@ -43,7 +44,7 @@ const goodAnswers = async (db: Db): Promise<Set<string>> =>
 export async function openQuestions(db: Db): Promise<Record<Sold, QuestionKey[]>> {
   const good = await goodAnswers(db);
   const missing = (sold: Sold) => (Object.keys(questions) as (keyof typeof questions)[]).filter((key) => (questions[key].neededFor as readonly Sold[]).includes(sold) && !good.has(key));
-  return { Hotels: missing("Hotels"), Flights: missing("Flights") };
+  return { Hotels: missing("Hotels"), Flights: missing("Flights"), Experiences: missing("Experiences") };
 }
 /** Nuitée charges the discount of a voucher to our own card, so a live one needs the business to have agreed. */
 export const mayUseVouchers = async (db: Db, { environment }: Services["suppliers"]): Promise<boolean> => environment === "Sandbox" || (await goodAnswers(db)).has("accountVouchers");

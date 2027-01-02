@@ -4,9 +4,9 @@ import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { formatDate, time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { type Capability, type Environment } from "../search/capabilities.ts";
-import { type Answer, approvals, currentAnswers, isQuestion, openQuestions, pastAnswers, type QuestionKey, questions, saveAnswer, textOf } from "../search/launch.ts";
+import { type Answer, approvals, currentAnswers, isQuestion, openQuestions, pastAnswers, type QuestionKey, questions, saveAnswer, type Sold, textOf } from "../search/launch.ts";
 import {
-  type Block, canBeSwitched, currentBlocks, currentSwitches, environments, type Feature, features, isFeature, markets, pastBlocks, pastSwitches, setBlock, setSwitch, type Switch,
+  type Block, canBeSwitched, currentBlocks, currentSwitches, environments, type Feature, features, isFeature, markets, pastBlocks, pastSwitches, setBlock, setSwitch, soldAs, type Switch,
 } from "../search/selling.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
@@ -15,7 +15,7 @@ import { code, empty, type Html, type Notice, notice, noticeIn, page, pill, tabl
 import { none } from "./rewards.ts";
 import { saveDeskForm, showDesk } from "./service-desk.ts";
 
-// What we sell from hotel and flight suppliers, and the stop for all of it.
+// What we sell from travel suppliers, and the stop for all of it.
 
 const area = "/staff/suppliers";
 const environmentNames: Record<Environment, string> = { Sandbox: "Test", Production: "Live" };
@@ -41,6 +41,7 @@ const switchOf = (switches: readonly Switch[], environment: Environment, provide
 const isStopped = (switches: readonly Switch[], environment: Environment) => switchOf(switches, environment, null, "All")?.isOn === false;
 const reasonBox = (id: string) => html`<label for="${id}">Reason</label><input id="${id}" name="reason" maxlength="500" autocomplete="off" required>`;
 
+const isSold = (feature: Feature): feature is Sold => (Object.values(soldAs) as Feature[]).includes(feature);
 function environmentPart(environment: Environment, switches: readonly Switch[], connected: readonly Capability[], isCurrent: boolean, open: Awaited<ReturnType<typeof openQuestions>>): Html {
   const stopped = isStopped(switches, environment);
   const key = environment.toLowerCase();
@@ -49,9 +50,8 @@ function environmentPart(environment: Environment, switches: readonly Switch[], 
     if (!features[feature].isBuilt) return pill("Not available", "plain");
     if (!one?.isOn) return pill("Off", "plain");
     if (stopped) return pill("Stopped", "bad");
-    if (environment === "Production" && (feature === "Hotels" || feature === "Flights") && open[feature].length > 0) return pill("Waiting for answers", "bad");
-    const product = feature === "Hotels" ? "Accommodation" : "Flight";
-    return isCurrent && connected.some((capability) => capability.provider === provider && capability.product === product && capability.environment === environment) ? pill("On", "good") : pill("On, not connected", "wait");
+    if (environment === "Production" && isSold(feature) && open[feature].length > 0) return pill("Waiting for answers", "bad");
+    return isCurrent && connected.some((capability) => capability.provider === provider && soldAs[capability.product] === (isSold(feature) ? feature : "Flights") && capability.environment === environment) ? pill("On", "good") : pill("On, not connected", "wait");
   };
   return html`<h2>${environmentNames[environment]}</h2>
 ${stopped ? notice([`Stopped by ${stop!.createdBy}, ${time(stop!.createdAt)}: ${stop!.reason}`, true]) : ""}
