@@ -94,6 +94,19 @@ describe("a stay after it is booked", () => {
     expect((await staffSees()).hotelConfirmation).toBe("48213077");
   });
 
+  it("knows the hotel's number of a booking that was checked before it was kept apart", async () => {
+    await booked();
+    answer({ hotelConfirmationCode: "48213077" });
+    await check();
+    // Written once and never changed, as older ones are.
+    await database.db.transaction(async (tx) => {
+      await tx.run("set local session_replication_role = replica");
+      await tx.run("update booking.booking_versions set metadata_json = (metadata_json::jsonb #- '{trip,hotelConfirmation}')::text");
+    });
+    await check();
+    expect([(await arrival()).confirmationNumber, (await staffSees()).hotelConfirmation]).toEqual(["48213077", "48213077"]);
+  });
+
   it("says it all in the confirmation, when that has not been sent yet", async () => {
     await book();
     answer();
@@ -263,6 +276,22 @@ describe("a stay after it is booked", () => {
       expect([await reference(), (await cases()).length]).toEqual(["new-1", 2]);
       // The customer can still cancel it.
       expect((await app.ok("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation-quote`)).canCancel).toBe(true);
+    });
+
+    it("shows the new hotel when the old booking was never checked", async () => {
+      await book();
+      await replaced({ hotel: { ...standard().hotel, hotelId: "lp2", name: "Harbour Inn" } });
+      await check();
+      expect((await app.get(checkout)).components[0].itinerary.title).toBe("Harbour Inn");
+    });
+
+    it("keeps the accepted name of a hotel whose booking was replaced after a check, and never takes the old reference for the hotel's number", async () => {
+      await booked();
+      await replaced({ hotel: { ...standard().hotel, name: standard().hotel.name } });
+      expect((await arrival()).confirmationNumber).toBeNull();
+      await check();
+      // Nothing to show in place of what was accepted.
+      expect((await app.get(checkout)).components[0].itinerary).toBeNull();
     });
 
     it("forgets the instructions of the old hotel, and takes older ones of the new", async () => {
