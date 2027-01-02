@@ -162,6 +162,33 @@ describe("what staff see of eSIM orders", () => {
     expect(lines.find(({ kind }) => kind === "Sale")).toMatchObject({ currency: "USD", amount: 20, aud: 25.6 });
   });
 
+  it("show no exchange for money that came back, or that we do not count yet", async () => {
+    stripe.settles = { currency: "aud", rate: 1.25 };
+    const { units: [unit] } = await buy([2000], { currency: "USD" });
+    const read = async () => {
+      await settle();
+      await askForMovements(database.db, (await database.db.one<{ id: string }>("select id from esim.payments"))!.id, now);
+      await jobs();
+      const months = await reportMonths(database.db, true);
+      return (["Refund", "Dispute", "Exchange"] as const).map((kind) => months.reduce((sum, { amounts }) => sum + amounts[kind]!, 0));
+    };
+    expect(await read()).toEqual([0, 0, -0.6]);
+    expect(await giveBack(unit!, 2000)).toBeNull();
+    expect(await read()).toEqual([25.6, 0, 0]);
+    // The bank sends it back in another month, when the rate is another one.
+    later(40 * day);
+    await rates(2, 1);
+    stripe.refunds[0]!.status = "failed";
+    expect(await read()).toEqual([0, 0, -0.6]);
+    // The bank took it and has not decided. Then it gives it back.
+    stripe.dispute("needs_response");
+    expect(await read()).toEqual([0, 0, -0.6]);
+    later(40 * day);
+    await rates(3, 1);
+    stripe.dispute("won");
+    expect(await read()).toEqual([0, 0, -0.6]);
+  });
+
   it("count nothing twice when Stripe repeats itself, and wait for a fee that is not there yet", async () => {
     stripe.settles = null;
     await buy([3000]);
