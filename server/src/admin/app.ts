@@ -393,6 +393,7 @@ ${component.flights.length === 0 ? "" : flightsTable(component.flights)}
 ${hotelSection(hotels[index]!)}
 ${((contacts) => (contacts.length === 0 ? "" : deskTable(contacts)))(turned.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : flightRequestsTable(booking, asked)))(flightRequests.filter(({ componentId }) => componentId === component.componentBookingId))}
+${((open) => (open.length === 0 ? "" : withdrawalsTable(booking, open)))(withdrawals.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((changes) => (changes.length === 0 ? "" : namesTable(booking.checkoutId, changes)))(corrected.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((asked) => (asked.length === 0 ? "" : requestsTable(booking.checkoutId, asked)))(requests.filter(({ componentId }) => componentId === component.componentBookingId))}
 ${((chosen) => (chosen.length === 0 ? "" : membershipsTable(booking, chosen)))(memberships.filter(({ componentId }) => componentId === component.componentBookingId))}
