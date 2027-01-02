@@ -288,6 +288,18 @@ describe("top-ups", () => {
     expect(await database.db.query("select 1 from booking.notification_outbox where template = 'esim-low-data-v1'")).toHaveLength(emails);
   });
 
+  it("is counted on for reminders under another code for the same place", async () => {
+    await database.db.run("insert into esim.place_codes (supplier_code, place_code) values ('CYN', 'NCY')");
+    const product = await plan({}, ["CYN"]);
+    const unit = await esim(product);
+    await as("ann").send("PUT", `/esims/mine/${unit}/alerts`, { lowData: true, ending: false });
+    await topUp(unit, await plan({}, ["NCY"]));
+    await deliverEsims(services());
+    await report(await iccidOf(unit), product.sku, `a-${await iccidOf(unit)}`, 5e8);
+    await sendUsageAlerts(services());
+    expect(await database.db.query("select 1 from booking.notification_outbox where template = 'esim-low-data-v1'")).toHaveLength(0);
+  });
+
   it("is not counted on for reminders when it only names the country", async () => {
     const product = await plan();
     const unit = await esim(product);
