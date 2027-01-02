@@ -120,6 +120,19 @@ describe("requests to an airline", () => {
     expect(await cases()).toEqual(["flight_request_waiting", "flight_request_withdrawn"]);
   });
 
+  it("are forgotten at once when the customer cancels", async () => {
+    const [out] = await flights();
+    await ask({ flights: [out], kind: "Bassinet" });
+    app.supplier.reply("GET /v3.0/flights/bookings/flight-booking-1/cancellations", { data: [{ confidence: "confirmed", refund: { display: { amount: 100, currency: "AUD" } }, penalty: { display: { amount: 0, currency: "AUD" } } }] });
+    app.supplier.reply("POST /v3.0/flights/bookings/flight-booking-1/cancellations", { data: [{ status: "cancelled" }] });
+    const flight = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    const { refundAmount } = await app.ok("GET", `${flight}/cancellation-quote`);
+    says([first, back], { status: "CANCELLED" });
+    await app.ok("POST", `${flight}/cancellation`, { acceptedRefundAmount: refundAmount });
+    expect((await app.get(checkout)).components[0].status).toBe("Cancelled");
+    expect(await database.db.query("select 1 from booking.flight_requests")).toEqual([]);
+  });
+
   it("go back to staff when the airline changes the flight, and are forgotten when it is cancelled", async () => {
     const [out, home] = await flights();
     await ask({ flights: [out], kind: "Bassinet" });
