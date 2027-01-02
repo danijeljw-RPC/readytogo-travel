@@ -753,5 +753,6 @@
   "uberVoucher": "Vale de Uber",
   "noAddOn": "Ninguno",
   "openVoucher": "Abrir vale",
-  "addOnsLost": "Extras ya no disponibles"
+  "addOnsLost": "Extras ya no disponibles",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

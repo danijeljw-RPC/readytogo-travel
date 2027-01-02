@@ -753,5 +753,6 @@
   "uberVoucher": "Uber-Gutschein",
   "noAddOn": "Keine",
   "openVoucher": "Gutschein öffnen",
-  "addOnsLost": "Extras nicht mehr verfügbar"
+  "addOnsLost": "Extras nicht mehr verfügbar",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -25,10 +25,10 @@ export async function readMovements({ db, now, esimPayments: { stripe } }: Pick<
       return null;
     });
     await db.transaction(async (tx) => {
-      for (const { id, kind, currency, amount, fee, paidCurrency, paidAmount, createdAt } of found?.movements ?? []) {
+      for (const { id, kind, source, currency, amount, fee, paidCurrency, paidAmount, createdAt } of found?.movements ?? []) {
         await tx.run(
-          "insert into esim.stripe_movements (id, payment_id, kind, currency, amount, fee, paid_amount, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (id) do nothing",
-          [id, paymentId, kind, currency, fromStripe(currency, amount), fromStripe(currency, fee), fromStripe(paidCurrency, paidAmount), createdAt]);
+          "insert into esim.stripe_movements (id, payment_id, kind, source, currency, amount, fee, paid_amount, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing",
+          [id, paymentId, kind, source, currency, fromStripe(currency, amount), fromStripe(currency, fee), fromStripe(paidCurrency, paidAmount), createdAt]);
       }
       // News that came meanwhile has another time, and stays.
       if (found?.isComplete) await tx.run("delete from esim.movement_reads where payment_id = $1 and due_at = $2", [paymentId, dueAt]);

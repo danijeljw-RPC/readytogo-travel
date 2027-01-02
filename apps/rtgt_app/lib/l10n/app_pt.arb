@@ -753,5 +753,6 @@
   "uberVoucher": "Voucher da Uber",
   "noAddOn": "Nenhum",
   "openVoucher": "Abrir voucher",
-  "addOnsLost": "Extras não estão mais disponíveis"
+  "addOnsLost": "Extras não estão mais disponíveis",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

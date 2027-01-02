@@ -753,5 +753,6 @@
   "uberVoucher": "Phiếu Uber",
   "noAddOn": "Không",
   "openVoucher": "Mở phiếu",
-  "addOnsLost": "Dịch vụ bổ sung không còn nữa"
+  "addOnsLost": "Dịch vụ bổ sung không còn nữa",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }
