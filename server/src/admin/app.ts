@@ -146,7 +146,7 @@ const extrasTable = (c: Ctx, { checkoutId, travellers }: StaffBooking, extras: r
 };
 const bookingNotices: Record<string, Notice> = { "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
-  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged. It can only be 0 when the amount owed is not known.",
+  refund_amount_invalid: "Enter the amount paid, up to what the customer was charged, without what goes back for seats and bags by itself. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
   extra_not_waiting: "The supplier or a colleague has already decided this one.",
 };
