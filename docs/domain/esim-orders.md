@@ -42,7 +42,7 @@ Offers that Nuitée sells with a booking are another thing (#143), and are never
 
 ## For A Cruise
 
-With `cruise`, a quote keeps the ship, the ports and the days at sea, and says with `isInPortOnly` that nothing in it works at sea. An unknown port is refused with `port_unknown`. A plan for a ship is refused with `plan_unavailable` unless it is proven for that ship and those days, see [Cruises](esim-catalogue.md#cruises).
+With `cruise`, a quote keeps the ship, the ports and the days at sea, and says with `isInPortOnly` that nothing in it works at sea. An unknown port is refused with `port_unknown`. A plan for a ship is refused with `plan_unavailable` unless it is proven for that ship and those days and lasts for the whole cruise, see [Cruises](esim-catalogue.md#cruises).
 
 ## Orders
 
