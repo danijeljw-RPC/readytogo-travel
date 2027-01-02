@@ -4,7 +4,8 @@ import { isUuid } from "../lib/ids.ts";
 import { hasCents } from "../lib/money.ts";
 import { paidSellersOf } from "../search/capabilities.ts";
 
-export type Product = "Hotel" | "Flight";
+export const products = ["Hotel", "Flight", "Esim"] as const;
+export type Product = (typeof products)[number];
 export interface Rule { id: number; percentage: number; maximumPoints: number | null }
 export interface PointValue { id: number; pointsPerAud: number }
 export interface Terms { version: number; body: string }
@@ -54,7 +55,7 @@ export const textProblem = (name: "reason" | "terms", value: string, longest: nu
 // What is wrong with a change that takes effect at that moment. The staff pages ask the same before a preview.
 export const reasonProblem = (reason: string) => textProblem("reason", reason, 500);
 export const sellerProblem = (product: Product, provider: string | null): string | null =>
-  product !== "Hotel" && product !== "Flight" ? "rewards_product_unknown" : provider !== null && !paidSellersOf(product).includes(provider) ? "rewards_provider_unknown" : null;
+  !products.includes(product) ? "rewards_product_unknown" : provider !== null && !paidSellersOf(product).includes(provider) ? "rewards_provider_unknown" : null;
 export const startProblem = (startsAt: Date | null, now: Date): string | null =>
   startsAt === null ? null : Number.isNaN(startsAt.getTime()) ? "rewards_start_invalid" : startsAt < now ? "rewards_start_in_past" : null;
 export const ruleProblem = ({ product, provider, percentage, maximumPoints, startsAt, reason }: RuleInput, now: Date): string | null => {
@@ -134,10 +135,10 @@ export type Part = "value" | "terms" | "rule";
 export const missingAt = async (db: Db, now: Date): Promise<Part[]> => {
   const has = (await db.one<Record<Part, boolean>>(
     `select exists (select 1 from rewards.point_values) as value, exists (select 1 from rewards.terms) as terms, exists (
-       select 1 from rewards.earning_rules r where r.percentage > 0 and (r.provider is null or r.provider = any(case r.product when 'Hotel' then $2::text[] else $3::text[] end)) and not exists (
+       select 1 from rewards.earning_rules r where r.percentage > 0 and (r.provider is null or r.provider = any(case r.product when 'Hotel' then $2::text[] when 'Flight' then $3::text[] else $4::text[] end)) and not exists (
          select 1 from rewards.earning_rules n
           where n.product = r.product and n.provider is not distinct from r.provider
-            and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as rule`, [now, paidSellersOf("Hotel"), paidSellersOf("Flight")]))!;
+            and (n.starts_at, n.id) > (r.starts_at, r.id) and n.starts_at <= greatest(r.starts_at, $1::timestamptz, (select max(created_at) from rewards.earning_rules)))) as rule`, [now, paidSellersOf("Hotel"), paidSellersOf("Flight"), paidSellersOf("Esim")]))!;
   return (["value", "terms", "rule"] as const).filter((part) => !has[part]);
 };
 

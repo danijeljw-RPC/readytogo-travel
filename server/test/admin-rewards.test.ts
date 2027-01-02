@@ -392,8 +392,8 @@ describe("the staff points pages", () => {
 
     it.each([
       ["rule", { action: "" }, "Choose to set or withdraw the rule."],
-      ["rule", { product: "" }, "Choose hotels or flights."],
-      ["rule", { product: "Car" }, "Choose hotels or flights."],
+      ["rule", { product: "" }, "Choose hotels, flights or eSIMs."],
+      ["rule", { product: "Car" }, "Choose hotels, flights or eSIMs."],
       ["rule", { provider: "" }, "Choose a provider."],
       ["rule", { provider: "Other" }, "Choose a provider."],
       ["rule", { percentage: "" }, "Enter a percentage from 0 to 100, such as 2.5."],
@@ -415,7 +415,7 @@ describe("the staff points pages", () => {
       ["rule", { start: "later", startsAt: "2026-12-28T18:59" }, "The start has passed."],
       ["rule", { product: "Flight", provider: "Duffel" }, "Choose a provider."],
       ["earning", { action: "" }, "Choose to set or withdraw the settings."],
-      ["earning", { product: "" }, "Choose all products, hotels or flights."],
+      ["earning", { product: "" }, "Choose all products, hotels, flights or eSIMs."],
       ["earning", { provider: "" }, "Choose a provider."],
       ["earning", { provider: "LiteAPI" }, "Choose a product for this provider."],
       ["earning", { product: "Flight", provider: "Duffel" }, "Choose a provider."],
@@ -622,7 +622,8 @@ describe("the staff points pages", () => {
       expect(await example({ product: "Hotel", rounding: "Nearest" })).toEqual(hotels(["25 (AUD 2.50)", "23 (AUD 2.30)", "22 (AUD 2.20)"]));
       const both = await example({ rounding: "Fractions" });
       expect(both.slice(0, 3)).toEqual(hotels(["25.476 (AUD 2.50)", "23.276 (AUD 2.30)", "22 (AUD 2.20)"]));
-      expect(both.slice(3).map((row) => [row[0], row[1], row[4]])).toEqual(["23 (AUD 2.30)", "23 (AUD 2.30)", "22 (AUD 2.20)"].map((points) => ["Flights", "1%, at most 23 points", points]));
+      expect(both.slice(3, 6).map((row) => [row[0], row[1], row[4]])).toEqual(["23 (AUD 2.30)", "23 (AUD 2.30)", "22 (AUD 2.20)"].map((points) => ["Flights", "1%, at most 23 points", points]));
+      expect(both.slice(6).map((row) => [row[0], row[1]])).toEqual(names.map(() => ["eSIMs", "None"]));
     });
 
     it("show what applies afterwards, what they replace and what is scheduled", async () => {
@@ -636,7 +637,7 @@ describe("the staff points pages", () => {
       const kept = row("Hotels", "Whole price", "Down to whole points", "Whole price", "Left out");
       const general = (await preview("earning")).html;
       expect([fact(general, "Product"), fact(general, "Provider"), fact(general, "Earns points"), fact(general, "Replaces")]).toEqual(["All products", "Any provider", "Without taxes", "None"]);
-      expect(rows(general, after)).toEqual([kept, row("Flights", "Without taxes", "To the nearest whole point", "No points", "Counted")]);
+      expect(rows(general, after)).toEqual([kept, row("Flights", "Without taxes", "To the nearest whole point", "No points", "Counted"), { ...row("eSIMs", "Without taxes", "To the nearest whole point", "No points", "Counted"), "Provider": "eSIM Go" }]);
       expect(fact(general, "Part paid with points")).toBe("Counted");
       const withdrawal = (await preview("earning", { ...own, action: "withdraw", basis: "", rounding: "", withoutBreakdown: "", paidWithPoints: "", start: "later", startsAt: "2027-01-10T09:00" })).html;
       expect([fact(withdrawal, "Earns points"), fact(withdrawal, "Replaces")]).toEqual(["Withdrawn", "Whole price, down to whole points, without a breakdown: whole price, paid with points: left out"]);

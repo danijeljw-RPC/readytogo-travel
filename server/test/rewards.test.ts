@@ -874,7 +874,7 @@ describe("points programme members", () => {
       const id = randomUUID();
       const result = await change(customer.toUpperCase(), { reason: " Goodwill " }, id.toUpperCase());
       expect(await entries(customer)).toEqual([{
-        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, payout_id: null, redemption_id: null, esim_unit_id: null, component_booking_id: null,
+        id: (result as { id: number }).id, customer_id: customer, kind: "Adjusted", pending: 0, available: 100, reserved: 0, award_id: null, payout_id: null, redemption_id: null, esim_unit_id: null, earned_unit_id: null, component_booking_id: null,
         number: 1, reason: "Goodwill", actor_subject: "staff-1", dedupe_key: `adjustment:${id}`, created_at: after(1000),
       }]);
       expect(result.ok).toBe(true);
