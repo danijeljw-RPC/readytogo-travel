@@ -116,15 +116,18 @@ export const enqueueRefundPaid = (db: Db, now: Date, checkout: Checkout, compone
 };
 
 export interface FailedExtras { extras: { name: string; flight: string | null; refund: number | null }[]; currency: string; /** False when no money was taken for them. Missing when it was. */ isCharged?: boolean }
+/** As it waits to be sent. Another time means that it has changed since. */
+type QueuedExtra = FailedExtras["extras"][number] & { id: string; changedAt: string };
+type QueuedExtras = Omit<FailedExtras, "extras"> & { extras: QueuedExtra[] };
 /** Seats and bags that the airline did not add. They were paid for, so the email says what goes back. */
 export const enqueueExtrasFailed = (db: Db, now: Date, checkout: Checkout, componentId: string, failed: readonly ExtraSale[], isCharged = true): Promise<number> => enqueue(db, now, {
   ...about(checkout, componentId), template: "extras-failed-v1", occasion: failed.map(({ id, updatedAt }) => `${id} ${updatedAt}`).join(),
   payload: {
-    ...(isCharged ? {} : { isCharged }), currency: failed[0]!.currency, extras: failed.map(({ id, name, seat, quantity, origin, destination, amount }) => ({
-      name: seat ?? (quantity > 1 ? `${quantity} × ${name}` : name), flight: origin && destination ? `${origin} – ${destination}` : null,
+    ...(isCharged ? {} : { isCharged }), currency: failed[0]!.currency, extras: failed.map(({ id, updatedAt: changedAt, name, seat, quantity, origin, destination, amount }) => ({
+      id, changedAt, name: seat ?? (quantity > 1 ? `${quantity} × ${name}` : name), flight: origin && destination ? `${origin} – ${destination}` : null,
       refund: amount === 0 || !isCharged ? 0 : checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)?.amount ?? null,
     })),
-  } satisfies FailedExtras,
+  } satisfies QueuedExtras,
 });
 export const enqueueExtraRefundPaid = (db: Db, now: Date, checkout: Checkout, { componentBookingId, id }: ExtraSale): Promise<number> => {
   const { paidAmount: amount, currency } = checkout.extraRefunds.find(({ extraSaleId }) => extraSaleId === id)!;
@@ -309,7 +312,18 @@ async function isStillTrue(db: Db, now: Date, { template, component_booking_id: 
     // A cancellation under way needs no reminder, and a stay that was moved has another deadline.
     return Date.parse(until) > now.getTime() && !(await readCancellation(db, componentId!))?.acceptedAt && ((await latestTrip(db, componentId!))?.hotel?.checkIn ?? checkIn) === checkIn;
   }
+  if (template === "extras-failed-v1") return (JSON.parse(payload) as FailedExtras).extras.length > 0;
   return template !== "booking-pending-v1" || ["Authorised", "Captured", "OutcomeUnknown"].includes(found.payment ?? "");
+}
+
+/** What is left to say when the email is sent. The airline may have added some of the extras after all. */
+async function asItStands(db: Db, item: Item): Promise<Item> {
+  if (item.template !== "extras-failed-v1") return item;
+  const { extras, ...rest } = JSON.parse(item.payload_json) as QueuedExtras;
+  const failed = await db.query<{ id: string; changedAt: Date }>(
+    `select id, updated_at as "changedAt" from booking.extra_sales where id = any($1::uuid[]) and status = 'Failed'`, [extras.map(({ id }) => id)]);
+  const isStill = (extra: QueuedExtra) => failed.some(({ id, changedAt }) => id === extra.id && changedAt.getTime() === Date.parse(extra.changedAt));
+  return { ...item, payload_json: JSON.stringify({ ...rest, extras: extras.filter(isStill) } satisfies QueuedExtras) };
 }
 
 interface Item {
@@ -323,8 +337,9 @@ export async function deliverCustomerMessages(
 ): Promise<void> {
   if (!send) return;
   for (let count = 0; count < limit; count++) {
-    const item = await claimNext<Item>(db, table, "not_before", now());
-    if (!item) return;
+    const claimed = await claimNext<Item>(db, table, "not_before", now());
+    if (!claimed) return;
+    const item = await asItStands(db, claimed);
     if (!(await isStillTrue(db, now(), item))) {
       // Removed, not marked, so the same message can be asked for again if it becomes true later.
       await db.transaction(async (tx) => {
