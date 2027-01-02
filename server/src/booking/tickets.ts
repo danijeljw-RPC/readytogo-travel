@@ -13,7 +13,7 @@ import type { Trip } from "./versions.ts";
 /** The reference that one airline knows a booking by. Whoever has it and a surname can open the booking, so it is never logged. */
 export interface AirlineReference { airline: string; reference: string }
 
-const byAirline = (a: AirlineReference, b: AirlineReference) => (`${a.airline} ${a.reference}` < `${b.airline} ${b.reference}` ? -1 : 1);
+export const byAirline = (a: AirlineReference, b: AirlineReference) => (`${a.airline} ${a.reference}` < `${b.airline} ${b.reference}` ? -1 : 1);
 
 /** Empty while the airlines have given none. */
 export function airlineReferencesOf(booking: Json): AirlineReference[] {

@@ -4,7 +4,7 @@ import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { daysAround } from "../src/search/flight-dates.ts";
 import type { FlightSearch } from "../src/search/requests.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
-import { testServices, useDatabase } from "./harness.ts";
+import { testClient, testServices, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { described, expectSchema } from "./openapi.ts";
 
@@ -106,6 +106,16 @@ describe("flight prices for nearby dates", () => {
     expect((await app.ok("GET", "/platform")).flightDatesEnabled).toBe(true);
     await turn(false);
     expect([(await ask()).status, (await app.ok("GET", "/platform")).flightDatesEnabled, app.supplier.count(matrix)]).toEqual([503, false, 1]);
+  });
+
+  it("are not asked for while the supplier's own flights are off, also when another one's are on", async () => {
+    const { suppliers } = app.services;
+    const others = suppliers.capabilities.map((capability) => (capability.operation === "FlightSearch" ? { ...capability, provider: "Duffel" } : capability));
+    const client = testClient(database.db, { ...app.services, suppliers: { ...suppliers, capabilities: others } });
+    const { body } = await client.send("GET", "/platform");
+    expect([body.flightsEnabled, body.flightDatesEnabled]).toEqual([true, false]);
+    const asked = await client.send("POST", "/search/flights/dates", { legs: [there], adults: 1, children: 0, infants: 0, cabinClass: "Economy", requestedCurrency: "AUD", pointOfSale: "AU" });
+    expect([asked.status, app.supplier.count(matrix)]).toEqual([503, 0]);
   });
 
   it("can never carry a way to pay", () => {

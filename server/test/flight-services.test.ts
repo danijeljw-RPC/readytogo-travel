@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChosenExtra } from "../src/booking/extras.ts";
-import { findHeld, listReplaced } from "../src/booking/prebooks.ts";
+import { changeServices, settleServices } from "../src/booking/flight-services.ts";
+import { askServices, findHeld, findPrebook, listReplaced } from "../src/booking/prebooks.ts";
+import { abandonPayment } from "../src/booking/service.ts";
 import { loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
@@ -71,6 +73,7 @@ describe("seats and bags of a held flight", () => {
     };
   };
   const cases = () => database.db.query<{ reason: string }>("select reason from booking.operational_cases");
+  const listPayments = async () => (await database.db.query<{ reference: string }>("select payment_reference as reference from booking.supplier_prebooks order by created_at")).map(({ reference }) => reference);
   const payments = async (checkout: JourneyCheckout) => (await loadCheckout(database.db, checkout.id))!.payments.map(({ status, amount, failureCode }) => [status, amount, failureCode]);
 
   it("are listed without the supplier's own IDs, and what is not sold can only be asked for", async () => {
@@ -440,6 +443,21 @@ describe("seats and bags of a held flight", () => {
       expect(await cases()).toEqual([{ reason: "replaced_payment_taken" }]);
     });
 
+    it("have their turn, however many others stay unanswered", async () => {
+      const app = await startInDoubt();
+      const original = (await findHeld(database.db, app.checkout.id))!;
+      await database.db.run(
+        `insert into booking.supplier_prebooks select (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'operation_key', 'other-' || n, 'payment_reference', 'other-' || n,
+           'browser_token_hash', 'other-' || n, 'supplier_prebook_id', 'other', 'asked_at', p.asked_at + interval '1 minute'))).* from booking.supplier_prebooks p, generate_series(1, 50) n where p.id = $1`, [original.id]);
+      app.supplier.fail("GET /v3.0/flights/prebooks/other");
+      app.supplier.reply(look, held(2, 119.36));
+      app.advance(10);
+      await sweepCheckouts(app.services);
+      app.advance(1);
+      await sweepCheckouts(app.services);
+      expect((await findPrebook(database.db, original.id))!.askedServices).toBeNull();
+    });
+
     it("are forgotten once the supplier says that nothing has changed, and a payment made meanwhile counts", async () => {
       const app = await startInDoubt();
       app.pays(2);
@@ -449,6 +467,104 @@ describe("seats and bags of a held flight", () => {
       expect(app.supplier.last(book).body.payment.transactionId).toBe("transaction-2");
       expect(await cases()).toEqual([]);
     });
+  });
+
+  it.each([["nothing had changed", held(2, 119.36)], ["another change was made", recording("flight-services")]])("wait for a newer change when a slow look at an older one says that %s", async (_, answer) => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.shows(null);
+    await app.change(app.wanted);
+    app.advance(5);
+    const older = (await findHeld(database.db, app.checkout.id))!;
+    const newer = older.askedServices!.slice(0, 1);
+    let looks = 0;
+    app.supplier.answer(look, async () => {
+      if (++looks > 1) return Response.json(held(2, 119.36));
+      // Meanwhile someone else finds out, and the customer chooses again.
+      expect(await settleServices(app.services, older)).toBe("Unchanged");
+      app.advance(1);
+      expect(await askServices(database.db, older.id, newer, app.services.now())).toBe(true);
+      return typeof answer === "string" ? new Response(answer) : Response.json(answer);
+    });
+    expect(await settleServices(app.services, older)).toBe("Unknown");
+    expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ id: older.id, askedServices: newer, replacedAt: null });
+  });
+
+  it.each([false, true])("keep an old page from cancelling what another window chose while it waited (payment opened again: %s)", async (isOpened) => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.shows(null);
+    await app.change(app.wanted);
+    app.advance(5);
+    app.shows(offered());
+    app.supplier.reply(attach, held(3, 164.36));
+    let newPage = "";
+    const db: typeof database.db = Object.assign(Object.create(database.db), {
+      run: async (sql: string, params?: unknown[]) => {
+        const count = await database.db.run(sql, params);
+        if (sql.includes("asked_services = null") && !sql.includes("replaced_at")) {
+          expect(await app.change(app.wanted)).toEqual({ status: 200, code: null });
+          if (isOpened) newPage = await app.payAgain();
+        }
+        return count;
+      },
+    });
+    const [old] = await listPayments();
+    expect(await abandonPayment({ ...app.services, db }, app.checkout.id, old!)).toBeNull();
+    const now = await app.get(app.checkout);
+    expect([now.status, now.currentRevision.total]).toEqual([isOpened ? "PaymentPending" : "AwaitingAcceptance", 164.36]);
+    if (isOpened) expect((await app.page(newPage)).status).toBe(200);
+  });
+
+  it("keep an old page from cancelling while another window's change is on its way", async () => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.shows(null);
+    let isChanged = false;
+    // The moment after the cancellation has read the booking, and before it asks about the payment.
+    const before = async (sql: string) => {
+      if (isChanged || !sql.includes("idempotency_records")) return;
+      isChanged = true;
+      expect(await app.change(app.wanted)).toEqual({ status: 502, code: "supplier_unavailable" });
+    };
+    const { db: real } = database;
+    const db: typeof real = Object.assign(Object.create(real), {
+      run: async (sql: string, params?: unknown[]) => { await before(sql); return real.run(sql, params); },
+      one: async (sql: string, params?: unknown[]) => { await before(sql); return real.one(sql, params); },
+      query: async (sql: string, params?: unknown[]) => { await before(sql); return real.query(sql, params); },
+    });
+    const [old] = await listPayments();
+    await expect(abandonPayment({ ...app.services, db }, app.checkout.id, old!)).rejects.toThrow("payment_check_unavailable");
+    expect(isChanged).toBe(true);
+    expect((await app.get(app.checkout)).status).toBe("PaymentPending");
+    app.shows(recording("flight-services"));
+    app.advance(5);
+    await sweepCheckouts(app.services);
+    expect(await app.get(app.checkout)).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { total: 282.24 } });
+  });
+
+  it("are not overwritten by a window that waited for an older change while another one chose again", async () => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.shows(null);
+    await app.change(app.wanted);
+    app.advance(5);
+    app.shows(offered());
+    app.supplier.reply(attach, held(3, 164.36));
+    const seen = (await loadCheckout(database.db, app.checkout.id))!;
+    const [other, mine] = [[app.wanted[0]!], [app.wanted[1]!]];
+    // The moment in which the older change is settled, and before this window reads the booking again.
+    const db: typeof database.db = Object.assign(Object.create(database.db), {
+      run: async (sql: string, params?: unknown[]) => {
+        const count = await database.db.run(sql, params);
+        if (sql.includes("asked_services = null") && !sql.includes("replaced_at")) expect(await app.change(other)).toEqual({ status: 200, code: null });
+        return count;
+      },
+    });
+    const result = await changeServices({ ...app.services, db }, seen, seen.revisions.at(-1)!.number, mine, randomUUID());
+    expect([result.status, result.errorCode]).toEqual([409, "checkout_revision_changed"]);
+    expect(app.supplier.count(attach)).toBe(3);
+    expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ services: other, askedServices: null });
   });
 
   it("are not taken from an answer without another payment", async () => {

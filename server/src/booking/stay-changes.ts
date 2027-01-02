@@ -40,9 +40,28 @@ export async function whyNot(services: Pick<Services, "db" | "suppliers" | "now"
   const stay = stayDatesOf(checkout, component);
   if (!stay || parseBinding(component.providerBinding)?.provider !== LITEAPI || !isBooked(component.status) || !component.providerBookingReference) return "stay_change_not_possible";
   if (services.now().toISOString().slice(0, 10) >= stay.checkIn || !await marketForChanges(services)) return "stay_change_not_possible";
-  const others = await newStaysFor(services.db, component.id);
-  if (others.some(({ status }) => isBooked(status))) return "stay_already_changed";
-  return others.some(isOpen) ? "stay_change_in_progress" : null;
+  return inTheWay(await newStaysFor(services.db, component.id));
+}
+type InTheWay = "stay_already_changed" | "stay_change_in_progress";
+const inTheWay = (others: readonly Linked[]): InTheWay | null =>
+  (others.some(({ status }) => isBooked(status)) ? "stay_already_changed" : others.some(isOpen) ? "stay_change_in_progress" : null);
+
+/**
+ * Why a stay that takes the place of another cannot be paid for now, or null. Several may have been started, but only one is paid for. In the
+ * transaction that opens payment, this keeps every other one waiting until that is saved.
+ */
+export async function whyNotPaid(db: Db, checkoutId: string): Promise<InTheWay | null> {
+  const old = await db.one<{ id: string }>(
+    "select c.id from booking.stay_replacements r join booking.component_bookings c on c.id = r.component_booking_id where r.checkout_session_id = $1 for update of c", [checkoutId]);
+  return old ? inTheWay((await newStaysFor(db, old.id)).filter((other) => other.checkoutId !== checkoutId)) : null;
+}
+/** Another new stay was paid for first. */
+export class StayTaken extends Error {
+  readonly code: InTheWay;
+  constructor(code: InTheWay) {
+    super(code);
+    this.code = code;
+  }
 }
 
 const shown = (stay: Linked | undefined) => (stay ? { checkoutId: stay.checkoutId, isBooked: isBooked(stay.status) } : null);
