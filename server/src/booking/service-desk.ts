@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Services } from "../lib/api.ts";
+import { latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import type { Environment } from "../search/capabilities.ts";
@@ -51,7 +52,7 @@ export const saveDesk = ({ db, now }: Pick<Services, "db" | "now">, environment:
     if (!isText(input.name, 100) || !isText(input.hours, 200) || !isText(input.languages, 200) || !isText(input.escalation, 200)) return "desk_details_invalid";
     if ((fee || currency) && !(/^\d{1,6}(\.\d{1,2})?$/.test(fee) && Number(fee) > 0 && /^[A-Z]{3}$/.test(currency))) return "desk_fee_invalid";
     if (!isText(input.evidence, 500)) return "desk_evidence_invalid";
-    if (!isDate(input.verifiedOn) || input.verifiedOn > now().toISOString().slice(0, 10)) return "verified_invalid";
+    if (!isDate(input.verifiedOn) || input.verifiedOn > latestDay(now())) return "verified_invalid";
     await tx.run("lock table booking.service_desks in share row exclusive mode");
     if (await tx.one("select 1 from booking.service_desks where request_id = $1", [requestId])) return null;
     if (((await desksOf(tx, environment))[0]?.id ?? 0) !== seen) return "switch_changed";
