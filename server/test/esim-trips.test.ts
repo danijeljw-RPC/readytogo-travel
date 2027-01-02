@@ -142,6 +142,17 @@ describe("eSIMs for a trip", () => {
     expect(await planned()).toMatchObject({ from: null, to: null, stops: [], unplaced: [] });
   });
 
+  it("leave out a booking only once the supplier has taken its cancellation", async () => {
+    const { reference } = await book(inn("03-02", "03-12"));
+    hotelIn("GB", reference);
+    const asked = (acceptedAt: string | null) => database.db.run("update booking.component_bookings set cancellation_request = $1",
+      [JSON.stringify({ id: randomUUID(), requestedAt: now.toISOString(), acceptedAt, refundAmount: 1, cancellationFee: 0, currency: "AUD", isEstimate: false })]);
+    await asked(null);
+    expect((await planned()).stops).toMatchObject([{ place: "GB" }]);
+    await asked(now.toISOString());
+    expect((await planned()).stops).toEqual([]);
+  });
+
   it("name what nobody can place, and know only the dates without a booking", async () => {
     const empty = await planned();
     expect(empty).toEqual({ tripId: trip, from: "2027-03-01", to: "2027-03-14", travellers: 1, stops: [], unplaced: [] });
