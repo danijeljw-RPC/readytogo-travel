@@ -648,5 +648,6 @@
   "otherCharge": "其他费用",
   "paidAtProperty": "到店支付",
   "stayTotal": "住宿总价",
-  "remindDeadline": "在免费取消截止前一天发邮件提醒我"
+  "remindDeadline": "在免费取消截止前一天发邮件提醒我",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

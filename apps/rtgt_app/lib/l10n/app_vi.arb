@@ -648,5 +648,6 @@
   "otherCharge": "Phí khác",
   "paidAtProperty": "Trả tại nơi ở",
   "stayTotal": "Tổng chi phí lưu trú",
-  "remindDeadline": "Gửi email cho tôi một ngày trước khi hết hạn hủy miễn phí"
+  "remindDeadline": "Gửi email cho tôi một ngày trước khi hết hạn hủy miễn phí",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }
