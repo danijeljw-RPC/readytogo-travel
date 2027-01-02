@@ -69,7 +69,12 @@ describe("money back for eSIMs", () => {
   const giveBack = (unit: string, value: number, asked = by()) => refundByStaff(services(), unit, value, asked);
   const refunds = () => database.db.query("select cause, status, money_minor as money, points, failure from esim.refunds order by created_at, cause desc, money_minor desc");
   const sent = () => stripe.refunds.map(({ amount, status }) => `${amount} ${status}`);
-  const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where resolved_at is null order by created_at, reason")).map(({ reason }) => reason);
+  const cases = async () => {
+    const found = await database.db.query<{ reason: string; orderId: string | null }>('select reason, esim_order_id as "orderId" from booking.operational_cases where resolved_at is null order by created_at, reason');
+    // Staff have to see which order each is about.
+    expect(found.filter(({ orderId }) => orderId === null)).toEqual([]);
+    return found.map(({ reason }) => reason);
+  };
   const shownRefunds = async (id: string) => (await client().send("GET", `/esims/orders/${id}`)).body.units.map(({ refund }: any) => refund);
   /** Two eSIMs for AUD 30 each, of which AUD 10 are paid with 1,000 points. Delivered, and the points that they earned are given. */
   const twoTravellers = async () => {
@@ -245,6 +250,62 @@ describe("money back for eSIMs", () => {
     await after(61);
     expect(sent()).toEqual(["1000 succeeded", "2500 succeeded"]);
     expect(await record(units[1]!, stripe.refunds[0]!.id, 1000)).toBe("refund_used");
+  });
+
+  it("notices when a refund from Stripe's dashboard fails later, for every eSIM that it was for", async () => {
+    const { id, units } = await twoTravellers();
+    const made = stripe.refund(3000);
+    await check();
+    const record = (unit: string, money: number) => recordRefund(services(), unit, made.id, money, by());
+    expect([await record(units[0]!, 2000), await record(units[1]!, 1000)]).toEqual([null, null]);
+    expect(await shownRefunds(id)).toMatchObject([{ money: 20, isComplete: true }, { money: 10, isComplete: true }]);
+    await database.db.run("truncate booking.operational_cases cascade");
+    stripe.refundFails(made);
+    for (const _ of [1, 2]) expect(await check()).toBe("saved");
+    expect(await refunds()).toMatchObject([{ status: "Failed", failure: "failed" }, { status: "Failed", failure: "failed" }]);
+    expect((await cases()).toSorted()).toEqual(["esim_payment_refund_failed", "esim_refund_failed"]);
+    // The customer is still owed it, so staff can give it again.
+    expect(await giveBack(units[0]!, 3000)).toBeNull();
+    await after(1);
+    expect(sent()[0]).toBe("2500 succeeded");
+  });
+
+  it("reads all of Stripe's refunds, however many there are", async () => {
+    const { units } = await twoTravellers();
+    stripe.pageOf = 2;
+    for (const _ of [1, 2, 3, 4, 5]) expect(await giveBack(units[0]!, 300)).toBeNull();
+    await after(1);
+    expect(sent()).toHaveLength(5);
+    const oldest = stripe.refunds.at(-1)!;
+    stripe.refundFails(oldest);
+    expect(await check()).toBe("saved");
+    expect(await database.db.query("select provider_id from esim.refunds where status = 'Failed'")).toEqual([{ provider_id: oldest.id }]);
+    // Half a list is none.
+    stripe.failing = [{ path: /starting_after/, status: 500 }];
+    expect(await check()).toBe("unanswered");
+  });
+
+  it("counts what the bank took in full when a refund that was on its way fails after a lost dispute", async () => {
+    const { units } = await twoTravellers();
+    stripe.refundsAre = "pending";
+    expect(await giveBack(units[0]!, 1200)).toBeNull();
+    await sendRefunds(services());
+    stripe.dispute("lost");
+    await check();
+    const taken = async () => (await database.db.one<{ money: number }>("select coalesce(sum(money_minor), 0)::int as money from esim.refunds where cause = 'Dispute' and status <> 'Failed'"))!.money;
+    expect(await taken()).toBe(4000);
+    await check();
+    expect(await taken()).toBe(4000);
+    stripe.refundFails();
+    for (const _ of [1, 2]) await check();
+    expect(await taken()).toBe(5000);
+    expect((await balance()).pending).toBe(0);
+    stripe.dispute("won");
+    await check();
+    expect(await taken()).toBe(0);
+    stripe.dispute("lost");
+    await check();
+    expect(await taken()).toBe(0);
   });
 
   it("lets staff withdraw one that was bought, and keeps the supplier's credit apart", async () => {

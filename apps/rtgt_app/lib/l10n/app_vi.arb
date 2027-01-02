@@ -700,5 +700,6 @@
   "free": "Miễn phí",
   "includedBags": "Hành lý đã bao gồm",
   "mostBags": "Tối đa {count} cho mỗi hành khách",
-  "notAdded": "Chưa được thêm"
+  "notAdded": "Chưa được thêm",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

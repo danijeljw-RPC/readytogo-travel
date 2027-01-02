@@ -700,5 +700,6 @@
   "free": "مجاني",
   "includedBags": "الأمتعة المشمولة",
   "mostBags": "حتى {count} لكل مسافر",
-  "notAdded": "لم تُضف"
+  "notAdded": "لم تُضف",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

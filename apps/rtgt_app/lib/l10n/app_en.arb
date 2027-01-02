@@ -1359,5 +1359,7 @@
       }
     }
   },
-  "notAdded": "Not added"
+  "notAdded": "Not added",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }
