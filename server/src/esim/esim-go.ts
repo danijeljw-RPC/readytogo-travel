@@ -40,8 +40,8 @@ export interface EsimGoClient {
   /** Whether the bundle can go on this eSIM. Null when the answer says neither. */
   isCompatible(iccid: string, sku: string): Promise<boolean | null>;
   order(reference: string): Promise<SupplierOrder>;
-  /** Every order that was made between these times. Null when the answer is no list, or too long. */
-  orders(from: Date, to: Date): Promise<SupplierOrder[] | null>;
+  /** Every order that was made between these times. Null when the answer is no list. */
+  orders(from: Date, to: Date): Promise<SupplierOrder[] | "too_many" | null>;
   installDetails(reference: string): Promise<InstallDetails[]>;
   profile(iccid: string): Promise<ProfileState>;
   /** Every bundle on an eSIM, also those that are over, in the order that they were put there. */
@@ -105,7 +105,7 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
         found.push(...list.map(readOrder));
         if (list.length < ordersPerPage) return found;
       }
-      return null;
+      return "too_many";
     },
     async installDetails(reference) {
       const body = await call("install details", `/esims/assignments?${new URLSearchParams({ reference })}`);
