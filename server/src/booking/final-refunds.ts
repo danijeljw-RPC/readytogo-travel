@@ -4,6 +4,7 @@ import { forCustomer } from "./cancellation-amounts.ts";
 import { acceptCancellation, isCustomersOwn, isUnanswered, readCancellation } from "./cancellations.ts";
 import { openCase } from "./cases.ts";
 import { type Checkout, type Component, currentRevision, oweRefund, refundOf } from "./checkout.ts";
+import { isRefundReported } from "./hotel-events.ts";
 import { enqueueCancellationRequested, enqueueRefundKnown } from "./customer-messages.ts";
 import type { Execution, FinalRefund } from "./suppliers.ts";
 import { saveCheckout } from "./store.ts";
@@ -12,10 +13,11 @@ const day = 24 * 60 * 60_000;
 const followedFor = 30 * day;
 const clockSkewMs = 5 * 60_000;
 
-/** When to ask again about a cancelled flight whose refund is not decided. Null when there is nothing to wait for. */
+/** When to ask again about a cancelled flight whose refund is not decided, or a stay whose refund the supplier does not report yet. Null when there is nothing to wait for. */
 export function nextRefundCheck(checkout: Checkout, component: Component, found: Execution, now: Date): Date | null {
   const refund = refundOf(checkout, component.id);
-  const isOpen = component.status === "Cancelled" && found.cancelled === null && refund !== undefined && !refund.paidAt;
+  const isOpen = component.status === "Cancelled" && refund !== undefined && !refund.paidAt
+    && (found.hotel ? refund.amount !== 0 && !isRefundReported(found.hotel) : found.cancelled === null);
   return isOpen && now.getTime() - Date.parse(refund.createdAt) < followedFor ? new Date(now.getTime() + day) : null;
 }
 

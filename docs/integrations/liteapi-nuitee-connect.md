@@ -62,6 +62,8 @@ Checked directly against the sandbox with a hotel paid by test card, booked, and
 
 So a refund of a payment that has no booking cannot be seen by our system.
 
+A cancelled stay is looked up once a day, for up to 30 days, until Nuitée reports its refund or staff record it. Staff then see the amount and time that Nuitée states beside what is owed, so that nobody pays it a second time. How Nuitée reports the refund of a payment without a booking is one of the questions in #37.
+
 ### Checking a flight before payment (2027-01-02)
 
 Every chosen flight is checked with `/flights/verify` twice: when the checkout starts, and again right before the prebook. The answer replaces the price, flights, conditions and end time of our offer. Nuitée's `offerId` stays the same.
