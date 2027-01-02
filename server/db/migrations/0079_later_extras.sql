@@ -17,6 +17,8 @@ create table booking.later_extras (
     -- All that is paid, with the supplier's fee.
     amount numeric(18, 2) not null,
     fee numeric(18, 2) not null,
+    -- What the services cost that were sold in the end. Empty while nobody knows which they are.
+    sold_amount numeric(18, 2),
     currency character varying(3) not null,
     status character varying(20) not null,
     failure_code character varying(100),
@@ -31,12 +33,12 @@ create table booking.later_extras (
     constraint uq_later_extras_request unique (component_booking_id, request_key),
     constraint uq_later_extras_payment unique (payment_reference),
     constraint uq_later_extras_token unique (browser_token_hash),
-    constraint ck_later_extras_status check (status in ('Preparing', 'AwaitingPayment', 'Confirming', 'Sold', 'Failed', 'Cancelled')),
+    constraint ck_later_extras_status check (status in ('Preparing', 'AwaitingPayment', 'Confirming', 'Sold', 'Failed', 'Clearing', 'Cancelled')),
     constraint ck_later_extras_amounts check (amount >= 0 and fee >= 0),
     constraint fk_later_extras_checkout foreign key (checkout_session_id) references booking.checkout_sessions (id) on delete cascade,
     constraint fk_later_extras_booking foreign key (component_booking_id) references booking.component_bookings (id) on delete cascade
 );
 -- One at a time, or two windows could each pay for the same bag.
-create unique index ux_later_extras_open on booking.later_extras (component_booking_id) where status in ('Preparing', 'AwaitingPayment', 'Confirming');
+create unique index ux_later_extras_open on booking.later_extras (component_booking_id) where status in ('Preparing', 'AwaitingPayment', 'Confirming', 'Clearing');
 create index ix_later_extras_due on booking.later_extras (due_at) where due_at is not null;
 create index ix_later_extras_checkout on booking.later_extras (checkout_session_id);

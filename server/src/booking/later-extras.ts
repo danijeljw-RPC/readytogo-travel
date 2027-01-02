@@ -14,7 +14,7 @@ import { enqueueExtrasFailed, isBooked } from "./customer-messages.ts";
 import { type ChosenExtra, choose, type ExtraCategory, extrasBody, type Flyer, isSold, mayHave } from "./extras.ts";
 import { recordLaterSale } from "./extra-sales.ts";
 import { flightsAhead } from "./flight-requests.ts";
-import { type BookingServices, paymentIntentId, verifyPayment } from "./payment.ts";
+import { type BookingServices, paymentIntentId, readPayment } from "./payment.ts";
 import { StaleCheckout } from "./stale.ts";
 import { loadCheckout, saveCheckout } from "./store.ts";
 import { type LaterCatalogue, type LaterSale, logSupplierFailure, type SupplierCheckout, supplierCheckout } from "./suppliers.ts";
@@ -34,15 +34,15 @@ export const laterExtrasBody = z.strictObject({ extras: extrasBody.shape.extras,
 
 interface Row {
   id: string; checkoutId: string; componentId: string; batchId: string | null; paymentReference: string; protectedDetails: string | null; returnTo: string; services: SelectedService[];
-  amount: number; fee: number; currency: string; status: "Preparing" | "AwaitingPayment" | "Confirming" | "Sold" | "Failed" | "Cancelled"; failureCode: string | null;
+  amount: number; fee: number; soldAmount: number | null; currency: string; status: "Preparing" | "AwaitingPayment" | "Confirming" | "Sold" | "Failed" | "Clearing" | "Cancelled"; failureCode: string | null;
   createdAt: Date; expiresAt: Date; confirmedAt: Date | null; updatedAt: Date;
 }
 export type LaterExtras = Row;
 const columns = `id, checkout_session_id as "checkoutId", component_booking_id as "componentId", batch_id as "batchId", payment_reference as "paymentReference", protected_details as "protectedDetails",
-  return_to as "returnTo", services, amount::float8 as amount, fee::float8 as fee, currency, status, failure_code as "failureCode", created_at as "createdAt", expires_at as "expiresAt", confirmed_at as "confirmedAt", updated_at as "updatedAt"`;
+  return_to as "returnTo", services, amount::float8 as amount, fee::float8 as fee, sold_amount::float8 as "soldAmount", currency, status, failure_code as "failureCode", created_at as "createdAt", expires_at as "expiresAt", confirmed_at as "confirmedAt", updated_at as "updatedAt"`;
 const findRow = (db: Db, id: string) => db.one<Row>(`select ${columns} from booking.later_extras where id = $1`, [id]);
 const findOpen = (db: Db, componentId: string) =>
-  db.one<Row>(`select ${columns} from booking.later_extras where component_booking_id = $1 and status in ('Preparing', 'AwaitingPayment', 'Confirming')`, [componentId]);
+  db.one<Row>(`select ${columns} from booking.later_extras where component_booking_id = $1 and status in ('Preparing', 'AwaitingPayment', 'Confirming', 'Clearing')`, [componentId]);
 const hashOf = (token: string) => sha256Hex(token).toUpperCase();
 export const findLaterExtras = (db: Db, token: string) => db.one<Row>(`select ${columns} from booking.later_extras where browser_token_hash = $1`, [hashOf(token)]);
 
@@ -58,10 +58,11 @@ const lookAgain = (db: Db, { id }: Row, at: Date | null) => db.run("update booki
 
 const supplierOf = (services: BookingServices): SupplierCheckout["later"] => supplierCheckout(services.suppliers, LITEAPI).later;
 const componentOf = (checkout: Checkout, { componentId }: Row): Component => checkout.components.find(({ id }) => id === componentId)!;
-async function paymentOf(services: BookingServices, sale: Row): Promise<PaymentReport["status"]> {
+async function readPaymentOf(services: BookingServices, sale: Row) {
   const details = laterDetails(services.payments.dataKeys, sale);
-  return details ? verifyPayment(services.suppliers, details.paymentSecret, sale.amount, sale.currency) : "OutcomeUnknown";
+  return details ? readPayment(services.suppliers, details.paymentSecret, sale.amount, sale.currency) : { status: "OutcomeUnknown" as const, received: null };
 }
+const paymentOf = async (services: BookingServices, sale: Row): Promise<PaymentReport["status"]> => (await readPaymentOf(services, sale)).status;
 const isPaid = (status: PaymentReport["status"]): boolean => status === "Authorised" || status === "Captured";
 
 const plain = (name: string) => name.normalize("NFD").replace(/[^\p{L}]/gu, "").toUpperCase();
@@ -104,7 +105,7 @@ export async function offeredLater(services: BookingServices, checkout: Checkout
   const sale = await findOpen(services.db, component.id);
   const details = sale && laterDetails(services.payments.dataKeys, sale);
   const isPayable = sale?.status === "AwaitingPayment" && sale.expiresAt > services.now();
-  const pending = !sale || sale.status === "Preparing" || (sale.status === "AwaitingPayment" && !isPayable) ? null : {
+  const pending = !sale || sale.status === "Preparing" || sale.status === "Clearing" || (sale.status === "AwaitingPayment" && !isPayable) ? null : {
     status: isPayable ? "AwaitingPayment" as const : "Confirming" as const, total: sale.amount, currency: sale.currency, paymentUrl: isPayable && details ? pageOf(services, details) : null,
     extras: sale.services.map(({ travellerId, name, seat, origin, destination, quantity }) => ({ travellerId, name, seat, origin, destination, quantity })),
   };
@@ -139,6 +140,7 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
     if (open) {
       // Its owner may still be waiting for the supplier.
       if (open.status === "Preparing" && now().getTime() - open.createdAt.getTime() < leaseMs) return refused(409, "flight_services_changing");
+      if (open.status === "Clearing") return refused(409, "flight_services_changing");
       if (open.status === "Confirming") return refused(409, "payment_already_started");
       if (open.status === "AwaitingPayment") {
         const status = await paymentOf(services, open);
@@ -162,7 +164,7 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
     const details = { browserToken: randomBytes(32).toString("hex"), paymentSecret: "" };
     const sale: Row = {
       id: uuidv7(at), checkoutId: checkout.id, componentId: component.id, batchId: null, paymentReference: `rtgtpay_${uuidv7(at).replaceAll("-", "")}`, protectedDetails: null, returnTo, services: wanted,
-      amount: 0, fee: 0, currency: found.currency, status: "Preparing", failureCode: null, createdAt: at, expiresAt: new Date(Math.min(found.expiresAt.getTime(), at.getTime() + payMs)), confirmedAt: null, updatedAt: at,
+      amount: 0, fee: 0, soldAmount: null, currency: found.currency, status: "Preparing", failureCode: null, createdAt: at, expiresAt: new Date(Math.min(found.expiresAt.getTime(), at.getTime() + payMs)), confirmedAt: null, updatedAt: at,
     };
     const isOurs = await db.transaction(async (tx) => {
       if (open?.status === "AwaitingPayment" && !(await move(tx, at, open, "AwaitingPayment", "Cancelled", new Date(at.getTime() + hour)))) return false;
@@ -180,8 +182,9 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
       const sum = wanted.reduce((total, { amount, quantity }) => total + toCents(amount) * quantity, 0);
       if (held.currency !== sale.currency || toCents(held.total) !== sum + toCents(held.fee) || paymentIntentId(held.paymentSecret) === null) {
         console.error(JSON.stringify({ message: "supplier prepared another sale than was asked for", saleId: sale.id, sum: fromCents(sum), total: held.total, fee: held.fee, currency: held.currency }));
-        await forget();
+        // In this order, because others may choose again once the row is gone.
         await later.select(reference, null).catch(ignoreSupplier);
+        await forget();
         return refused(409, "flight_services_unavailable");
       }
       const isSaved = await db.run(
@@ -208,9 +211,14 @@ const ignoreSupplier = (error: unknown) => {
 async function cancel(services: BookingServices, sale: Row, reference: string | null): Promise<boolean> {
   const now = services.now();
   if (sale.status === "Preparing") return await services.db.run("delete from booking.later_extras where id = $1 and status = 'Preparing'", [sale.id]) > 0;
-  if (!(await move(services.db, now, sale, "AwaitingPayment", "Cancelled", new Date(now.getTime() + hour)))) return false;
-  if (reference) await supplierOf(services)?.select(reference, null).catch(ignoreSupplier);
+  if (!(await move(services.db, now, sale, "AwaitingPayment", "Clearing", new Date(now.getTime() + leaseMs)))) return false;
+  await clear(services, sale, reference);
   return true;
+}
+/** The supplier has one selection for a booking. Nobody can choose again until it has dropped this one, or it would drop theirs. Safe to repeat. */
+async function clear(services: BookingServices, sale: Row, reference: string | null): Promise<void> {
+  if (reference) await supplierOf(services)?.select(reference, null).catch(ignoreSupplier);
+  await move(services.db, services.now(), sale, "Clearing", "Cancelled", new Date(services.now().getTime() + hour));
 }
 /** The customer does not want to pay. One that is paid for already goes on as usual. */
 export async function abandonLater(services: BookingServices, sale: Row): Promise<Row> {
@@ -289,6 +297,7 @@ async function finish(services: BookingServices, sale: Row, { status, sold, char
         await saveCheckout(tx, checkout);
         if (failed.length > 0) await enqueueExtrasFailed(tx, now, checkout, sale.componentId, failed, false);
         const due = sale.services.filter(wasSold).reduce((sum, { amount, quantity }) => sum + toCents(amount) * quantity, 0);
+        if (!isUnclear) await tx.run("update booking.later_extras set sold_amount = $2 where id = $1", [sale.id, fromCents(due)]);
         // The supplier's fee is its own to keep or not.
         if (isUnclear || (!isOver && charged !== null && (toCents(charged) < due || toCents(charged) > due + toCents(sale.fee)))) await tell(tx, now, sale, "later_extras_amount_differs");
       });
@@ -302,15 +311,19 @@ async function finish(services: BookingServices, sale: Row, { status, sold, char
 async function checkMoney(services: BookingServices, sale: Row): Promise<void> {
   const { db } = services;
   const now = services.now();
-  const status = await paymentOf(services, sale).catch((error: unknown) => {
+  const { status, received } = await readPaymentOf(services, sale).catch((error: unknown) => {
     ignoreSupplier(error);
-    return "OutcomeUnknown" as const;
+    return { status: "OutcomeUnknown" as const, received: null };
   });
   const isRight = sale.status === "Sold" ? status === "Captured" : status === "Failed" || status === "ActionRequired";
   if (!isRight && now.getTime() - sale.updatedAt.getTime() < 3 * hour) return void await lookAgain(db, sale, new Date(now.getTime() + 15 * minute));
   await db.transaction(async (tx) => {
     await tx.run("update booking.later_extras set due_at = null, protected_details = null where id = $1", [sale.id]);
     if (!isRight) await tell(tx, now, sale, sale.status === "Sold" ? "later_extras_payment_not_taken" : "later_extras_payment_not_released");
+    else if (sale.status === "Sold" && sale.soldAmount !== null) {
+      const [due, most] = [toCents(sale.soldAmount), toCents(sale.soldAmount) + toCents(sale.fee)];
+      if (received !== null ? toCents(received) < due || toCents(received) > most : most < toCents(sale.amount)) await tell(tx, now, sale, received === null ? "later_extras_amount_not_stated" : "later_extras_amount_differs");
+    }
   });
 }
 
@@ -323,8 +336,9 @@ async function followUp(services: BookingServices, sale: Row): Promise<void> {
     if (now.getTime() < sale.expiresAt.getTime() + 15 * minute) return void await lookAgain(services.db, sale, new Date(now.getTime() + 5 * minute));
     return void await abandonLater(services, after);
   }
-  if (sale.status !== "Confirming") return checkMoney(services, sale);
+  if (sale.status !== "Confirming" && sale.status !== "Clearing") return checkMoney(services, sale);
   const component = componentOf((await loadCheckout(services.db, sale.checkoutId))!, sale);
+  if (sale.status === "Clearing") return clear(services, sale, component.providerBookingReference);
   const found = await supplierOf(services)!.look(component.providerBookingReference!, sale.batchId!);
   // It never began. The supplier sells it once at most, however often it is asked.
   return found?.status === "pending" && isBooked(component.status) ? sell(services, sale, component) : settle(services, sale, found);
