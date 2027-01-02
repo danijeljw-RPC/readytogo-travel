@@ -37,6 +37,10 @@ describe("what Nuitée says about the money of a booking", () => {
     const fare = { total: 110, base: 80, taxes: 15, fees: 5, currency: "AUD" };
     expect(flight({}, fare)).toMatchObject({ commission: 10, isWorkedOut: true, base: 80, taxes: 15, fees: 5, ticketingFee: null });
     expect(flight({ ticketingFee: 2, merchantOfRecordFee: 1, feesIncludedInTotal: true }, fare)).toMatchObject({ ticketingFee: 2, merchantFee: 1 });
+    // A booking that is looked up may have the fare in another place, as Nuitée's description shows.
+    const found = (journey: object) => readFlightAmounts({ pricing: { totalAmount: 110, currency: "AUD" }, journey })!;
+    for (const journey of [{ price: fare }, { price: fare, pricing: {} }, { price: { ...fare, base: 1 }, pricing: { display: fare } }]) expect(found(journey)).toMatchObject({ commission: 10, isWorkedOut: true, base: 80, taxes: 15, fees: 5 });
+    for (const price of [{ ...fare, total: 100 }, { ...fare, currency: "EUR" }]) expect(found({ price })).toMatchObject({ commission: null, isWorkedOut: false, base: null });
     // Seats and bags are in the total but not in the fare.
     for (const unclear of [flight({ totalAmount: 130 }, fare), flight({}, { ...fare, currency: "EUR" }), flight({}, null), flight({}, { ...fare, taxes: undefined }), flight({}, { ...fare, base: 200 })])
       expect(unclear).toMatchObject({ commission: null, isWorkedOut: false });
