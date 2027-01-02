@@ -864,5 +864,6 @@
   "deskFee": "{name} thu {amount} cho việc này, cộng phí của hãng bay và chênh lệch giá vé nếu có.",
   "callNumber": "Gọi {number}",
   "writeTo": "Gửi email đến {address}",
-  "deskContacted": "Đã mở liên hệ ngày {date}: {topic}"
+  "deskContacted": "Đã mở liên hệ ngày {date}: {topic}",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

@@ -864,5 +864,6 @@
   "deskFee": "تفرض {name} مبلغ {amount} مقابل ذلك، إضافةً إلى رسوم شركة الطيران وفرق السعر إن وجدا.",
   "callNumber": "اتصل على {number}",
   "writeTo": "راسل {address}",
-  "deskContacted": "فُتح التواصل في {date}: {topic}"
+  "deskContacted": "فُتح التواصل في {date}: {topic}",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

@@ -864,5 +864,6 @@
   "deskFee": "{name} berechnet dafür {amount}, zuzüglich etwaiger Gebühren der Fluggesellschaft und Tarifdifferenz.",
   "callNumber": "{number} anrufen",
   "writeTo": "E-Mail an {address}",
-  "deskContacted": "Kontakt geöffnet am {date}: {topic}"
+  "deskContacted": "Kontakt geöffnet am {date}: {topic}",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }
