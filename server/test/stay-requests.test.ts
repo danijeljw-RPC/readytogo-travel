@@ -5,6 +5,7 @@ import type { StaffSignIn } from "../src/admin/account.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { followReplacement } from "../src/booking/replaced.ts";
 import { answerRequest, forgetStayRequests, sendStayRequests } from "../src/booking/stay-requests.ts";
+import { sweepRetention } from "../src/retention/sweep.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
@@ -43,6 +44,11 @@ describe("requests to a hotel", () => {
     await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01', status = 'Pending'");
     await checkBookings(app.services);
   };
+  const holdThem = () => database.db.run(
+    `with held as (insert into retention.legal_holds (id, matter_reference, reason, authorized_owner_subject, created_at_utc, review_by_utc) values (gen_random_uuid(), 'M-1', 'x', 'x', now(), now()) returning id)
+      insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) select gen_random_uuid(), id, 'StayRequests', $1 from held`, [checkout.componentId]);
+  const release = () => database.db.run("update retention.legal_holds set released_at_utc = now()");
+  const sweep = (days: number) => sweepRetention({ ...testServices(database.db), now: () => new Date(app.services.now().getTime() + days * 24 * 60 * 60_000) });
   const sent = () => app.supplier.calls.filter(({ route }) => route === amend);
   const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where category = 'StayRequests' order by reason")).map(({ reason }) => reason);
   const isSent = async () => (await database.db.query<{ sent: boolean }>("select sent_at is not null as sent from booking.stay_requests order by created_at, id")).map((row) => row.sent);
@@ -134,6 +140,24 @@ describe("requests to a hotel", () => {
     expect(await database.db.query("select 1 from booking.stay_request_runs")).toEqual([]);
   });
 
+  it("go to staff once when the last try was interrupted", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    // As a run leaves it that ends before it can say how it went.
+    await database.db.run("update booking.stay_requests set attempts = 4, tried_at = $1", [app.services.now()]);
+    await database.db.run("insert into booking.stay_request_runs (component_booking_id, ends_at) values ($1, $2)", [checkout.componentId, new Date(app.services.now().getTime() + 10 * 60_000)]);
+    app.advance(9);
+    await sendStayRequests(app.services);
+    expect(await cases()).toEqual([]);
+    app.advance(2);
+    await sendStayRequests(app.services);
+    expect([await cases(), sent(), await isSent()]).toEqual([["stay_requests_not_sent"], [], [false]]);
+    await database.db.run("delete from booking.operational_cases");
+    app.advance(11);
+    await sendStayRequests(app.services);
+    expect(await cases()).toEqual([]);
+  });
+
   it("go to staff when the booking does not keep them, or comes back with another name", async () => {
     await booked();
     await ask({ kind: "Cot" });
@@ -212,13 +236,57 @@ describe("requests to a hotel", () => {
   it("stay when the customer cancels while they are under a legal hold", async () => {
     await booked();
     await ask({ kind: "Cot" });
-    await database.db.run(`with held as (insert into retention.legal_holds (id, matter_reference, reason, authorized_owner_subject, created_at_utc, review_by_utc) values (gen_random_uuid(), 'M-1', 'x', 'x', now(), now()) returning id)
-      insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) select gen_random_uuid(), id, 'StayRequests', $1 from held`, [checkout.componentId]);
-    await forgetStayRequests(database.db, checkout.componentId);
+    await holdThem();
+    await forgetStayRequests(database.db, app.services.now(), checkout.componentId);
+    expect([await isSent(), (await shown()).requests]).toEqual([[false], []]);
+    await sendStayRequests(app.services);
+    await followReplacement(database.db, app.services.now(), { componentId: checkout.componentId, from: "hotel-booking-1", to: "hotel-booking-2" });
+    expect([sent(), await database.db.query("select attempts from booking.stay_requests")]).toEqual([[], [{ attempts: 0 }]]);
+    await sweep(8);
     expect(await isSent()).toEqual([false]);
-    await database.db.run("update retention.legal_holds set released_at_utc = now()");
-    await forgetStayRequests(database.db, checkout.componentId);
+    await release();
+    await sweep(6);
+    expect(await isSent()).toEqual([false]);
+    // Counted from when they were taken back, which was before the stay.
+    await sweep(8);
     expect(await isSent()).toEqual([]);
+  });
+
+  it("are not brought back by a late repeat of an earlier request", async () => {
+    checkout = await app.acceptOffer(true);
+    const [first, second] = [randomUUID(), randomUUID()];
+    await ask({ kind: "ArrivalTime", arrivalTime: "20:00" }, first);
+    await ask({ kind: "ArrivalTime", arrivalTime: "22:00" }, second);
+    const times = ({ requests }: any) => requests.map(({ arrivalTime }: any) => arrivalTime);
+    const again = await ask({ kind: "ArrivalTime", arrivalTime: "20:00" }, first);
+    expect([again.status, times(again.body)]).toEqual([200, ["22:00"]]);
+    const [{ id }] = (await shown()).requests;
+    expect((await app.send("DELETE", path(`/${id}`))).status).toBe(200);
+    expect(times((await ask({ kind: "ArrivalTime", arrivalTime: "22:00" }, second)).body)).toEqual([]);
+    // One that was refused may be sent again.
+    const third = randomUUID();
+    await ask({ kind: "Cot" });
+    expect((await ask({ kind: "Cot" }, third)).status).toBe(409);
+    for (const request of (await shown()).requests) await app.send("DELETE", path(`/${request.id}`));
+    expect((await ask({ kind: "Cot" }, third)).body.requests).toHaveLength(1);
+    expect(JSON.stringify(await database.db.query("select * from booking.idempotency_records where operation like 'AskHotel%'"))).not.toMatch(/Cot|Arrival|2[02]:00"/);
+  });
+
+  it("are kept aside when a guest changes or takes them back while they are under a legal hold", async () => {
+    checkout = await app.acceptOffer(true);
+    await holdThem();
+    await ask({ kind: "ArrivalTime", arrivalTime: "20:00" });
+    const key = randomUUID();
+    await ask({ kind: "ArrivalTime", arrivalTime: "22:00" }, key);
+    await ask({ kind: "Cot" });
+    const all = (await shown()).requests;
+    expect(all.map(({ kind, arrivalTime }: any) => [kind, arrivalTime])).toEqual([["ArrivalTime", "22:00"], ["Cot", null]]);
+    for (const { id } of all) expect((await app.send("DELETE", path(`/${id}`))).status).toBeLessThan(300);
+    expect([(await shown()).requests, (await isSent()).length]).toEqual([[], 3]);
+    // A late repeat brings nothing back.
+    await ask({ kind: "ArrivalTime", arrivalTime: "22:00" }, key);
+    expect((await shown()).requests).toEqual([]);
+    expect((await ask({ kind: "Cot" })).body.requests).toHaveLength(1);
   });
 
   describe("when Nuitée replaces the booking", () => {

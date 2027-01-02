@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { checkBookings } from "../src/booking/checks.ts";
-import { masked, sealMembershipsAgain } from "../src/loyalty/memberships.ts";
+import { keepChoices, masked, sealMembershipsAgain } from "../src/loyalty/memberships.ts";
+import { loadCheckout } from "../src/booking/store.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { acceptanceOf, type JourneyCheckout, startJourney } from "./journey.ts";
@@ -151,6 +152,26 @@ describe("memberships", () => {
       expect(JSON.stringify(app.supplier.calls)).not.toContain("0012345678");
       expect(JSON.stringify(await database.db.query("select * from booking.membership_choices, booking.idempotency_records"))).not.toMatch(/0012345678|0087654321/);
       expect(logged()).not.toMatch(/0012345678|0087654321/);
+    });
+
+    it("are kept aside under a legal hold when other ones are chosen for the next payment", async () => {
+      await database.db.run(`with held as (insert into retention.legal_holds (id, matter_reference, reason, authorized_owner_subject, created_at_utc, review_by_utc) values (gen_random_uuid(), 'M-1', 'x', 'x', now(), now()) returning id)
+        insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) select gen_random_uuid(), id, 'MembershipNumbers', $1 from held`, [checkout.componentId]);
+      const saved = (await loadCheckout(database.db, checkout.id))!;
+      const keep = (number: string) => database.db.transaction((tx) => keepChoices(tx, app.services.payments.dataKeys, app.services.now(), saved, checkout.componentId, "2027-02-11",
+        [{ travellerId: ann, programme: { key: null, kind: "Airline", name: "Regional Club" }, number, mayBeSent: false }], () => "SavedOnly"));
+      for (const number of ["1111111", "2222222", "3333333"]) await keep(number);
+      expect((await chosen()).map(({ number }: any) => number)).toEqual(["•••• 333"]);
+      expect(await count("booking.membership_choices")).toBe(3);
+      await database.db.run("update retention.legal_holds set released_at_utc = now()");
+      await keep("4444444");
+      expect(await count("booking.membership_choices")).toBe(3);
+      const sweep = (days: number) => sweepRetention({ ...testServices(database.db), ...app.services, now: () => new Date(app.services.now().getTime() + days * 24 * 60 * 60_000) });
+      // Payment has begun, so the checkout itself stays.
+      await database.db.run("update booking.checkout_sessions set status = 'PaymentPending'");
+      await sweep(91);
+      expect((await chosen()).map(({ number }: any) => number)).toEqual(["•••• 444"]);
+      expect(await count("booking.membership_choices")).toBe(1);
     });
 
     it("do without, for one passenger or all", async () => {

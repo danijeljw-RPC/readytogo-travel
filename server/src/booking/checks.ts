@@ -193,7 +193,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     if (found.cancelled) await keepFinalRefund(tx, now, checkout, component, found.cancelled);
     if (found.cancelIntentAt && state.status === "Confirmed" && isBooked(component.status)) await keepCancelIntent(tx, now, checkout, componentId, found.cancelIntentAt);
     if (component.product === "Flight") {
-      if (isStopped(component.status)) await forgetFlightRequests(tx, componentId);
+      if (isStopped(component.status)) await forgetFlightRequests(tx, now, componentId);
       else if (isChanged && previous) await checkFlightRequests(tx, now, componentId, state.flightSegments);
     }
     if (!previous && accepted?.product === "Experience" && state.experience && !isAsAccepted(accepted, state.experience)) {
@@ -220,7 +220,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
       if (isStopped(component.status)) {
         await forgetArrivalNotes(tx, componentId);
-        await forgetStayRequests(tx, componentId);
+        await forgetStayRequests(tx, now, componentId);
       }
       // Those of the hotel before open nothing at this one, and may be newer.
       else if (trip.hotel && tripBefore?.hotel && trip.hotel.propertyName !== tripBefore.hotel.propertyName) await forgetArrivalNotes(tx, componentId);
