@@ -1,4 +1,5 @@
 import type { FlightSegment } from "../search/flights.ts";
+import type { VerifiedFlight } from "../search/liteapi-flights.ts";
 import type { IssuedOffer } from "../search/offers.ts";
 import type { Breakdown } from "../search/price.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
@@ -83,6 +84,8 @@ export interface BookingRequest {
 export interface LostOrder { product: Product; offer: IssuedOffer | null; reference: string }
 
 export interface SupplierCheckout {
+  /** The price, flights and conditions as they are now, for a supplier whose hold does not show them all. Holds nothing. */
+  verify?(offer: IssuedOffer): Promise<VerifiedFlight>;
   /** The voucher, if any, pays for part of the price. A supplier that will not take it holds nothing. */
   hold(offer: IssuedOffer, party: Party, voucherCode: string | null): Promise<Hold | "voucher_refused">;
   /** Only for a booking that has certainly not been sent before. */

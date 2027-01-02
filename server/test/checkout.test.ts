@@ -62,12 +62,25 @@ describe("checkout rules", () => {
 
   it.each<Partial<CheckoutOffer>>([
     { minimumTotal: 440 }, { offerId: "hotel-2" }, { providerBinding: "Example:hotel-2" }, { providerRevision: "hotel-r2" },
-    { expiresAt: "2026-07-29T12:45:00.000Z" }, { productDetail: "Another room" }, { termsHash: "other" },
+    { productDetail: "Another room" }, { termsHash: "other" },
   ])("asks again after %j", (change) => {
     const checkout = accepted(hotel);
     expect(repriceCheckout(checkout, [{ ...hotel, ...change }], now)).toBeNull();
     expect(checkout).toMatchObject({ status: "AwaitingAcceptance", acceptance: null });
     expect(currentRevision(checkout).number).toBe(2);
+  });
+
+  it("asks again when any flight of a journey changed, but not when the offer only stands longer", () => {
+    const leg = (origin: string, destination: string, change: object = {}) => ({ origin, destination, departure: "2027-02-11T08:10:00+11:00", arrival: "2027-02-11T09:40:00+11:00", marketingCarrier: "ZZ", operatingCarrier: "ZZ", flightNumber: "1", ...change });
+    const facts = (change: object = {}) => ({ product: "Flight" as const, carrier: "Example", ways: [[leg("SYD", "MEL"), leg("MEL", "HBA", change)]], terms: "Terms" });
+    const checkout = accepted({ ...flight, facts: facts() });
+    expect(repriceCheckout(checkout, [{ ...flight, facts: facts({ originName: "Melbourne" }), expiresAt: "2026-07-29T12:45:00.000Z" }], now)).toBeNull();
+    expect([checkout.status, currentRevision(checkout).number]).toEqual(["ReadyForPayment", 1]);
+    for (const change of [{ flightNumber: "2" }, { arrival: "2027-02-11T09:50:00+11:00" }]) {
+      const other = accepted({ ...flight, facts: facts() });
+      expect(repriceCheckout(other, [{ ...flight, facts: facts(change) }], now)).toBeNull();
+      expect([other.status, other.acceptance, currentRevision(other).number]).toEqual(["AwaitingAcceptance", null, 2]);
+    }
   });
 
   it("keeps the acceptance when nothing changed, and refuses a bad new price", () => {

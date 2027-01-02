@@ -1127,6 +1127,24 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    testWidgets('says so at once when the price is no longer the one in the results', (tester) async {
+      final api = signedIn();
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      await press(tester, 'Search');
+      await press(tester, 'See rooms');
+      await press(tester, 'Choose');
+      await tick(tester, 'Sam Taylor');
+      await type(tester, {'Mobile number': '400000000'});
+      api.refusals['POST v1/checkouts'] = (201, FakeApi.booking(total: 499, revision: 2));
+      await press(tester, 'Continue');
+      expect(find.textContaining('The price or conditions have changed'), findsOneWidget);
+      expect(find.text('AUD 499.00'), findsOneWidget);
+      expect(isTicked(tester), isFalse);
+      await press(tester, 'Back');
+      await press(tester, 'Continue');
+      expect(find.textContaining('The price or conditions have changed'), findsNothing);
+    });
+
     testWidgets('can try the payment page again without accepting the price twice', (tester) async {
       final api = signedIn();
       await open(tester, api, at: '/trips/a/stays', size: desktop);

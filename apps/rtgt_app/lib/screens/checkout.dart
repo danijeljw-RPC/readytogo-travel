@@ -194,7 +194,9 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
       if (!mounted) return;
       setState(() {
         _booking = booking;
-        _isAccepted = _isChanged = _isCouponLost = _arePointsChanged = _isPriceSettled = false;
+        _isAccepted = _isCouponLost = _arePointsChanged = _isPriceSettled = false;
+        // The supplier was asked again, and it is no longer what the results showed.
+        _isChanged = booking.number > 1;
         _usable = _entered = null;
       });
       unawaited(_findPoints());

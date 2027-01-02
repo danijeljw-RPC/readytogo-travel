@@ -22,6 +22,8 @@ const saysNothing = (body: unknown): boolean => body === undefined || (isObject(
 /** What may be sent, and what it has to look like. An address that is not here is refused. */
 const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unknown) => boolean][] = [
   ["POST", /^(hotels|flights)\/rates$/, (body) => !mentionsPayment(body)],
+  // Asks about a price. Nothing is held.
+  ["POST", /^flights\/verify$/, (body) => isObject(body) && Object.keys(body).join() === "offerId"],
   ["POST", /^(rates\/prebook|flights\/prebooks)$/, isHeldForCustomer],
   ["POST", /^(rates\/book|flights\/bookings\/)$/, isPaidByCustomer],
   // Cancelling gives money back to whoever paid.

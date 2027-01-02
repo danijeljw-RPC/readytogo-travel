@@ -74,7 +74,7 @@ export async function findOffer(db: Db, offerId: string): Promise<IssuedOffer | 
 }
 
 export const replaceOffer = (db: Db, offer: IssuedOffer): Promise<number> =>
-  db.run("update booking.supplier_offers set payload = $2 where offer_id = $1", [offer.offerId, JSON.stringify(offer)]);
+  db.run("update booking.supplier_offers set payload = $2, expires_at = greatest(expires_at, $3) where offer_id = $1", [offer.offerId, JSON.stringify(offer), offer.expiresAt]);
 /** Gives the offer another breakdown of the same price. Nothing changes if another checkout has given it a new price meanwhile. */
 export const replaceBreakdown = (db: Db, { offerId, total, currency }: IssuedOffer, breakdown: Breakdown | null): Promise<number> =>
   db.run(

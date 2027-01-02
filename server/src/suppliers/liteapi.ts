@@ -31,13 +31,13 @@ export const createLiteApiClient = (fetcher: Fetcher, privateKey: string) => {
       }),
     });
   /** For what could hold, book or charge. A refusal comes as a failed promise, like any other. */
-  const write = async (method: "POST" | "PUT", host: string, path: string, operation: string, body?: unknown): Promise<Json> => {
+  const write = async (method: "POST" | "PUT", host: string, path: string, operation: string, body?: unknown, timeoutMs?: number): Promise<Json> => {
     requireCustomerFunded(LITEAPI, operation, method, path, body);
-    return send(method, host + path, operation, body);
+    return send(method, host + path, operation, body, timeoutMs);
   };
   return {
     getData: (path: string, operation: string, timeoutMs?: number) => send("GET", DATA + path, operation, undefined, timeoutMs),
-    postData: (path: string, body: unknown, operation: string) => write("POST", DATA, path, operation, body),
+    postData: (path: string, body: unknown, operation: string, timeoutMs?: number) => write("POST", DATA, path, operation, body, timeoutMs),
     getBooking: (path: string, operation: string, timeoutMs?: number) => send("GET", BOOKING + path, operation, undefined, timeoutMs),
     postBooking: (path: string, body: unknown, operation: string) => write("POST", BOOKING, path, operation, body),
     putBooking: (path: string, operation: string) => write("PUT", BOOKING, path, operation),

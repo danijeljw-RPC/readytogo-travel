@@ -252,7 +252,13 @@ export function changeDiscount(checkout: Checkout, discount: Discount | null, no
 function revise(checkout: Checkout, offers: readonly CheckoutOffer[], discount: Discount | null, now: Date): void {
   const current = currentRevision(checkout);
   const candidate = createRevision(current.number + 1, offers, discount, now);
-  if (essence(candidate) === essence(current)) return;
+  if (essence(candidate) === essence(current)) {
+    // Nothing to accept again. How long it stands is taken over all the same.
+    for (const component of current.components) component.expiresAt = candidate.components.find(({ offerId }) => offerId === component.offerId)!.expiresAt;
+    current.expiresAt = candidate.expiresAt;
+    checkout.expiresAt = candidate.expiresAt;
+    return;
+  }
   checkout.revisions.push(candidate);
   checkout.expiresAt = candidate.expiresAt;
   checkout.acceptance = null;
@@ -571,11 +577,15 @@ function createRevision(number: number, offers: readonly CheckoutOffer[], discou
   };
 }
 
-/** Everything the customer agreed to, for comparing two revisions. */
+/** Every flight and its times. The sentence about an offer names only the first of each way. */
+const flightsOf = (facts: OfferFacts | null | undefined): string[][] => facts?.product !== "Flight" ? [] : facts.ways.map((way) =>
+  way.map(({ marketingCarrier, flightNumber, origin, destination, departure, arrival }) => [marketingCarrier + flightNumber, origin, destination, departure, arrival].join(" ")));
+
+/** Everything the customer agreed to, for comparing two revisions. How long an offer stands is not part of it. */
 const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, component.expiresAt,
+    component.providerRevision, component.termsHash, flightsOf(component.facts),
   ]),
 ]);

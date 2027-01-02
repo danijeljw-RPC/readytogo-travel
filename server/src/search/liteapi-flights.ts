@@ -1,11 +1,14 @@
 import { withOffset } from "../lib/dates.ts";
-import { at, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
+import { fromCents, toCents } from "../lib/money.ts";
+import { SupplierError } from "../suppliers/http.ts";
+import { at, firstItem, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
 import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext, splitLegs } from "./flights.ts";
+import type { IssuedOffer } from "./offers.ts";
 import { type AirportCache, getAirport } from "./places.ts";
-import { type StatedCharges, supplierPrice } from "./price.ts";
+import { type Breakdown, breakdownOf, type StatedCharges, supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
-import { type Bag, fareRule, listBags } from "./terms.ts";
+import { type Bag, fareRule, type FlightFare, flightTerms, listBags } from "./terms.ts";
 
 const maximumFlights = 40;
 const defaultOfferLifeMs = 10 * 60_000;
@@ -24,7 +27,9 @@ export async function searchLiteApiFlights(
     adults: search.adults, children: search.children, infants: search.infants,
     cabinClass: cabinCodes[search.cabinClass], currency: search.requestedCurrency, country: search.pointOfSale,
   }, "flight search");
-  const journeys = items(reply, "data").flatMap((group) => items(group, "journeys")).slice(0, maximumFlights);
+  const journeys = items(reply, "data").flatMap((group) => items(group, "journeys"))
+    // The supplier sometimes returns flights on other days than the one asked for, and before the right ones.
+    .filter((journey) => localTime(firstItem(journey, "segments"), "departureTime")?.startsWith(search.legs[0]!.departureDate)).slice(0, maximumFlights);
   const zones = await timeZones(client, airports, journeys.flatMap((journey) => items(journey, "segments")));
   return journeys.flatMap((journey) => mapJourney(search, context, journey, zones) ?? []);
 }
@@ -45,11 +50,7 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
 
   const found = items(journey, "segments");
   const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
-  if (segments.length === 0 || segments.length !== found.length
-    // The supplier sometimes returns flights on other days than the one asked for.
-    || segments[0]!.departure.slice(0, 10) !== search.legs[0]!.departureDate) {
-    return null;
-  }
+  if (segments.length === 0 || segments.length !== found.length) return null;
   const taxes = number(display, "taxes") ?? 0;
   const fees = number(display, "fees") ?? 0;
   const price = supplierPrice({
@@ -59,13 +60,54 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
   if (!price) return null;
   return issueFlight(search, context, {
     provider: LITEAPI, supplierOfferId, price, stated: flightCharges(supplierOffer, currency), ways: splitLegs(segments, search.legs),
-    carrierName: text(found[0], "carrier", "marketingName"),
-    fare: {
-      name: text(supplierOffer, "fare", "family") ?? "Standard", bags: bagsOf(supplierOffer),
-      refund: ruleOf(supplierOffer, "refundable", "refundFee"), change: ruleOf(supplierOffer, "changeable", "changeFee"),
-    },
+    carrierName: text(found[0], "carrier", "marketingName"), fare: fareOf(supplierOffer),
     expiresAt: instant(supplierOffer, "expiration") ?? new Date(context.searchedAt.getTime() + defaultOfferLifeMs),
   });
+}
+
+const fareOf = (priced: Json): FlightFare => ({
+  name: text(priced, "fare", "family") ?? "Standard", bags: bagsOf(priced),
+  refund: ruleOf(priced, "refundable", "refundFee"), change: ruleOf(priced, "changeable", "changeFee"),
+});
+
+/** A flight as its supplier describes it when asked about it again. */
+export interface VerifiedFlight {
+  total: number;
+  currency: string;
+  breakdown: Breakdown | null;
+  terms: string;
+  carrier: string;
+  ways: FlightSegment[][];
+  /** Null when the supplier does not say. */
+  expiresAt: Date | null;
+}
+
+/** Asks for the price, flights and conditions of an offer as they are now. Nothing is held. An offer that is gone is a supplier's "NotFound". */
+export async function verifyLiteApiFlight(client: LiteApiClient, airports: AirportCache, { supplierOfferId, facts, party }: IssuedOffer): Promise<VerifiedFlight> {
+  const operation = "flight check";
+  const incomplete = () => new SupplierError(LITEAPI, operation, "Unavailable", 200, "incomplete_response");
+  const journey = at(firstItem(await client.postData("flights/verify", { offerId: supplierOfferId }, operation, 30_000), "data"), "journey");
+  const currency = text(journey, "pricing", "display", "currency");
+  const total = number(journey, "pricing", "display", "total");
+  const found = items(journey, "segments");
+  const zones = await timeZones(client, airports, found);
+  const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
+  if (total === null || total <= 0 || !currency || !/^[A-Z]{3}$/.test(currency) || segments.length === 0 || segments.length !== found.length) throw incomplete();
+  const counted = at(journey, "passengers");
+  if (counted && ([["adults", party.adults], ["children", party.childAges.length], ["infants", party.infants]] as const).some(([kind, count]) => (number(counted, kind) ?? 0) !== count)) throw incomplete();
+
+  const searched = facts?.product === "Flight" ? facts.ways : null;
+  const ways = searched ? splitLegs(segments, searched.map((way) => ({ origin: way[0]!.origin, destination: way.at(-1)!.destination, departureDate: way[0]!.departure.slice(0, 10) }))) : [segments];
+  // Other times or flight numbers are for the customer to accept. Another route or day is not what they chose.
+  const isSameJourney = !searched || (ways.length === searched.length && ways.every((way, index) => {
+    const before = searched[index]!;
+    return way[0]!.origin === before[0]!.origin && way.at(-1)!.destination === before.at(-1)!.destination && way[0]!.departure.slice(0, 10) === before[0]!.departure.slice(0, 10);
+  }));
+  if (!isSameJourney) throw new SupplierError(LITEAPI, operation, "NotFound", 200, "other_journey");
+  return {
+    total: fromCents(toCents(total)), currency, breakdown: breakdownOf(total, flightCharges(journey, currency)), terms: flightTerms(fareOf(journey)),
+    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways, expiresAt: instant(journey, "expiration"),
+  };
 }
 
 /** What an offer, or the journey of a final price check, lists as part of its price. Null when that is in another currency than the one charged. */

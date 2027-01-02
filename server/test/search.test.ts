@@ -442,6 +442,17 @@ describe("search API", () => {
     expect(body.offers).toEqual([]);
   });
 
+  it("finds the flights of the right day behind many of other days", async () => {
+    const { client, supplier } = setup();
+    const reply = JSON.parse(recording("flight-rates"));
+    const [found] = reply.data[0].journeys;
+    const other = { ...found, segments: [{ ...found.segments[0], departureTime: "2027-02-12T21:45:00", arrivalTime: "2027-02-12T23:15:00" }] };
+    reply.data[0].journeys = [...Array(45).fill(other), found];
+    supplier.reply("POST /v3.0/flights/rates", reply);
+    const { body } = await client.send("POST", "/search/flights", flights);
+    expect(body.offers.map((offer: any) => offer.segments[0].departure.slice(0, 10))).toEqual(["2027-02-11"]);
+  });
+
   it("shows one supplier's flights when the other fails, and explains when all fail", async () => {
     const { client, supplier } = setup({ liteApi: true, duffel: true });
     supplier.fail("POST /v3.0/flights/rates");
