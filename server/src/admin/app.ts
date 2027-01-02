@@ -217,6 +217,13 @@ async function answerFlightFromForm(c: Ctx) {
   console.info(JSON.stringify({ message: "answer of an airline recorded", subject: signedIn(c).subject, checkoutId: id, requestId }));
   return c.redirect(`/staff/bookings/${id}?done=request-answered`, 303);
 }
+async function finishWithdrawalFromForm(c: Ctx) {
+  const id = uuidParam(c);
+  const requestId = c.req.param("requestId")?.toLowerCase() ?? "";
+  if (!isUuid(requestId) || !await finishWithdrawal(c.get("services"), id, requestId, signedIn(c).subject)) throw requestFailed(404);
+  console.info(JSON.stringify({ message: "airline told of a withdrawn request", subject: signedIn(c).subject, checkoutId: id, requestId }));
+  return c.redirect(`/staff/bookings/${id}?done=withdrawal-done`, 303);
+}
 async function refuseMembership(c: Ctx) {
   const id = uuidParam(c);
   const [componentId, travellerId] = [pathId(c, "componentId"), pathId(c, "travellerId")];
@@ -752,6 +759,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
     .post("/bookings/:id/names/:changeId", answerNameFromForm)
     .post("/bookings/:id/requests/:requestId", answerFromForm)
     .post("/bookings/:id/flight-requests/:requestId", answerFlightFromForm)
+    .post("/bookings/:id/flight-withdrawals/:requestId", finishWithdrawalFromForm)
     .post("/bookings/:id/memberships/:componentId/:travellerId", refuseMembership)
     .route("/bookings/:id/cancellations/:componentId", cancellationPages)
     .get("/problem-cases", showProblemCases)
