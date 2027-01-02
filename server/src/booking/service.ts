@@ -29,6 +29,7 @@ import { allocateRooms } from "./rooms.ts";
 import { forgetFlightRequests } from "./flight-requests.ts";
 import { forgetStayRequests, remarksOf, stayRequestsOf } from "./stay-requests.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
+import { type Choice, keepChoices, readChoices } from "../loyalty/memberships.ts";
 import { keepBookOut } from "./hotel-events.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
@@ -269,6 +270,7 @@ export async function changePoints(services: BookingServices, checkout: Checkout
 export async function openPayment(services: BookingServices, checkout: Checkout, request: PaymentRequest, key: string): Promise<CheckoutResult> {
   const { db, now, payments } = services;
   let makeParty: (() => ReturnType<typeof createParty>) | null = null;
+  let choices: Choice[] = [];
   if (checkout.status === "ReadyForPayment" && !isPriceHeld(checkout)) {
     if (request.returnTo != null && !Object.hasOwn(payments.returnTargets, request.returnTo)) return failure(400, "return_target_invalid");
     const offer = await findOffer(db, currentRevision(checkout).components[0]!.offerId);
@@ -276,6 +278,9 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
     makeParty = () => createParty(checkout, offer, request, now().toISOString().slice(0, 10));
     const created = makeParty();
     if (!created.ok) return { ...failure(400, created.code), value: toResponse(checkout, null) };
+    const chosen = await readChoices(db, checkout, offer.offerId, offer.product, request.memberships ?? []);
+    if (!chosen) return failure(400, "membership_invalid");
+    choices = chosen;
   }
   const pending = { status: 202, value: waitingValue(checkout) };
   const { customerId } = checkout;
@@ -293,7 +298,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
       fingerprint: fingerprint({ checkoutId: checkout.id, number, termsHash }), leaseMs: points === null ? holdLeaseMs : pointsLeaseMs,
     }, async () => {
       try {
-        return await holdAndPay(services, checkout, makeParty, request.returnTo ?? "");
+        return await holdAndPay(services, checkout, makeParty, choices, request.returnTo ?? "");
       } catch (error) {
         if (!(error instanceof StaleCheckout)) throw error;
         // The price, the coupon or the points changed meanwhile, so what was held is not what the customer wants now.
@@ -308,7 +313,7 @@ export async function openPayment(services: BookingServices, checkout: Checkout,
   }));
 }
 
-async function holdAndPay(services: BookingServices, checkout: Checkout, makeParty: (() => ReturnType<typeof createParty>) | null, returnTo: string): Promise<Reply> {
+async function holdAndPay(services: BookingServices, checkout: Checkout, makeParty: (() => ReturnType<typeof createParty>) | null, choices: readonly Choice[], returnTo: string): Promise<Reply> {
   const { db, now } = services;
   if (isPriceHeld(checkout)) return await resolveOnSale(services, checkout) ? payHeld(services, checkout) : released(503, checkout, "booking_capability_unavailable");
   if (!makeParty) return completed(409, checkout, "checkout_not_ready_for_payment");
@@ -365,6 +370,8 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
     await db.transaction(async (tx) => {
       if (redemption) await requireHeld(tx, redemption);
       await saveCheckout(tx, checkout);
+      const { id: componentId } = checkout.components.find(({ offerId }) => offerId === component.offerId)!;
+      await keepChoices(tx, services.payments.dataKeys, now(), checkout, componentId, prebook!.createdAt.toISOString().slice(0, 10), choices, "SavedOnly");
     });
     return completed(200, checkout, null, session);
   };

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../memberships.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'trips.dart';
@@ -12,7 +15,10 @@ class TravellersPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final api = context.session.api;
     final texts = context.texts;
-    return Loaded(load: api.travellers, builder: (context, travellers, reload) {
+    Future<(List<Traveller>, List<Membership>)> load() => (api.travellers(), api.memberships()).wait.onError<ParallelWaitError<dynamic, (AsyncError?, AsyncError?)>>(
+        (failure, _) => throw (failure.errors.$1 ?? failure.errors.$2)!.error);
+    return Loaded(load: load, builder: (context, all, reload) {
+      final (travellers, memberships) = all;
       Future<void> add() async {
         if (await showDialog<bool>(context: context, builder: (_) => NewTravellerDialog(api: api)) ?? false) await reload();
       }
@@ -36,7 +42,7 @@ class TravellersPage extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 12),
             child: Panel(
               padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-              child: Row(children: [
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(traveller.name, style: context.type.titleMedium),
@@ -48,7 +54,7 @@ class TravellersPage extends StatelessWidget {
                   onPressed: () => remove(traveller),
                   child: Text(texts.remove, semanticsLabel: '${texts.remove} ${traveller.name}'),
                 ),
-              ]),
+              ]), TravellerMemberships(traveller: traveller, all: memberships, onChanged: (_) => reload())]),
             ),
           ),
       ]);

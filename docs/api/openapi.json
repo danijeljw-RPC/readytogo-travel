@@ -1954,6 +1954,383 @@
         ]
       }
     },
+    "/api/v1/travellers/{travellerId}/memberships": {
+      "post": {
+        "tags": [
+          "Loyalty"
+        ],
+        "operationId": "AddMembership",
+        "summary": "Saves a membership of a traveller",
+        "parameters": [
+          {
+            "name": "travellerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembershipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Membership"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/memberships": {
+      "get": {
+        "tags": [
+          "Loyalty"
+        ],
+        "operationId": "ListMemberships",
+        "summary": "The memberships of all travellers",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Membership"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/memberships/{membershipId}": {
+      "put": {
+        "tags": [
+          "Loyalty"
+        ],
+        "operationId": "ChangeMembership",
+        "summary": "Changes the number",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembershipNumberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Membership"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Loyalty"
+        ],
+        "operationId": "RemoveMembership",
+        "summary": "Removes it. Bookings keep what they were made with",
+        "parameters": [
+          {
+            "name": "membershipId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Membership"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
     "/api/v1/search/capabilities": {
       "get": {
         "tags": [
@@ -5381,6 +5758,95 @@
           }
         ],
         "summary": "What a guest takes to the hotel"
+      }
+    },
+    "/api/v1/checkouts/{checkoutId}/components/{componentId}/memberships": {
+      "get": {
+        "tags": [
+          "BookingEndpoints"
+        ],
+        "operationId": "GetMembershipChoices",
+        "parameters": [
+          {
+            "name": "checkoutId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "componentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MembershipChoice"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ],
+        "summary": "The loyalty programmes that a booking was made with"
       }
     },
     "/api/v1/checkouts/{checkoutId}/components/{componentId}/receipt": {
@@ -13041,6 +13507,17 @@
               "null",
               "string"
             ]
+          },
+          "memberships": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "maxItems": 50,
+            "description": "At most one for each traveller, of an airline for flights and of a hotel programme for stays. Kept with this booking alone.",
+            "items": {
+              "$ref": "#/components/schemas/MembershipChoiceRequest"
+            }
           }
         },
         "additionalProperties": false
@@ -20468,6 +20945,194 @@
           },
           "name": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NamedProgramme": {
+        "type": "object",
+        "required": [
+          "key",
+          "kind",
+          "name"
+        ],
+        "properties": {
+          "key": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Null for one that the customer entered by name."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "Airline",
+              "Hotel",
+              "CarRental",
+              "Lounge",
+              "Cruise",
+              "Rail",
+              "Other"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Membership": {
+        "type": "object",
+        "required": [
+          "id",
+          "travellerId",
+          "programme",
+          "isRetired",
+          "number"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programme": {
+            "$ref": "#/components/schemas/NamedProgramme"
+          },
+          "isRetired": {
+            "type": "boolean",
+            "description": "It is kept, but cannot be chosen for a booking any more."
+          },
+          "number": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "MembershipRequest": {
+        "type": "object",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "programmeKey": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 60,
+            "description": "From the list of programmes. Otherwise name and kind are needed."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 200
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One of the kinds that programmes have."
+          },
+          "number": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "2 to 40 letters, digits, spaces and hyphens. Zeros at the start are kept."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MembershipNumberRequest": {
+        "type": "object",
+        "required": [
+          "number"
+        ],
+        "properties": {
+          "number": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "2 to 40 letters, digits, spaces and hyphens. Zeros at the start are kept."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MembershipChoiceRequest": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "number"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programmeKey": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 60,
+            "description": "From the list of programmes. Otherwise name and kind are needed."
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "maxLength": 200
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "One of the kinds that programmes have."
+          },
+          "number": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "2 to 40 letters, digits, spaces and hyphens. Zeros at the start are kept."
+          }
+        },
+        "additionalProperties": false
+      },
+      "MembershipChoice": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "programme",
+          "number",
+          "outcome"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "programme": {
+            "$ref": "#/components/schemas/NamedProgramme"
+          },
+          "number": {
+            "type": "string",
+            "description": "Only its last characters."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "SavedOnly",
+              "Submitted",
+              "Rejected",
+              "Unknown"
+            ],
+            "description": "What became of it. Submitted says that the supplier was told, not that anything is credited."
           }
         },
         "additionalProperties": false

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -192,6 +194,10 @@ class _ExtrasStepState extends State<ExtrasStep> {
   void initState() {
     super.initState();
     _fill();
+    // At checkout it takes the place of a longer step, and would otherwise open wherever that one was scrolled to.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(Scrollable.ensureVisible(context, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart));
+    });
   }
 
   @override

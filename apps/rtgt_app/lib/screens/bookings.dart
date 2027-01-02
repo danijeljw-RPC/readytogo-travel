@@ -10,6 +10,7 @@ import '../extras.dart';
 import '../flight_view.dart';
 import '../hotel_addons.dart';
 import '../hotel_view.dart';
+import '../memberships.dart';
 import '../l10n/app_localizations.dart';
 import '../flight_requests.dart';
 import '../later_extras.dart';
@@ -546,6 +547,7 @@ class _BookingViewState extends State<_BookingView> with Sending, FollowsLanguag
       if (!booking.isFlight && const {BookingState.booked, BookingState.confirming}.contains(state)) StayRequestsView(booking, key: const ValueKey('requests')),
       if (booking.isFlight && state == BookingState.booked) LaterExtrasView(booking, key: const ValueKey('extras')),
       if (booking.isFlight && state == BookingState.booked) FlightRequestsView(booking, key: const ValueKey('requests')),
+      if (const {BookingState.booked, BookingState.confirming, BookingState.cancelling, BookingState.cancelled}.contains(state)) BookedMembershipsView(booking, key: const ValueKey('memberships')),
       if (_hotel case final hotel? when !hotel.isEmpty) ...[
         const SizedBox(height: 20), Panel(child: SizedBox(width: double.infinity, child: HotelView(hotel))),
       ],

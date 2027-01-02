@@ -14,6 +14,7 @@ import { hasPointsHeld, pointsOnTheirWay } from "../rewards/redemptions.ts";
 import { valueAt } from "../rewards/settings.ts";
 import { type ActiveCustomer, findActiveCustomer } from "./booking-context.ts";
 import { countriesIn } from "./countries.ts";
+import { addMembership, changeMembership, forgetMemberships, membershipBody, numberBody, removeMembership, savedMemberships } from "../loyalty/memberships.ts";
 import { checkContact, checkNewCustomer, checkTraveller, checkTrip, locales, normaliseLocale, type Outcome } from "./rules.ts";
 
 const customerColumns = `id, status, preferred_locale as "preferredLocale", display_currency as "displayCurrency",
@@ -62,6 +63,14 @@ const couponResponse = ({ code, benefit, currency, minimumSpend, endsOn, terms }
   code, kind: benefit.kind, value: benefit.value, maximumDiscount: benefit.kind === "percentage" ? benefit.maximum : null,
   currency, minimumSpend, endsOn, terms,
 });
+
+const refusals = { traveller_not_found: 404, membership_not_found: 404, membership_invalid: 400, membership_exists: 409, membership_limit: 409 } as const;
+/** All that the customer's travellers have, with the whole numbers, as they stand after a change. */
+async function showMemberships(c: Ctx, customerId: string, refused: keyof typeof refusals | null = null) {
+  if (refused) throw new Problem(refusals[refused], refused, "The membership could not be saved");
+  const { db, payments } = c.get("services");
+  return c.json(await savedMemberships(db, payments.dataKeys, customerId), 200, { "cache-control": "private, no-store" });
+}
 
 const profileNotFound = () => new Problem(404, "profile_not_found", "Profile not found");
 const tripNotFound = () => new Problem(404, "trip_not_found", "Trip not found");
@@ -145,6 +154,7 @@ export const consumerRoutes = new Hono<AppEnv>()
         throw new Problem(409, "points_would_be_lost", "Closing the account loses points", { points: lost, value: pointsPerAud === null ? null : audFor(lost, pointsPerAud) });
       }
       await leave({ db: tx, now }, id);
+      await forgetMemberships(tx, id);
       // Last, because a closed account takes no more entries.
       await tx.run(
         `update consumer.customers set status = 'Closed', closed_at = $2, updated_at = $2,
@@ -220,4 +230,23 @@ export const consumerRoutes = new Hono<AppEnv>()
     const customer = await activeCustomer(c);
     await c.get("services").db.run("delete from consumer.travellers where id = $1 and customer_id = $2", [id, customer.id]);
     return c.body(null, 204);
+  })
+
+  .use("/memberships/*", requireUser)
+  .get("/memberships", async (c) => showMemberships(c, (await activeCustomer(c)).id))
+  .post("/travellers/:travellerId/memberships", async (c) => {
+    const [travellerId, body] = [pathId(c, "travellerId"), await readBody(c, membershipBody)];
+    const { id } = await activeCustomer(c);
+    return showMemberships(c, id, await addMembership(c.get("services"), id, travellerId, body));
+  })
+  .put("/memberships/:membershipId", async (c) => {
+    const [membershipId, { number }] = [pathId(c, "membershipId"), await readBody(c, numberBody)];
+    const { id } = await activeCustomer(c);
+    return showMemberships(c, id, await changeMembership(c.get("services"), id, membershipId, number));
+  })
+  .delete("/memberships/:membershipId", async (c) => {
+    const membershipId = pathId(c, "membershipId");
+    const { id } = await activeCustomer(c);
+    await removeMembership(c.get("services").db, id, membershipId);
+    return showMemberships(c, id);
   });

@@ -70,8 +70,8 @@ Set each with `npx wrangler secret put NAME`. The value is read from standard in
 | Secret | Purpose |
 | --- | --- |
 | `AUTH_SECRET` | Signs sessions. Changing it signs everyone out. |
-| `DATA_KEY` | Encrypts held payment details, payout recipients, and what installs eSIMs and who they were sent to, and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
-| `PREVIOUS_DATA_KEY` | Optional. Still opens payments, guest links and payout recipients from before `DATA_KEY` changed. Delete it, or change `DATA_KEY` a second time, only after a day and once every payout requested before the change has ended. eSIMs and their links are encrypted again with the new key by themselves, at most 500 of each per run of the jobs: first check that no `key_mark` of the old key is left in `esim.delivered_esims` and `esim.claims`. |
+| `DATA_KEY` | Encrypts held payment details, payout recipients, membership numbers, and what installs eSIMs and who they were sent to, and derives guest support links. To change it, first set `PREVIOUS_DATA_KEY` to the current value. |
+| `PREVIOUS_DATA_KEY` | Optional. Still opens payments, guest links and payout recipients from before `DATA_KEY` changed. Delete it, or change `DATA_KEY` a second time, only after a day and once every payout requested before the change has ended. eSIMs, their links and membership numbers are encrypted again with the new key by themselves, at most a few hundred of each per run of the jobs: first check that no `key_mark` of the old key is left in `esim.delivered_esims`, `esim.claims`, `consumer.memberships` and `booking.membership_choices`. |
 | `LITEAPI_PRIVATE_KEY` | LiteAPI key. Only sandbox keys are accepted. |
 | `DUFFEL_ACCESS_TOKEN` | Duffel token. Only test tokens are accepted. |
 | `DUFFEL_WEBHOOK_SECRET` | Checks Duffel events. Duffel shows it once, when the webhook is created. |

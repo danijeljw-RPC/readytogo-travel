@@ -9,6 +9,7 @@ import '../extras.dart';
 import '../fields.dart';
 import '../flight_view.dart';
 import '../hotel_addons.dart';
+import '../memberships.dart';
 import '../rewards.dart';
 import '../stay_requests.dart';
 import '../theme.dart';
@@ -169,6 +170,9 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     super.dispose();
   }
 
+  /// For this booking alone, by the travellers' IDs.
+  final _memberships = <String, ChosenMembership>{};
+
   /// Counts these questions, because an earlier answer may be in another language.
   int _readings = 0;
 
@@ -246,6 +250,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   void _choose(Traveller traveller, bool isGoing, {int? room}) => setState(() {
         if (!isGoing) {
           _going.remove(traveller.id);
+          _memberships.remove(traveller.id);
           _rooms.remove(traveller.id);
           _leads.removeWhere((_, id) => id == traveller.id);
           return;
@@ -294,6 +299,10 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
                     'issuingCountry': document.country!.code, 'expiresOn': dayOf(document.expires!),
                   },
               },
+          ],
+        if (_memberships.isNotEmpty)
+          'memberships': [
+            for (final MapEntry(:key, :value) in _memberships.entries) {'travellerId': key, ...value.programme.asEntered, 'number': value.number},
           ],
         'returnTo': 'app',
       };
@@ -690,6 +699,10 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         if (!widget.choice.isFlight) StayRequestsView(booking, key: const ValueKey('requests')),
         if (_hasExtras) OutlinedButton(onPressed: isBusy ? null : _changeExtras, child: Text(texts.changeExtras)),
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
+        MembershipChoices(
+          travellers: [for (final traveller in widget.travellers) if (_going.containsKey(traveller.id)) traveller], kind: widget.choice.isFlight ? 'Airline' : 'Hotel',
+          chosen: _memberships, isBusy: isBusy,
+          onChanged: (id, chosen) => setState(() => chosen == null ? _memberships.remove(id) : _memberships[id] = chosen)),
         if (_isChanged) ...[
           const SizedBox(height: 8), ErrorNote([if (_isCouponLost) texts.couponLost, if (_arePointsChanged) texts.pointsChanged, if (_areAddOnsLost) texts.addOnsLost, texts.priceChanged].join('\n')),
         ],
