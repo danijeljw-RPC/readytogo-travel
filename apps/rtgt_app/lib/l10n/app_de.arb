@@ -754,5 +754,11 @@
   "noAddOn": "Keine",
   "openVoucher": "Gutschein öffnen",
   "addOnsLost": "Extras nicht mehr verfügbar",
+  "basePrice": "Grundpreis",
+  "taxes": "Steuern",
+  "fees": "Gebühren",
+  "boughtLater": "Später gekauft",
+  "paidAmount": "Bezahlt",
+  "dueNow": "Jetzt fällig",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -754,5 +754,11 @@
   "noAddOn": "Không",
   "openVoucher": "Mở phiếu",
   "addOnsLost": "Dịch vụ bổ sung không còn nữa",
+  "basePrice": "Giá cơ bản",
+  "taxes": "Thuế",
+  "fees": "Phí",
+  "boughtLater": "Mua sau",
+  "paidAmount": "Đã trả",
+  "dueNow": "Cần trả ngay",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

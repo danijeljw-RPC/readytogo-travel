@@ -1,6 +1,7 @@
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { z } from "zod";
 import { type Checkout, type Component, currentRevision, isOpenToChange, priceOf, type Refund, refundedPayment, refundOf } from "./checkout.ts";
+import { arrivalSum, type Costs, costsOf } from "./costs.ts";
 import { deadlineOf, remindAt } from "./deadline-reminders.ts";
 import { changedFacts } from "./itinerary.ts";
 import type { PaymentSession } from "./payment.ts";
@@ -9,7 +10,6 @@ import { lastAccepted } from "./cancellations.ts";
 import { isUnfinished } from "./unfinished-cancellations.ts";
 import { addOnsOf, describe, type OfferFacts } from "../search/facts.ts";
 import { fareOf } from "../search/terms.ts";
-import { fromCents, toCents } from "../lib/money.ts";
 import { localDetail, type Words, wordsFor } from "../lib/words.ts";
 
 export const createBody = z.strictObject({
@@ -50,10 +50,6 @@ const cancellationOf = (checkout: Checkout, { id, status }: Pick<Component, "id"
   const { requestedAt, refundAmount, cancellationFee, currency, isEstimate, pointsReturned = null } = lastAccepted(request);
   return { requestedAt, refundAmount, cancellationFee, currency: currency ?? currentRevision(checkout).transactionCurrency, isEstimate, pointsReturned };
 };
-
-/** What the property collects on arrival, without deposits. */
-const arrivalSum = (facts: OfferFacts | null | undefined): number =>
-  facts?.product === "Hotel" ? fromCents((facts.stay?.atProperty ?? []).reduce((sum, { amount }) => sum + toCents(amount), 0)) : 0;
 
 /** When a booked stay can no longer be cancelled for free, and whether the customer is reminded of it. */
 const reminderOf = (checkout: Checkout, component: Pick<Component, "id" | "offerId" | "status" | "remindsOfDeadline">) => {
@@ -103,11 +99,11 @@ export function toResponse(checkout: Checkout, paymentSession: PaymentSession | 
       const { id, amount, currency, failureCode } = payment;
       return { id, amount, currency, failureCode, ...refundedPayment(checkout, payment) };
     }),
-    paymentSession, recoveryCaseCount: checkout.recoveryCases.length,
+    costs: costsOf(checkout), paymentSession, recoveryCaseCount: checkout.recoveryCases.length,
     createdAt: checkout.createdAt, updatedAt: checkout.updatedAt, expiresAt: checkout.expiresAt, retryAfterSeconds,
   };
 }
-export type CheckoutSnapshot = ReturnType<typeof toResponse>;
+export type CheckoutSnapshot = Omit<ReturnType<typeof toResponse>, "costs"> & { costs: Costs | null };
 
 /** House rules can be long. They are marked instead of being a kind of their own, which apps from before would leave out. */
 const sent = (words: Words, ...about: [facts: OfferFacts | null | undefined, detail?: string]) => {
@@ -123,7 +119,8 @@ const extrasOf = (facts: OfferFacts | null | undefined) => facts?.product !== "F
 export function worded({ customerLocale, ...checkout }: CheckoutSnapshot, headers: Headers) {
   const words = wordsFor(headers, customerLocale);
   return {
-    ...checkout,
+    // Missing from answers that were kept before it was part of them.
+    ...checkout, costs: checkout.costs ?? null,
     currentRevision: {
       ...checkout.currentRevision,
       components: checkout.currentRevision.components.map((component) => {
@@ -146,7 +143,7 @@ export const creationPending = (tripId: string) => {
   return {
     customerLocale: "en-AU", id: "00000000-0000-0000-0000-000000000000", tripId, status: "CreationPending",
     currentRevision: { number: 0, price: 0, discount: 0, couponCode: null, points: null, total: 0, currency: "", termsHash: "", expiresAt: never, components: [] },
-    acceptance: null, travellers: [], components: [], payments: [], paymentSession: null, recoveryCaseCount: 0,
+    acceptance: null, travellers: [], components: [], payments: [], costs: null, paymentSession: null, recoveryCaseCount: 0,
     createdAt: never, updatedAt: never, expiresAt: never, retryAfterSeconds: null,
   } satisfies CheckoutSnapshot;
 };

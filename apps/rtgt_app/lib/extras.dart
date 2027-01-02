@@ -15,7 +15,7 @@ typedef ChosenExtra = ({String travellerId, String extraId, int quantity});
 /// Something for one traveller on one flight that is part of a booking.
 class BookedExtra {
   BookedExtra.fromJson(Json json)
-      : travellerId = json['travellerId'] as String, category = json['category'] as String? ?? '', name = json['name'] as String, seat = json['seat'] as String?, quantity = json['quantity'] as int,
+      : travellerId = json['travellerId'] as String? ?? '', category = json['category'] as String? ?? '', name = json['name'] as String, seat = json['seat'] as String?, quantity = json['quantity'] as int,
         origin = json['origin'] as String?, destination = json['destination'] as String?, status = json['status'] as String?,
         refund = json['refund'] == null ? null : (
           owed: ((json['refund'] as Json)['amount'] as num?)?.toDouble(), paid: ((json['refund'] as Json)['paidAmount'] as num?)?.toDouble(), currency: (json['refund'] as Json)['currency'] as String);

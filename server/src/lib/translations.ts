@@ -416,6 +416,11 @@ export const translations: Record<string, string[]> = {
     "Viaggiatori",
     "Reisende",
   ],
+  "Base price": ["基本价格", "السعر الأساسي", "Giá cơ bản", "Precio base", "Preço base", "Prezzo base", "Grundpreis"],
+  "Taxes": ["税", "الضرائب", "Thuế", "Impuestos", "Impostos", "Tasse", "Steuern"],
+  "Fees": ["费用", "الرسوم", "Phí", "Tasas", "Taxas", "Commissioni", "Gebühren"],
+  "Seat {0}": ["座位 {0}", "المقعد {0}", "Ghế {0}", "Asiento {0}", "Assento {0}", "Posto {0}", "Sitzplatz {0}"],
+  "To pay at the property": ["到店支付", "يُدفع في مكان الإقامة", "Trả tại nơi ở", "A pagar en el alojamiento", "A pagar na hospedagem", "Da pagare in struttura", "Vor Ort zu zahlen"],
   "Total paid": [
     "已付总额",
     "إجمالي المدفوع",

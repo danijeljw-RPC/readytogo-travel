@@ -398,6 +398,18 @@ class FakeApi {
         'payments': [if (payment != null) {'id': 'p1', 'status': payment}],
       };
 
+  /// The same booking with what it costs, item by item.
+  static Map<String, Object?> withCosts(Map<String, Object?> booking, Map<String, Object?> change) {
+    final revision = booking['currentRevision']! as Map;
+    return booking..['costs'] = {
+      'currency': 'AUD', 'price': revision['price'], 'base': null, 'taxes': null, 'fees': null, 'extras': <Object>[], 'discount': revision['discount'], 'points': revision['points'], 'total': revision['total'],
+      'atProperty': 0, 'later': <Object>[], 'dueNow': 0, 'paid': <Object>[], 'refunded': <Object>[], 'refundOwed': <Object>[], 'isRefundUnknown': false, ...change,
+    };
+  }
+
+  static Map<String, Object?> costItem(String name, num amount, {String category = 'bag', String? seat, String? currency}) =>
+      {'category': category, 'name': name, 'seat': seat, 'origin': 'SYD', 'destination': 'HBA', 'quantity': 1, 'amount': amount, 'currency': ?currency};
+
   /// The same booking with an eSIM for AUD 6 and a ride voucher in the price.
   static Map<String, Object?> withAddOns(Map<String, Object?> booking, {bool esim = false, num? ride}) {
     final component = ((booking['currentRevision']! as Map)['components'] as List).first as Map<String, Object?>;

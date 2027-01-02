@@ -5,6 +5,7 @@ import { currentRevision, isNeverSent, priceOf } from "../booking/checkout.ts";
 import { resolveCase } from "../booking/checks.ts";
 import { bookedHotel } from "../booking/hotel-details.ts";
 import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.ts";
+import type { CostItem, Sum } from "../booking/costs.ts";
 import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
 import { answerFlightRequest, finishWithdrawal, flightAnswers, flightNamed, type FlightRequest, flightRequestKinds, flightRequestsOf, type FlightWithdrawal, meals, openWithdrawals } from "../booking/flight-requests.ts";
 import { answerRequest, answers, requestKinds, type StayRequest, stayRequestsOf } from "../booking/stay-requests.ts";
@@ -264,26 +265,39 @@ ${lines("Overview", overview)}
 ${facilities.length === 0 ? "" : html`<details><summary>Facilities</summary><ul>${facilities.map((name) => html`<li>${name}</li>`)}</ul></details>`}`;
 };
 
-/** What the customer pays, when a coupon took something off the price. */
-async function discountFacts(c: Ctx, checkoutId: string) {
-  const revision = currentRevision((await loadCheckout(c.get("services").db, checkoutId))!);
-  const { couponId, couponCode, points, discount, total, transactionCurrency: currency } = revision;
-  if (points !== null) return facts([["Price", displayMoney(currency, priceOf(revision))], ["Points used", `${pointsText(points)} (−${displayMoney(currency, discount)})`], ["Total", displayMoney(currency, total)]]);
-  if (couponId === null) return "";
-  return facts([
-    ["Price", displayMoney(currency, priceOf(revision))], ["Discount", `−${displayMoney(currency, discount)}`], ["Total", displayMoney(currency, total)],
-    ["Coupon", isRewardsManager(c) ? html`<a href="/staff/coupons/${couponId}">${code(couponCode ?? "")}</a>` : code(couponCode ?? "")],
-  ]);
+const itemName = ({ category, name, seat, origin, destination, quantity }: CostItem) => [
+  category === "esim" ? `eSIM ${name}` : category === "ride" ? `Uber voucher ${name}` : seat ? `Seat ${seat}` : quantity > 1 ? `${quantity} × ${name}` : name, ...(origin && destination ? [`${origin} – ${destination}`] : []),
+].join(", ");
+
+/** What the booking costs, as its customer sees it, and every price it has had. */
+async function costsSection(c: Ctx, { checkoutId, costs, prices }: StaffBooking) {
+  const { couponId, couponCode, points, transactionCurrency: currency } = currentRevision((await loadCheckout(c.get("services").db, checkoutId))!);
+  const money = (amount: number) => displayMoney(currency, amount);
+  const stated = (amount: number | null) => (amount === null ? none : money(amount));
+  const sums = (each: readonly Sum[]) => each.map((sum) => displayMoney(sum.currency, sum.amount)).join(", ");
+  const { base, taxes, fees, price, extras, discount, total, atProperty, later, dueNow, paid, refunded, refundOwed, isRefundUnknown } = costs;
+  const listed: [string, Html | string][] = [
+    ["Base price", stated(base)], ["Taxes", stated(taxes)], ["Fees", stated(fees)],
+    ["Price", money(price)], ...extras.map((item): [string, string] => [itemName(item), money(item.amount)]),
+    ...(points !== null ? [["Points used", `${pointsText(points)} (−${money(discount)})`] as [string, string]] : couponId !== null ? [["Discount", `−${money(discount)}`] as [string, string]] : []),
+    ["Total", money(total)],
+    ...(couponId === null ? [] : [["Coupon", isRewardsManager(c) ? html`<a href="/staff/coupons/${couponId}">${code(couponCode ?? "")}</a>` : code(couponCode ?? "")] as [string, Html]]),
+    ...(atProperty > 0 ? [["To pay at the property", money(atProperty)] as [string, string]] : []),
+    ...later.map((item): [string, string] => [`Bought later: ${itemName(item)}`, displayMoney(item.currency, item.amount)]),
+    ["Paid", paid.length === 0 ? money(0) : sums(paid)], ["Due now", dueNow === null ? "Not known" : money(dueNow)],
+    ...(refunded.length === 0 ? [] : [["Refunded", sums(refunded)] as [string, string]]),
+    ...(refundOwed.length === 0 && !isRefundUnknown ? [] : [["Still to refund", [sums(refundOwed), isRefundUnknown ? "amount not known" : ""].filter(Boolean).join(", and an ")] as [string, string]]),
+  ];
+  return html`<section class="panel"><h2>Costs</h2>${facts(listed)}
+${prices.length < 2 ? "" : html`<h3>Earlier prices</h3>${table(["Version", "Price", "Discount", "Total", "Quoted", "Accepted"], prices.map((each) => [
+    String(each.number), displayMoney(each.currency, each.price), displayMoney(each.currency, each.discount), displayMoney(each.currency, each.total), time(each.quotedAt), each.acceptedAt ? time(each.acceptedAt) : none,
+  ]))}`}</section>`;
 }
 const newCouponLink = (c: Ctx, name: "booking" | "request", id: string) =>
   (canIssueCoupons(c) ? html`<a class="button" href="/staff/coupons/new?${name}=${id}">New coupon</a>` : "");
 
-const priceFacts = (found: BookedPrice | undefined, currency: string): [string, string][] => {
-  if (!found) return [];
-  const money = (amount: number | null) => (amount === null ? none : displayMoney(currency, amount));
-  return [["Price", money(found.price)], ["Taxes", money(found.taxes)], ["Fees", money(found.fees)],
-    ...(found.points === null ? [] : [["Counted for points", money(found.counted)], ["Points", pointsText(found.points)]] as [string, string][])];
-};
+const pointsFacts = (found: BookedPrice | undefined, currency: string): [string, string][] => (!found || found.points === null ? []
+  : [["Counted for points", found.counted === null ? none : displayMoney(currency, found.counted)], ["Points", pointsText(found.points)]]);
 
 const stayFacts = (stay: StaffComponent["stay"]): [string, Html | string][] => {
   if (!stay) return [];
@@ -303,7 +317,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const booking = await getBooking(c.get("services").db, uuidParam(c));
   if (!booking) throw requestFailed(404);
   console.info(JSON.stringify({ message: "staff member viewed booking", subject: signedIn(c).subject, checkoutId: booking.checkoutId }));
-  const [flightRequests, requests, reduced, prices, redemptions, hotels] = await Promise.all([flightRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), discountFacts(c, booking.checkoutId), bookedPrices(c.get("services").db, booking.checkoutId),
+  const [flightRequests, requests, costs, prices, redemptions, hotels] = await Promise.all([flightRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), costsSection(c, booking), bookedPrices(c.get("services").db, booking.checkoutId),
     listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
   const withdrawals = await openWithdrawals(c.get("services").db, booking.components.map(({ componentBookingId }) => componentBookingId));
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
@@ -317,7 +331,7 @@ ${booking.components.map((component, index) => html`<section class="panel">
 <p>${component.detail}</p>
 ${facts([
     ["Supplier", component.supplier], ["Supplier reference", supplierReference(component)],
-    ["Booking ID", code(component.componentBookingId)], ...stayFacts(component.stay), ...priceFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
+    ["Booking ID", code(component.componentBookingId)], ...stayFacts(component.stay), ...pointsFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
     ...(component.refund ? refundFacts(component.refund) : []),
@@ -333,8 +347,8 @@ ${component.extras.length === 0 ? "" : extrasTable(c, booking, component.extras)
 ${component.changes.length === 0 ? "" : html`<h3>Supplier updates</h3><ul>${component.changes.map((change) => html`<li>Version ${change.version}, ${
     time(change.observedAt)}: ${words(change.source).toLowerCase()} check, ${words(change.severity).toLowerCase()}</li>`)}</ul>`}
 </section>`)}
+${costs}
 <section class="panel"><h2>Payments</h2>
-${reduced}
 ${booking.payments.length === 0 ? html`<p>No payment has been started.</p>`
     : table(["Amount", "Status", "Our reference", "Started"], booking.payments.map((payment) => [
       displayMoney(payment.currency, payment.amount), html`${pill(payment.status)} ${words(payment.failureCode)}`,
