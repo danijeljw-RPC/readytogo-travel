@@ -43,9 +43,9 @@ export const statesOf = async (db: Db, unitIds: string[]): Promise<Map<string, S
   `select unit_id as "unitId", profile, was_installed as "wasInstalled", plan, read_at as "readAt",
      initial_bytes as "initialBytes", remaining_bytes as "remainingBytes", is_unlimited as "isUnlimited", starts_at as "startsAt", ends_at as "endsAt" from esim.esim_states where unit_id = any($1::uuid[])`, [unitIds])).map((row) => [row.unitId, row]));
 
-/** An eSIM goes on with its next plan once one is over. */
+/** An eSIM is in use while any of its plans is, and goes on with the next one once one is over. */
 export const stateWith = (own: EsimState, topUps: EsimState[]): EsimState =>
-  (own !== "Used" && own !== "Expired" ? own : topUps.includes("Active") ? "Active" : topUps.includes("Ready") ? "Installed" : own);
+  (own === "Preparing" || own === "Failed" || own === "Refunded" || own === "Unusable" ? own : topUps.includes("Active") ? "Active" : (own === "Used" || own === "Expired") && topUps.includes("Ready") ? "Installed" : own);
 
 interface PlanOnEsim { unitId: string; sku: string; assignment: string | null }
 /** The plan that the eSIM came with, and then its top-ups, oldest first. */
@@ -53,14 +53,14 @@ const plansOnEsim = (db: Db, esimUnitId: string): Promise<PlanOnEsim[]> => db.qu
   `select p.unit_id as "unitId", s.sku, coalesce(t.assignment, x.assignment) as assignment from esim.plans_on_esims p join esim.supplier_orders s on s.id = p.supplier_order_id
      left join esim.esim_states x on x.unit_id = p.unit_id left join esim.delivered_top_ups t on t.unit_id = p.unit_id
     where p.esim_unit_id = $1 order by p.unit_id <> p.esim_unit_id, p.delivered_at, p.unit_id`, [esimUnitId]);
-/** Finds our plans among those on the eSIM: by their reference, and otherwise the oldest of the same bundle that is nobody else's. */
+/** Finds our plans among those on the eSIM: by their reference, or while that is not known, the oldest of the same bundle that is nobody else's. */
 function matched(ours: PlanOnEsim[], found: PlanState[]): { plans: Map<string, PlanState>; others: PlanState[] } {
   const known = new Set(ours.map(({ assignment }) => assignment).filter((one) => one !== null));
   const free = found.filter(({ assignment }) => assignment === null || !known.has(assignment));
   const plans = new Map<string, PlanState>();
   for (const { unitId, sku, assignment } of ours) {
     const index = free.findIndex((one) => one.sku === sku);
-    const plan = found.find((one) => assignment !== null && one.assignment === assignment) ?? (index < 0 ? undefined : free.splice(index, 1)[0]);
+    const plan = assignment !== null ? found.find((one) => one.assignment === assignment) : index < 0 ? undefined : free.splice(index, 1)[0];
     if (plan) plans.set(unitId, plan);
   }
   return { plans, others: free };
@@ -90,7 +90,10 @@ export async function readState({ db, now, esims: { client } }: Pick<Services, "
       if (!isNewest) return;
       const ours = await plansOnEsim(tx, esimUnitId);
       const { plans: standing } = matched(ours, found);
-      for (const { unitId } of ours) await savePlan(tx, unitId, standing.get(unitId), at);
+      for (const { unitId, assignment } of ours) {
+        // One that was there before and is left out now stays as it was.
+        if (standing.has(unitId) || assignment === null) await savePlan(tx, unitId, standing.get(unitId), at);
+      }
     });
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
