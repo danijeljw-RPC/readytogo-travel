@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
+import { mayUseVouchers, openQuestions } from "../src/search/launch.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import { canBeSwitched, features, sellingNow, setSwitch } from "../src/search/selling.ts";
 import { testServices, useDatabase } from "./harness.ts";
@@ -22,10 +23,13 @@ describe("what we sell from suppliers", () => {
   const seenOn = async (path: string) => /name="seen" value="(\d+)"/.exec((await staff(path)).text)![1]!;
   const change = async (path: string, to: "on" | "off", more: Record<string, string> = {}) => staff(path, { to, seen: await seenOn(path), ...(to === "on" ? { evidence: "Nuitée's e-mail of 1 January", verifiedOn: "2027-01-01" } : {}), ...more });
   const hotelsPath = "/sandbox/liteapi/Hotels";
+  const answer = async (question: string, isEnough = "yes", more: Record<string, string> = {}) =>
+    staff(`/answers/${question}`, { seen: await seenOn(`/answers/${question}`), answer: "Yes, for customers in Australia", evidence: "Contract, clause 4", answeredOn: "2027-01-01", isEnough, ...more });
+  const answerAll = async (product: "Hotels" | "Flights") => { for (const key of (await openQuestions(database.db))[product]) expect((await answer(key)).status, key).toBe(303); };
   const block = (code: string, kind = "Airline", to = "stop", provider = "LiteAPI") => staff("/sandbox/blocks", { code, kind, to, provider });
 
   beforeEach(async () => {
-    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.supplier_blocks cascade");
+    await database.db.run("truncate booking.checkout_sessions, booking.supplier_prebooks, booking.supplier_offers, booking.idempotency_records, booking.supplier_blocks, booking.supplier_answers cascade");
     await database.db.run("alter table booking.supplier_switches disable trigger reject_change");
     await database.db.run("delete from booking.supplier_switches where created_by <> 'migration 0067'");
     await database.db.run("alter table booking.supplier_switches enable trigger reject_change");
@@ -41,6 +45,7 @@ describe("what we sell from suppliers", () => {
 
   it("keeps test and live apart", async () => {
     const { suppliers } = start().services;
+    await answerAll("Hotels");
     expect((await change("/production/liteapi/Hotels", "on")).status).toBe(303);
     expect((await change(hotelsPath, "off")).status).toBe(303);
     const sells = async (environment: "Sandbox" | "Production") => (await sellingNow(database.db, { ...suppliers, environment })).capabilities.filter(({ enabled }) => enabled).map(({ product }) => product);
@@ -61,6 +66,52 @@ describe("what we sell from suppliers", () => {
       expect((await staff(path)).status, path).toBe(404);
       expect((await staff(path, { to: "on", evidence: "x", verifiedOn: "2027-01-01" })).status, path).toBe(404);
     }
+  });
+
+  it("sells live only what every answer allows, hotels apart from flights", async () => {
+    const live = { environment: "Production" as const, capabilities: start().services.suppliers.capabilities };
+    const sold = async () => [...new Set((await sellingNow(database.db, live)).capabilities.filter(({ enabled }) => enabled).map(({ product }) => product))];
+    const early = await change("/production/liteapi/Hotels", "on");
+    expect([early.status, early.text.includes("answers for this product are not complete")]).toEqual([400, true]);
+    await answerAll("Hotels");
+    expect((await change("/production/liteapi/Hotels", "on")).status).toBe(303);
+    expect(await sold()).toEqual(["Accommodation"]);
+    // Flights need more: access, the airlines, First Line and a test flight.
+    expect((await openQuestions(database.db)).Flights).toEqual(["flightAccess", "carriers", "firstLine", "flightsProven"]);
+    expect((await change("/production/liteapi/Flights", "on")).status).toBe(400);
+    await answerAll("Flights");
+    expect((await change("/production/liteapi/Flights", "on")).status).toBe(303);
+    expect((await sold()).sort()).toEqual(["Accommodation", "Flight"]);
+    // An answer that is not good any more stops what needs it, and only that.
+    expect((await answer("firstLine", "no")).status).toBe(303);
+    expect(await sold()).toEqual(["Accommodation"]);
+    expect((await staff("")).text).toContain("Waiting for answers");
+    expect((await answer("merchant", "no")).status).toBe(303);
+    expect(await sold()).toEqual([]);
+  });
+
+  it("keeps every answer, with its evidence", async () => {
+    for (const wrong of [{ answer: " " }, { evidence: "" }, { answeredOn: "2027-01-03" }, { isEnough: "" }] as Record<string, string>[]) expect((await answer("merchant", "yes", wrong)).status, JSON.stringify(wrong)).toBe(400);
+    expect((await answer("merchant", "no", { answer: "Only <sometimes>" })).status).toBe(303);
+    expect((await answer("merchant", "yes", { seen: "0" })).status).toBe(409);
+    expect((await answer("merchant")).status).toBe(303);
+    const { text } = await staff("/answers/merchant");
+    for (const part of ["Only &lt;sometimes&gt;", "Yes, for customers in Australia", "Contract, clause 4", "max"]) expect(text).toContain(part);
+    await expect(database.db.run("update booking.supplier_answers set is_enough = true")).rejects.toThrow("append-only");
+    expect((await staff("/answers/other")).status).toBe(404);
+    expect((await staff("/answers/merchant", undefined, { roles: ["support-agent"] })).status).toBe(403);
+  });
+
+  it("charges our own card for a live discount only once that is approved", async () => {
+    const { suppliers } = start().services;
+    const may = (environment: "Sandbox" | "Production") => mayUseVouchers(database.db, { ...suppliers, environment });
+    expect([await may("Sandbox"), await may("Production")]).toEqual([true, false]);
+    await answer("accountVouchers", "no");
+    expect(await may("Production")).toBe(false);
+    await answer("accountVouchers");
+    expect(await may("Production")).toBe(true);
+    // It opens nothing else.
+    expect((await openQuestions(database.db)).Hotels).toHaveLength(8);
   });
 
   it("refuses at every step that the app could skip, and hides it from the app", async () => {

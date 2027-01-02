@@ -1,0 +1,36 @@
+import { type SupplierCall, SupplierError } from "./http.ts";
+
+// Customers pay Nuitée directly, with the card that they enter in its payment form. Nothing may be paid from our own card, wallet or credit line.
+// Every request that could book, hold or charge passes here on its way out, so that a mistake elsewhere cannot spend our money.
+
+/** The only way to pay for a booking: the payment that the customer made in the form. Without one, the request is refused below. */
+export const customerPayment = (transactionId: string | null) => ({ method: "TRANSACTION_ID" as const, transactionId: transactionId ?? "" });
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const isHeldForCustomer = (body: unknown): boolean => isObject(body) && body["usePaymentSdk"] === true && !mentionsPayment(body);
+const isPaidByCustomer = (body: unknown): boolean => {
+  if (!isObject(body) || !isObject(body["payment"])) return false;
+  const { payment, ...rest } = body;
+  const { method, transactionId, ...others } = payment as Record<string, unknown>;
+  return method === "TRANSACTION_ID" && typeof transactionId === "string" && transactionId.trim() !== "" && Object.keys(others).length === 0 && !mentionsPayment(rest);
+};
+/** Anything that says how to pay, however deep. Whether to use the payment form is checked by itself. */
+const mentionsPayment = (value: unknown): boolean => Array.isArray(value) ? value.some(mentionsPayment)
+  : isObject(value) && Object.entries(value).some(([name, inner]) => (name !== "usePaymentSdk" && /payment|billing|card|credit|wallet|protection/i.test(name)) || mentionsPayment(inner));
+const saysNothing = (body: unknown): boolean => body === undefined || (isObject(body) && Object.keys(body).length === 0);
+
+/** What may be sent, and what it has to look like. An address that is not here is refused. */
+const allowed: [method: SupplierCall["method"], path: RegExp, isFine: (body: unknown) => boolean][] = [
+  ["POST", /^(hotels|flights)\/rates$/, (body) => !mentionsPayment(body)],
+  ["POST", /^(rates\/prebook|flights\/prebooks)$/, isHeldForCustomer],
+  ["POST", /^(rates\/book|flights\/bookings\/)$/, isPaidByCustomer],
+  // Cancelling gives money back to whoever paid.
+  ["PUT", /^bookings\/[^/?]+$/, saysNothing],
+  ["POST", /^flights\/bookings\/[^/?]+\/cancellations$/, saysNothing],
+];
+
+/** Stops a request that the customer's own payment would not cover. It has not been sent, so nothing was booked or charged. */
+export function requireCustomerFunded(provider: string, operation: string, method: SupplierCall["method"], path: string, body: unknown): void {
+  if (method === "GET" || allowed.some(([verb, address, isFine]) => verb === method && address.test(path) && isFine(body))) return;
+  throw new SupplierError(provider, operation, "Rejected", null, "payment_not_allowed");
+}

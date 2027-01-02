@@ -5,6 +5,7 @@ import { DUFFEL } from "../suppliers/duffel.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { type Capability, type Environment, takesPayment } from "./capabilities.ts";
+import { openQuestions } from "./launch.ts";
 import type { IssuedOffer } from "./offers.ts";
 
 // What we may sell from hotel and flight suppliers right now. A supplier has to be connected, and staff have to have switched the product on with what proves that our account may.
@@ -44,11 +45,13 @@ export async function sellingNow(db: Db, { environment, capabilities }: Pick<Sup
   const blocks = await db.query<{ name: string }>(`select concat_ws(' ', provider, kind, code) as name from (${newestBlocks}) b where environment = $1 and is_blocked`, [environment]);
   const stoppedIn = new Set(switches.filter(({ feature, isOn }) => feature === "All" && !isOn).map(({ market }) => market));
   const on = new Set(switches.filter(({ isOn, market }) => isOn && !stoppedIn.has(market)).map(({ provider, market, feature }) => `${provider} ${market} ${feature}`));
+  const open = environment === "Production" ? await openQuestions(db) : null;
   return {
     environment, isStopped: stoppedIn.size > 0, blocked: new Set(blocks.map(({ name }) => name)),
     capabilities: capabilities.map((capability) => {
-      const feature: Feature = capability.product === "Accommodation" ? "Hotels" : "Flights";
-      const enabled = capability.environment === environment && canBeSwitched(feature, capability.provider, environment) && on.has(`${capability.provider} ${capability.pointOfSale} ${feature}`);
+      const feature = capability.product === "Accommodation" ? "Hotels" : "Flights";
+      const enabled = capability.environment === environment && canBeSwitched(feature, capability.provider, environment) && on.has(`${capability.provider} ${capability.pointOfSale} ${feature}`)
+        && !open?.[feature].length;
       return { ...capability, enabled, productionEnabled: enabled && environment === "Production" };
     }),
   };
@@ -87,6 +90,7 @@ export const setSwitch = ({ db, now }: ChangeServices, { environment, market, ta
     if (!evidence.trim() || evidence.length > 500) return "evidence_invalid";
     if (!isDate(verifiedOn) || verifiedOn > latestDay(now())) return "verified_invalid";
   }
+  if (isOn && target && environment === "Production" && (target.feature === "Hotels" || target.feature === "Flights") && (await openQuestions(tx))[target.feature].length > 0) return "answers_missing";
   await tx.run("lock table booking.supplier_switches in share row exclusive mode");
   if (await tx.one("select 1 from booking.supplier_switches where request_id = $1", [requestId])) return null;
   const [provider, feature] = target ? [target.provider, target.feature] : [null, "All"];
