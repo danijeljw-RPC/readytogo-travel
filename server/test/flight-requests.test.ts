@@ -136,6 +136,14 @@ describe("requests to an airline", () => {
     expect((await shown()).requests).toEqual([]);
   });
 
+  it("are kept for as long as the trip now lasts", async () => {
+    const [out] = await flights();
+    await ask({ flights: [out], kind: "Bassinet" });
+    says([first, { ...back, departureTime: "2027-02-20T08:10:00", arrivalTime: "2027-02-20T09:40:00" }]);
+    await check();
+    expect(await database.db.query("select trip_ends_on::text as day from booking.flight_requests")).toEqual([{ day: "2027-02-20" }]);
+  });
+
   it("end with the departure", async () => {
     app.advance(46 * 24 * 60);
     expect((await flights()).map((id) => id.split("-")[3])).toEqual(["20270213"]);

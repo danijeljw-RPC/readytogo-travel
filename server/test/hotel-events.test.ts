@@ -99,6 +99,19 @@ describe("a stay after it is booked", () => {
     expect((await staffSees()).hotelConfirmation).toBe("48213077");
   });
 
+  it("knows the hotel's number of a booking that was checked before it was kept apart", async () => {
+    await booked();
+    answer({ hotelConfirmationCode: "48213077" });
+    await check();
+    // Written once and never changed, as older ones are.
+    await database.db.transaction(async (tx) => {
+      await tx.run("set local session_replication_role = replica");
+      await tx.run("update booking.booking_versions set metadata_json = (metadata_json::jsonb #- '{trip,hotelConfirmation}')::text");
+    });
+    await check();
+    expect([(await arrival()).confirmationNumber, (await staffSees()).hotelConfirmation]).toEqual(["48213077", "48213077"]);
+  });
+
   it("says it all in the confirmation, when that has not been sent yet", async () => {
     await book();
     answer();
@@ -175,6 +188,32 @@ describe("a stay after it is booked", () => {
     expect(await arrival()).toEqual({ confirmationNumber: null, notes: null, hasReceipt: false });
   });
 
+  it("keeps the instructions for as long as the stay now lasts, also when the supplier does not repeat them", async () => {
+    await booked();
+    answer({ checkinInstructions: instructions });
+    await check();
+    const endsOn = async () => (await database.db.one<{ day: string }>("select stay_ends_on::text as day from booking.arrival_notes"))?.day;
+    for (const checkout of ["2027-02-20", "2027-02-12"]) {
+      answer({ checkout });
+      await check();
+      expect(await endsOn()).toBe(checkout);
+    }
+    expect((await arrival()).notes.instructions).toContain(code);
+  });
+
+  it("forgets the instructions as soon as the customer cancels", async () => {
+    await booked();
+    const cancellationPolicies = { cancelPolicyInfos: [], refundableTag: "RFN" };
+    answer({ checkinInstructions: instructions, cancellationPolicies });
+    await check();
+    const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    const { refundAmount } = await app.ok("GET", `${path}/cancellation-quote`);
+    app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", { data: { bookingId: "hotel-booking-1", status: "CANCELLED" } });
+    await app.ok("POST", `${path}/cancellation`, { acceptedRefundAmount: refundAmount });
+    expect((await app.get(checkout)).components[0].status).toBe("Cancelled");
+    expect(await database.db.query("select 1 from booking.arrival_notes")).toEqual([]);
+  });
+
   it("keeps nothing that comes after the stay", async () => {
     await booked();
     app.advance(60 * 24 * 60);
@@ -201,6 +240,16 @@ describe("a stay after it is booked", () => {
     expect((await event("booking.amendment.relocation", { bookingId: "hotel-booking-1" })).status).toBe(202);
     await handle();
     expect(await cases()).toHaveLength(2);
+  });
+
+  it.each([["says nothing", null], ["has older ones", { ...instructions, instructions: "Door code 9", updatedAt: "2026-12-27T09:00:00Z" }]])("forgets the old hotel's instructions when the guest is moved and the new one %s", async (_, checkinInstructions) => {
+    await booked();
+    answer({ checkinInstructions: instructions });
+    await check();
+    expect((await arrival()).notes.instructions).toContain(code);
+    answer({ hotel: { ...standard().hotel, hotelId: "lp2", name: "Harbour Inn" }, ...(checkinInstructions ? { checkinInstructions } : {}) });
+    await check();
+    expect((await arrival()).notes?.instructions ?? null).toEqual(checkinInstructions ? ["Door code 9"] : null);
   });
 
   it("keeps what only the first answer says about a move while booking", async () => {
@@ -247,7 +296,92 @@ describe("a stay after it is booked", () => {
       expect((await app.ok("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/cancellation-quote`)).canCancel).toBe(true);
     });
 
-    it.each([["is somebody else's", { clientReference: "another" }], ["replaces nothing of ours", { rebookFrom: "" }], ["never stood", { status: "FAILED" }]])("asks staff when the new one %s", async (_, change) => {
+    it("shows and tells of the new hotel when the old booking was never checked", async () => {
+      await book();
+      // The confirmation waits no longer for a check that does not work.
+      app.supplier.fail("GET /v3.0/bookings/hotel-booking-1");
+      app.advance(20);
+      await deliver();
+      expect(sent.splice(0).map(({ template }) => template)).toEqual(["booking-confirmed-v1"]);
+      await replaced({ hotel: { ...standard().hotel, hotelId: "lp2", name: "Harbour Inn" } });
+      await check();
+      expect((await app.get(checkout)).components[0].itinerary.title).toBe("Harbour Inn");
+      const messages = await later();
+      expect(messages.map(({ template }) => template)).toEqual(["booking-change-v1"]);
+      const text = await written(messages[0]!);
+      for (const part of ["The hotel has changed.", "Harbour Inn", "Novotel Melbourne South Wharf"]) expect(text).toContain(part);
+      await check();
+      expect(await later()).toEqual([]);
+    });
+
+    it("tells nobody of another hotel when the old booking was never checked and the new one is at the same", async () => {
+      await book();
+      await replaced({ hotel: { ...standard().hotel, name: "NOVOTEL Melbourne, South Wharf" } });
+      await check();
+      expect((await later()).map(({ template }) => template)).not.toContain("booking-change-v1");
+    });
+
+    it("keeps the accepted name of a hotel whose booking was replaced after a check, and never takes the old reference for the hotel's number", async () => {
+      await booked();
+      await replaced({ hotel: { ...standard().hotel, name: standard().hotel.name } });
+      expect((await arrival()).confirmationNumber).toBeNull();
+      await check();
+      // Nothing to show in place of what was accepted.
+      expect((await app.get(checkout)).components[0].itinerary).toBeNull();
+    });
+
+    it("forgets the instructions of the old hotel, and takes older ones of the new", async () => {
+      await booked();
+      answer({ checkinInstructions: instructions });
+      await check();
+      expect((await arrival()).notes.instructions).toContain(code);
+      await replaced({ checkinInstructions: { ...instructions, instructions: "Door code 9", updatedAt: "2026-12-27T09:00:00Z" } });
+      expect((await arrival()).notes).toBeNull();
+      await checkBookings(app.services);
+      expect((await arrival()).notes.instructions).toEqual(["Door code 9"]);
+    });
+
+    it("takes no answer about the old one for the new one", async () => {
+      await booked();
+      app.supplier.answer("GET /v3.0/bookings/hotel-booking-1", async () => {
+        await replaced();
+        return Response.json({ data: { ...standard(), status: "CANCELLED" } });
+      });
+      await check();
+      expect(app.supplier.count("GET /v3.0/bookings/new-1")).toBeGreaterThan(1);
+      expect((await app.get(checkout)).components[0].status).toBe("Confirmed");
+      expect(await cases()).toEqual(["booking_replaced_by_supplier"]);
+    });
+
+    it("leaves a booking alone that the customer is cancelling", async () => {
+      await booked();
+      const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+      const { refundAmount } = await app.ok("GET", `${path}/cancellation-quote`);
+      app.supplier.answer("PUT /v3.0/bookings/hotel-booking-1", async () => {
+        await replaced();
+        return Response.json({ data: { bookingId: "hotel-booking-1", status: "CANCELLED" } });
+      });
+      expect(await app.send("POST", `${path}/cancellation`, { acceptedRefundAmount: refundAmount })).toMatchObject({ status: 200 });
+      expect(await reference()).toBe("hotel-booking-1");
+      expect((await app.get(checkout)).components[0].status).toBe("Cancelled");
+      expect(await cases()).toContain("replaced_booking_not_followed");
+    });
+
+    it("sends no cancellation for a booking that was replaced while the customer decided", async () => {
+      await booked();
+      const path = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+      const { refundAmount } = await app.ok("GET", `${path}/cancellation-quote`);
+      let isReplaced = false;
+      app.supplier.answer("GET /v3.0/bookings/hotel-booking-1", async () => {
+        if (!isReplaced) { isReplaced = true; await replaced(); }
+        return Response.json({ data: standard() });
+      });
+      expect(await app.send("POST", `${path}/cancellation`, { acceptedRefundAmount: refundAmount })).toMatchObject({ status: 409 });
+      expect([await reference(), app.supplier.count("PUT /v3.0/bookings/hotel-booking-1")]).toEqual(["new-1", 0]);
+      expect((await app.get(checkout)).components[0].status).toBe("Confirmed");
+    });
+
+    it.each([["is somebody else's", { clientReference: "another" }], ["replaces nothing of ours", { rebookFrom: "" }], ["never stood", { status: "FAILED" }], ["is not confirmed yet", { status: "PENDING" }], ["was cancelled with a charge", { status: "CANCELLED_WITH_CHARGES" }]])("asks staff when the new one %s", async (_, change) => {
       await booked();
       await replaced(change);
       expect(await reference()).toBe("hotel-booking-1");

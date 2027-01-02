@@ -120,6 +120,25 @@ describe("the supplier's own desk", () => {
     expect((await staff(`/staff/bookings/${checkout.id}`, undefined, ["bookings-viewer", "support-agent", "owner"])).text).toMatch(/Turned to Nuitée/);
   });
 
+  it("has the booking checked hourly also after the last departure", async () => {
+    await save();
+    await book();
+    const due = async () => ((await database.db.one<{ at: Date | null }>("select case when status = 'Pending' then due_at end as at from booking.reconciliation_work"))!.at?.getTime() ?? NaN) - app.services.now().getTime();
+    const hour = 60 * 60_000;
+    until("2027-02-10T20:00:00Z");
+    await check();
+    until("2027-02-11T12:00:00Z");
+    await check();
+    expect(await due()).toBeNaN();
+    expect((await turn("AirlineChange")).status).toBe(200);
+    expect(await due()).toBe(hour);
+    await check();
+    expect(await due()).toBe(hour);
+    app.advance(3 * minutesADay + 1);
+    await check();
+    expect(await due()).toBeNaN();
+  });
+
   it("is still there while the supplier does not answer", async () => {
     await save();
     await book();

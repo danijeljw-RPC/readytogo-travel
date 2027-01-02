@@ -920,5 +920,6 @@
   "errorTooManyPeople": "Elige menos personas. No hay sitio para un grupo tan grande.",
   "errorActivityGone": "Ya no está disponible. Elige otra actividad.",
   "errorAnswers": "Revisa tus respuestas al organizador.",
-  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}.",
+  "ageOnTheDay": "Edad el día de la actividad: {name}"
 }

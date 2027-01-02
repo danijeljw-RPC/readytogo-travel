@@ -129,10 +129,22 @@ class _ChangeState extends State<_Change> with Sending {
   final _ages = <int>[];
   ChangeRooms? _found;
 
-  Future<void> _search() => send(() async {
-        final found = await context.session.api.changeRooms(widget.booking, dates: _dates!, adults: _adults, childAges: [..._ages], rooms: _rooms);
-        if (mounted) setState(() => _found = found);
+  /// Rooms are only for what was asked, so another date or guest takes them away, also those that are still on their way.
+  var _edits = 0;
+  void _edit(VoidCallback change) => setState(() {
+        change();
+        _found = null;
+        _edits++;
       });
+
+  Future<void> _search() {
+    final edits = _edits;
+    setState(() => _found = null);
+    return send(() async {
+      final found = await context.session.api.changeRooms(widget.booking, dates: _dates!, adults: _adults, childAges: [..._ages], rooms: _rooms);
+      if (mounted && edits == _edits) setState(() => _found = found);
+    });
+  }
 
   void _choose(StayOffer offer) => context.push('/trips/${widget.booking.tripId}/checkout',
       extra: Choice(
@@ -170,20 +182,20 @@ class _ChangeState extends State<_Change> with Sending {
           key: form,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 16, children: [
             PickField<DateTimeRange>(
-              label: texts.stayDates, empty: texts.chooseDates, value: _dates, error: texts.errorDates, onPicked: (dates) => setState(() => _dates = dates),
+              label: texts.stayDates, empty: texts.chooseDates, value: _dates, error: texts.errorDates, onPicked: (dates) => _edit(() => _dates = dates),
               show: (dates) => '${shortDate(context, dates.start, withWeekday: true)} – ${shortDate(context, dates.end, withWeekday: true)}',
               pick: () => showDateRangePicker(context: context, firstDate: today, lastDate: today.add(const Duration(days: 330)), initialDateRange: _dates)),
             FieldRow.short([
-              CountField(label: texts.adults, value: _adults, least: 1, most: 8, onChanged: (value) => setState(() => _adults = value)),
-              CountField(label: texts.children, value: _ages.length, most: 6, onChanged: (value) => setState(() => value > _ages.length ? _ages.add(8) : _ages.removeLast())),
-              CountField(label: texts.rooms, value: _rooms, least: 1, most: 4, onChanged: (value) => setState(() => _rooms = value)),
+              CountField(label: texts.adults, value: _adults, least: 1, most: 8, onChanged: (value) => _edit(() => _adults = value)),
+              CountField(label: texts.children, value: _ages.length, most: 6, onChanged: (value) => _edit(() => value > _ages.length ? _ages.add(8) : _ages.removeLast())),
+              CountField(label: texts.rooms, value: _rooms, least: 1, most: 4, onChanged: (value) => _edit(() => _rooms = value)),
             ]),
             if (_ages.isNotEmpty)
               FieldRow.short([
                 for (final (index, age) in _ages.indexed)
                   ChoiceField<int>(
                     label: texts.childAge('${index + 1}'), value: age, options: {for (var years = 0; years < 18; years++) years: '$years'},
-                    onChanged: (value) => setState(() => _ages[index] = value)),
+                    onChanged: (value) => _edit(() => _ages[index] = value)),
               ]),
             ErrorNote(error),
             SunButton(label: texts.search, icon: Icons.search, onPressed: _search, isBusy: isBusy),

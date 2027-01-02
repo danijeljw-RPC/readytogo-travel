@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:rtgt_app/booking.dart' show Choice, Money, Product;
 import 'package:rtgt_app/airline_logos.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rtgt_app/api.dart';
@@ -700,6 +701,20 @@ void main() {
       expect((api.sent['POST v1/search/flights']!['legs'] as List).map((leg) => [(leg as Map)['origin'], leg['departureDate']]), [['SYD', at(-1)], ['HBA', at(3)]]);
       expect(api.sent['POST v1/search/flights'], containsPair('cabinClass', 'Economy'));
       expect(find.text('Prices for nearby dates'), findsOneWidget);
+    });
+
+    testWidgets('offers no nearby dates that the form cannot take', (tester) async {
+      final now = DateUtils.dateOnly(DateTime.now());
+      DateTime after(int days) => DateTime(now.year, now.month, now.day + days);
+      final api = signedIn()..flights = [FakeApi.flight()]..flightDatesEnabled = true;
+      api.datePrices = [for (final days in [-1, 0, 329, 332]) {'departureDate': dayOf(after(days)), 'returnDate': null, 'total': 400 + days}];
+      await open(tester, api, at: '/trips/a/flights', size: phone);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Prices for nearby dates');
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data].nonNulls.join('|');
+      expect([for (final total in ['AUD 399', 'AUD 400', 'AUD 729', 'AUD 732']) shown().contains(total)], [false, true, true, false]);
     });
 
     testWidgets('shows the airline by its logo, or a plane when there is none', (tester) async {
@@ -3316,9 +3331,18 @@ void main() {
         await press(tester, 'Continue');
         expect(api.calls, isNot(contains('POST v1/checkouts')));
         await tick(tester, 'Kim Taylor');
+        // Nothing about Sam, whose ticket is for anybody from 13 on.
+        expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
+        await press(tester, 'Continue');
+        expect(api.calls, isNot(contains('POST v1/checkouts')));
+        await tester.tap(find.byType(DropdownButtonFormField<int>));
+        await tester.pumpAndSettle();
+        expect(find.text('18'), findsNothing);
+        await tester.tap(find.text('9').last);
+        await tester.pumpAndSettle();
         await press(tester, 'Continue');
         expect(api.sent['POST v1/checkouts'], containsPair('offerIds', ['e1']));
-        expect(api.sent['POST v1/checkouts'], containsPair('travellerAssignments', [{'travellerId': 't1'}, {'travellerId': 't2'}]));
+        expect(api.sent['POST v1/checkouts'], containsPair('travellerAssignments', [{'travellerId': 't1'}, {'travellerId': 't2', 'ageAtTravel': 9}]));
         expect(find.text('Loyalty programmes'), findsNothing);
         expect(api.calls.where((call) => RegExp('add-ons|points|requests|memberships').hasMatch(call)), isEmpty);
         await tick(tester, 'I accept this price and these conditions');
@@ -3339,6 +3363,14 @@ void main() {
         ]);
         expect(details.keys, isNot(contains('passengers')));
         expect(opened, hasLength(1));
+      });
+
+      test('ask for an age only where it decides the ticket', () {
+        List<bool> asks(List<(int?, int?)> ages) {
+          final choice = Choice(offerId: 'o', product: Product.activity, title: 'x', price: const Money('AUD', 1), adults: 1, tickets: [for (final (from, to) in ages) (label: 'x', minAge: from, maxAge: to)]);
+          return [choice.asksAge(isMinor: false), choice.asksAge(isMinor: true)];
+        }
+        expect([asks([]), asks([(null, null)]), asks([(18, 99), (4, 17)]), asks([(18, 64), (65, null)]), asks([(13, 25)])], [[false, false], [false, false], [false, true], [true, true], [true, true]]);
       });
 
       testWidgets('forget the times when the people or the day change', (tester) async {
@@ -3544,6 +3576,24 @@ void main() {
       await open(tester, api, at: '/bookings/b1');
       expect(api.calls, isNot(contains('GET v1/checkouts/b1/components/c1/arrival')));
       expect(find.text('Your arrival'), findsNothing);
+    });
+
+    testWidgets('keep no arrival details that come after they were cancelled', (tester) async {
+      const reading = 'GET v1/checkouts/b1/components/c1/arrival';
+      final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
+      api.arrival = {
+        'confirmationNumber': '48213077', 'hasReceipt': true,
+        'notes': {'instructions': ['Door code 4711'], 'needsId': false, 'contactFirst': false, 'tellArrivalTime': false, 'phones': <String>[], 'email': null, 'changedAt': '2026-12-28T09:00:00Z'},
+      };
+      final wait = api.waits[reading] = Completer<void>();
+      await open(tester, api, at: '/bookings/b1');
+      expect(api.calls, contains(reading));
+      await press(tester, 'Cancel booking');
+      await press(tester, 'Cancel booking');
+      expect(find.text('Cancelled'), findsWidgets);
+      wait.complete();
+      await tester.pumpAndSettle();
+      for (final text in ['Your arrival', 'Door code 4711', 'Receipt']) { expect(find.text(text), findsNothing, reason: text); }
     });
 
     testWidgets('follow a language chosen while a checkout is being changed', (tester) async {
@@ -3886,6 +3936,12 @@ void main() {
       for (final text in ['Booked now', 'You would get AUD 400.50 back.', 'You pay for the new stay now. This one stays booked until you cancel it.', 'Same price as now', 'AUD 50.50 less than now', 'AUD 50.25 more than now']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
+      // Rooms for one person are not offered to two.
+      await tester.tap(find.byTooltip('More: Adults'));
+      await tester.pumpAndSettle();
+      expect([find.text('Booked now'), find.text('Choose')].map((found) => found.evaluate().length), [0, 0]);
+      await tester.tap(find.byTooltip('Fewer: Adults'));
+      await press(tester, 'Search');
       await press(tester, 'Choose');
       await tick(tester, 'Sam Taylor');
       await type(tester, {'Mobile number': '400000000'});

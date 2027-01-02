@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdminApp } from "../src/admin/app.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { checkBookings } from "../src/booking/checks.ts";
-import { sendGuestNames } from "../src/booking/guest-names.ts";
+import { sendGuestNames, sendNamesAgain } from "../src/booking/guest-names.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
@@ -112,6 +112,53 @@ describe("names on a hotel booking", () => {
     for (let i = 0; i < 6; i++) { await sendGuestNames(app.services); app.advance(11); }
     expect(sent()).toHaveLength(5);
     expect(app.supplier.calls.some(({ route, body }) => route === "PUT /v3.0/bookings/hotel-booking-1" || route.endsWith("/rebook") || body?.method === "NONE")).toBe(false);
+  });
+
+  it("are not tried again once staff have them, when another name is corrected", async () => {
+    app.supplier.reply(amend, { error: { code: 4000, message: "no" } }, 400);
+    await change(1, "Marlow");
+    await sendGuestNames(app.services);
+    expect(await cases()).toEqual(["guest_name_not_sent"]);
+    app.supplier.answer(amend, async () => { answer("Marla Pemberton"); return Response.json({ status: "PENDING" }); });
+    await change(null, "Marla");
+    await sendGuestNames(app.services);
+    expect(sent().at(-1)).toEqual({ holder: { firstName: "Marla", lastName: "Pemberton" } });
+    expect(await statuses()).toEqual(["Requested", "Sent"]);
+    app.advance(60);
+    await sendGuestNames(app.services);
+    expect(sent()).toHaveLength(2);
+  });
+
+  it("are not brought back by a late repeat of an earlier request", async () => {
+    const key = randomUUID();
+    await change(1, "Marlow", "Pemberton", key);
+    await change(1, "Marlon");
+    const { changes } = (await change(1, "Marlow", "Pemberton", key)).body;
+    expect(changes.map(({ to, status }: any) => [to.givenName, status])).toEqual([["Marlon", "Requested"]]);
+    app.supplier.answer(amend, async () => { answer("Marlowe Pemberton", "Marlon Pemberton"); return Response.json({ status: "PENDING" }); });
+    await sendGuestNames(app.services);
+    expect(sent()).toMatchObject([{ guests: [{ firstName: "Marlon" }] }]);
+    expect(await statuses()).toEqual(["Sent"]);
+  });
+
+  it("have to be confirmed again by the hotel of a booking that took the place of theirs", async () => {
+    app.supplier.answer(amend, async () => { answer("Marlowe Pemberton", "Marlow Pemberton"); return Response.json({ status: "PENDING" }); });
+    await change(1, "Marlow");
+    await sendGuestNames(app.services);
+    await record((await shown()).changes[0].id, "Accepted");
+    expect([await statuses(), await cases()]).toEqual([["Accepted"], []]);
+    await sendNamesAgain(database.db, checkout.componentId);
+    expect(await statuses()).toEqual(["Requested"]);
+    await sendGuestNames(app.services);
+    expect([await statuses(), await cases()]).toEqual([["Sent"], ["guest_name_to_confirm"]]);
+  });
+
+  it("are kept until 90 days after the stay as it is now", async () => {
+    app.supplier.reply(amend, { status: "PENDING" });
+    await change(1, "Marlow");
+    answer("Marlowe Pemberton", "Marlow Pemberton", { checkout: "2027-02-20" });
+    await check();
+    expect(await database.db.query("select stay_ends_on::text as day from booking.guest_name_changes")).toEqual([{ day: "2027-02-20" }]);
   });
 
   it("are refused when they make no sense, are someone else's, or cannot change any more", async () => {

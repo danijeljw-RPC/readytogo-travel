@@ -52,6 +52,10 @@ export const paidSellersOf = (product: "Hotel" | "Flight" | "Esim"): string[] =>
 const coversCarrier = (capability: Capability, carrierCode: string): boolean =>
   capability.carrierCode === "*" || capability.carrierCode === carrierCode;
 
+/** Whether this very supplier may be asked, whatever others sell. */
+export const canAsk = (capabilities: readonly Capability[], provider: string, environment: Environment, pointOfSale: string, operation: Operation): boolean =>
+  canSearch(capabilities.filter((capability) => capability.provider === provider), environment, pointOfSale, operation);
+
 export const canSearch = (
   capabilities: readonly Capability[], environment: Environment, pointOfSale: string, operation: Operation, carrierCode?: string,
 ): boolean =>

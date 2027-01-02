@@ -10,6 +10,8 @@ export interface BookedExperience {
   duration: number | null; meetingPoint: string | null; hasVoucher: boolean;
   /** When it starts as the supplier wrote it, to notice that it moves. */
   said: string | null;
+  /** The meeting point as the booking itself names it, which may be worded otherwise than what was accepted, and whether it has moved since. */
+  saidMeetingPoint: string | null; isElsewhere: boolean;
 }
 
 const local = (time: number): string => new Date(time).toISOString().slice(0, 19);
@@ -23,9 +25,11 @@ export function placeExperience(facts: ExperienceFacts, before: BookedExperience
   const moved = before?.said && now.said ? wall(now.said) - wall(before.said) : 0;
   const startsAt = local(wall(before?.startsAt ?? facts.startsAt) + moved);
   const { title, option, country, duration } = facts;
+  const saidMeetingPoint = now.meetingPoint ?? before?.saidMeetingPoint ?? null;
   return {
-    title, option, startsAt, startsAtZoned: zonedStart(startsAt, country), country, duration, meetingPoint: now.meetingPoint ?? before?.meetingPoint ?? facts.meetingPoint,
+    title, option, startsAt, startsAtZoned: zonedStart(startsAt, country), country, duration, meetingPoint: saidMeetingPoint ?? facts.meetingPoint,
     hasVoucher: now.hasVoucher || (before?.hasVoucher ?? false), said: now.said ?? before?.said ?? null,
+    saidMeetingPoint, isElsewhere: before !== null && (before.isElsewhere || (before.saidMeetingPoint !== null && before.saidMeetingPoint !== saidMeetingPoint)),
   };
 }
 

@@ -62,7 +62,7 @@ const flightLine = ({ t, dateTime }: Words) => ({ marketingCarrier, flightNumber
 };
 const hotelFacts = ({ t, date }: Words, { propertyName, checkIn, checkOut, room, inclusions, perks }: NonNullable<Trip["hotel"]>): Fact[] => [
   { label: t`Hotel`, value: propertyName }, { label: t`Check-in`, value: date(checkIn) }, { label: t`Check-out`, value: date(checkOut) },
-  { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []), ...(perks?.length ? [{ label: t`Perks from the hotel`, value: perks.join(", ") }] : []),
+  { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []), ...(perks?.length ? [{ label: t`Perks from the hotel`, value: perks.map(({ name, rooms }) => [name, ...rooms.map((number) => t`Room ${number}`)].join(" · ")) }] : []),
 ];
 const airlineNumbers = ({ t }: Words, { airlineReferences = [] }: Trip): Fact[] => airlineReferences.map(({ airline, reference }) => ({ label: t`Airline reference, ${airline}`, value: reference }));
 const numberOf = (words: Words, trip: Trip): Fact[] => [...airlineNumbers(words, trip), ...ourNumber(words, trip)];
@@ -241,10 +241,10 @@ const supplierCancelledEmail = (to: string, booked: Booked, words: Words): Email
 const changesIn = ({ t }: Words): Record<string, string> => ({
   schedule: t`The flight times have changed.`, itinerary: t`The flights in your booking have changed.`, airport: t`An airport has changed.`,
   "flight-number": t`A flight number has changed.`, room: t`The room has changed.`, inclusion: t`What is included in your stay has changed.`,
-  policy: t`The cancellation terms have changed.`, relocation: t`The hotel has changed.`, "start-time": t`The start time has changed.`, status: t`The status of your booking has changed.`,
+  policy: t`The cancellation terms have changed.`, relocation: t`The hotel has changed.`, "start-time": t`The start time has changed.`, "meeting-point": t`The meeting point has changed.`, status: t`The status of your booking has changed.`,
 });
 const linesOf = (words: Words, trip: Trip): string[] => [
-  ...(trip.experience ? [`${words.t`Starts`}: ${words.dateTime(trip.experience.startsAt)}`] : []),
+  ...(trip.experience ? [`${words.t`Starts`}: ${words.dateTime(trip.experience.startsAt)}`, ...(trip.experience.meetingPoint ? [`${words.t`Meeting point`}: ${trip.experience.meetingPoint}`] : [])] : []),
   ...trip.flights.map(flightLine(words)),
   ...(trip.hotel ? [...hotelFacts(words, trip.hotel), { label: words.t`Cancellation terms`, value: trip.hotel.cancellationPolicy }] : [])
     .map(({ label, value }) => `${label}: ${value}`),

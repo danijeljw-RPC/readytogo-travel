@@ -300,6 +300,9 @@ typedef FlightAsk = ({String from, String to, DateTime leaves, DateTime? returns
 
 typedef RoomFor = ({int adults, int children});
 
+/// The tickets of one kind for an activity, and the ages that they are for. Null where there is no limit.
+typedef TicketsFor = ({String label, int? minAge, int? maxAge});
+
 /// Somebody on a booking. Without a room on a flight, and on a stay booked before rooms were asked about.
 typedef Guest = ({String name, int? room, bool isLead});
 
@@ -331,7 +334,7 @@ class Choice {
   final List<RoomFor> rooms;
 
   /// What an activity was priced for, such as two adults.
-  final List<String> tickets;
+  final List<TicketsFor> tickets;
 
   /// The booked stay that this one should take the place of.
   final String? replaces;
@@ -339,6 +342,10 @@ class Choice {
   bool get isFlight => product == Product.flight;
   bool get isStay => product == Product.stay;
   bool get isActivity => product == Product.activity;
+
+  /// Whether the age of somebody decides which ticket is theirs. An adult's only does where adults have other tickets too, such as seniors.
+  bool asksAge({required bool isMinor}) => tickets.any((ticket) => isMinor ? ticket.minAge != null || ticket.maxAge != null
+      : (ticket.minAge ?? 0) > 18 || (ticket.maxAge ?? 0) >= 18 && ticket.maxAge! < 99);
 
   int get people => adults + children + infants;
 }

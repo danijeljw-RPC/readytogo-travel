@@ -37,6 +37,8 @@ class CheckoutPage extends StatelessWidget {
 
 /// What an airline needs to know. It goes to the airline for this booking and is not kept in the account.
 class _Passenger {
+  /// On the day of an activity, where its tickets go by age.
+  int? age;
   DateTime? born;
   String? gender;
   Country? nationality;
@@ -231,8 +233,8 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         _savesContact = _isChangingContact = false;
       }
       final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, [
-        for (final id in _going.keys)
-          {'travellerId': id, if (_rooms[id] case final room?) ...{'roomNumber': room, 'isLead': _leadOf(room)?.id == id}},
+        for (final MapEntry(key: id, value: _Passenger(:age)) in _going.entries)
+          {'travellerId': id, 'ageAtTravel': ?age, if (_rooms[id] case final room?) ...{'roomNumber': room, 'isLead': _leadOf(room)?.id == id}},
       ], replaces: widget.choice.replaces);
       if (!mounted) return;
       setState(() {
@@ -611,13 +613,22 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         key: form,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Heading(texts.whoTravels, style: context.type.headlineSmall), const SizedBox(height: 6),
-          if (!widget.choice.isStay) Text([texts.chooseTravellers(widget.choice.people), for (final ticket in widget.choice.tickets) ownDirection(context, ticket)].join(' · '), style: context.font(17, color: Brand.muted)),
+          if (!widget.choice.isStay) Text([texts.chooseTravellers(widget.choice.people), for (final ticket in widget.choice.tickets) ownDirection(context, ticket.label)].join(' · '), style: context.font(17, color: Brand.muted)),
           const SizedBox(height: 10),
           for (final (index, room) in widget.choice.rooms.indexed) ..._roomForm(context, index + 1, room),
           if (!widget.choice.isStay) for (final traveller in widget.travellers) ...[
             TickRow(
               label: traveller.name, value: _going.containsKey(traveller.id),
               onChanged: (value) => _choose(traveller, value)),
+            if (_going[traveller.id] case final passenger? when widget.choice.asksAge(isMinor: traveller.isMinor))
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 22),
+                child: FieldRow(key: ValueKey(traveller.id), [
+                  ChoiceField<int>(
+                    label: texts.ageOnTheDay(ownDirection(context, traveller.name)), value: passenger.age, onChanged: (age) => setState(() => passenger.age = age),
+                    options: {for (var age = traveller.isMinor ? 0 : 18; age <= (traveller.isMinor ? 17 : 120); age++) age: '$age'}),
+                ]),
+              ),
             if (_going[traveller.id] case final passenger? when widget.choice.isFlight)
               Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 22),
