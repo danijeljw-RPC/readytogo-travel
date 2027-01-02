@@ -20,6 +20,10 @@ export const tripOf = (state: RetrievedState): Trip => ({
   flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)),
 });
 
+/** What a supplier said once about the perks of a hotel and now leaves out is not taken back. Only a list says that there are none. */
+export const withEarlierPerks = (state: RetrievedState, before: Trip | null): RetrievedState =>
+  state.hotel && !state.hotel.perks && before?.hotel?.perks && before.hotel.propertyName === state.hotel.propertyName ? { ...state, hotel: { ...state.hotel, perks: before.hotel.perks } } : state;
+
 /** The booking as JSON in its fixed form. */
 export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringify({
   product: state.product,
