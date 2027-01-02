@@ -686,5 +686,6 @@
   "errorExtraGone": "Non è più disponibile. Scegli di nuovo.",
   "errorExtraInvalid": "Non può essere aggiunto per questo viaggiatore. Scegli di nuovo.",
   "errorExtrasChanging": "L'ultima modifica è ancora in corso. Riprova tra un minuto.",
-  "errorExtrasDiscount": "Non è possibile con un coupon o con i punti."
+  "errorExtrasDiscount": "Non è possibile con un coupon o con i punti.",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

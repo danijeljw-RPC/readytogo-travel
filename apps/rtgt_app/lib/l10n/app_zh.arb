@@ -686,5 +686,6 @@
   "errorExtraGone": "该项目已不可用，请重新选择。",
   "errorExtraInvalid": "无法为该旅客添加此项目，请重新选择。",
   "errorExtrasChanging": "上一次更改仍在处理中，请一分钟后重试。",
-  "errorExtrasDiscount": "使用优惠券或积分时无法更改。"
+  "errorExtrasDiscount": "使用优惠券或积分时无法更改。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

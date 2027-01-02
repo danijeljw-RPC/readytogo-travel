@@ -686,5 +686,6 @@
   "errorExtraGone": "Das ist nicht mehr verfügbar. Wähle neu.",
   "errorExtraInvalid": "Das kann für diese Person nicht hinzugefügt werden. Wähle neu.",
   "errorExtrasChanging": "Deine letzte Änderung läuft noch. Versuche es in einer Minute erneut.",
-  "errorExtrasDiscount": "Mit Gutschein oder Punkten ist das nicht möglich."
+  "errorExtrasDiscount": "Mit Gutschein oder Punkten ist das nicht möglich.",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

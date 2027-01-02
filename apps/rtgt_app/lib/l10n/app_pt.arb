@@ -686,5 +686,6 @@
   "errorExtraGone": "Isto já não está disponível. Escolha novamente.",
   "errorExtraInvalid": "Não é possível adicionar isto para este viajante. Escolha novamente.",
   "errorExtrasChanging": "Sua última alteração ainda está sendo feita. Tente novamente em um minuto.",
-  "errorExtrasDiscount": "Isto não é possível com cupom ou pontos."
+  "errorExtrasDiscount": "Isto não é possível com cupom ou pontos.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }
