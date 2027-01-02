@@ -101,6 +101,22 @@ describe("top-ups", () => {
     for (const page of ["0", "x", "1.5"]) expect((await more(page)).status).toBe(400);
   });
 
+  it("says so when it cannot tell for every plan", async () => {
+    const [first, second] = [await plan(), await plan({ prices: { AUD: 4000 } })];
+    const unit = await esim(first);
+    supplier.incompatible.add(first.sku);
+    const ids = async () => (await options(unit)).body.plans?.map(({ id }: { id: string }) => id);
+    // One lost answer is asked for again. After two, the customer can try again.
+    supplier.uncertain = { [second.sku]: [1, "Unavailable"] };
+    expect(await ids()).toEqual([second.productId]);
+    supplier.uncertain = { [second.sku]: [2, "Unavailable"] };
+    expect(await options(unit)).toMatchObject({ status: 409, body: { code: "supply_unavailable" } });
+    expect(await ids()).toEqual([second.productId]);
+    // One that the supplier does not know keeps none of the others back.
+    supplier.uncertain = { [first.sku]: [9, "NotFound"] };
+    expect(await ids()).toEqual([second.productId]);
+  });
+
   it("is only for an eSIM of the customer that works and is from the account that we buy from", async () => {
     const product = await plan();
     const unit = await esim(product);

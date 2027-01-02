@@ -44,15 +44,15 @@ export async function topUpProblem(services: TopUpServices, customerId: string, 
   const fits = await isCompatible(services, found.target.iccid, product.sku);
   return fits === null ? refused(409, "supply_unavailable") : fits ? null : refused(409, "top_up_incompatible");
 }
-/** Null when nobody can say now. */
-export async function isCompatible({ esims: { client } }: Pick<Services, "esims">, iccid: string, sku: string): Promise<boolean | null> {
+/** Null when nobody can say now. The supplier can also turn the question down, such as for a bundle that it has no more. */
+export async function isCompatible({ esims: { client } }: Pick<Services, "esims">, iccid: string, sku: string, whenTurnedDown: false | null = null): Promise<boolean | null> {
   if (!client) return null;
   try {
     return await client.isCompatible(iccid, sku);
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
     logSupplierFailure(error);
-    return null;
+    return error.kind === "NotFound" || error.kind === "Rejected" ? whenTurnedDown : null;
   }
 }
 
@@ -67,12 +67,15 @@ export async function topUpsFor(services: TopUpServices, customerId: string, uni
     .sort((one, other) => other.places.length - one.places.length || one.amount - other.amount || (one.id < other.id ? -1 : 1));
   const plans = all.slice((page - 1) * mostAsked, page * mostAsked);
   const skus = new Map((await db.query<{ id: string; sku: string }>("select id, sku from esim.products where id = any($1::uuid[])", [plans.map(({ id }) => id)])).map(({ id, sku }) => [id, sku]));
+  const ask = ({ id }: { id: string }) => isCompatible(services, iccid, skus.get(id)!, false);
   const answers: (boolean | null)[] = [];
   for (let first = 0; first < plans.length; first += atOnce) {
-    answers.push(...await Promise.all(plans.slice(first, first + atOnce).map(({ id }) => isCompatible(services, iccid, skus.get(id)!))));
+    answers.push(...await Promise.all(plans.slice(first, first + atOnce).map(ask)));
     // It does not answer now, so the others would only wait as well.
     if (answers.every((answer) => answer === null)) return refused(409, "supply_unavailable");
   }
+  // A plan must not go missing because one answer was lost.
+  for (const [index, plan] of plans.entries()) if (answers[index] === null && (answers[index] = await ask(plan)) === null) return refused(409, "supply_unavailable");
   return { ok: true as const, currency, plans: plans.filter((_, index) => answers[index]), hasMore: all.length > page * mostAsked };
 }
 const placesOf = async (db: Db, coverageId: number): Promise<string[]> => (await db.query<{ code: string }>(
