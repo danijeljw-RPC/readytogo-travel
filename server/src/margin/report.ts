@@ -60,8 +60,8 @@ export interface Entry {
   id: number; kind: EntryKind; componentId: string | null; reference: string | null; currency: string; amount: number; bookedOn: string; statement: string; isContested: boolean; note: string | null; createdBy: string; createdAt: Date;
 }
 export const entriesIn = (db: Db, environment: Environment, month: string, offset = 0, limit = 100_000): Promise<Entry[]> => db.query(
-  `select l.id, l.kind, l.component_booking_id as "componentId", c.provider_booking_reference as reference, l.currency, l.amount::float8 as amount, l.booked_on::text as "bookedOn", l.statement, l.is_contested as "isContested", l.note, l.created_by as "createdBy", l.created_at as "createdAt"
-     from booking.supplier_ledger l left join booking.component_bookings c on c.id = l.component_booking_id
+  `select l.id, l.kind, l.component_booking_id as "componentId", l.booking_reference as reference, l.currency, l.amount::float8 as amount, l.booked_on::text as "bookedOn", l.statement, l.is_contested as "isContested", l.note, l.created_by as "createdBy", l.created_at as "createdAt"
+     from booking.supplier_ledger l
     where l.environment = $1 and to_char(l.booked_on, 'YYYY-MM') = $2 order by l.booked_on, l.id offset $3 limit $4`, [environment, month, offset, limit]);
 
 export interface MoneyMonth {
