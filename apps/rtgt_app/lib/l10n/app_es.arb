@@ -653,5 +653,6 @@
   "otherCharge": "Otro cargo",
   "paidAtProperty": "Se paga en el alojamiento",
   "stayTotal": "Total de la estancia",
-  "remindDeadline": "Avisarme por correo un día antes de que termine la cancelación gratuita"
+  "remindDeadline": "Avisarme por correo un día antes de que termine la cancelación gratuita",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

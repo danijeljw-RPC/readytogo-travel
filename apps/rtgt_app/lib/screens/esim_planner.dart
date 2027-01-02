@@ -4,6 +4,7 @@ import 'package:intl/intl.dart' show NumberFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_artwork/rtgt_artwork.dart';
 
+import '../api.dart';
 import '../booking.dart';
 import '../esims.dart';
 import '../fields.dart';
@@ -49,9 +50,6 @@ class _Found {
 
   /// The same without the stopovers that may be left out. Null when there are none.
   final EsimResults? without;
-
-  /// The same list each time, because the search form folds away when it gets another one.
-  late final asList = [this];
 }
 
 /// Finds plans for a trip to one or more countries.
@@ -81,6 +79,9 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   final _line = TextEditingController();
   final _ship = TextEditingController();
   _Found? _found;
+
+  /// The language or currency has changed since the search that is under way was sent.
+  bool _isOutdated = false;
   List<EsimStop> _asked = const [];
   bool _isWithout = false;
   EsimSort _sort = EsimSort.cheapest;
@@ -108,22 +109,28 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
   /// The plans are named in the customer's language, and priced in the currency that they chose.
   @override
   void readAgain() {
-    if (_found == null) return;
+    _isOutdated = true;
+    if (_found == null || isBusy) return;
     WidgetsBinding.instance.addPostFrameCallback((_) { if (mounted) unawaited(_search()); });
   }
 
-  int? get _tripDays => _hasDates ? (_dates == null ? null : _dates!.end.difference(_dates!.start).inHours ~/ 24 + 1) : _typedDays;
+  int? get _tripDays => _hasDates ? (_dates == null ? null : daysBetween(_dates!.start, _dates!.end) + 1) : _typedDays;
   int? get _typedDays => switch (int.tryParse(_days.text.trim())) { final days? when days >= 1 && days <= mostTripDays => days, _ => null };
 
   Future<void> _search() => send(() async {
         final (stops, api) = ([..._stops], context.session.api);
-        final cruise = widget.ports == null ? null
-            : EsimCruise(service: _service, line: _line.text.trim(), ship: _ship.text.trim(), dates: _hasDates ? _dates : null, stops: stops);
+        final (dates, days, needs, hotspot) = (_hasDates ? _dates : null, _typedDays, [for (final group in _groups) group.need], _hotspot);
+        final cruise = widget.ports == null ? null : EsimCruise(service: _service, line: _line.text.trim(), ship: _ship.text.trim(), dates: dates, stops: stops);
         setState(() => _asked = stops);
-        Future<EsimResults> search(List<EsimStop> stops) => api.searchEsims(
-              currency: widget.places.currency, stops: stops, dates: _hasDates ? _dates : null, days: _typedDays, needs: [for (final group in _groups) group.need], hotspot: _hotspot, cruise: cruise);
+        Future<EsimResults> search(List<EsimStop> stops) =>
+            api.searchEsims(currency: widget.places.currency, stops: stops, dates: dates, days: days, needs: needs, hotspot: hotspot, cruise: cruise);
         final needed = [...stops.where((stop) => !stop.isOptional)];
-        final [all, ...others] = await Future.wait([search(stops), if (needed.isNotEmpty && needed.length < stops.length) search(needed)]);
+        late List<EsimResults> results;
+        do {
+          _isOutdated = false;
+          results = await Future.wait([search(stops), if (needed.isNotEmpty && needed.length < stops.length) search(needed)]);
+        } while (mounted && _isOutdated);
+        final [all, ...others] = results;
         if (mounted) setState(() { _found = _Found(stops, all, others.firstOrNull, cruise: cruise); _isWithout = _isWithout && others.isNotEmpty; _chosen.clear(); });
       });
 
@@ -190,7 +197,7 @@ class _EsimPlannerState extends State<EsimPlanner> with Sending, FollowsLanguage
       Form(
         key: form,
         child: SearchPanel(
-          isBusy: isBusy, error: error, found: found?.asList, summary: _asked.map(_nameOf).join(', '),
+          isBusy: isBusy, error: error, found: found, summary: _asked.map(_nameOf).join(', '),
           children: [
             if (widget.ports != null)
               FieldRow([

@@ -653,5 +653,6 @@
   "otherCharge": "Sonstige Gebühr",
   "paidAtProperty": "Vor Ort zu zahlen",
   "stayTotal": "Gesamtpreis des Aufenthalts",
-  "remindDeadline": "Einen Tag vor Ende der kostenlosen Stornierung per E-Mail erinnern"
+  "remindDeadline": "Einen Tag vor Ende der kostenlosen Stornierung per E-Mail erinnern",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }
