@@ -104,6 +104,8 @@ describe("travel documents at checkout", () => {
     ] as const) {
       const refused = await pay(document);
       expect([refused.status, refused.body.code]).toEqual([400, code]);
+      // Another window may have learnt what is asked for now.
+      expect(refused.body.checkout.currentRevision.components[0].passengerRules).toMatchObject({ document: "Required", documentTypes: ["passport"] });
     }
     expect(app.supplier.count(prebook)).toBe(0);
     expect((await pay(passport)).status).toBe(200);
