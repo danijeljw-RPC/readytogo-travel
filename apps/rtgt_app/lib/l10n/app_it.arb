@@ -549,5 +549,7 @@
   "errorCurrency": "Scegli un'altra valuta.",
   "errorPointsLeave": "L'importo rimanente è troppo basso. Usa meno punti, o abbastanza per l'intero prezzo.",
   "errorOrderNotFound": "Non troviamo questo ordine.",
+  "esimNotDelivered": "Non consegnata",
+  "refundOnItsWay": "Rimborso in arrivo",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

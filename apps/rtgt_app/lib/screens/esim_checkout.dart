@@ -261,7 +261,7 @@ class _Units extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       for (final same in alike.values) ...[
         Heading(texts.deviceCount(same.length), style: context.type.titleLarge), const SizedBox(height: 10),
-        for (final EsimUnit(:plan, :places, :from, :to) in same.first)
+        for (final EsimUnit(:plan, :places, :from, :to, :isFailed, :refund) in same.first)
           Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: MergeSemantics(
@@ -278,6 +278,11 @@ class _Units extends StatelessWidget {
                   if (from != null && to != null) from == to ? shortDate(context, from) : '${shortDate(context, from)} – ${shortDate(context, to)}',
                   if (places.isNotEmpty) placeNames(context, this.places, places),
                 ] case final what when what.isNotEmpty) Text(what.join(' · ')),
+                if (isFailed) Text(texts.esimNotDelivered, style: const TextStyle(color: Brand.error)),
+                if (refund case EsimRefund(:final money, :final points, :final isComplete)) ...[
+                  if (money.amount > 0) AmountRow(isComplete ? texts.refundPaid : texts.refundOnItsWay, moneyText(context, money)),
+                  if (points > 0) AmountRow(texts.pointsReturned, pointsText(context, points)),
+                ],
               ]),
             ),
           ),

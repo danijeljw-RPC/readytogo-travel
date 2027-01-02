@@ -80,9 +80,16 @@ describe("points that eSIMs earn", () => {
     expect(items.slice(0, 2)).toMatchObject([{ kind: "Pending", points: 125, booking: null, esim: { name: expect.stringMatching(/^Plan/) } }, { kind: "Pending", points: 125 }]);
     await after(30 * day - 20);
     expect(await balance()).toMatchObject({ available: 0, pending: 250 });
-    const back = (unit: string, minor: number) => database.db.transaction((tx) => reverseEarned(tx, unit, minor, now));
+    const back = async (unit: string, minor: number) => {
+      if (minor > 0) {
+        await database.db.run(
+          `insert into esim.refunds (id, unit_id, order_id, cause, status, value_minor, money_minor, points, provider_amount, provider_id, reason, created_by, created_at, ended_at)
+           select gen_random_uuid(), id, order_id, 'Staff', 'Succeeded', $2, $2, 0, $2, 're_' || gen_random_uuid(), 'x', 'staff-1', $3, $3 from esim.order_units where id = $1`, [unit, minor, now]);
+      }
+      return database.db.transaction((tx) => reverseEarned(tx, unit, now));
+    };
     // Two refunds of a half each, and the second told twice.
-    expect([await back(units[0]!, 1250), await back(units[0]!, 2500), await back(units[0]!, 2500)]).toEqual([62, 63, 0]);
+    expect([await back(units[0]!, 1250), await back(units[0]!, 1250), await back(units[0]!, 0)]).toEqual([62, 63, 0]);
     expect(await balance()).toMatchObject({ available: 0, pending: 125 });
     for (const _ of [1, 2]) await after(30);
     expect(await balance()).toMatchObject({ available: 125, pending: 0 });
@@ -90,7 +97,7 @@ describe("points that eSIMs earn", () => {
     await givePoints(database.db, ann, -100);
     expect(await back(units[1]!, 2500)).toBe(125);
     expect(await balance()).toMatchObject({ available: -100, pending: 0 });
-    await expect(back(units[1]!, 2501)).rejects.toThrow("more went back");
+    await expect(back(units[1]!, 2501)).rejects.toThrow("more goes back");
   });
 
   it("are 300 for the same order without points", async () => {
@@ -197,7 +204,7 @@ describe("points that eSIMs earn", () => {
     await database.db.run("update consumer.customers set status = 'Closed', closed_at = $1", [now]);
     await after(1);
     expect(await balance()).toMatchObject({ pending: 0 });
-    expect(await database.db.transaction((tx) => reverseEarned(tx, unit!, 3000, now))).toBe(0);
+    expect(await database.db.transaction((tx) => reverseEarned(tx, unit!, now))).toBe(0);
   });
 
   it("are shown to staff for each order and eSIM", async () => {

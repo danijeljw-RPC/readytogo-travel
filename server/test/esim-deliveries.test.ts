@@ -191,7 +191,8 @@ describe("delivering eSIMs", () => {
     expect([await states(), supplier.made.length]).toEqual([["Delivered", "Failed: refused"], 1]);
     expect(await pointsNow()).toEqual({ available: 8500, reserved: 0 });
     expect(await database.db.query("select outcome, amount from esim.fund_holds")).toEqual([{ outcome: "Spent", amount: 10 }]);
-    expect(await cases()).toEqual(["esim_not_delivered"]);
+    // Its money follows by itself.
+    expect(await cases()).toEqual([]);
     expect((await client().send("GET", `/esims/orders/${id}`)).body.units.map(({ delivery }: any) => delivery)).toEqual(["Ready", "Failed"]);
   });
 
@@ -336,7 +337,7 @@ describe("delivering eSIMs", () => {
     await run();
     expect([await states(), supplier.made.length, await cases()]).toEqual([["Held: esim_payment_reversed"], 0, ["esim_payment_reversed"]]);
     expect(await choose(first.units[0]!, { action: "GiveUp" })).toBeNull();
-    expect(await cases()).toEqual(["esim_not_delivered"]);
+    expect(await cases()).toEqual([]);
     const second = await paid([one], 0);
     supplier.during = async () => { await reverse(); };
     await run();

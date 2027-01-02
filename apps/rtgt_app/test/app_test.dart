@@ -6007,6 +6007,32 @@ void main() {
       expect(opened, isEmpty);
     });
 
+    testWidgets('show what was not delivered, and the money and points that go back', (tester) async {
+      final api = shop();
+      final plan = {for (final MapEntry(:key, :value) in FakeApi.esimPlan().entries) if (key != 'id' && key != 'placeCount') key: value};
+      Map<String, Object?> unit(int device, {String delivery = 'Ready', Map<String, Object?>? refund}) =>
+          {...plan, 'planId': 'p1', 'device': device, 'number': device, 'places': const <String>[], 'from': null, 'to': null, 'delivery': delivery, 'refund': refund};
+      final order = {
+        'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'status': 'Paid', 'createdAt': '2027-01-02T03:04:00Z', 'payUntil': '2027-01-02T03:34:00Z', 'currency': 'AUD', 'total': 37.5, 'toPay': 27.5, 'points': 1000,
+        'isPaymentProcessing': false, 'checkoutId': null,
+      };
+      api.esimOrder = {...order, 'units': [unit(1), unit(2, delivery: 'Failed', refund: {'money': 9.17, 'points': 333, 'isComplete': false}), unit(3, refund: {'money': 0, 'points': 50, 'isComplete': true})]};
+      await open(tester, api, at: '/esims/orders/o1');
+      expect(find.text('1 device'), findsNWidgets(3));
+      expect(find.text('Not delivered'), findsOneWidget);
+      expect(find.text('Refund on its way'), findsOneWidget);
+      expect(find.textContaining('9.17'), findsOneWidget);
+      expect(find.text('Points returned'), findsNWidgets(2));
+      expect(find.text('Refund paid'), findsNothing);
+      api.esimOrder = {...order, 'units': [for (final device in [1, 2]) unit(device, delivery: 'Failed', refund: {'money': 9.17, 'points': 0, 'isComplete': true})]};
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/esims/orders/o1');
+      expect(find.text('2 devices'), findsOneWidget);
+      expect(find.text('Refund paid'), findsOneWidget);
+      expect(find.text('Refund on its way'), findsNothing);
+      expect(find.text('Points returned'), findsNothing);
+    });
+
     testWidgets('say before buying when it is more than one order takes', (tester) async {
       final api = shop();
       api.esimMatches = (asked) => {'from': '2027-03-30', 'travellers': [

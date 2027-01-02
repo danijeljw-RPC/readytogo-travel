@@ -11,7 +11,7 @@ import { readForm, requestIdFor } from "./forms.ts";
 import { canPublishEsims, empty, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 import { none } from "./rewards.ts";
 
-// What customers paid for eSIMs, as Stripe says. Refunds and disputes are dealt with at Stripe. Here they are only seen.
+// What customers paid for eSIMs, as Stripe says. Money goes back from the page of each eSIM, and disputes are answered at Stripe.
 
 const area = "/staff/esims/payments";
 const shown = 50;
@@ -53,7 +53,7 @@ ${stripe ? "" : notice([messages.not_connected!, true])}
 <form method="get" action="${area}"><label for="order">Order number</label><input id="order" name="order" maxlength="20" value="${reference}" autocomplete="off">
 <label for="show">Show</label><select id="show" name="show"><option value="all">All</option><option value="attention"${onlyAttention ? html` selected` : ""}>Refunded, disputed or not fitting</option></select><button type="submit">Find</button></form>
 ${rows.length === 0 ? empty("No payments.") : table(["Order", "Amount", "Payment", "Order is", "At Stripe", "Opened", ""], rows.map((row) => [
-    row.reference, html`<span class="nowrap">${row.currency} ${(row.amount / 10 ** digitsOf(row.currency)).toFixed(digitsOf(row.currency))}</span>`, statusPill(row), words(row.orderStatus), row.providerId ? html`<code>${row.providerId}</code>` : none, time(row.createdAt),
+    html`<a href="/staff/esims/deliveries?order=${row.reference}">${row.reference}</a>`, html`<span class="nowrap">${row.currency} ${(row.amount / 10 ** digitsOf(row.currency)).toFixed(digitsOf(row.currency))}</span>`, statusPill(row), words(row.orderStatus), row.providerId ? html`<code>${row.providerId}</code>` : none, time(row.createdAt),
     canCheck && row.providerId ? html`<form method="post" action="${area}/${row.id}/check"><input type="hidden" name="form" value="${form}"><button type="submit">Check</button></form>` : ""]))}
 ${failed.length === 0 ? "" : html`<h2>Events that could not be checked</h2>${table(["Event", "Order", "Received"], failed.map((event) => [event.type, event.reference ?? none, time(event.receivedAt)]))}`}
 ${canCheck ? html`<h2>Read Stripe's events again</h2><form method="post" action="${area}/events"><input type="hidden" name="form" value="${form}">

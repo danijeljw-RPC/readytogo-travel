@@ -81,7 +81,7 @@ Publish a rule for **eSIMs** first. Without one they earn nothing. `server/src/e
 - It is converted to AUD at the rate that was saved with the quote. The rule, the settings, the point value and whether the programme was running are those of the quote's time. The buyer has to be a member when ordering.
 - Our prices do not say which part is tax, so **Without a breakdown** decides.
 - An order is counted and rounded once. The points are shared out over its eSIMs by what was paid for each. What is left over goes to the largest remainders, and among equals to the first eSIM.
-- An eSIM gets its share, as pending, once it is delivered. One that is never delivered gets none. The points are available 30 days after the delivery, and wait longer while the payment is disputed or partly refunded.
+- An eSIM gets its share, as pending, once it is delivered. One that is never delivered gets none. The points are available 30 days after the delivery, and wait longer while the payment is disputed, or while staff have not said what a refund in Stripe was for.
 
 Example with AUD 1 for 100 points and a rule of 5%: two eSIMs for AUD 30 each, with 1,000 points used. AUD 50 is paid and earns 250 points, 125 for each eSIM. Without points it is 300. When the money for one of them goes back, its 125 points do too.
 
