@@ -39,7 +39,7 @@ export function readFlightAmounts(booking: Json): SupplierAmounts | null {
   const pricing = at(booking, "pricing");
   const [currency, total] = [currencyOf(text(pricing, "currency")), number(pricing, "totalAmount")];
   if (!currency || total === null) return null;
-  const fare = at(booking, "journey", "pricing", "display");
+  const fare = at(booking, "journey", "pricing", "display") ?? at(booking, "journey", "price");
   const isSame = text(fare, "currency") === currency && number(fare, "total") !== null && toCents(number(fare, "total")!) === toCents(total);
   const [base, taxes, fees] = isSame ? [number(fare, "base"), number(fare, "taxes"), number(fare, "fees")] : [null, null, null];
   const rest = base === null || taxes === null || fees === null ? null : toCents(total) - toCents(base) - toCents(taxes) - toCents(fees);
