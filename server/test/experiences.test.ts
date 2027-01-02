@@ -126,6 +126,9 @@ describe("tours and activities", () => {
   it("start at one moment where a country has one time, also across its clock changes", () => {
     expect([zonedStart("2027-03-28T01:30:00", "FR"), zonedStart("2027-03-28T03:30:00", "FR"), zonedStart("2027-02-11T09:00:00", "AU"), zonedStart("2027-02-11T09:00:00", null), zonedStart("2027-02-11T09:00:00", "ZZ")])
       .toEqual(["2027-03-28T01:30:00+01:00", "2027-03-28T03:30:00+02:00", null, null, null]);
+    // In the hour that comes twice, nobody can tell which one is meant.
+    expect([zonedStart("2027-10-31T01:59:00", "FR"), zonedStart("2027-10-31T02:30:00", "FR"), zonedStart("2027-10-31T03:00:00", "FR")]).toEqual(["2027-10-31T01:59:00+02:00", null, "2027-10-31T03:00:00+01:00"]);
+    expect(Object.values(momentsOf("2027-10-31T02:30:00", "FR")).map((moment) => moment.toISOString())).toEqual(["2027-10-31T00:30:00.000Z", "2027-10-31T01:30:00.000Z"]);
     expect(Object.values(momentsOf("2027-02-11T09:00:00", null)).map((moment) => moment.toISOString())).toEqual(["2027-02-10T19:00:00.000Z", "2027-02-11T21:00:00.000Z"]);
   });
 
