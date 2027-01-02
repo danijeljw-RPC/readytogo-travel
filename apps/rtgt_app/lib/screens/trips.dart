@@ -8,6 +8,7 @@ import '../booking.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'bookings.dart';
+import 'trip_esims.dart';
 
 class TripsPage extends StatelessWidget {
   const TripsPage({super.key});
@@ -180,9 +181,11 @@ class TripPage extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       BackLink(texts.trips, () => context.go('/trips')),
       const SizedBox(height: 12),
-      Loaded(load: () => (api.trip(id), api.bookings(id)).wait.onError<ParallelWaitError<dynamic, (AsyncError?, AsyncError?)>>(
-          (error, _) => throw (error.errors.$1 ?? error.errors.$2)!.error), builder: (context, found, reload) {
-        final (trip, all) = found;
+      Loaded(load: () => (api.trip(id), api.bookings(id), tripOrders(context.session, id)).wait.onError<ParallelWaitError<dynamic, (AsyncError?, AsyncError?, AsyncError?)>>(
+          (error, _) => throw (error.errors.$1 ?? error.errors.$2 ?? error.errors.$3)!.error), builder: (context, found, reload) {
+        final (trip, all, orders) = found;
+        final isOver = trip.end?.isBefore(DateUtils.dateOnly(DateTime.now())) ?? false;
+        final canBuyEsims = context.session.esimsEnabled && !trip.isArchived && !isOver;
         final bookings = all.where((booking) => booking.state != BookingState.unfinished && booking.state != BookingState.expired);
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Panel(
@@ -211,6 +214,7 @@ class TripPage extends StatelessWidget {
           for (final booking in bookings) Padding(padding: const EdgeInsets.only(bottom: 12), child: BookingCard(booking)),
           TripTotal(bookings),
         ],
+        if (orders.isNotEmpty || canBuyEsims) ...[const SizedBox(height: 36), TripEsims(id, orders, canBuy: canBuyEsims)],
         if (!trip.isArchived) ...[
           const SizedBox(height: 24),
           OutlinedButton(

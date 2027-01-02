@@ -13,10 +13,10 @@ import 'esim_checkout.dart';
 import 'esim_planner.dart';
 import 'trips.dart';
 
-/// The ways into the shop.
 /// The eSIMs that the customer has. They are there while the shop is closed too.
 const myEsimsPath = '/esims/mine';
 
+/// The ways into the shop.
 enum EsimSection {
   plan(''), countries('countries'), regions('regions'), global('global'), cruises('cruises');
 
@@ -45,7 +45,7 @@ class EsimsPage extends StatelessWidget {
   final EsimSection section;
 
   @override
-  Widget build(BuildContext context) => _WithPlaces(
+  Widget build(BuildContext context) => WithPlaces(
         header: [
           ...esimHeader(context, section),
         ],
@@ -70,7 +70,7 @@ class EsimCountryPage extends StatelessWidget {
   final String code;
 
   @override
-  Widget build(BuildContext context) => _WithPlaces(
+  Widget build(BuildContext context) => WithPlaces(
         header: [BackLink(context.texts.countries, () => context.go(EsimSection.countries.address)), const SizedBox(height: 12)],
         builder: (context, places) => switch (places.country(code)) {
           final country? => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -87,7 +87,7 @@ class EsimRegionPage extends StatelessWidget {
   final String region;
 
   @override
-  Widget build(BuildContext context) => _WithPlaces(
+  Widget build(BuildContext context) => WithPlaces(
         header: [BackLink(context.texts.regions, () => context.go(EsimSection.regions.address)), const SizedBox(height: 12)],
         builder: (context, places) => switch (places.region(region)) {
           final found? => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -107,7 +107,7 @@ class EsimPlanPage extends StatelessWidget {
   final String id;
 
   @override
-  Widget build(BuildContext context) => _WithPlaces(
+  Widget build(BuildContext context) => WithPlaces(
         header: [
           BackLink(context.texts.back, () => context.canPop() ? context.pop() : context.go(EsimSection.plan.address)), const SizedBox(height: 12),
         ],
@@ -204,8 +204,8 @@ class _PlanCountry extends StatelessWidget {
 }
 
 /// Reads the places, and lets the customer choose another currency when there is one.
-class _WithPlaces extends StatelessWidget {
-  const _WithPlaces({required this.header, required this.builder, this.hasCurrencies = true});
+class WithPlaces extends StatelessWidget {
+  const WithPlaces({super.key, required this.header, required this.builder, this.hasCurrencies = true});
 
   final List<Widget> header;
   final bool hasCurrencies;

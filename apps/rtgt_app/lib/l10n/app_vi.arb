@@ -600,5 +600,9 @@
   "errorLinkNotSent": "Không gửi được liên kết. Hãy thử lại.",
   "codeGoesTo": "Chúng tôi sẽ gửi mã đến {email}.",
   "showEsim": "Xem eSIM của tôi",
+  "findEsims": "Tìm eSIM",
+  "esimsForTrip": "eSIM cho chuyến đi này",
+  "alreadyBought": "Đã mua",
+  "addCountryOf": "Thêm quốc gia của {name}",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

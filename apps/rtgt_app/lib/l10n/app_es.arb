@@ -600,5 +600,9 @@
   "errorLinkNotSent": "No se ha podido enviar el enlace. Inténtalo de nuevo.",
   "codeGoesTo": "Enviaremos un código a {email}.",
   "showEsim": "Ver mi eSIM",
+  "findEsims": "Buscar eSIM",
+  "esimsForTrip": "eSIM para este viaje",
+  "alreadyBought": "Ya compradas",
+  "addCountryOf": "Añade el país de {name}",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

@@ -26,6 +26,20 @@ An eSIM order is a contract of its own between a customer and us, as [ADR-0018](
 - Costs never leave the server. The queries for customers do not read them.
 - Repeating a request with the same `Idempotency-Key` gives the same quote. Another number of devices is another quote.
 
+## For A Booked Trip
+
+A customer can start from a trip that they have booked, on the trip's page or after a booking. `GET /esims/trips/{id}` works out the countries, days and number of travellers from the bookings that stand (`server/src/esim/trip-plan.ts`, `itinerary.ts`). It saves and buys nothing, and the customer can change all of it before searching.
+
+- Days come from the flights and hotels as the airline or hotel last described them. Cancelled bookings, also those still being cancelled, are left out.
+- The country that the first flight leaves from is home, and is left out. Each visit to a country is a stop of its own.
+- A change of planes is an optional stop. So is a day between two flights that were booked apart, unless a hotel is booked there. The search shows the trip with and without them.
+- Without a flight home, the last country lasts until the end of the trip, or until the hotel's check-out.
+- Airports and hotels whose country the supplier does not say are named, so that the customer adds it.
+
+A quote can carry the trip's ID, if it is the customer's own. It only shows the order at that trip. Nothing that happens to the trip or its bookings changes the order, and the order changes nothing about them.
+
+Offers that Nuitée sells with a booking are another thing (#143), and are never part of this.
+
 ## Orders
 
 - An order needs the total that the customer saw, and their word that the devices can use eSIMs and are not locked.

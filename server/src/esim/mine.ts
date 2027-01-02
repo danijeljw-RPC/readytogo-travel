@@ -58,7 +58,7 @@ export const myEsimRoutes = new Hono<AppEnv>()
   .use("/claims/*", async (c, next) => { await next(); c.header("cache-control", "no-store"); })
   .get("/mine", async (c) => {
     const services = c.get("services");
-    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c), null, true)) });
+    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c), null, null, true)) });
   })
   .get("/mine/:id", async (c) => {
     const { id: customerId } = await activeCustomer(c);

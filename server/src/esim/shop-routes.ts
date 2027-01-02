@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { activeCustomer } from "../consumer/routes.ts";
 import { type AppEnv, type Ctx, idempotencyKey, pathId, readBody } from "../lib/api.ts";
+import { isUuid } from "../lib/ids.ts";
 import { Problem, requestFailed } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { cancelOrder, findOrders, findQuote, makeQuote, orderBody, placeOrder, pointsForQuote, quoteBody, type Refusal } from "./orders.ts";
@@ -10,6 +11,7 @@ import { isPayable } from "./payable.ts";
 import { listGroups, listPlaces, placeName, placesForSale } from "./places.ts";
 import { digitsOf, isCurrency } from "../lib/currencies.ts";
 import { browsePlans, currenciesForSale, planDetails } from "./shop-plans.ts";
+import { planForTrip } from "./trip-plan.ts";
 import { searchForTrip, tripSearch } from "./trip-search.ts";
 
 // What customers see of eSIMs. Costs, suppliers and margins are never in here.
@@ -102,7 +104,16 @@ export const esimRoutes = new Hono<AppEnv>()
     if (!made.ok) throw refusal(made);
     return c.json(await oneOrder(c, customerId, made.id), made.isNew ? 201 : 200, { location: `/api/v1/esims/orders/${made.id}` });
   })
-  .get("/orders", async (c) => c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c)) }))
+  .get("/trips/:id", async (c) => {
+    const plan = await planForTrip(c.get("services"), (await activeCustomer(c)).id, pathId(c, "id"));
+    if (!plan) throw new Problem(404, "trip_not_found", "Not Found");
+    return c.json(plan);
+  })
+  .get("/orders", async (c) => {
+    const tripId = c.req.query("tripId") ?? null;
+    if (tripId !== null && !isUuid(tripId)) throw requestFailed(400);
+    return c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c), null, tripId) });
+  })
   .get("/orders/:id", async (c) => c.json(await oneOrder(c, (await activeCustomer(c)).id, pathId(c, "id"))))
   .post("/orders/:id/payment", async (c) => {
     const started = await startPayment(c.get("services"), (await activeCustomer(c)).id, pathId(c, "id"), (await readBody(c, paymentBody)).returnTo);

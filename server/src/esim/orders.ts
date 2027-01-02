@@ -41,8 +41,8 @@ export const quoteBody = z.strictObject({
       from: day.optional(), to: day.optional(),
     }).refine(({ from, to }) => (from === undefined) === (to === undefined) && (from === undefined || from <= to!))).min(1).max(mostUnits),
   })).min(1).max(mostUnits),
-  /** The trip that it is for. It changes nothing about the order. */
-  checkoutId: z.guid().toLowerCase().optional(),
+  /** The booking or the trip that it is for. They change nothing about the order. */
+  checkoutId: z.guid().toLowerCase().optional(), tripId: z.guid().toLowerCase().optional(),
 }).refine(({ devices }) => devices.reduce((sum, { count, plans }) => sum + count * plans.length, 0) <= mostUnits);
 export const orderBody = z.strictObject({ quoteId: z.guid().toLowerCase(), /** What the customer saw. */ total: z.number().positive(),
   points: z.int().min(0).default(0), /** What is left to pay with money. It has to be there when points are used. */ toPay: z.number().min(0).optional(),
@@ -57,7 +57,7 @@ type Made = { ok: true; id: string; isNew: boolean } | Refusal;
 /** Offers what was asked for at today's prices. The same key gives the same quote. */
 export async function makeQuote(services: OrderServices, customerId: string, request: QuoteRequest, key: string): Promise<Made> {
   const { db, now } = services;
-  const { currency, devices, checkoutId = null } = request;
+  const { currency, devices, checkoutId = null, tripId = null } = request;
   const hash = sha256Hex(JSON.stringify(request));
   const answerBefore = async (): Promise<Made | null> => {
     const earlier = await db.one<{ id: string; hash: string }>(`select id, request_hash as hash from esim.quotes where customer_id = $1 and request_key = $2`, [customerId, key]);
@@ -67,6 +67,7 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   if (earlier) return earlier;
   if (!isCurrency(currency) || !isPayable(currency)) return refused(400, "currency_invalid");
   if (checkoutId !== null && !(await db.one("select 1 from booking.checkout_sessions where id = $1 and customer_id = $2", [checkoutId, customerId]))) return refused(404, "checkout_not_found");
+  if (tripId !== null && !(await db.one("select 1 from consumer.trips where id = $1 and customer_id = $2", [tripId, customerId]))) return refused(404, "trip_not_found");
   const at = now();
   const asked = devices.flatMap(({ plans }) => plans);
   const offers = new Map((await offersAt(db, at, currency, [...new Set(asked.map(({ planId }) => planId))])).map((offer) => [offer.productId, offer]));
@@ -95,9 +96,9 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   try {
     await db.transaction(async (tx) => {
       await tx.run(
-        `insert into esim.quotes (id, customer_id, request_key, request_hash, currency, total_minor, aud_rate, aud_rate_as_of, total_aud, checkout_session_id, created_at, expires_at, points_per_aud)
-         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, round($6::bigint * power(10::numeric, -$9::integer) * $7::numeric, 2), $10, $11, $12, $13)`,
-        [id, customerId, key, hash, currency, total, rate.rate, rate.asOf, digitsOf(currency), checkoutId, at, new Date(at.getTime() + quoteLastsMs), pointsPerAud]);
+        `insert into esim.quotes (id, customer_id, request_key, request_hash, currency, total_minor, aud_rate, aud_rate_as_of, total_aud, checkout_session_id, created_at, expires_at, points_per_aud, trip_id)
+         values ($1, $2, $3, $4, $5, $6, $7::numeric, $8, round($6::bigint * power(10::numeric, -$9::integer) * $7::numeric, 2), $10, $11, $12, $13, $14)`,
+        [id, customerId, key, hash, currency, total, rate.rate, rate.asOf, digitsOf(currency), checkoutId, at, new Date(at.getTime() + quoteLastsMs), pointsPerAud, tripId]);
       await tx.run(
         `insert into esim.quote_units (quote_id, number, device, product_id, version_id, list_id, amount_minor, cost, cost_currency, cost_converted, cost_as_of, places, starts_on, ends_on)
          select $1, u.number, u.device, u."productId", u."versionId", u."listId", u."amountMinor", c.amount, c.currency, c.converted, c.as_of, array(select jsonb_array_elements_text(u.places)), u."from", u."to"
@@ -112,9 +113,9 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   return { ok: true, id, isNew: true };
 }
 
-interface QuoteRow { id: string; currency: string; totalMinor: number; createdAt: Date; expiresAt: Date; checkoutId: string | null; orderId: string | null }
+interface QuoteRow { id: string; currency: string; totalMinor: number; createdAt: Date; expiresAt: Date; checkoutId: string | null; tripId: string | null; orderId: string | null }
 interface UnitRow { quoteId: string; number: number; device: number; planId: string; versionId: number; amountMinor: number; places: string[]; /** Those that are not its own. */ away: string[]; from: string | null; to: string | null }
-const quoteColumns = `q.id, q.currency, q.total_minor as "totalMinor", q.created_at as "createdAt", q.expires_at as "expiresAt", q.checkout_session_id as "checkoutId"`;
+const quoteColumns = `q.id, q.currency, q.total_minor as "totalMinor", q.created_at as "createdAt", q.expires_at as "expiresAt", q.checkout_session_id as "checkoutId", q.trip_id as "tripId"`;
 /** The units of quotes as their customers see them. What they cost us is not read at all. */
 async function unitsOf(db: Db, quotes: Pick<QuoteRow, "id" | "currency">[], locale: string) {
   const rows = await db.query<UnitRow>(
@@ -266,14 +267,14 @@ export async function expireOrders(services: PaymentServices, atOnce = 100): Pro
   }
 }
 
-interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; isPaymentProcessing: boolean }
+interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; tripId: string | null; isPaymentProcessing: boolean }
 const ordersAtOnce = 50;
-/** A customer's newest orders, or the one that is asked for, or every one that is paid. */
-export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null, isPaid = false) {
+/** A customer's newest orders, or the one that is asked for, or all of a trip, or every one that is paid. */
+export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null, tripId: string | null = null, isPaid = false) {
   const rows = await db.query<OrderRow>(
-    `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId",
+    `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId", q.trip_id as "tripId",
             exists (select 1 from esim.payments p where p.order_id = o.id and p.status = 'Processing') as "isPaymentProcessing"
-       from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) and ($4::boolean is false or o.status = 'Paid') order by o.created_at desc, o.id desc limit $3`, [customerId, id, isPaid ? null : ordersAtOnce, isPaid]);
+       from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) and ($4::boolean is false or o.status = 'Paid') and ($5::uuid is null or q.trip_id = $5) order by o.created_at desc, o.id desc limit $3`, [customerId, id, isPaid || tripId ? null : ordersAtOnce, isPaid, tripId]);
   const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number; delivery: "Preparing" | "Ready" | "Failed" | null; moneyBack: number; pointsBack: number; isOnItsWay: boolean }>(
     `select u.order_id as "orderId", u.id, u.number, u.money_minor as "moneyMinor", u.points_minor as "pointsMinor", u.points,
             case when f.id is null then null when f.status = 'Delivered' then 'Ready' when f.status = 'Failed' then 'Failed' else 'Preparing' end as delivery,

@@ -1193,6 +1193,17 @@
     }
   },
   "showEsim": "Show my eSIM",
+  "findEsims": "Find eSIMs",
+  "esimsForTrip": "eSIMs for this trip",
+  "alreadyBought": "Already bought",
+  "addCountryOf": "Add the country of {name}",
+  "@addCountryOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

@@ -438,6 +438,37 @@ class EsimStop {
   final bool isOptional;
 }
 
+/// What a booked trip says about the eSIMs that it needs.
+class EsimTripPlan {
+  const EsimTripPlan({required this.tripId, required this.travellers, required this.dates, required this.stops, required this.unplaced});
+  factory EsimTripPlan.fromJson(Json json, DateTime today) {
+    DateTimeRange? range(Json days) {
+      final (from, to) = (days['from'] as String?, days['to'] as String?);
+      if (from == null || to == null) return null;
+      final (start, end) = (DateTime.parse(from), DateTime.parse(to));
+      // It can be tomorrow here already.
+      return end.isBefore(today) ? null : DateTimeRange(start: start.isBefore(today) ? today : start, end: end);
+    }
+
+    return EsimTripPlan(
+      tripId: json['tripId'] as String, travellers: json['travellers'] as int, dates: range(json), unplaced: _strings(json['unplaced']),
+      stops: [
+        for (final stop in (json['stops'] as List).cast<Json>())
+          if (stop['from'] == null || range(stop) != null) EsimStop(places: [stop['place'] as String], dates: range(stop), isOptional: stop['isOptional'] as bool),
+      ]);
+  }
+
+  final String tripId;
+  final int travellers;
+
+  /// Null when nobody knows, or it is over.
+  final DateTimeRange? dates;
+  final List<EsimStop> stops;
+
+  /// Hotels and airports whose country is not known.
+  final List<String> unplaced;
+}
+
 /// What one or more travellers want. Without megabytes and not unlimited, any amount will do.
 class EsimNeed {
   const EsimNeed({this.count = 1, this.megabytes, this.isUnlimited = false});
@@ -485,8 +516,11 @@ extension EsimApi on Api {
         'hotspot': hotspot,
       }) as Json);
 
-  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes) async =>
-      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()]}) as Json);
+  /// With [tripId], the order can be found at that trip.
+  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes, {String? tripId}) async =>
+      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()], 'tripId': ?tripId}) as Json);
+  Future<EsimTripPlan> esimTripPlan(String tripId) async => EsimTripPlan.fromJson(await get('v1/esims/trips/$tripId') as Json, DateUtils.dateOnly(DateTime.now()));
+  Future<List<EsimOrder>> esimOrdersFor(String tripId) async => _all((await get('v1/esims/orders?tripId=$tripId') as Json)['orders'], EsimOrder.fromJson);
   Future<EsimQuote> esimQuote(String id) async => EsimQuote.fromJson(await get('v1/esims/quotes/$id') as Json);
 
   Future<EsimPoints?> esimPoints(EsimQuote quote) async => EsimPoints.read(await get('v1/esims/quotes/${quote.id}/points') as Json);

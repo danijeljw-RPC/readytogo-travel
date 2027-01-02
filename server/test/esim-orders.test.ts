@@ -194,7 +194,8 @@ describe("eSIM quotes and orders", () => {
     await database.db.run(
       `insert into booking.checkout_sessions (id, customer_id, trip_id, status, customer_locale, notification_time_zone_id, created_at, updated_at, expires_at)
        select $1, id, $1, 'AwaitingAcceptance', 'en-AU', 'Australia/Sydney', $2, $2, $2 from consumer.customers where subject = 'ann'`, [trip, start]);
-    const ofTrip = await quote([{ count: 1, plans: [plan(sold, { places: ["FR"], from: "2027-03-01", to: "2027-03-02" })] }], { checkoutId: trip });
+    await database.db.run("insert into consumer.trips (id, customer_id, title, status, created_at, updated_at) select $1, id, 'Paris', 'Planning', $2, $2 from consumer.customers where subject = 'ann'", [trip, start]);
+    const ofTrip = await quote([{ count: 1, plans: [plan(sold, { places: ["FR"], from: "2027-03-01", to: "2027-03-02" })] }], { checkoutId: trip, tripId: trip });
     const orderOfTrip = await order(ofTrip.body.id, 5);
     expect(orderOfTrip.body.checkoutId).toBe(trip);
     expect(await quote(devices, { checkoutId: trip }, randomUUID(), "bo")).toMatchObject({ status: 404, body: { code: "checkout_not_found" } });
