@@ -7,7 +7,7 @@ import { accountOf } from "../esim/imports.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
 import { type AppEnv, type Ctx, signedIn } from "../lib/api.ts";
 import { isCurrency } from "../lib/currencies.ts";
-import { isDate, time } from "../lib/dates.ts";
+import { isDate, latestDay, time } from "../lib/dates.ts";
 import { isUuid } from "../lib/ids.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { SupplierError } from "../suppliers/http.ts";
@@ -135,9 +135,7 @@ async function savePayment(c: Ctx) {
   if (!isUuid(typed.form)) throw requestFailed(400);
   const { db, now, esims } = c.get("services");
   const at = now();
-  // It may already be tomorrow where staff are.
-  const latest = new Date(at.getTime() + 14 * 60 * 60_000).toISOString().slice(0, 10);
-  const problem = !isCurrency(currency) ? "currency_invalid" : Number.isNaN(amount) || amount === 0 ? "amount_invalid" : !isDate(typed.paidOn) || typed.paidOn > latest ? "date_invalid"
+  const problem = !isCurrency(currency) ? "currency_invalid" : Number.isNaN(amount) || amount === 0 ? "amount_invalid" : !isDate(typed.paidOn) || typed.paidOn > latestDay(at) ? "date_invalid"
     : typed.reference === "" || typed.reference.length > 200 ? "reference_invalid" : !isReason(typed.reason) ? "reason_invalid" : null;
   if (problem) return showFunds(c, problem, 400);
   const { subject } = signedIn(c);
