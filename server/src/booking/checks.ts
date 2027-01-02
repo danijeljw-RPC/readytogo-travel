@@ -12,7 +12,7 @@ import { applyRetrievedStatus, type Checkout, type Component, currentRevision, e
 import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
-import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport } from "./hotel-events.ts";
+import { forgetArrivalNotes, keepArrivalNotes, keepNotesUntil, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
@@ -174,6 +174,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
           before: tripBefore, after: trip,
         });
       }
+      if (!previous && !isToldOfChange && isBooked(component.status)) isToldOfChange = await tellOfReplacement(tx, now, checkout, componentId, versionId, trip);
       // One that was never made has a case about its payment, if there is anything left to do.
       if (!isOwnCancellation && !isNeverMade && checkout.status !== "Cancelled" && (hasStopped || (previous && change.severity === "TravelBlocking"))) {
         await openCase(tx, now, {
