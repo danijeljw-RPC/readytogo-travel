@@ -241,10 +241,10 @@ const supplierCancelledEmail = (to: string, booked: Booked, words: Words): Email
 const changesIn = ({ t }: Words): Record<string, string> => ({
   schedule: t`The flight times have changed.`, itinerary: t`The flights in your booking have changed.`, airport: t`An airport has changed.`,
   "flight-number": t`A flight number has changed.`, room: t`The room has changed.`, inclusion: t`What is included in your stay has changed.`,
-  policy: t`The cancellation terms have changed.`, relocation: t`The hotel has changed.`, "start-time": t`The start time has changed.`, status: t`The status of your booking has changed.`,
+  policy: t`The cancellation terms have changed.`, relocation: t`The hotel has changed.`, "start-time": t`The start time has changed.`, "meeting-point": t`The meeting point has changed.`, status: t`The status of your booking has changed.`,
 });
 const linesOf = (words: Words, trip: Trip): string[] => [
-  ...(trip.experience ? [`${words.t`Starts`}: ${words.dateTime(trip.experience.startsAt)}`] : []),
+  ...(trip.experience ? [`${words.t`Starts`}: ${words.dateTime(trip.experience.startsAt)}`, ...(trip.experience.meetingPoint ? [`${words.t`Meeting point`}: ${trip.experience.meetingPoint}`] : [])] : []),
   ...trip.flights.map(flightLine(words)),
   ...(trip.hotel ? [...hotelFacts(words, trip.hotel), { label: words.t`Cancellation terms`, value: trip.hotel.cancellationPolicy }] : [])
     .map(({ label, value }) => `${label}: ${value}`),

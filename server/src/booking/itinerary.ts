@@ -27,7 +27,10 @@ export function changedFacts(checkout: Checkout, componentId: string, facts: Off
   }
   if (facts.product === "Experience") {
     const { experience } = latest;
-    return !experience || experience.startsAt === facts.startsAt ? null : { ...facts, startsAt: experience.startsAt, startsAtZoned: experience.startsAtZoned };
+    if (!experience) return null;
+    const { isElsewhere } = experience;
+    if (!isElsewhere && experience.startsAt === facts.startsAt) return null;
+    return { ...facts, startsAt: experience.startsAt, startsAtZoned: experience.startsAtZoned, meetingPoint: isElsewhere ? experience.meetingPoint : facts.meetingPoint };
   }
   const { hotel } = latest;
   if (!hotel) return null;

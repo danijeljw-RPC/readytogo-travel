@@ -49,7 +49,7 @@ export const canonicalSnapshot = (state: RetrievedState, experience?: BookedExpe
     scheduledDeparture: utc(segment.scheduledDeparture),
     scheduledArrival: utc(segment.scheduledArrival),
   })),
-  ...(experience ? { experience: { startsAt: experience.startsAt, hasVoucher: experience.hasVoucher } } : {}),
+  ...(experience ? { experience: { startsAt: experience.startsAt, ...(experience.saidMeetingPoint ? { meetingPoint: experience.saidMeetingPoint } : {}), hasVoucher: experience.hasVoucher } } : {}),
   ...ticketOf(state),
   total: state.total,
   currency: optional(state.currency)?.toUpperCase() ?? null,
@@ -67,7 +67,7 @@ export function describeChange(previous: string | null, current: string): Change
   if (previous === null) return { diff: [], flags: ["initial"], severity: "Informational", tellCustomer: false };
   const diff = compare(JSON.parse(previous), JSON.parse(current), "");
   const severity = severityOf(diff);
-  return { diff, flags: [...new Set(diff.map((entry) => flagFor(entry.path)))].sort(ascending), severity, tellCustomer: severity !== "Informational" };
+  return { diff, flags: [...new Set(diff.map((entry) => flagFor(entry)))].sort(ascending), severity, tellCustomer: severity !== "Informational" };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -91,18 +91,20 @@ function compare(before: unknown, after: unknown, path: string): Difference[] {
 const flags: [pattern: RegExp, flag: string][] = [
   [/scheduled(Departure|Arrival)/, "schedule"], [/^flightSegments$/, "itinerary"], [/origin|destination/, "airport"],
   [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions|perks/, "inclusion"], [/cancellationPolicy/, "policy"],
-  [/^experience\.startsAt/, "start-time"], [/^experience\.hasVoucher/, "voucher"], [/propertyName/, "relocation"], [/status/, "status"],
+  [/^experience\.startsAt/, "start-time"], [/^experience\.meetingPoint/, "meeting-point"], [/^experience\.hasVoucher/, "voucher"], [/propertyName/, "relocation"], [/status/, "status"],
 ];
-const flagFor = (path: string): string => flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
+/** The first time that a booking names its meeting point, nothing has moved. */
+const flagFor = ({ path, changeType }: Difference): string =>
+  path === "experience.meetingPoint" && changeType === "added" ? "details" : flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";
 
-const material = new Set(["itinerary", "airport", "flight-number", "room", "inclusion", "policy", "start-time"]);
+const material = new Set(["itinerary", "airport", "flight-number", "room", "inclusion", "policy", "start-time", "meeting-point"]);
 const materialDelayMs = 30 * 60_000;
 
 function severityOf(diff: readonly Difference[]): Severity {
-  const withFlag = (flag: string) => diff.filter((entry) => flagFor(entry.path) === flag);
+  const withFlag = (flag: string) => diff.filter((entry) => flagFor(entry) === flag);
   const stopped = withFlag("status").some((entry) => entry.newValue === "Cancelled" || entry.newValue === "Failed");
   if (stopped || withFlag("relocation").length > 0) return "TravelBlocking";
-  if (diff.some((entry) => material.has(flagFor(entry.path)))) return "Material";
+  if (diff.some((entry) => material.has(flagFor(entry)))) return "Material";
   const moved = withFlag("schedule").map((entry) => Math.abs(Date.parse(String(entry.newValue)) - Date.parse(String(entry.oldValue))));
   if (moved.length === 0) return "Informational";
   return Math.max(...moved) >= materialDelayMs ? "Material" : "Minor";

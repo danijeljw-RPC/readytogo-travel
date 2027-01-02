@@ -222,6 +222,43 @@ const shown = found.currentRevision.components[0].experience;
     for (const table of ["booking.booking_versions", "booking.component_bookings", "booking.notification_outbox"]) expect(await database.db.query(`select 1 from ${table} t where t::text ~ 'SECRET-CODE|secret-ticket'`), table).toEqual([]);
   });
 
+  it("asks again when what happens there has changed, also at the same price", async () => {
+    const checkout = await accepted();
+    const facts = async () => (await app.get(checkout)).currentRevision.components[0].experience;
+    const ages = (minAge: number) => app.supplier.reply(routes.dates, { data: { participantsRange: { min: 1, max: 6 }, availableDates: [{ date: "2027-02-11" }], categories: [{ ticketCategory: "adult", name: "Adult", ageRange: { min: minAge, max: 99 } }] } });
+    for (const [change, shown] of [
+      [() => price(101.25, startsAt, { duration: 3 }), { duration: 180 }],
+      [() => app.supplier.reply(routes.details, { data: { ...tour, placeDetails: "Meet at the back door." } }), { meetingPoint: "Meet at the back door." }],
+      [() => ages(21), { participants: [{ minAge: 21 }] }],
+    ] as const) {
+      change();
+      const { status, body } = await pay(checkout);
+      expect([status, body.code], JSON.stringify(shown)).toEqual([409, "price_acceptance_required"]);
+      expect(await facts()).toMatchObject(shown);
+      await app.accept(await app.get(checkout));
+    }
+    expect(app.supplier.count(routes.hold)).toBe(0);
+    expect((await pay(checkout)).status).toBe(200);
+  });
+
+  it("says so when the meeting point moves, and not when it is only written another way", async () => {
+    const at = (instructions: string) => booking({ experienceSnapshot: { ...experienceSnapshot, fulfilment: { meetingPoint: { instructions } } } });
+    const checkout = await booked();
+    await check();
+    app.advance(20);
+    await mail();
+    // The first time that the booking names it is no move.
+    await check(at("Gate 2"));
+    await check(at(" Gate   2 "));
+    app.advance(24 * 60);
+    expect([(await component(checkout)).itinerary, await mail()]).toEqual([null, []]);
+    await check(at("Gate 5"));
+    expect((await component(checkout)).itinerary.experience).toMatchObject({ meetingPoint: "Gate 5", startsAt });
+    app.advance(24 * 60);
+    const [change] = await mail();
+    for (const part of ["The meeting point has changed.", "Gate 2", "Gate 5"]) expect(renderText(change!)).toContain(part);
+  });
+
   it("moves by as much as the supplier's own time moves, and says so", async () => {
     // The supplier writes UTC here: 08:30 is 09:30 in Paris.
     const checkout = await booked(booking({ dateTime: "2027-02-11T08:30:00Z" }));
