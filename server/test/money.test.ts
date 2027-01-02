@@ -7,7 +7,7 @@ import { readFlightAmounts, readHotelAmounts } from "../src/margin/amounts.ts";
 import { readCommissionReports } from "../src/margin/commission-reports.ts";
 import { addEntry, type EntryInput } from "../src/margin/ledger.ts";
 import { currentMargins, type MarginInput, setMargin } from "../src/margin/margins.ts";
-import { bookingsIn, moneyMonths, openBookings } from "../src/margin/report.ts";
+import { bookingsIn, entriesIn, moneyMonths, openBookings } from "../src/margin/report.ts";
 import { countUse, usageMonths } from "../src/margin/usage.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
@@ -202,6 +202,15 @@ describe("with a database", () => {
       expect(await entry({}, after(9))).toBeNull();
       expect((await booking(after(20))).state).toBe("Settled");
       expect(await openBookings(database.db, "Sandbox", after(20), 0, 5)).toEqual([]);
+    });
+
+    it("keeps the booking ID of the statement when the supplier has replaced the booking since", async () => {
+      await answer({ commission: 60 });
+      await entry();
+      await database.db.run("update booking.component_bookings set provider_booking_reference = 'hotel-booking-2'");
+      await entry({ kind: "ServicingFee", amount: -5 });
+      await entry({ kind: "SearchFee", booking: "", amount: -1 });
+      expect((await entriesIn(database.db, "Sandbox", "2027-02")).map(({ kind, reference }) => [kind, reference])).toEqual([["Commission", "hotel-booking-1"], ["ServicingFee", "hotel-booking-1"], ["SearchFee", null]]);
     });
 
     it("asks staff again once a booking that they checked is cancelled, even if the supplier still names the same amounts", async () => {

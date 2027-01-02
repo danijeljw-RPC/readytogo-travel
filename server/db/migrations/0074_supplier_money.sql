@@ -61,6 +61,8 @@ create table booking.supplier_ledger (
   kind varchar(20) not null check (kind in ('Commission', 'TicketingFee', 'ServicingFee', 'SearchFee', 'Dispute', 'Voucher', 'Exchange', 'Other', 'Checked')),
   -- Null for what is not about one booking.
   component_booking_id uuid references booking.component_bookings (id) on delete restrict,
+  -- The supplier's ID of that booking in the statement. The booking itself gets another one when the supplier replaces it.
+  booking_reference varchar(255),
   currency char(3) not null check (currency ~ '^[A-Z]{3}$'),
   -- What came to us is above zero, and what was taken from us below.
   amount numeric(18,4) not null,
@@ -72,6 +74,7 @@ create table booking.supplier_ledger (
   created_by varchar(200) not null,
   created_at timestamptz not null,
   -- Somebody looked at a booking and expects nothing more. It holds until the supplier says something else.
+  constraint supplier_ledger_booking_check check (num_nulls(component_booking_id, booking_reference) in (0, 2)),
   constraint supplier_ledger_checked_check check ((kind = 'Checked') = (amount = 0) and (kind <> 'Checked' or (component_booking_id is not null and trim(note) <> ''))),
   constraint supplier_ledger_contested_check check (not is_contested or (amount < 0 and trim(note) <> ''))
 );
