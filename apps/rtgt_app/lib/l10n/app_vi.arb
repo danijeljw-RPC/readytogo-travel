@@ -599,5 +599,6 @@
   "errorTooManyLinks": "Hôm nay không thể gửi thêm liên kết cho eSIM này.",
   "errorLinkNotSent": "Không gửi được liên kết. Hãy thử lại.",
   "codeGoesTo": "Chúng tôi sẽ gửi mã đến {email}.",
-  "showEsim": "Xem eSIM của tôi"
+  "showEsim": "Xem eSIM của tôi",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

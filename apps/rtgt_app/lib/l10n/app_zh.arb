@@ -599,5 +599,6 @@
   "errorTooManyLinks": "今天无法再为此 eSIM 发送链接。",
   "errorLinkNotSent": "无法发送链接。请重试。",
   "codeGoesTo": "我们将向 {email} 发送验证码。",
-  "showEsim": "查看我的 eSIM"
+  "showEsim": "查看我的 eSIM",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

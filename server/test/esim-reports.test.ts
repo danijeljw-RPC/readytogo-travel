@@ -133,6 +133,17 @@ describe("what staff see of eSIM orders", () => {
     expect(await pointsMonth(database.db, "2027-02")).toMatchObject({ bookings: 0, points: 0, esimPoints: 1000, esimAmount: 10, esimReturned: 500, esimReturnedAmount: 5 });
   });
 
+  it("count every refund, however many pages Stripe has of them", async () => {
+    stripe.pageOf = 2;
+    const { units } = await buy([3000, 3000, 3000, 3000, 3000]);
+    await jobs();
+    for (const unit of units) await giveBack(unit, 3000);
+    await jobs();
+    await askForMovements(database.db, (await database.db.one<{ id: string }>("select id from esim.payments"))!.id, now);
+    await jobs();
+    expect(await database.db.query("select kind, count(*) as count from esim.stripe_movements group by kind order by kind")).toEqual([{ kind: "Charge", count: 1 }, { kind: "Refund", count: 5 }]);
+  });
+
   it("show what Stripe's exchange rate made of other currencies, and a lost dispute", async () => {
     stripe.settles = { currency: "aud", rate: 1.25 };
     await buy([2000], { currency: "USD" });
@@ -270,7 +281,7 @@ describe("what staff see of eSIM orders", () => {
     expect((await staff("POST", `/orders/${id}/help`, { role: "", form })).status).toBe(403);
     expect((await staff("POST", `/orders/${id}/help`, { role: "esim-viewer", form: { ...form, reason: "" } })).status).toBe(400);
     for (const one of [form, form, { ...form, form: randomUUID(), reason: "And again" }]) expect((await staff("POST", `/orders/${id}/help`, { role: "esim-viewer", form: one })).status).toBe(303);
-    expect(await database.db.query("select reason from booking.operational_cases")).toEqual([{ reason: "esim_order_asked_for_help" }]);
+    expect(await database.db.query("select reason, esim_order_id from booking.operational_cases")).toEqual([{ reason: "esim_order_asked_for_help", esim_order_id: id }]);
     expect(await database.db.query("select 1 from esim.escalations")).toHaveLength(2);
     expect(await attention()).toEqual(["asked_for_help"]);
     expect((await staff("GET", `/orders/${id}`)).text).toContain("The customer says it never came");

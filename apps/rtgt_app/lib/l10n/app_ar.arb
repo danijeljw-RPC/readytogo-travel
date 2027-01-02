@@ -599,5 +599,6 @@
   "errorTooManyLinks": "لا يمكن إرسال المزيد من الروابط لشريحة eSIM هذه اليوم.",
   "errorLinkNotSent": "تعذّر إرسال الرابط. حاول مرة أخرى.",
   "codeGoesTo": "سنرسل رمزًا إلى {email}.",
-  "showEsim": "عرض شريحة eSIM"
+  "showEsim": "عرض شريحة eSIM",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }
