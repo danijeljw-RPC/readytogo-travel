@@ -46,8 +46,10 @@ export async function changeServices(services: BookingServices, checkout: Checko
       const settled = await settleServices(services, held);
       if (settled === "Unknown") return released(409, checkout, "flight_services_changing");
       if (settled === "Changed") return released(409, (await loadCheckout(db, checkout.id))!, "checkout_revision_changed");
-      held = (await findHeld(db, checkout.id))!;
+      held = await findHeld(db, checkout.id);
       checkout = (await loadCheckout(db, checkout.id))!;
+      // Another window may have chosen again in the meantime.
+      if (currentRevision(checkout).number !== revisionNumber) return released(409, checkout, "checkout_revision_changed");
     }
     const supplier = held && supplierCheckout(suppliers, held.provider);
     const party = held && readDetails(payments.dataKeys, held)?.party;
