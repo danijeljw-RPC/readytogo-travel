@@ -45,7 +45,8 @@ const bookings = `
                  coalesce(l.settled, 0) as settled, l.settled_at, l.checked_at, coalesce(l.other_currencies, 0) as other_currencies
             from booking.supplier_amounts a join booking.component_bookings c on c.id = a.component_booking_id
             cross join lateral (select sum(amount) filter (where kind = 'Commission' and currency = a.currency) as settled, max(created_at) filter (where kind = 'Commission') as settled_at,
-                                       max(created_at) filter (where kind = 'Checked') as checked_at, count(*) filter (where kind = 'Commission' and currency <> a.currency) as other_currencies
+                                       max(created_at) filter (where kind = 'Checked') as checked_at, (select count(*) from (select 1 from booking.supplier_ledger o where o.component_booking_id = a.component_booking_id and o.kind = 'Commission'
+                                         and o.currency <> a.currency group by o.currency having sum(o.amount) <> 0) x) as other_currencies
                                   from booking.supplier_ledger s where s.component_booking_id = a.component_booking_id) l
            where a.environment = $1 order by a.component_booking_id, a.id desc) b`;
 const bookingColumns = `component_booking_id as "componentId", checkout_session_id as "checkoutId", booking_reference as reference, product, status, state, booked_on::text as "bookedOn", ends_on::text as "endsOn", settled::float8 as settled, ${amountColumns}`;

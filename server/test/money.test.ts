@@ -192,6 +192,18 @@ describe("with a database", () => {
       expect((await booking(after(20))).state).toBe("Unclear");
     });
 
+    it("is settled once a payment entered in the wrong currency is taken back", async () => {
+      await answer({ commission: 60 });
+      await entry({ currency: "EUR", amount: 60 });
+      await entry({ currency: "USD", amount: 1 });
+      await entry({ currency: "EUR", amount: -60, note: "Wrong currency" }, after(9));
+      expect((await booking(after(20))).state).toBe("OtherCurrency");
+      await entry({ currency: "USD", amount: -1, note: "Wrong currency" }, after(9));
+      expect(await entry({}, after(9))).toBeNull();
+      expect((await booking(after(20))).state).toBe("Settled");
+      expect(await openBookings(database.db, "Sandbox", after(20), 0, 5)).toEqual([]);
+    });
+
     it("asks staff again once a booking that they checked is cancelled, even if the supplier still names the same amounts", async () => {
       await answer({ commission: 60 });
       expect(await entry({ kind: "Checked", note: "Agreed" }, after(9))).toBeNull();
