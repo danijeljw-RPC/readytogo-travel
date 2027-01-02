@@ -5,12 +5,14 @@ import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
 import { putAside } from "../retention/aside.ts";
+import { notHeldFor } from "../retention/policies.ts";
 import { parseBinding } from "../search/offers.ts";
 import { hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
-import { openCase } from "./cases.ts";
+import { caseKey, openCase } from "./cases.ts";
 import type { Checkout, Component } from "./checkout.ts";
 import { isBooked } from "./customer-messages.ts";
+import { loadCheckout } from "./store.ts";
 import type { BookingSegment } from "./suppliers.ts";
 
 // Help, meals and equipment for one traveller on each of their flights. Nuitée documents no way to send these, so staff pass them on and record what the airline says.
@@ -80,7 +82,7 @@ export async function shownFlightRequests(services: RequestServices, checkout: C
 
 const lock = (tx: Db, component: Component) => tx.one<{ status: Component["status"] }>(
   `select c.status from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id where c.id = $1 for update of s`, [component.id]);
-const tell = (db: Db, now: Date, componentId: string, reason: "flight_request_waiting" | "flight_request_withdrawn" | "flight_request_flight_changed") =>
+const tell = (db: Db, now: Date, componentId: string, reason: "flight_request_waiting" | "flight_request_flight_changed") =>
   openCase(db, now, { scope: "flight-request", key: [componentId], componentId, category, reason });
 
 /** Returns why it was refused, or null. */
@@ -98,11 +100,14 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
     const locked = await lock(tx, component);
     // Its own rows may be gone, and a late repeat must not undo what the customer did since.
     if (await wasUsed(tx, used) || await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
-    if (!locked || !isBooked(locked.status) || !body.flights.every((flight) => open.some(({ identity }) => identity === flight))) return "flight_request_not_possible";
+    // The airline may have changed the flights since the checkout was read. Whoever does that has saved it before we got the lock.
+    const booked = flightsOf((await loadCheckout(tx, checkout.id))!, component);
+    const isOpen = (flight: string) => [open, booked].every((list) => list.some(({ identity }) => identity === flight));
+    if (!locked || !isBooked(locked.status) || !body.flights.every(isOpen)) return "flight_request_not_possible";
     const before = await flightRequestsOf(tx, dataKeys, [component.id]);
     if (before.length + body.flights.length > mostRequests) return "flight_request_not_possible";
     if (body.kind !== "Other" && before.some((request) => request.travellerId === body.travellerId && request.kind === body.kind && body.flights.includes(request.flight) && request.status !== "Declined")) return "flight_request_repeated";
-    const endsOn = flightsOf(checkout, component).at(-1)!.scheduledArrival.slice(0, 10);
+    const endsOn = booked.at(-1)!.scheduledArrival.slice(0, 10);
     for (const flight of body.flights) {
       await tx.run(
         `insert into booking.flight_requests (id, component_booking_id, request_key, traveller_id, flight, protected_request, status, consented_at, created_at, trip_ends_on)
@@ -115,14 +120,44 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
   });
 }
 
-/** The traveller's words are deleted at once. The airline may have them already, so staff take it up with them. Safe to repeat. */
+const withdrawnCase = (componentId: string) => ({ scope: "flight-request", key: [componentId], componentId, category, reason: "flight_request_withdrawn" });
+/** The traveller's words are deleted at once. The airline may have them already, so staff take it up with them, and keep for that whose request it was and for which flight. Safe to repeat. */
 export const withdrawFlightRequest = ({ db, now }: Pick<Services, "db" | "now">, component: Component, id: string): Promise<void> => db.transaction(async (tx) => {
   await lock(tx, component);
-  const open = await tx.query<{ id: string }>("select id from booking.flight_requests where id = $1 and component_booking_id = $2 and status <> 'Declined'", [id, component.id]);
-  if (open.length > 0 && await remove(tx, now(), component.id, [id]) > 0) await tell(tx, now(), component.id, "flight_request_withdrawn");
+  const noted = await tx.run(
+    `insert into booking.flight_request_withdrawals (request_id, component_booking_id, traveller_id, flight, status, asked_at, withdrawn_at, trip_ends_on)
+     select id, component_booking_id, traveller_id, flight, status, created_at, $3, trip_ends_on from booking.flight_requests
+      where id = $1 and component_booking_id = $2 and withdrawn_at is null and status <> 'Declined'`, [id, component.id, now()]);
+  if (noted === 0) return;
+  await remove(tx, now(), component.id, [id]);
+  await openCase(tx, now(), withdrawnCase(component.id));
 });
+
+export interface FlightWithdrawal { id: string; componentId: string; travellerId: string; flight: string; status: Row["status"]; askedAt: Date; withdrawnAt: Date }
+/** Those that the airline still has to be told of. */
+export const openWithdrawals = (db: Db, componentIds: readonly string[]) => db.query<FlightWithdrawal>(
+  `select request_id as id, component_booking_id as "componentId", traveller_id as "travellerId", flight, status, asked_at as "askedAt", withdrawn_at as "withdrawnAt"
+     from booking.flight_request_withdrawals where component_booking_id = any($1::uuid[]) and done_at is null order by right(flight, 8), flight, withdrawn_at, request_id`, [componentIds]);
+/** The airline knows. The case goes with the last one. Returns false when there is no such withdrawal. */
+export const finishWithdrawal = ({ db, now }: Pick<Services, "db" | "now">, checkoutId: string, id: string, subject: string): Promise<boolean> => db.transaction(async (tx) => {
+  const owner = await tx.one<{ componentId: string }>(
+    `select c.id as "componentId" from booking.component_bookings c join booking.checkout_sessions s on s.id = c.checkout_session_id
+       join booking.flight_request_withdrawals w on w.component_booking_id = c.id where s.id = $1 and w.request_id = $2 for update of s`, [checkoutId, id]);
+  if (!owner) return false;
+  await tx.run("update booking.flight_request_withdrawals set done_at = $2, done_by = $3 where request_id = $1 and done_at is null", [id, now(), subject]);
+  if ((await openWithdrawals(tx, [owner.componentId])).length === 0) {
+    await tx.run("update booking.operational_cases set resolved_at = $2 where dedupe_key = $1 and resolved_at is null", [caseKey(withdrawnCase(owner.componentId)), now()]);
+  }
+  return true;
+});
+
 const remove = (tx: Db, now: Date, componentId: string, ids: readonly string[] | null) => putAside(tx, now, "FlightRequests", "booking.flight_requests", componentId, ids);
-export const forgetFlightRequests = (tx: Db, now: Date, componentId: string): Promise<number> => remove(tx, now, componentId, null);
+/** The flight is cancelled, so the airline needs to be told nothing either. */
+export const forgetFlightRequests = async (tx: Db, now: Date, componentId: string): Promise<void> => {
+  await remove(tx, now, componentId, null);
+  await tx.run(`delete from booking.flight_request_withdrawals where component_booking_id = $1 and ${notHeldFor("FlightRequests", "$1")}`, [componentId]);
+  await tx.run("update booking.flight_request_withdrawals set done_at = $2, done_by = 'flight-cancelled' where component_booking_id = $1 and done_at is null", [componentId, now]);
+};
 
 /** The airline's answer was for a flight that is no longer on the booking, so staff ask again for the new one. */
 export async function checkFlightRequests(tx: Db, now: Date, componentId: string, flights: readonly BookingSegment[]): Promise<void> {
