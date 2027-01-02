@@ -51,7 +51,7 @@ Bookings that are paid for are still made, looked up, cancelled and refunded, an
 
 ## What is listed but not available
 
-These need work and an answer from Nuitée first, so nobody can switch them on: paying later for hotels or flights, flexible dates, seat maps, seats and bags after ticketing, and extras. `features` in `server/src/search/selling.ts` says which are built.
+These need work and an answer from Nuitée first, so nobody can switch them on: paying later for hotels or flights, flexible dates, seat maps, seats and bags after ticketing, and extras. `features` in `server/src/search/selling.ts` says which are built. Paying later also needs a card form that Nuitée hosts (see [its integration](../integrations/liteapi-nuitee-connect.md)).
 
 Duffel can be switched on for test only, because it takes no payment from customers. It also needs `SELL_DUFFEL_FLIGHTS`.
 

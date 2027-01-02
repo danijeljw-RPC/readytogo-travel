@@ -133,6 +133,26 @@ Questions for Nuitée:
 - May customers be given Nuitée's receipt, and whose name is on it?
 - Please turn on signatures for our address.
 
+### Paying later by card (documentation read on 2027-01-02)
+
+Nuitée can confirm a stay or a flight now and charge the customer's card 24 hours before check-in or the first departure (`CREDIT_CARD_SCHEDULED`). **We do not offer it, and it is not built.** The only documented way is to send the card number and security code in `billingInfo` to `https://pci-book.liteapi.travel`, together with our private key. The key may not be in a browser or an app, so the card details would have to pass through our server. [ADR-0007](../adr/accepted/ADR-0007-payment-data-and-pci-scope-minimisation.md) rules that out. Nuitée's own payment form, which keeps cards away from us, is only documented for paying now.
+
+Every payment is therefore made at once in that form. `server/src/suppliers/payment-policy.ts` refuses every other way to pay, this one included, and nobody can switch on "paid later by card" on the staff page "Suppliers". Nothing in the app or in emails mentions it.
+
+What the documentation says, for when this changes:
+
+- The final price check lists `CREDIT_CARD_SCHEDULED` in `paymentTypes` and gives the time of the charge in `paymentScheduledAt`. That time has to be used as it is: for flights it ignores the time zone of the airport. A search may mention it too, but does not decide. It is not the same as a free cancellation, and is also there for stays that cannot be refunded.
+- It is for stays and departures within 20 months, never for stays paid at the hotel. A flight that leaves within 24 hours is charged at once.
+- The card is not checked with the bank when booking. It has to be valid until check-in or the departure.
+- Cancelling free of charge in time costs nothing. Otherwise the fee is charged at the cancellation.
+
+Questions for Nuitée:
+
+- Can its own payment form, or another form that it hosts, save a card for a later charge? That would allow this without card details on our side.
+- What happens when the later charge fails: is it tried again, is the booking cancelled, who tells the customer, and who owes the hotel or airline?
+- How can a customer change the card before the charge?
+- Which event says that the charge was made or has failed?
+
 ### Margin, commission and fees (documentation read on 2027-01-02)
 
 From Nuitée's pages on commission, flight rates, retrieving bookings, and "API pricing & usage costs". No commission was ever paid to us, so the reconciliation was only tested with made-up replies. See [what we sell from suppliers](../operations/suppliers.md) for the staff pages.
