@@ -114,7 +114,7 @@ export function issueFlight(search: FlightSearch, context: SearchContext, found:
     offer: {
       offerId, marketingCarrier, cabinClass: search.cabinClass,
       stops: segments.length - found.ways.length + segments.reduce((sum, { stopsAt = [] }) => sum + stopsAt.length, 0),
-      segments, segmentsPerLeg: found.ways.map((way) => way.length), price: found.price, expiresAt, requiresRevalidation: true,
+      segments: segments.map((segment) => ({ ...segment, stopsAt: segment.stopsAt ?? [] })), segmentsPerLeg: found.ways.map((way) => way.length), price: found.price, expiresAt, requiresRevalidation: true,
       carrierName: found.carrierName, fare: found.fare, perks: found.perks ?? [], seatsLeft: found.seatsLeft ?? null, otherFares: [],
     },
     issued: {
