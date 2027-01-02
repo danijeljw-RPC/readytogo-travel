@@ -221,8 +221,9 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     const lacksReference = state.airlineReferences?.length === 0;
     if (trip.confirmation && !lacksReference) await releaseConfirmation(tx, componentId, now);
     const planned = nextCheck(component, work.created_at, now) ?? nextRefundCheck(checkout, component, found, now);
-    const afterContact = planned && await nextDeskCheck(tx, component, now);
-    const usual = afterContact && afterContact < planned ? afterContact : planned;
+    // Also after the last departure, when nothing else is planned.
+    const afterContact = await nextDeskCheck(tx, component, now);
+    const usual = afterContact && (!planned || afterContact < planned) ? afterContact : planned;
     // A bag may be confirmed after its flight.
     const waited = now.getTime() - work.created_at.getTime();
     const next = usual && isBooked(component.status) && (isWaitingForExtras(checkout, componentId) || (lacksReference && waited < day))
