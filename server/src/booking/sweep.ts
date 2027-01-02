@@ -90,7 +90,10 @@ async function sweepServices(services: BookingServices): Promise<void> {
     }
   };
   await look(await db.query(
-    "select id from booking.supplier_prebooks where asked_services is not null and asked_at < $1 order by asked_at desc limit 50", [new Date(now - changeLeaseMs)]), settleServices);
+    `update booking.supplier_prebooks set last_checked_at = $2 where id in (
+       select id from booking.supplier_prebooks where asked_services is not null and asked_at < $1
+        order by last_checked_at nulls first, asked_at desc limit 50 for update skip locked)
+     returning id`, [new Date(now - changeLeaseMs), new Date(now)]), settleServices);
   await look(await db.query(
     `update booking.supplier_prebooks set last_checked_at = $2 where id in (
        select id from booking.supplier_prebooks

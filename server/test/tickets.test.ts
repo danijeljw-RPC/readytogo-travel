@@ -127,6 +127,19 @@ describe("a flight after it is booked", () => {
     expect(await minutesUntilNext()).toBe(24 * 60);
   });
 
+  it("keeps the reference of an airline that an answer leaves out, until it flies no part of the trip", async () => {
+    const both = { journey: { segments: [out, home] } };
+    await booked({ ...both, airlineLocators: [...locators, { airlineCode: "SQ", airlinePnr: "ZZ99YY" }] });
+    const now = async (change: object) => {
+      answer(change);
+      await check();
+      return (await ticket()).airlineReferences.map(({ airline, reference }: any) => `${airline} ${reference}`);
+    };
+    expect(await now({ ...both, airlineLocators: [{ airlineCode: "JQ", airlinePnr: "NEW777" }] })).toEqual(["JQ NEW777", "SQ ZZ99YY"]);
+    expect(await now({ ...both, airlineLocators: [{ airlineCode: "SQ", airlinePnr: "ZZ99YY" }] })).toEqual(["JQ NEW777", "SQ ZZ99YY"]);
+    expect(await now({ airlineLocators: [{ airlineCode: "JQ", airlinePnr: "NEW777" }] })).toEqual(["JQ NEW777"]);
+  });
+
   it("tells the customer of another reference, and keeps one that is left out of an answer", async () => {
     await booked();
     answer({ airlineLocators: undefined });

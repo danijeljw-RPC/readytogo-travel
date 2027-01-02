@@ -114,7 +114,9 @@ export async function keepDeskContact(services: DeskServices, checkout: Checkout
         where not exists (select 1 from booking.desk_contacts where component_booking_id = $2 and topic = $3 and channel = $4 and contacted_at > $5::timestamptz - interval '1 day')`,
       [uuidv7(now), component.id, topic, channel, now]);
     // What the desk changes should show soon, even if Nuitée's event about it is lost.
-    await tx.run("update booking.reconciliation_work set due_at = $2 where component_booking_id = $1 and status = 'Pending' and due_at > $2", [component.id, new Date(now.getTime() + hour)]);
+    await tx.run(
+      `update booking.reconciliation_work set status = 'Pending', due_at = case when status = 'Completed' then $2 else least(due_at, $2) end
+        where component_booking_id = $1 and status in ('Pending', 'Completed')`, [component.id, new Date(now.getTime() + hour)]);
   });
   return null;
 }

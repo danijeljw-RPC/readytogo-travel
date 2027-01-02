@@ -14,7 +14,7 @@ import { retentionRoutes } from "./retention/routes.ts";
 import { arePointsUsable } from "./rewards/checkout-points.ts";
 import { arePayoutsOpen } from "./rewards/payouts.ts";
 import { rewardsRoutes } from "./rewards/routes.ts";
-import { canSearch } from "./search/capabilities.ts";
+import { canAsk, canSearch } from "./search/capabilities.ts";
 import { searchRoutes } from "./search/routes.ts";
 import { LITEAPI } from "./suppliers/liteapi.ts";
 import { hasFeature, sellingNow } from "./search/selling.ts";
@@ -78,7 +78,7 @@ export const createApp = (services: Services) => {
       esimCruisesEnabled: services.esimsEnabled && services.esimCruisesEnabled, esimTopUpsEnabled: services.esimsEnabled && services.esimTopUpsEnabled,
       hotelsEnabled: canSearch(capabilities, environment, "AU", "HotelSearch"), flightsEnabled: canSearch(capabilities, environment, "AU", "FlightSearch"),
       experiencesEnabled: canSearch(capabilities, environment, "AU", "ExperienceSearch"),
-      flightDatesEnabled: canSearch(capabilities, environment, "AU", "FlightSearch") && hasFeature(selling, "FlexibleDates", LITEAPI, "AU"),
+      flightDatesEnabled: canAsk(capabilities, LITEAPI, environment, "AU", "FlightSearch") && hasFeature(selling, "FlexibleDates", LITEAPI, "AU"),
     });
   });
   api.route("/", consumerRoutes);

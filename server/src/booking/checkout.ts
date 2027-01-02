@@ -691,11 +691,15 @@ const rulesOf = (facts: OfferFacts | null | undefined): string[][] => {
   return [rules?.document === "Required" ? rules.documentTypes : [], rules?.nationalities ?? []];
 };
 
+/** What an experience is, apart from its name and start, which are in the sentence about the offer. */
+const experienceOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Experience" ? [] :
+  [facts.duration, facts.meetingPoint, facts.participants.map(({ category, name, count, minAge, maxAge }) => [category, name, count, minAge, maxAge])];
+
 /** Everything the customer agreed to, for comparing two revisions. How long an offer stands is not part of it. */
 const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts), component.facts?.product === "Flight" ? component.facts.services ?? [] : [],
+    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts), component.facts?.product === "Flight" ? component.facts.services ?? [] : [], experienceOf(component.facts),
   ]),
 ]);

@@ -51,7 +51,7 @@ const stay: Booked = {
 const tour: Booked = {
   ...flight, product: "Experience", amount: 101.25, costs: { ...flight.costs!, price: 101.25, base: null, taxes: null, fees: null, extras: [], total: 101.25, paid: [{ currency: "AUD", amount: 101.25 }] },
   trip: { confirmation: "TOUR-204518", hotel: null, flights: [], experience: {
-    title: "Morning tour of the old town", option: "In English", startsAt: "2027-02-12T09:30:00", startsAtZoned: "2027-02-12T09:30:00+01:00", country: "FR", duration: 120, meetingPoint: "At the main entrance.", hasVoucher: true, said: null } },
+    title: "Morning tour of the old town", option: "In English", startsAt: "2027-02-12T09:30:00", startsAtZoned: "2027-02-12T09:30:00+01:00", country: "FR", duration: 120, meetingPoint: "At the main entrance.", hasVoucher: true, said: null, saidMeetingPoint: null, isElsewhere: false } },
   detail: "Morning tour of the old town, In English, 12 Feb 2027 09:30. Free cancellation up to 24 hours before the experience starts.",
 };
 const request: CancellationRequest = {

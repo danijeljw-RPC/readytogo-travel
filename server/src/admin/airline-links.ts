@@ -34,7 +34,7 @@ ${table(["Airline", "Check-in", "Manage booking", "Opened on", ""], (await allAi
     html`<a href="${area}/${one.airline}">${one.name} (${one.airline})</a>`, address(one.checkInUrl), address(one.manageUrl), formatDate(one.verifiedOn), state(one)]))}`);
 }
 
-async function showOne(c: Ctx, problem?: string, typed?: AirlineLinkInput) {
+async function showOne(c: Ctx, problem?: string, typed?: AirlineLinkInput, isShown?: boolean) {
   const key = c.req.param("airline")!;
   const isNew = key === "new";
   const past = isNew ? [] : await airlineLinksOf(c.get("services").db, key, 20);
@@ -48,7 +48,7 @@ ${problem ? notice([problems[problem] ?? words(problem), true]) : ""}
 <form class="panel" method="post"><input type="hidden" name="form" value="${crypto.randomUUID()}"><input type="hidden" name="seen" value="${current?.id ?? 0}">
 ${isNew ? html`<label for="airline">Airline code</label><input id="airline" name="airline" value="${values?.airline ?? ""}" maxlength="2" autocomplete="off" spellcheck="false" required>` : ""}
 ${fields.map(([name, label, type, isRequired]) => html`<label for="${name}">${label}${isRequired ? "" : " (optional)"}</label><input id="${name}" name="${name}" type="${type}" value="${values?.[name] ?? ""}" maxlength="500" autocomplete="off"${isRequired ? html` required` : ""}>`)}
-<label for="to">Show them to customers</label><select id="to" name="to"><option value="hidden">No</option><option value="shown"${current?.isShown ? html` selected` : ""}>Yes</option></select>
+<label for="to">Show them to customers</label><select id="to" name="to"><option value="hidden">No</option><option value="shown"${isShown ?? current?.isShown ? html` selected` : ""}>Yes</option></select>
 <button class="primary" type="submit">Save</button></form>
 ${past.length === 0 ? "" : html`<h2>Changes</h2>${table(["", "Check-in", "Manage booking", "Evidence", "Opened on", "When", "Who"], past.map((one) =>
     [state(one), one.checkInUrl ?? none, one.manageUrl ?? none, one.evidence, formatDate(one.verifiedOn), time(one.createdAt), one.createdBy]))}`}`,
@@ -66,7 +66,7 @@ async function save(c: Ctx) {
   const { subject } = signedIn(c);
   const isShown = to === "shown";
   const problem = await saveAirlineLinks(c.get("services"), typed, { isShown, seen: Number(seen), requestId: requestIdFor(form, subject, [seen, to, typed]), subject });
-  if (problem) return showOne(c, isNew && problem === "links_changed" ? "airline_used" : problem, typed);
+  if (problem) return showOne(c, isNew && problem === "links_changed" ? "airline_used" : problem, typed, isShown);
   console.info(JSON.stringify({ message: "airline links changed", subject, airline: typed.airline, isShown }));
   return c.redirect(`${area}?done=saved`, 303);
 }
