@@ -127,7 +127,7 @@ describe("the use of eSIMs", () => {
   it("stays used up when the supplier still gives an older answer", async () => {
     const [unit] = await delivered() as [string];
     const { iccid } = await boughtAs(unit);
-    supplier.plans[iccid] = { assignment: "r-0", state: "Active", initialBytes: 5e9, remainingBytes: 1e6, isUnlimited: false, endsAt: new Date(start.getTime() + 240 * hour) };
+    supplier.plans[iccid] = { state: "Active", initialBytes: 5e9, remainingBytes: 1e6, isUnlimited: false, endsAt: new Date(start.getTime() + 240 * hour) };
     const look = async () => (await as("ann").send("GET", `/esims/mine/${unit}`)).body;
     expect(await look()).toMatchObject({ state: "Active", usage: { leftMegabytes: 1 } });
     later(hour);
