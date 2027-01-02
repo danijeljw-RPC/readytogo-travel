@@ -11,6 +11,7 @@ import { openCase } from "./cases.ts";
 import { type Checkout, type Component, currentRevision } from "./checkout.ts";
 import { isBooked } from "./customer-messages.ts";
 import type { BookingServices } from "./payment.ts";
+import { type BookedStayAt, holdStay, isStillBooked } from "./stay-amendments.ts";
 import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
 // What guests ask a hotel for. The hotel need not agree, and nobody at Nuitée tells us by itself whether it did, so staff record its answer.
@@ -28,8 +29,6 @@ export type RequestAnswer = (typeof answers)[number];
 const mostRequests = 20;
 const mostAttempts = 4;
 const retryMs = 10 * 60_000;
-/** Longer than all that is asked of the supplier for one booking can take. */
-const longestRunMs = 10 * 60_000;
 
 export const stayRequestBody = z.strictObject({
   roomNumber: z.int().min(1).max(99), kind: z.enum(kinds), arrivalTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullish(), note: z.string().max(300).nullish(),
@@ -162,44 +161,35 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
   const now = services.now();
   const isDue = "sent_at is null and attempts < $2 and (tried_at is null or tried_at <= $1)";
   const limits = [new Date(now.getTime() - retryMs), mostAttempts];
-  const due = await db.query<Booked>(
+  const due = await db.query<BookedStayAt>(
     `select r.component_booking_id as "componentId", c.provider_binding as binding, c.provider_booking_reference as reference from booking.stay_requests r join booking.component_bookings c on c.id = r.component_booking_id
       where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1, 2, 3 order by min(r.tried_at) nulls first, min(r.created_at) limit 50`, limits);
   for (const booked of due) {
     const { componentId } = booked;
-    // All remarks of a room are written as one, so two runs could each take away what the other one wrote.
-    const endsAt = new Date(services.now().getTime() + longestRunMs);
-    const isOurs = await db.run(
-      `insert into booking.stay_request_runs as r (component_booking_id, ends_at) values ($1, $2) on conflict (component_booking_id) do update set ends_at = excluded.ends_at where r.ends_at <= $3`, [componentId, endsAt, services.now()]) > 0;
-    if (!isOurs) continue;
-    try {
-      // Another run may have brought them there while this one was busy.
-      if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, now, componentId]) === 0) continue;
-      await sendFor(services, booked);
-    } catch (error) {
-      if (error instanceof SupplierError) logSupplierFailure(error);
-      else console.error(JSON.stringify({ message: "stay requests could not be sent", componentId, error: String(error) }));
-      // A refusal will not turn into anything else. Silence may, so it is asked again what the booking says before anything is sent twice.
-      const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
-      await db.transaction(async (tx) => {
-        if (!await isStillBooked(tx, booked)) return;
-        if (isRefused) await tx.run("update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null", [componentId, mostAttempts]);
-        if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and sent_at is null and attempts >= $2", [componentId, mostAttempts])) await tell(tx, now, componentId, "stay_requests_not_sent");
-      });
-    } finally {
-      await db.run("delete from booking.stay_request_runs where component_booking_id = $1 and ends_at = $2", [componentId, endsAt]);
-    }
+    // All remarks of a room are written as one.
+    await holdStay(services, componentId, async () => {
+      try {
+        // Another run may have brought them there while this one was busy.
+        if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, now, componentId]) === 0) return;
+        await sendFor(services, booked);
+      } catch (error) {
+        if (error instanceof SupplierError) logSupplierFailure(error);
+        else console.error(JSON.stringify({ message: "stay requests could not be sent", componentId, error: String(error) }));
+        // A refusal will not turn into anything else. Silence may, so it is asked again what the booking says before anything is sent twice.
+        const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
+        await db.transaction(async (tx) => {
+          if (!await isStillBooked(tx, booked)) return;
+          if (isRefused) await tx.run("update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null", [componentId, mostAttempts]);
+          if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and sent_at is null and attempts >= $2", [componentId, mostAttempts])) await tell(tx, now, componentId, "stay_requests_not_sent");
+        });
+      }
+    });
   }
 }
 const tell = (db: Db, now: Date, componentId: string, reason: "stay_requests_not_sent" | "stay_guest_changed") =>
   openCase(db, now, { scope: "stay-requests", key: [componentId], componentId, category: "StayRequests", reason });
 
-interface Booked { componentId: string; binding: string; reference: string }
-/** False once another booking has taken its place. What the supplier said of this one then says nothing of that one. */
-const isStillBooked = async (tx: Db, { componentId, reference }: Booked): Promise<boolean> =>
-  await tx.one("select 1 from booking.component_bookings where id = $1 and provider_booking_reference = $2 for share", [componentId, reference]) !== undefined;
-
-async function sendFor(services: BookingServices, booked: Booked): Promise<void> {
+async function sendFor(services: BookingServices, booked: BookedStayAt): Promise<void> {
   const { db, suppliers, payments } = services;
   const { componentId, binding, reference } = booked;
   const supplier = supplierCheckout(suppliers, parseBinding(binding)?.provider ?? "");
