@@ -86,7 +86,7 @@ export async function makeQuote(services: OrderServices, customerId: string, req
     if (offer.versionId !== versionId) return refused(409, "plan_changed");
     if (!wanted.every((place) => reach.get(planId)?.includes(place))) return refused(400, "place_not_covered");
   }
-  const onShip = await shipPlansIn(db, at, [...offers.keys()], cruise);
+  const onShip = await shipPlansIn(db, at, [...offers.values()].map(({ versionId }) => versionId), cruise);
   if (!onShip.areProven) return refused(409, "plan_unavailable");
   if (topUpOf !== null) {
     const problem = await topUpProblem(services, customerId, topUpOf, asked[0]!.planId);
@@ -210,7 +210,7 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
     if (units.some(({ productId }) => !versions.has(productId))) return refused(409, "plan_unavailable");
     if (units.some(({ productId, versionId }) => versions.get(productId) !== versionId)) return refused(409, "plan_changed");
     // What proves that a plan works on the ship may have been withdrawn.
-    if (!(await shipPlansIn(tx, at, [...versions.keys()], quote.cruise)).areProven) return refused(409, "plan_unavailable");
+    if (!(await shipPlansIn(tx, at, [...versions.values()], quote.cruise)).areProven) return refused(409, "plan_unavailable");
     let worth = 0;
     if (points > 0) {
       const found = await pointsLimits({ ...services, db: tx }, customerId, quote);
