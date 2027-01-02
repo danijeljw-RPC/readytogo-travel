@@ -9,7 +9,7 @@ import { getAirport } from "../search/places.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { type Point, type Stay, type Stop, stopsOf } from "./itinerary.ts";
 import { listPlaces } from "./places.ts";
-import { mostDays } from "./trip-search.ts";
+import { mostDays } from "./matching.ts";
 
 // What to look for when a customer wants eSIMs for a trip that they have booked. It only reads, and the customer can change all of it.
 
