@@ -4,7 +4,7 @@ import { isDate } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { Problem } from "../lib/problem.ts";
 import { listPorts, plansAtSea } from "./cruises.ts";
-import { match, type Match, mostBundles, mostWork, type Need, type Trip } from "./matching.ts";
+import { isCoveredByOne, match, mostBundles, mostWork, type Need, type Trip } from "./matching.ts";
 import { listGroups, listPlaces } from "./places.ts";
 import { amountOut, planFrom, planOut, plansIn } from "./shop-plans.ts";
 import { countUnmet, unmetIn } from "./unmet.ts";
@@ -77,10 +77,11 @@ export async function searchForTrip(db: Db, search: TripSearch, now: Date, local
   }
   const day = (number: number) => number + 1;
   const used = new Set<string>();
-  const matches: Match[] = [];
+  const matches: Parameters<typeof unmetIn>[2] = [];
   const travellers = [...needs.values()].map(({ data, count }) => {
-    const found = match(plans, trip, { data, hotspot: search.hotspot, mostInstallations: search.mostInstallations }, mostWork / needs.size);
-    matches.push(found);
+    const wanted: Need = { data, hotspot: search.hotspot, mostInstallations: search.mostInstallations };
+    const found = match(plans, trip, wanted, mostWork / needs.size);
+    matches.push({ ...found, isCoveredByOne: () => isCoveredByOne(plans, trip, wanted) });
     const gapsOut = (gaps: typeof found.gaps) => gaps.map(({ place, firstDay, lastDay, reason }) => ({ place, firstDay: day(firstDay), lastDay: day(lastDay), reason }));
     return {
       count, data: data === "Any" ? null : amountOut(data), isComplete: found.isComplete, gaps: gapsOut(found.gaps), ranking: found.ranking,
