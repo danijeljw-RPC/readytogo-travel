@@ -14960,6 +14960,7 @@
           "name",
           "family",
           "places",
+          "roamingPlaces",
           "from",
           "to",
           "validityDays",
@@ -14988,6 +14989,13 @@
               "type": "string"
             },
             "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "from": {
             "type": [
@@ -15148,7 +15156,8 @@
       "OpenedEsimClaim": {
         "required": [
           "email",
-          "expiresAt"
+          "expiresAt",
+          "hasCode"
         ],
         "type": "object",
         "properties": {
@@ -15159,6 +15168,10 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "hasCode": {
+            "type": "boolean",
+            "description": "Whether a code that was sent before still works."
           }
         },
         "additionalProperties": false

@@ -1109,6 +1109,90 @@
   "errorOrderNotFound": "We can't find that order.",
   "esimNotDelivered": "Not delivered",
   "refundOnItsWay": "Refund on its way",
+  "myEsims": "My eSIMs",
+  "yourEsim": "Your eSIM",
+  "noEsimsYet": "No eSIMs yet",
+  "esimPreparing": "Getting ready",
+  "esimReady": "Ready to install",
+  "esimInstalled": "Installed",
+  "esimActive": "In use",
+  "esimUsed": "All data used",
+  "esimExpired": "Expired",
+  "esimRefunded": "Refunded",
+  "esimUnusable": "No longer works",
+  "esimChecked": "Checked {time}",
+  "@esimChecked": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceNumber": "Device {number}",
+  "@deviceNumber": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "viewOrder": "View order",
+  "howToInstall": "How to install",
+  "installOnce": "An eSIM installs once, on one phone. If you delete it, you may not be able to install it again.",
+  "installWifi": "Stay on Wi-Fi while you install it.",
+  "installHere": "Install on this phone",
+  "installNeedsIos": "For iOS 17.4 or later",
+  "scanToInstall": "Scan with the phone that will use it",
+  "enterByHand": "Enter the details by hand",
+  "enterByHandHow": "In the phone's settings, add an eSIM and choose to enter its details yourself.",
+  "smdpAddress": "SM-DP+ address",
+  "activationCode": "Activation code",
+  "androidCode": "Code for Android",
+  "whenYouArrive": "When you arrive",
+  "whenYouArriveHow": "Choose this eSIM for mobile data, and turn on data roaming for it.",
+  "noConnection": "If it doesn't connect",
+  "noConnectionHow": "Check that data roaming is on, then restart the phone. If that doesn't help, choose another network by hand in the settings.",
+  "sendToTraveller": "Send to another traveller",
+  "sentToTraveller": "Sent to {email}",
+  "@sentToTraveller": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "linkUntil": "The link works until {date}",
+  "@linkUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "linkExpired": "The link has expired",
+  "claimOpened": "They have seen how to install it",
+  "sendLinkAgain": "Send a new link",
+  "takeBack": "Take back",
+  "takeBackQuestion": "Take this eSIM back?",
+  "takeBackDetail": "The link will stop working.",
+  "takeBackOpened": "They have already seen how to install it, and may still do so.",
+  "errorEsimNotFound": "We can't find this eSIM.",
+  "errorEsimNotReady": "This eSIM is not ready yet.",
+  "errorEsimRefunded": "This eSIM has been refunded.",
+  "errorEsimInstalled": "This eSIM is already installed.",
+  "errorEsimOpened": "Someone else has already seen how to install this eSIM, so it can only be sent to them.",
+  "errorClaimInvalid": "This link no longer works. Ask the person who sent it for a new one.",
+  "errorTooManyLinks": "No more links can be sent for this eSIM today.",
+  "errorLinkNotSent": "The link could not be sent. Try again.",
+  "codeGoesTo": "We will send a code to {email}.",
+  "@codeGoesTo": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
+  "showEsim": "Show my eSIM",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

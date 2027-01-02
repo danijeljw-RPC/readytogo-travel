@@ -291,6 +291,77 @@ class EsimRefund {
   final bool isComplete;
 }
 
+enum EsimState { preparing, failed, refunded, ready, installed, active, used, expired, unusable }
+
+/// Somebody else that an eSIM was sent to.
+class EsimClaim {
+  EsimClaim.fromJson(Json json) : email = json['email'] as String, expiresAt = DateTime.parse(json['expiresAt'] as String), isOpened = json['isOpened'] as bool;
+
+  final String email;
+  final DateTime expiresAt;
+
+  /// They have seen how to install it, so nobody else can have it.
+  final bool isOpened;
+}
+
+/// How an eSIM stands, as the supplier last said.
+class EsimStanding {
+  EsimStanding.fromJson(Json json)
+      : state = EsimState.values.byName((json['state'] as String).toLowerCase()), isInstalled = json['isInstalled'] as bool?,
+        checkedAt = json['checkedAt'] == null ? null : DateTime.parse(json['checkedAt'] as String);
+
+  final EsimState state;
+
+  /// Null when nobody knows.
+  final bool? isInstalled;
+  final DateTime? checkedAt;
+
+  bool get canInstall => state == EsimState.ready && isInstalled != true;
+}
+
+/// An eSIM that the customer has paid for.
+class MyEsim {
+  MyEsim.fromJson(Json json)
+      : standing = EsimStanding.fromJson(json), orderId = (json['order'] as Json)['id'] as String, orderReference = (json['order'] as Json)['reference'] as String,
+        id = (json['unit'] as Json)['id'] as String, unit = EsimUnit.fromJson(json['unit'] as Json, 'AUD'), claim = json['claim'] == null ? null : EsimClaim.fromJson(json['claim'] as Json);
+
+  final String id;
+  final String orderId;
+  final String orderReference;
+
+  /// Its price is not for showing: the order says in which currency it was.
+  final EsimUnit unit;
+  final EsimStanding standing;
+  final EsimClaim? claim;
+}
+
+/// What puts an eSIM on a phone. Whoever has it can use the eSIM.
+class EsimInstallation {
+  EsimInstallation.fromJson(Json json)
+      : iccid = json['iccid'] as String, address = json['smdpAddress'] as String, code = json['activationCode'] as String, qr = json['qr'] as String,
+        appleUrl = Uri.parse(json['appleUrl'] as String), androidUrl = Uri.parse(json['androidUrl'] as String);
+
+  final String iccid;
+  final String address;
+  final String code;
+
+  /// Both of them in one, as a QR code holds them and as Android asks for them.
+  final String qr;
+  final Uri appleUrl;
+  final Uri androidUrl;
+}
+
+/// An eSIM that somebody else bought, as the person it was sent to sees it.
+class ClaimedEsim {
+  ClaimedEsim.fromJson(Json json)
+      : plan = EsimPlan.fromJson({...json['plan'] as Json, 'id': '', 'versionId': 0, 'amount': 0, 'placeCount': ((json['plan'] as Json)['places'] as List).length}, 'AUD'),
+        standing = EsimStanding.fromJson(json), installation = EsimInstallation.fromJson(json['installation'] as Json);
+
+  final EsimPlan plan;
+  final EsimStanding standing;
+  final EsimInstallation installation;
+}
+
 /// Plans with prices that stand for a few minutes.
 class EsimQuote {
   EsimQuote.fromJson(Json json)
@@ -435,6 +506,24 @@ extension EsimApi on Api {
   Future<EsimOrder> esimOrder(String id) async => EsimOrder.fromJson(await get('v1/esims/orders/$id') as Json);
   Future<Uri> esimPaymentPage(String orderId) async => Uri.parse((await post('v1/esims/orders/$orderId/payment', {'returnTo': 'app'}) as Json)['paymentUrl'] as String);
   Future<void> cancelEsimOrder(String id) => post('v1/esims/orders/$id/cancellation');
+
+  /// These go on while the shop is closed.
+  Future<List<MyEsim>> myEsims() async => _all((await get('v1/esims/mine') as Json)['esims'], MyEsim.fromJson);
+  Future<MyEsim> myEsim(String id) async => MyEsim.fromJson(await get('v1/esims/mine/$id') as Json);
+  Future<EsimInstallation> esimInstallation(String id) async => EsimInstallation.fromJson(await post('v1/esims/mine/$id/installation') as Json);
+  Future<MyEsim> sendEsim(String id, String email) async => MyEsim.fromJson(await post('v1/esims/mine/$id/claim', {'email': email}) as Json);
+  Future<MyEsim> takeEsimBack(String id) async => MyEsim.fromJson(await delete('v1/esims/mine/$id/claim') as Json);
+
+  /// Where the code for a link goes, and whether one is waiting there.
+  Future<({String email, bool hasCode})> openEsimClaim(String token) async {
+    final answer = await post('v1/esims/claims/open', {'token': token}) as Json;
+    return (email: answer['email'] as String, hasCode: answer['hasCode'] as bool);
+  }
+  Future<void> sendEsimClaimCode(String token) => post('v1/esims/claims/code', {'token': token});
+
+  /// What shows the eSIM for an hour.
+  Future<String> confirmEsimClaim(String token, String code) async => (await post('v1/esims/claims/confirmation', {'token': token, 'code': code}) as Json)['key'] as String;
+  Future<ClaimedEsim> claimedEsim(String token, String key) async => ClaimedEsim.fromJson(await post('v1/esims/claims/installation', {'token': token, 'key': key}) as Json);
 }
 
 const _marked = 'áàâãäåăāçčćéèêëěíìîïıñńóòôõöøōšśúùûüůýžźżğşđł';

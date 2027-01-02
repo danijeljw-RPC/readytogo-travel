@@ -14,6 +14,9 @@ import 'esim_planner.dart';
 import 'trips.dart';
 
 /// The ways into the shop.
+/// The eSIMs that the customer has. They are there while the shop is closed too.
+const myEsimsPath = '/esims/mine';
+
 enum EsimSection {
   plan(''), countries('countries'), regions('regions'), global('global'), cruises('cruises');
 
@@ -26,6 +29,16 @@ enum EsimSection {
       };
 }
 
+/// The title and the parts of the shop. Without a part, the customer's own eSIMs are open.
+List<Widget> esimHeader(BuildContext context, EsimSection? section) => [
+      PageTitle(context.texts.esims),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final one in EsimSection.values) ChoiceButton(one.label(context), isChosen: one == section, onPressed: () => context.go(one.address)),
+        ChoiceButton(context.texts.myEsims, isChosen: section == null, onPressed: () => context.go(myEsimsPath)),
+      ]),
+      const SizedBox(height: 24),
+    ];
+
 class EsimsPage extends StatelessWidget {
   const EsimsPage(this.section, {super.key});
 
@@ -34,11 +47,7 @@ class EsimsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _WithPlaces(
         header: [
-          PageTitle(context.texts.esims),
-          Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final one in EsimSection.values) ChoiceButton(one.label(context), isChosen: one == section, onPressed: () => context.go(one.address)),
-          ]),
-          const SizedBox(height: 24),
+          ...esimHeader(context, section),
         ],
         builder: (context, places) => switch (section) {
           // Each keeps its own form.

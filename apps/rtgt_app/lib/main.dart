@@ -15,7 +15,8 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  usePathUrlStrategy();
+  // With what comes after #, which holds the key of a link to an eSIM.
+  setUrlStrategy(PathUrlStrategy(BrowserPlatformLocation(), true));
   alwaysDescribe();
   LicenseRegistry.addLicense(bundledLicences);
   final saved = await SharedPreferences.getInstance();

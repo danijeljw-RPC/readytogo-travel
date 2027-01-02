@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'dart:ui' show SemanticsAction, SemanticsFlag;
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader, LogicalKeyboardKey, MethodCall, SystemChannels, rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
@@ -14,6 +15,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:rtgt_app/airline_logos.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rtgt_app/api.dart';
 import 'package:rtgt_app/app.dart';
 import 'package:rtgt_app/fields.dart';
@@ -30,6 +32,7 @@ import 'package:rtgt_app/screens/checkout.dart';
 import 'package:rtgt_app/screens/esim_planner.dart';
 import 'package:rtgt_app/screens/esims.dart';
 import 'package:rtgt_app/screens/help.dart';
+import 'package:rtgt_app/screens/my_esims.dart';
 import 'package:rtgt_app/screens/payout.dart';
 import 'package:rtgt_app/screens/register.dart';
 import 'package:rtgt_app/screens/rewards.dart';
@@ -6031,6 +6034,191 @@ void main() {
       expect(find.text('Refund paid'), findsOneWidget);
       expect(find.text('Refund on its way'), findsNothing);
       expect(find.text('Points returned'), findsNothing);
+    });
+
+    testWidgets('are listed once bought, each with how it stands', (tester) async {
+      final api = shop();
+      await open(tester, api, at: '/esims/mine');
+      expect(find.text('No eSIMs yet'), findsOneWidget);
+      const states = {
+        'Preparing': 'Getting ready', 'Failed': 'Not delivered', 'Refunded': 'Refunded', 'Ready': 'Ready to install', 'Installed': 'Installed', 'Active': 'In use', 'Used': 'All data used',
+        'Expired': 'Expired', 'Unusable': 'No longer works',
+      };
+      api.myEsims = {for (final (index, state) in states.keys.indexed) 'u$index': FakeApi.myEsim('u$index', device: index + 1, state: state)};
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/esims/mine');
+      for (final label in states.values) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.textContaining('Device 9'), findsOneWidget);
+      // Only one that can be installed offers it, or can be sent on.
+      for (final (index, state) in states.keys.indexed) {
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: '/esims/mine/u$index');
+        expect(find.text('How to install'), state == 'Ready' ? findsOneWidget : findsNothing);
+        expect(find.text('Send to another traveller'), state == 'Ready' ? findsOneWidget : findsNothing);
+      }
+      await press(tester, 'View order');
+      expect(api.calls.last, 'GET v1/esims/orders/o1');
+    });
+
+    testWidgets('are installed on this phone, by scanning or by hand, and stay on the page without a connection', (tester) async {
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
+      for (final (platform, link) in [(TargetPlatform.android, 'androidUrl'), (TargetPlatform.iOS, 'appleUrl'), (TargetPlatform.macOS, null)]) {
+        debugDefaultTargetPlatformOverride = platform;
+        links.clear();
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: '/esims/mine/u1');
+        expect(find.text('MATCH-1'), findsNothing);
+        await press(tester, 'How to install');
+        expect(find.textContaining('installs once, on one phone'), findsOneWidget);
+        expect(find.byType(QrImageView), findsOneWidget);
+        expect(find.text('MATCH-1'), platform == TargetPlatform.android ? findsNothing : findsOneWidget);
+        expect(find.text(FakeApi.esimInstallation['qr']!), platform == TargetPlatform.iOS ? findsNothing : findsOneWidget);
+        if (link == null) {
+          expect(find.text('Install on this phone'), findsNothing);
+        } else {
+          await press(tester, 'Install on this phone');
+          expect(links, [Uri.parse(FakeApi.esimInstallation[link]!)]);
+        }
+        debugDefaultTargetPlatformOverride = null;
+      }
+      api.esimRefusals['GET v1/esims/mine/u1'] = (503, 'unavailable');
+      await comeBack(tester);
+      expect(find.byType(QrImageView), findsOneWidget);
+      api.esimNews = {'u1': {'state': 'Installed', 'isInstalled': true, 'checkedAt': '2027-01-02T03:04:00Z'}};
+      await comeBack(tester);
+      expect(find.text('Installed'), findsOneWidget);
+      expect(find.textContaining('Checked '), findsOneWidget);
+      expect(find.byType(QrImageView), findsNothing);
+    });
+
+    testWidgets('keep the newest news when the language changes without a connection', (tester) async {
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
+      final session = await open(tester, api, at: '/esims/mine/u1');
+      await press(tester, 'How to install');
+      api.esimNews = {'u1': {'state': 'Installed', 'isInstalled': true, 'checkedAt': '2027-01-02T03:04:00Z'}};
+      await comeBack(tester);
+      expect(find.byType(QrImageView), findsNothing);
+      api.esimRefusals['GET v1/esims/mine/u1'] = (503, 'unavailable');
+      await session.setLanguage(Language.german);
+      await tester.pumpAndSettle();
+      expect(api.esimRefusals, isEmpty);
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.byType(SunButton), findsNothing);
+    });
+
+    testWidgets('are sent to another traveller, and taken back', (tester) async {
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1')};
+      await open(tester, api, at: '/esims/mine/u1');
+      await press(tester, 'Send');
+      await type(tester, {'Email': 'kim'});
+      await press(tester, 'Send');
+      expect(api.calls, isNot(contains('POST v1/esims/mine/u1/claim')));
+      await type(tester, {'Email': 'kim@example.com'});
+      api.esimRefusals['POST v1/esims/mine/u1/claim'] = (409, 'esim_opened');
+      await press(tester, 'Send');
+      expect(find.textContaining('it can only be sent to them'), findsOneWidget);
+      await press(tester, 'Send');
+      expect(api.sent['POST v1/esims/mine/u1/claim'], {'email': 'kim@example.com'});
+      expect(find.text('Sent to kim@example.com'), findsOneWidget);
+      expect(find.textContaining('The link works until'), findsOneWidget);
+      await press(tester, 'Take back');
+      expect(find.text('The link will stop working.'), findsOneWidget);
+      await press(tester, 'Cancel');
+      (api.myEsims['u1']!['claim'] as Map)['isOpened'] = true;
+      await comeBack(tester);
+      expect(find.text('They have seen how to install it'), findsOneWidget);
+      await press(tester, 'Take back');
+      expect(find.textContaining('may still do so'), findsOneWidget);
+      await press(tester, 'Take back');
+      expect(find.text('Send to another traveller'), findsOneWidget);
+    });
+
+    testWidgets('open from a link without an account, once the code is typed', (tester) async {
+      final api = FakeApi()..myEsims = {'u1': FakeApi.myEsim('u1')};
+      await open(tester, api, at: '$claimPath#${FakeApi.esimLink}');
+      expect(find.text('We will send a code to k•••@example.com.'), findsOneWidget);
+      await press(tester, 'Send code');
+      // A phone may load the page again while its owner looks for the code.
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '$claimPath#${FakeApi.esimLink}');
+      await type(tester, {'Code': '12345678'});
+      await press(tester, 'Show my eSIM');
+      expect(find.text('That code is wrong or has expired.'), findsOneWidget);
+      // The code is used up, and the eSIM did not come.
+      await type(tester, {'Code': '4821 3907'});
+      api.esimRefusals['POST v1/esims/claims/installation'] = (503, 'unavailable');
+      await press(tester, 'Show my eSIM');
+      expect(find.byType(QrImageView), findsNothing);
+      await press(tester, 'Show my eSIM');
+      expect(api.calls.where((call) => call.endsWith('confirmation')), hasLength(2));
+      expect(find.byType(QrImageView), findsOneWidget);
+      expect(find.text('Ready to install'), findsOneWidget);
+      expect(find.textContaining('AUD'), findsNothing);
+      // It stays after the hour, but not after it was taken back.
+      api.esimRefusals['POST v1/esims/claims/installation'] = (400, 'code_expired');
+      await comeBack(tester);
+      expect(find.byType(QrImageView), findsOneWidget);
+      api.esimRefusals['POST v1/esims/claims/installation'] = (404, 'claim_invalid');
+      await comeBack(tester);
+      expect(find.byType(QrImageView), findsNothing);
+      expect(find.textContaining('This link no longer works.'), findsOneWidget);
+      for (final at in [claimPath, '$claimPath#old']) {
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, api, at: at);
+        expect(find.textContaining('This link no longer works.'), findsOneWidget);
+        expect(find.text('Try again'), findsNothing);
+      }
+    });
+
+    testWidgets('say what data there is where they were bought for, also behind a link', (tester) async {
+      final esim = FakeApi.myEsim('u1');
+      (esim['unit'] as Map<String, dynamic>).addAll({'places': ['FR'], 'roamingPlaces': ['FR'], 'data': {'megabytes': 20000}, 'roamingData': {'megabytes': 3000}});
+      final api = shop()..myEsims = {'u1': esim};
+      await open(tester, api, at: '/esims/mine/u1');
+      expect(find.textContaining('3 GB'), findsOneWidget);
+      expect(find.textContaining('20 GB'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '$claimPath#${FakeApi.esimLink}');
+      await press(tester, 'Send code');
+      await type(tester, {'Code': '48213907'});
+      await press(tester, 'Show my eSIM');
+      expect(find.textContaining('3 GB'), findsOneWidget);
+      expect(find.textContaining('20 GB'), findsNothing);
+    });
+
+    testWidgets('can still be reached while the shop is closed', (tester) async {
+      final api = FakeApi()..isSignedIn = true;
+      await open(tester, api, at: '/account');
+      expect(find.text('My eSIMs'), findsNothing);
+      api.myEsims = {'u1': FakeApi.myEsim('u1')};
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/account');
+      await tester.ensureVisible(find.text('My eSIMs'));
+      await tester.tap(find.text('My eSIMs'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ready to install'));
+      await tester.pumpAndSettle();
+      expect(find.text('How to install'), findsOneWidget);
+      expect(find.text('View order'), findsNothing);
+    });
+
+    testWidgets('of their own fit the narrowest phone in every language with large text', (tester) async {
+      for (final language in Language.values) {
+        final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1', claim: {'email': 'a.very.long.address@travellers.example.com', 'expiresAt': '2027-01-01T00:00:00Z', 'isOpened': false})};
+        api.language = language.code;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await open(tester, api, at: '/esims/mine/u1', size: const Size(320, 640), language: language);
+        await tester.ensureVisible(find.byType(SunButton).first);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(SunButton).first);
+        await tester.pumpAndSettle();
+        expect(find.byType(QrImageView), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
     });
 
     testWidgets('say before buying when it is more than one order takes', (tester) async {

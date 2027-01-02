@@ -12,6 +12,7 @@ import '../rewards.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'my_esims.dart';
 import 'trips.dart';
 
 class AccountPage extends StatefulWidget {
@@ -63,7 +64,7 @@ class _AccountPageState extends State<AccountPage> with Sending {
           ]),
         ),
       ),
-      const SizedBox(height: 16), const _ContactPanel(), if (session.rewardsEnabled) const _PointsPanel(), const _CouponsPanel(), const SizedBox(height: 16),
+      const SizedBox(height: 16), const _ContactPanel(), if (session.rewardsEnabled) const _PointsPanel(), if (!session.esimsEnabled) const MyEsimsLink(), const _CouponsPanel(), const SizedBox(height: 16),
       Panel(
         color: session.hasTwoStep ? Brand.white : Brand.skyPale,
         child: SizedBox(

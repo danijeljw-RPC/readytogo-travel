@@ -10,6 +10,7 @@ import 'screens/bookings.dart';
 import 'screens/checkout.dart';
 import 'screens/esim_checkout.dart';
 import 'screens/esims.dart';
+import 'screens/my_esims.dart';
 import 'screens/help.dart';
 import 'screens/payout.dart';
 import 'screens/register.dart';
@@ -84,6 +85,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
     refreshListenable: session,
     redirect: (context, state) {
       final path = state.uri.path;
+      // For people without an account, and the same for those who have one.
+      if (path == claimPath) return null;
       switch (session.status) {
         case SessionStatus.loading || SessionStatus.unavailable:
           return path == '/loading' ? null : session.hasSignedOut ? '/loading' : withFrom('/loading', state);
@@ -119,13 +122,14 @@ GoRouter _createRouter(Session session, String? initialLocation) {
       GoRoute(path: '/register', builder: (_, _) => const RegisterPage()),
       GoRoute(path: '/confirm-email', builder: (_, state) => _OpenedWith<NewAccount>(
           state.extra, builder: (account) => account == null ? const SignInPage() : ConfirmEmailPage(account: account))),
+      GoRoute(path: claimPath, builder: (_, state) => ClaimPage(state.uri.fragment, key: ValueKey(state.uri.fragment))),
       GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordPage()),
       GoRoute(path: '/welcome', builder: (_, _) => const WelcomePage()),
       ShellRoute(
         pageBuilder: (context, state, child) => NoTransitionPage(key: state.pageKey, child: AppFrame(path: state.uri.path, child: child)),
         routes: [
           for (final (path, page) in [('/trips', const TripsPage()), ('/travellers', const TravellersPage()), ('/account', const AccountPage()),
-              ('/help', const HelpPage())])
+              ('/help', const HelpPage()), (myEsimsPath, const MyEsimsPage())])
             GoRoute(path: path, pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(page))),
           for (final (path, page) in [('/rewards', const RewardsPage()), ('/rewards/payout', const PayoutPage())])
             GoRoute(
@@ -145,6 +149,8 @@ GoRouter _createRouter(Session session, String? initialLocation) {
               pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(key: _addressOf(state), page(state)))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), TripPage(id: state.pathParameters['id']!)))),
+          GoRoute(path: '$myEsimsPath/:id', pageBuilder: (_, state) => NoTransitionPage(
+              key: state.pageKey, child: PageBody(key: _addressOf(state), MyEsimPage(state.pathParameters['id']!)))),
           for (final (path, isFlight) in [('stays', false), ('flights', true)])
             GoRoute(path: '/trips/:id/$path', pageBuilder: (_, state) => NoTransitionPage(
                 key: state.pageKey, child: PageBody(SearchPage(key: state.pageKey, tripId: state.pathParameters['id']!, isFlight: isFlight, isBoth: state.uri.queryParameters.containsKey(bothParameter))))),
@@ -254,7 +260,7 @@ class AppFrame extends StatelessWidget {
       ('/trips', texts.trips, Icons.luggage_outlined), if (context.session.esimsEnabled) ('/esims', texts.esims, Icons.sim_card_outlined), ('/travellers', texts.travellers, Icons.group_outlined),
       ('/help', texts.help, Icons.help_outline), ('/account', texts.account, Icons.person_outline),
     ];
-    final place = path.startsWith('/bookings') ? '/trips' : path.startsWith('/rewards') ? '/account' : path;
+    final place = path.startsWith('/bookings') ? '/trips' : path.startsWith('/rewards') || (path.startsWith(myEsimsPath) && !context.session.esimsEnabled) ? '/account' : path;
     final selected = places.indexWhere((shown) => place.startsWith(shown.$1));
     return Scaffold(
       body: Column(children: [
