@@ -831,5 +831,6 @@
   "priorityBaggage": "Bevorzugtes Gepäck",
   "chauffeur": "Chauffeurservice",
   "included": "Inbegriffen",
-  "notOffered": "Nicht verfügbar"
+  "notOffered": "Nicht verfügbar",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -831,5 +831,6 @@
   "priorityBaggage": "Hành lý ưu tiên",
   "chauffeur": "Xe đưa đón riêng",
   "included": "Đã bao gồm",
-  "notOffered": "Không có"
+  "notOffered": "Không có",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

@@ -831,5 +831,6 @@
   "priorityBaggage": "Bagagem prioritária",
   "chauffeur": "Carro com motorista",
   "included": "Incluído",
-  "notOffered": "Não oferecido"
+  "notOffered": "Não oferecido",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

@@ -831,5 +831,6 @@
   "priorityBaggage": "行李优先",
   "chauffeur": "专车接送",
   "included": "包含",
-  "notOffered": "不提供"
+  "notOffered": "不提供",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }
