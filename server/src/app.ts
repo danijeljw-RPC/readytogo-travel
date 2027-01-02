@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { payPages } from "./booking/pay-pages.ts";
 import { checkoutRoutes, staffBookingRoutes } from "./booking/routes.ts";
 import { consumerRoutes } from "./consumer/routes.ts";
+import { loyaltyRoutes } from "./loyalty/routes.ts";
 import { staffEsimRoutes } from "./esim/routes.ts";
 import { esimPayPages } from "./esim/pay-pages.ts";
 import { myEsimRoutes } from "./esim/mine.ts";
@@ -77,6 +78,7 @@ export const createApp = (services: Services) => {
     });
   });
   api.route("/", consumerRoutes);
+  api.route("/", loyaltyRoutes);
   api.route("/me/rewards", rewardsRoutes);
   api.route("/search", searchRoutes);
   api.route("/checkouts", checkoutRoutes);
