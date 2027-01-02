@@ -252,6 +252,26 @@ describe("requests to a hotel", () => {
     expect(await isSent()).toEqual([]);
   });
 
+  it("are not brought back by a late repeat of an earlier request", async () => {
+    checkout = await app.acceptOffer(true);
+    const [first, second] = [randomUUID(), randomUUID()];
+    await ask({ kind: "ArrivalTime", arrivalTime: "20:00" }, first);
+    await ask({ kind: "ArrivalTime", arrivalTime: "22:00" }, second);
+    const times = ({ requests }: any) => requests.map(({ arrivalTime }: any) => arrivalTime);
+    const again = await ask({ kind: "ArrivalTime", arrivalTime: "20:00" }, first);
+    expect([again.status, times(again.body)]).toEqual([200, ["22:00"]]);
+    const [{ id }] = (await shown()).requests;
+    expect((await app.send("DELETE", path(`/${id}`))).status).toBe(200);
+    expect(times((await ask({ kind: "ArrivalTime", arrivalTime: "22:00" }, second)).body)).toEqual([]);
+    // One that was refused may be sent again.
+    const third = randomUUID();
+    await ask({ kind: "Cot" });
+    expect((await ask({ kind: "Cot" }, third)).status).toBe(409);
+    for (const request of (await shown()).requests) await app.send("DELETE", path(`/${request.id}`));
+    expect((await ask({ kind: "Cot" }, third)).body.requests).toHaveLength(1);
+    expect(JSON.stringify(await database.db.query("select * from booking.idempotency_records where operation like 'AskHotel%'"))).not.toMatch(/Cot|Arrival|2[02]:00"/);
+  });
+
   it("are kept aside when a guest changes or takes them back while they are under a legal hold", async () => {
     checkout = await app.acceptOffer(true);
     await holdThem();
