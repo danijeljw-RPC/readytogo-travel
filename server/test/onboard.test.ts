@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import type { FlightSegment } from "../src/search/flights.ts";
+import { liteApiSegment } from "../src/search/liteapi-flights.ts";
 import { describeOnboard, onboardOf, withOnboard } from "../src/search/onboard.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
@@ -57,6 +58,15 @@ describe("what is on board", () => {
     expect(withOnboard([[flight({ operatingCarrier: "QF" })]], [[known]])[0]![0]).toMatchObject({ operatedBy: "Emirates", onboard: { aircraft: "Airbus A320" } });
     expect(after(flight({ departure: "2027-02-11T10:00:00+11:00" }), flight({ flightNumber: "2" }))).toEqual([null, "Airbus A380-800"]);
     expect(after(flight({ operatingCarrier: "BA" }))).toEqual([null]);
+  });
+
+  it("keeps the stops of a flight when a later answer leaves them out", () => {
+    const flight = (change: object = {}) => ({ originCode: "SYD", destinationCode: "SIN", departureTime: "2027-02-11T09:00:00", arrivalTime: "2027-02-11T14:00:00", carrier: { marketingCode: "QF" }, flight: { marketingNumber: "1" }, ...change });
+    const zones = new Map([["SYD", "Australia/Sydney"], ["SIN", "Asia/Singapore"]]);
+    const before = liteApiSegment(flight({ stops: [{ airportCode: "DRW" }] }), zones)!;
+    const after = (change: object) => withOnboard([[liteApiSegment(flight(change), zones)!]], [[before]])[0]![0]!.stopsAt;
+    expect([after({}), after({ departureTime: "2027-02-11T09:30:00" }), after({ stops: [] }), after({ stops: [{ airportCode: "PER" }] }), after({ flight: { marketingNumber: "2" } })])
+      .toEqual([["DRW"], ["DRW"], [], ["PER"], []]);
   });
 });
 
