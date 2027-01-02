@@ -25,6 +25,8 @@ export type RequestAnswer = (typeof answers)[number];
 
 const mostRequests = 20;
 const mostAttempts = 4;
+/** The number of attempts of one that was given up on, and that staff have been told of. */
+const withStaff = mostAttempts + 1;
 const retryMs = 10 * 60_000;
 /** Longer than all that is asked of the supplier for one booking can take. */
 const longestRunMs = 10 * 60_000;
@@ -168,6 +170,15 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
   const due = await db.query<Booked>(
     `select r.component_booking_id as "componentId", c.provider_binding as binding, c.provider_booking_reference as reference from booking.stay_requests r join booking.component_bookings c on c.id = r.component_booking_id
       where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1, 2, 3 order by min(r.tried_at) nulls first, min(r.created_at) limit 50`, limits);
+  // A run that ended during the last try told nobody.
+  const interrupted = [mostAttempts, new Date(now.getTime() - longestRunMs)];
+  const isInterrupted = "sent_at is null and withdrawn_at is null and attempts = $1 and tried_at <= $2";
+  for (const { componentId } of await db.query<{ componentId: string }>(`select distinct component_booking_id as "componentId" from booking.stay_requests where ${isInterrupted} limit 50`, interrupted)) {
+    await db.transaction(async (tx) => {
+      const given = await tx.run(`update booking.stay_requests set attempts = $3 where component_booking_id = $4 and ${isInterrupted}`, [...interrupted, withStaff, componentId]);
+      if (given > 0) await tell(tx, now, componentId, "stay_requests_not_sent");
+    });
+  }
   for (const booked of due) {
     const { componentId } = booked;
     // All remarks of a room are written as one, so two runs could each take away what the other one wrote.
@@ -177,7 +188,7 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
     if (!isOurs) continue;
     try {
       // Another run may have brought them there while this one was busy.
-      if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, now, componentId]) === 0) continue;
+      if (await db.run(`update booking.stay_requests set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue}`, [...limits, services.now(), componentId]) === 0) continue;
       await sendFor(services, booked);
     } catch (error) {
       if (error instanceof SupplierError) logSupplierFailure(error);
@@ -186,8 +197,10 @@ export async function sendStayRequests(services: BookingServices): Promise<void>
       const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
       await db.transaction(async (tx) => {
         if (!await isStillBooked(tx, booked)) return;
-        if (isRefused) await tx.run("update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null", [componentId, mostAttempts]);
-        if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and sent_at is null and withdrawn_at is null and attempts >= $2", [componentId, mostAttempts])) await tell(tx, now, componentId, "stay_requests_not_sent");
+        const given = await tx.run(
+          "update booking.stay_requests set attempts = $2 where component_booking_id = $1 and sent_at is null and withdrawn_at is null and (attempts = $3 or ($4 and attempts < $3))",
+          [componentId, withStaff, mostAttempts, isRefused]);
+        if (given > 0) await tell(tx, now, componentId, "stay_requests_not_sent");
       });
     } finally {
       await db.run("delete from booking.stay_request_runs where component_booking_id = $1 and ends_at = $2", [componentId, endsAt]);

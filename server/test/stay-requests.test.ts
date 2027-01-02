@@ -140,6 +140,24 @@ describe("requests to a hotel", () => {
     expect(await database.db.query("select 1 from booking.stay_request_runs")).toEqual([]);
   });
 
+  it("go to staff once when the last try was interrupted", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    // As a run leaves it that ends before it can say how it went.
+    await database.db.run("update booking.stay_requests set attempts = 4, tried_at = $1", [app.services.now()]);
+    await database.db.run("insert into booking.stay_request_runs (component_booking_id, ends_at) values ($1, $2)", [checkout.componentId, new Date(app.services.now().getTime() + 10 * 60_000)]);
+    app.advance(9);
+    await sendStayRequests(app.services);
+    expect(await cases()).toEqual([]);
+    app.advance(2);
+    await sendStayRequests(app.services);
+    expect([await cases(), sent(), await isSent()]).toEqual([["stay_requests_not_sent"], [], [false]]);
+    await database.db.run("delete from booking.operational_cases");
+    app.advance(11);
+    await sendStayRequests(app.services);
+    expect(await cases()).toEqual([]);
+  });
+
   it("go to staff when the booking does not keep them, or comes back with another name", async () => {
     await booked();
     await ask({ kind: "Cot" });
