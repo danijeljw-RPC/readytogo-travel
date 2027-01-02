@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
 import { notHeldFor } from "../retention/policies.ts";
@@ -109,9 +110,11 @@ export async function askHotel(services: RequestServices, checkout: Checkout, co
   if (body.roomNumber > roomsOf(checkout, component) || (body.kind === "Other" && !note) || (body.kind === "ArrivalTime") !== (arrivalTime !== null)) return "stay_request_invalid";
   const isOpen = await mayAsk(services, checkout, component);
   const { db, payments: { dataKeys }, now } = services;
+  const used = { customerId: checkout.customerId, operation: `AskHotel:${component.id}`, key };
   return db.transaction(async (tx) => {
     const locked = await lock(tx, component);
-    if (await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
+    // Its own row may be gone, and a late repeat must not undo what the customer did since.
+    if (await wasUsed(tx, used) || await tx.one("select 1 from booking.stay_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
     // What goes out with the booking is settled once the customer pays.
     if (!isOpen || !locked || locked.status !== component.status || locked.checkoutStatus !== checkout.status) return "stay_request_not_possible";
     const before = await stayRequestsOf(tx, dataKeys, [component.id]);
@@ -123,6 +126,7 @@ export async function askHotel(services: RequestServices, checkout: Checkout, co
     await tx.run(
       `insert into booking.stay_requests (id, component_booking_id, request_key, room_number, protected_request, status, created_at, stay_ends_on) values ($1, $2, $3, $4, $5, 'Requested', $6, $7)`,
       [uuidv7(now()), component.id, key, body.roomNumber, seal(dataKeys[0], purpose, component.id, { kind: body.kind, arrivalTime, note } satisfies Asked), now(), stayIn(checkout, component)!.checkOut]);
+    await markUsed(tx, now(), used);
     return null;
   });
 }
