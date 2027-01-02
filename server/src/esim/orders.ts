@@ -24,7 +24,7 @@ import { type Refusal, refused, topUpProblem } from "./top-ups.ts";
 
 // What a customer is offered, and what they say yes to. Prices come from our own lists and never from the caller.
 
-type OrderServices = PointsServices & Pick<Services, "esims">;
+type OrderServices = PointsServices & Pick<Services, "esims" | "esimCruisesEnabled" | "esimTopUpsEnabled">;
 /** How long a quote stands. A new price list does not change it meanwhile. */
 export const quoteLastsMs = 15 * 60_000;
 /** How long an order waits for its payment. */
@@ -73,6 +73,7 @@ export async function makeQuote(services: OrderServices, customerId: string, req
   if (!isCurrency(currency) || !isPayable(currency)) return refused(400, "currency_invalid");
   if (checkoutId !== null && !(await db.one("select 1 from booking.checkout_sessions where id = $1 and customer_id = $2", [checkoutId, customerId]))) return refused(404, "checkout_not_found");
   if (tripId !== null && !(await db.one("select 1 from consumer.trips where id = $1 and customer_id = $2", [tripId, customerId]))) return refused(404, "trip_not_found");
+  if (described && !services.esimCruisesEnabled) return refused(404, "cruises_off");
   const cruise = described && await readCruise(db, described);
   if (described && !cruise) return refused(400, "port_unknown");
   const at = now();
@@ -186,6 +187,7 @@ export async function placeOrder(services: OrderServices, customerId: string, { 
   if (total !== quote.totalMinor / scale) return refused(409, "total_mismatch");
   // Without what is refused anyway, so that the supplier is not asked for nothing.
   const canBePlaced = quote.orderId === null && now() < quote.expiresAt;
+  if (canBePlaced && quote.cruise !== null && !services.esimCruisesEnabled) return refused(409, "plan_unavailable");
   const unfit = canBePlaced && quote.topUpOf !== null ? await topUpProblem(services, customerId, quote.topUpOf, quote.planId) : null;
   if (unfit) return unfit;
   const supply = canBePlaced ? await validateSupply(services, quoteId, "Order") : null;

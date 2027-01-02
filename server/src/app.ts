@@ -68,6 +68,7 @@ export const createApp = (services: Services) => {
   api.get("/platform", (c) => c.json({
     product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen, couponsEnabled: services.couponsEnabled,
     rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services), esimsEnabled: services.esimsEnabled,
+    esimCruisesEnabled: services.esimsEnabled && services.esimCruisesEnabled, esimTopUpsEnabled: services.esimsEnabled && services.esimTopUpsEnabled,
   }));
   api.route("/", consumerRoutes);
   api.route("/me/rewards", rewardsRoutes);

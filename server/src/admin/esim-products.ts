@@ -3,7 +3,7 @@ import { html } from "hono/html";
 import { versionsOf } from "../esim/catalogue.ts";
 import { families, type Family } from "../esim/items.ts";
 import { listDrafts, listRegions } from "../esim/prices.ts";
-import { browse, costHistory, findProduct, type Gap, gaps, isAllStopped, listStops, priceHistory, priceLines, type ProductFilter, publicationHistory, publishProduct, stopSales } from "../esim/shop.ts";
+import { browse, costHistory, findProduct, type Gap, gaps, hasCustom, isStopped, listStops, priceHistory, priceLines, type ProductFilter, publicationHistory, publishProduct, stopSales, type StopTarget } from "../esim/shop.ts";
 import { isCurrency } from "../lib/currencies.ts";
 import { type AppEnv, type Ctx, pathId, signedIn } from "../lib/api.ts";
 import { time } from "../lib/dates.ts";
@@ -40,7 +40,8 @@ async function showProducts(c: Ctx, problem?: string) {
   const { db, now } = c.get("services");
   const filter = filterIn(c);
   const shown = numberIn(c, "page") ?? 1;
-  const [rows, regions, drafts, isStopped, stops] = [await browse(db, now(), filter, (shown - 1) * pageSize, pageSize + 1), await listRegions(db), await listDrafts(db, 0, pageSize), await isAllStopped(db), await listStops(db, historyShown)];
+  const [rows, regions, drafts, areStopped, stops] = [await browse(db, now(), filter, (shown - 1) * pageSize, pageSize + 1), await listRegions(db), await listDrafts(db, 0, pageSize), await isStopped(db, "All"), await listStops(db, historyShown)];
+  const areCustomStopped = await hasCustom(db) ? await isStopped(db, "Custom") : null;
   const address = (next: number) => {
     const { sku, country, region, family, gap, marginBelow, currency, draftId } = filter;
     const values = { sku, country, region, family, gap, margin: marginBelow?.toString(), currency, draft: draftId, page: String(next) };
@@ -50,8 +51,9 @@ async function showProducts(c: Ctx, problem?: string) {
   return page(c, "eSIM products", html`<p><a href="/staff/esims">eSIM imports</a></p>
 <div class="title"><h1>eSIM products</h1><div class="actions"><a class="button" href="${pricesArea}">Prices</a></div></div>
 ${problem ? messageFor(problem) : saved ? notice(saved) : ""}
-${isStopped ? notice(["All eSIM sales are stopped.", true]) : ""}
-${canPublishEsims(c) ? stopForm(`${area}/stop`, isStopped, isStopped ? "Let all sales go on" : "Stop all sales") : ""}
+${areStopped ? notice(["All eSIM sales are stopped.", true]) : ""}
+${areCustomStopped ? notice(["Custom bundles are not on sale.", true]) : ""}
+${canPublishEsims(c) ? html`${stopForm(`${area}/stop`, areStopped, areStopped ? "Let all sales go on" : "Stop all sales")}${areCustomStopped === null ? "" : stopForm(`${area}/stop-custom`, areCustomStopped, areCustomStopped ? "Sell custom bundles" : "Stop selling custom bundles")}` : ""}
 <form class="panel" method="get" action="${area}">
 <label for="sku">SKU</label><input id="sku" name="sku" value="${filter.sku ?? ""}" maxlength="200" autocomplete="off" spellcheck="false">
 <label for="country">Country code</label><input id="country" name="country" value="${filter.country ?? ""}" maxlength="10" autocomplete="off">
@@ -66,7 +68,7 @@ ${rows.length === 0 ? empty("No products found.") : table(["SKU", "Name", "Statu
     html`<a href="${area}/${row.productId}">${code(row.sku)}</a>`, html`${row.name}${row.family ? html`<br>${row.family}` : ""}`, html`<div class="pills">${row.isPublished ? pill("Published", "good") : pill("Not published", "plain")}${row.isStopped ? pill("Stopped", "bad") : ""}</div>`,
     cost(row.costCurrency, row.cost), minor(filter.currency, row.amountMinor), minor(filter.currency, row.proposedMinor), html`${percent(row.leftPercent)} ${row.isLow ? pill("Low", "bad") : ""}`]))}
 ${pageLinks(address, shown, rows.length > pageSize)}
-${stops.length === 0 ? "" : html`<h2>Stops</h2>${table(["What", "Change", "When", "Reason"], stops.map((stop) => [stop.sku ? code(stop.sku) : "All sales", stop.isStopped ? pill("Stopped", "bad") : pill("Went on", "good"), time(stop.createdAt), `${stop.reason} (${stop.createdBy})`]))}`}`, problem ? 400 : 200);
+${stops.length === 0 ? "" : html`<h2>Stops</h2>${table(["What", "Change", "When", "Reason"], stops.map((stop) => [stop.sku ? code(stop.sku) : stop.isCustom ? "Custom bundles" : "All sales", stop.isStopped ? pill("Stopped", "bad") : pill("Went on", "good"), time(stop.createdAt), `${stop.reason} (${stop.createdBy})`]))}`}`, problem ? 400 : 200);
 }
 
 async function showProduct(c: Ctx, problem?: string, status: 200 | 400 | 409 = 200) {
@@ -111,23 +113,25 @@ async function publishFromForm(c: Ctx, isWithdrawal: boolean) {
   if (problem) return showProduct(c, problem, problem === "product_changed" ? 409 : 400);
   return c.redirect(`${area}/${productId}?done=${isWithdrawal ? "withdrawn" : "published"}`, 303);
 }
-async function stopFromForm(c: Ctx, productId: string | null) {
+async function stopFromForm(c: Ctx, target: StopTarget) {
+  const productId = typeof target === "string" ? null : target.productId;
   const { stop, reason } = await readForm(c, ["stop", "reason"] as const);
   if (stop !== "yes" && stop !== "no") throw requestFailed(400);
   const services = c.get("services");
   if (productId !== null && !await findProduct(services.db, productId, services.now())) throw requestFailed(404);
   const { subject } = signedIn(c);
-  const problem = await stopSales(services, subject, productId, stop === "yes", reason);
+  const problem = await stopSales(services, subject, target, stop === "yes", reason);
   if (problem) return productId === null ? showProducts(c, problem) : showProduct(c, problem, 400);
-  console.info(JSON.stringify({ message: "staff member changed whether eSIMs are sold", subject, productId, isStopped: stop === "yes" }));
+  console.info(JSON.stringify({ message: "staff member changed whether eSIMs are sold", subject, target, isStopped: stop === "yes" }));
   return c.redirect(`${productId === null ? area : `${area}/${productId}`}?done=${stop === "yes" ? "stopped" : "resumed"}`, 303);
 }
 
 const publishers = (handler: (c: Ctx) => Promise<Response>) => (c: Context<AppEnv>) => { if (!canPublishEsims(c)) throw requestFailed(403); return handler(c); };
 export const esimProductPages = new Hono<AppEnv>()
   .get("/", (c) => showProducts(c))
-  .post("/stop", publishers((c) => stopFromForm(c, null)))
+  .post("/stop", publishers((c) => stopFromForm(c, "All")))
+  .post("/stop-custom", publishers((c) => stopFromForm(c, "Custom")))
   .get("/:id", (c) => showProduct(c))
   .post("/:id/publish", publishers((c) => publishFromForm(c, false)))
   .post("/:id/withdraw", publishers((c) => publishFromForm(c, true)))
-  .post("/:id/stop", publishers((c) => stopFromForm(c, pathId(c, "id"))));
+  .post("/:id/stop", publishers((c) => stopFromForm(c, { productId: pathId(c, "id") })));

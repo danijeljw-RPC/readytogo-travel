@@ -8,7 +8,7 @@ See [Reliability and Supportability](reliability-and-supportability.md).
 
 Support hours, urgent criteria, notification severity and recovery objectives follow the [MVP Operational Policy](mvp-operational-policy.md).
 
-Bringing eSIMs into our catalogue is described in [eSIM Catalogue](esims.md).
+Bringing eSIMs into our catalogue is described in [eSIM Catalogue](esims.md), and putting them on sale in [Putting eSIMs On Sale](esim-release.md).
 
 Issuing and managing goodwill coupons is described in [Goodwill Coupons](coupons.md), running the points programme in [Travel Points](points.md), and paying points out in [Points Payouts](payouts.md).
 

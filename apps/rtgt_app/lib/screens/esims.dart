@@ -33,7 +33,8 @@ enum EsimSection {
 List<Widget> esimHeader(BuildContext context, EsimSection? section) => [
       PageTitle(context.texts.esims),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final one in EsimSection.values) ChoiceButton(one.label(context), isChosen: one == section, onPressed: () => context.go(one.address)),
+        for (final one in EsimSection.values)
+          if (one != EsimSection.cruises || context.session.esimCruisesEnabled) ChoiceButton(one.label(context), isChosen: one == section, onPressed: () => context.go(one.address)),
         ChoiceButton(context.texts.myEsims, isChosen: section == null, onPressed: () => context.go(myEsimsPath)),
       ]),
       const SizedBox(height: 24),

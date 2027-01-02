@@ -2,11 +2,11 @@
 
 # eSIM Catalogue
 
-How staff bring eSIMs from a supplier into our catalogue. What the catalogue keeps is in [eSIM Catalogue](../domain/esim-catalogue.md), and the supplier in [eSIM Go](../integrations/esim-go.md). Nothing is sold yet: [ADR-0018](../adr/accepted/ADR-0018-rtgt-as-merchant-for-esims.md) lists what has to be approved first.
+How staff bring eSIMs from a supplier into our catalogue. What the catalogue keeps is in [eSIM Catalogue](../domain/esim-catalogue.md), and the supplier in [eSIM Go](../integrations/esim-go.md). Nothing is sold yet: [ADR-0018](../adr/accepted/ADR-0018-rtgt-as-merchant-for-esims.md) lists what has to be approved first, and [Putting eSIMs On Sale](esim-release.md) has the checklist and what to do in an emergency.
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0065. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0066. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -41,6 +41,7 @@ For a combination that is asked for often, we can design a bundle of our own in 
 4. Under **eSIMs**, type that name into **Read one product**, or upload it with the rate sheet. Publish it once its countries and networks are what was asked for. Its name proves nothing.
 5. If it says nothing of when its days start, add that with an upload once eSIM Go has confirmed it. Without that, trips without dates do not find it.
 6. Give it a price under **Prices**, and activate the list.
+7. Choose **Sell custom bundles** under **Products**. That is once for all of them: until then none is on sale.
 
 Customers find it once it is published with these countries and has a price. Check that by searching for the trip.
 
@@ -228,7 +229,7 @@ Pictures come from a list that ships with the app, so staff choose one and canno
 
 Look at **Unknown supplier codes** after each import. A supplier can have codes of its own, for example for Northern Cyprus. Until an editor says which country such a code is, nobody can find a plan by it. It is never taken for a neighbouring country.
 
-`ESIMS_ENABLED` in `server/wrangler.jsonc` decides whether customers see any of this.
+`ESIMS_ENABLED` in `server/wrangler.jsonc` decides whether customers see any of this. `ESIM_CRUISES_ENABLED` and `ESIM_TOP_UPS_ENABLED` do the same for cruises and top-ups.
 
 ## Stopping Sales
 

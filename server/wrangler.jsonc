@@ -39,6 +39,10 @@
     "POINTS_AT_CHECKOUT_ENABLED": "false",
     // Customers can see and buy eSIMs. Stays off until ADR-0018 lists every approval as given.
     "ESIMS_ENABLED": "false",
+    // Customers can look for eSIMs for a cruise. Only counts while eSIMs are on sale.
+    "ESIM_CRUISES_ENABLED": "false",
+    // Customers can put another plan on an eSIM that they have. Only counts while eSIMs are on sale.
+    "ESIM_TOP_UPS_ENABLED": "false",
     // How often the eSIM catalogue is read by itself. 0 is never: eSIM Go has to agree to a pace first.
     "ESIM_READ_EVERY_HOURS": "0",
     // Orders paid eSIMs from eSIM Go, which takes money from our balance there.

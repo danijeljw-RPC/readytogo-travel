@@ -77,18 +77,25 @@ export const publishProduct = ({ db, now }: ShopServices, subject: string, produ
   return null;
 });
 
-export interface Stop { productId: string | null; sku: string | null; isStopped: boolean; reason: string; createdBy: string; createdAt: Date }
+/** One product, everything, or everything that was made for us alone. */
+export type StopTarget = { productId: string } | "All" | "Custom";
+export interface Stop { productId: string | null; sku: string | null; isCustom: boolean; isStopped: boolean; reason: string; createdBy: string; createdAt: Date }
 export const listStops = (db: Db, limit: number): Promise<Stop[]> => db.query(
-  `select s.product_id as "productId", p.sku, s.is_stopped as "isStopped", s.reason, s.created_by as "createdBy", s.created_at as "createdAt" from esim.sales_stops s left join esim.products p on p.id = s.product_id order by s.id desc limit $1`, [limit]);
-export const isAllStopped = async (db: Db): Promise<boolean> => (await db.one<{ isStopped: boolean }>(`select is_stopped as "isStopped" from esim.sales_stops where product_id is null order by id desc limit 1`))?.isStopped ?? false;
-/** Counts at once, for one product or for all. Doing it twice adds nothing. */
-export const stopSales = ({ db, now }: ShopServices, subject: string, productId: string | null, isStopped: boolean, reason: string): Promise<string | null> => db.transaction(async (tx) => {
+  `select s.product_id as "productId", p.sku, s.is_custom as "isCustom", s.is_stopped as "isStopped", s.reason, s.created_by as "createdBy", s.created_at as "createdAt" from esim.sales_stops s left join esim.products p on p.id = s.product_id order by s.id desc limit $1`, [limit]);
+/** What was made for us stands still until somebody lets it be sold. */
+const stopsAtFirst = (target: StopTarget) => target === "Custom";
+export const isStopped = async (db: Db, target: "All" | "Custom"): Promise<boolean> => (await db.one<{ isStopped: boolean }>(
+  `select is_stopped as "isStopped" from esim.sales_stops where product_id is null and is_custom = $1 order by id desc limit 1`, [target === "Custom"]))?.isStopped ?? stopsAtFirst(target);
+export const hasCustom = async (db: Db): Promise<boolean> => (await db.one("select 1 from esim.products where is_custom limit 1")) !== undefined;
+/** Counts at once. Doing it twice adds nothing. */
+export const stopSales = ({ db, now }: ShopServices, subject: string, target: StopTarget, isStopped: boolean, reason: string): Promise<string | null> => db.transaction(async (tx) => {
   const problem = reasonProblem(reason);
   if (problem) return problem;
   await tx.run("lock table esim.sales_stops in share row exclusive mode");
   await tx.run(
-    `insert into esim.sales_stops (product_id, is_stopped, reason, created_by, created_at) select $1, $2, $3, $4, $5
-      where coalesce((select is_stopped from esim.sales_stops where product_id is not distinct from $1::uuid order by id desc limit 1), false) <> $2`, [productId, isStopped, reason.trim(), subject, now()]);
+    `insert into esim.sales_stops (product_id, is_custom, is_stopped, reason, created_by, created_at) select $1, $6, $2, $3, $4, $5
+      where coalesce((select is_stopped from esim.sales_stops where product_id is not distinct from $1::uuid and is_custom = $6 order by id desc limit 1), $7) <> $2`,
+    [typeof target === "string" ? null : target.productId, isStopped, reason.trim(), subject, now(), target === "Custom", stopsAtFirst(target)]);
   return null;
 });
 /** For selling. What was sold before is read from its own version and price, whatever this says. */

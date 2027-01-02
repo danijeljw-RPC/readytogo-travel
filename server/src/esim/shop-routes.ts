@@ -17,6 +17,7 @@ import { searchForTrip, tripSearch } from "./trip-search.ts";
 
 // What customers see of eSIMs. Costs, suppliers and margins are never in here.
 
+const cruisesOff = () => new Problem(404, "cruises_off", "Cruises are not available");
 const currencyInvalid = () => new Problem(400, "currency_invalid", "Bad Request");
 export const currencyIn = (c: Ctx): string => {
   const currency = c.req.query("currency") ?? "";
@@ -57,6 +58,7 @@ export const esimRoutes = new Hono<AppEnv>()
     });
   })
   .get("/ports", async (c) => {
+    if (!c.get("services").esimCruisesEnabled) throw cruisesOff();
     c.header("vary", "accept-language", { append: true });
     return c.json({ ports: await portsOut(c.get("services").db, localeOf(c)) });
   })
@@ -78,8 +80,9 @@ export const esimRoutes = new Hono<AppEnv>()
     return c.json(plan);
   })
   .post("/search", async (c) => {
-    const { db, now } = c.get("services");
+    const { db, now, esimCruisesEnabled } = c.get("services");
     const search = await readBody(c, tripSearch);
+    if (!esimCruisesEnabled && (search.ship || search.stops.some(({ port }) => port))) throw cruisesOff();
     if (!isCurrency(search.currency) || !isPayable(search.currency)) throw currencyInvalid();
     c.header("vary", "accept-language", { append: true });
     return c.json(await searchForTrip(db, search, now(), wordsFor(c.req.raw.headers).locale));

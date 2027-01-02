@@ -147,7 +147,10 @@ GoRouter _createRouter(Session session, String? initialLocation) {
           ])
             GoRoute(
               path: path,
-              redirect: (_, _) => session.esimsEnabled ? null : throw GoException('the eSIM shop is closed'),
+              redirect: (_, _) {
+                final isOpen = session.esimsEnabled && (path != EsimSection.cruises.address || session.esimCruisesEnabled) && (!path.endsWith('/top-ups') || session.esimTopUpsEnabled);
+                return isOpen ? null : throw GoException('this part of the eSIM shop is closed');
+              },
               pageBuilder: (_, state) => NoTransitionPage(key: state.pageKey, child: PageBody(key: _addressOf(state), page(state)))),
           GoRoute(path: '/trips/:id', pageBuilder: (_, state) => NoTransitionPage(
               key: state.pageKey, child: PageBody(key: _addressOf(state), TripPage(id: state.pathParameters['id']!)))),

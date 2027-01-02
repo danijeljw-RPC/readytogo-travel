@@ -9,7 +9,7 @@ describe("platform", () => {
   it("returns the product identity", async () => {
     const { status, body } = await testClient(database.db).send("GET", "/platform");
     expect(status).toBe(200);
-    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true, rewardsEnabled: true, payoutsEnabled: true, pointsAtCheckoutEnabled: true, esimsEnabled: true });
+    expect(body).toEqual({ product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: false, couponsEnabled: true, rewardsEnabled: true, payoutsEnabled: true, pointsAtCheckoutEnabled: true, esimsEnabled: true, esimCruisesEnabled: true, esimTopUpsEnabled: true });
   });
 
   it("says whether coupons, points, payouts and paying with points are switched on", async () => {
@@ -17,6 +17,9 @@ describe("platform", () => {
     expect((await testClient(database.db, { couponsEnabled: false }).send("GET", "/platform")).body.couponsEnabled).toBe(false);
     // Payouts need the points programme.
     for (const off of [{ payoutsEnabled: false }, { rewardsEnabled: false }]) expect((await testClient(database.db, off).send("GET", "/platform")).body.payoutsEnabled).toBe(false);
+    for (const flag of ["esimCruisesEnabled", "esimTopUpsEnabled"]) {
+      for (const off of [{ [flag]: false }, { esimsEnabled: false }]) expect((await testClient(database.db, off).send("GET", "/platform")).body[flag]).toBe(false);
+    }
     for (const off of [{ pointsAtCheckoutEnabled: false }, { rewardsEnabled: false }]) expect((await testClient(database.db, off).send("GET", "/platform")).body.pointsAtCheckoutEnabled).toBe(false);
     const { components } = JSON.parse(readFileSync(join(import.meta.dirname, "../../docs/api/openapi.json"), "utf8"));
     const { body } = await testClient(database.db).send("GET", "/platform");

@@ -222,6 +222,29 @@ describe("the staff's eSIM shop", () => {
     expect((await offersAt(database.db, now, "AUD", ids)).map(({ productId }) => productId)).toEqual([ids[1]]);
   });
 
+  it("sell bundles that were made for us only after a publisher says so", async () => {
+    stock.push(bundle("esim_9GB_9D_P1_ORG42_R2-A", "AU", "Oceania", 2));
+    await open();
+    expect((await publish(await suggest("AUD"))).status).toBe(303);
+    const id = await idOf("esim_9GB_9D_P1_ORG42_R2-A");
+    const offered = async () => (await offersAt(database.db, now, "AUD", [id, await idOf("au_1")])).map(({ productId }) => productId === id).sort();
+    const change = (stop: string, roles = publisher!) => site(roles).post(`${products}/stop-custom`, { stop, reason: "Terms agreed" });
+    expect(await offered()).toEqual([false]);
+    expect((await site(publisher!).get(products)).html).toMatch(/Custom bundles are not on sale[\s\S]*Sell custom bundles/);
+    expect((await site(editor!).get(products)).html).not.toContain("Sell custom bundles");
+    expect((await change("no", editor!)).status).toBe(403);
+    expect((await site(publisher!).post(`${products}/stop-custom`, { stop: "no", reason: "" })).status).toBe(400);
+    expect([(await change("no")).status, (await change("no")).status]).toEqual([303, 303]);
+    expect(await offered()).toEqual([false, true]);
+    expect((await site(publisher!).get(products)).html).toMatch(/Stop selling custom bundles[\s\S]*Stops[\s\S]*Custom bundles[\s\S]*Went on[\s\S]*Terms agreed/);
+    await site(publisher!).post(`${products}/stop`, { stop: "yes", reason: "x" });
+    expect(await offered()).toEqual([]);
+    await site(publisher!).post(`${products}/stop`, { stop: "no", reason: "x" });
+    await change("yes");
+    expect(await offered()).toEqual([false]);
+    expect(await database.db.one("select count(*) as count from esim.sales_stops")).toEqual({ count: 4 });
+  });
+
   it("withdraw a product and bring it back", async () => {
     await open();
     await publish(await suggest("AUD"));

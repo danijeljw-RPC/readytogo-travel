@@ -5849,6 +5849,15 @@ void main() {
       expect(find.widgetWithText(Tag, 'In port only — no service at sea'), findsOneWidget);
     });
 
+    testWidgets('are not there while eSIMs for cruises are not offered', (tester) async {
+      await open(tester, shop()..esimCruisesEnabled = false, at: '/esims');
+      expect(find.text('Countries'), findsOneWidget);
+      expect(find.text('Cruises'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, shop()..esimCruisesEnabled = false, at: '/esims/cruises');
+      expect(find.text("We can't find that page"), findsOneWidget);
+    });
+
     testWidgets('work at sea only where that is confirmed for the ship', (tester) async {
       Map<String, Object?> atSea = {'status': 'DetailsNeeded', 'plans': const <Object>[]};
       final api = shop()..esimMatches = (_) => {'atSea': atSea, 'travellers': [FakeApi.esimMatch([FakeApi.esimOption()])]};
@@ -6294,6 +6303,12 @@ void main() {
       api.esimsEnabled = false;
       await open(tester, api, at: '/esims/mine/u1');
       expect(find.text('Added'), findsOneWidget);
+      expect(find.text('Top up'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      api
+        ..esimsEnabled = true
+        ..esimTopUpsEnabled = false;
+      await open(tester, api, at: '/esims/mine/u1');
       expect(find.text('Top up'), findsNothing);
     });
 

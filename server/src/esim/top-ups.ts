@@ -8,7 +8,7 @@ import { plansIn, planOut } from "./shop-plans.ts";
 
 // Which plans can go on an eSIM that a customer already has. Only the supplier that issued it can say so, and it is asked each time.
 
-type TopUpServices = Pick<Services, "db" | "now" | "esims">;
+type TopUpServices = Pick<Services, "db" | "now" | "esims" | "esimTopUpsEnabled">;
 export type Refusal = { ok: false; status: 400 | 404 | 409; code: string };
 export const refused = (status: Refusal["status"], code: string): Refusal => ({ ok: false, status, code });
 
@@ -18,7 +18,7 @@ const atOnce = 4;
 
 interface Target { iccid: string; accountId: number; coverageId: number; profile: string | null; isRefunded: boolean; isUnusable: boolean }
 /** The eSIM, if this customer has it and more data can go on it. */
-async function findTarget({ db, now, esims }: TopUpServices, customerId: string, unitId: string): Promise<{ ok: true; target: Target } | Refusal> {
+async function findTarget({ db, now, esims, esimTopUpsEnabled }: TopUpServices, customerId: string, unitId: string): Promise<{ ok: true; target: Target } | Refusal> {
   const found = await db.one<Omit<Target, "iccid"> & { iccid: string | null }>(
     `select d.iccid, s.account_id as "accountId", v.coverage_id as "coverageId", v.profile, ${refundedSql} as "isRefunded",
             coalesce(x.plan = 'Revoked' or x.profile in ('Unavailable', 'Deactivated'), false) as "isUnusable"
@@ -28,6 +28,7 @@ async function findTarget({ db, now, esims }: TopUpServices, customerId: string,
       where u.id = $1 and o.customer_id = $2 and o.status = 'Paid'`, [unitId, customerId]);
   if (!found) return refused(404, "esim_not_found");
   const { iccid } = found;
+  if (!esimTopUpsEnabled) return refused(409, "top_up_unavailable");
   if (iccid === null) return refused(409, "esim_not_ready");
   if (found.isRefunded) return refused(409, "esim_refunded");
   // Another supplier, or another account there, knows nothing of this eSIM.

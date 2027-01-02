@@ -47,6 +47,8 @@ const connect = (env: Env, pool: ReturnType<typeof createPool>): JobServices => 
     payoutsEnabled: env.PAYOUTS_ENABLED === "true",
     pointsAtCheckoutEnabled: env.POINTS_AT_CHECKOUT_ENABLED === "true",
     esimsEnabled: env.ESIMS_ENABLED === "true",
+    esimCruisesEnabled: env.ESIM_CRUISES_ENABLED === "true",
+    esimTopUpsEnabled: env.ESIM_TOP_UPS_ENABLED === "true",
     // The key is for a test account until the approvals in ADR-0018 are recorded.
     esims: {
       account: { issuer: ESIM_GO, account: "main", environment: "Test" },

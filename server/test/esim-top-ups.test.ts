@@ -196,6 +196,23 @@ describe("top-ups", () => {
     expect((await list())[0].topUps).toMatchObject([{ state: "Failed" }]);
   });
 
+  it("can be off while other eSIMs are sold, and what was paid for still comes", async () => {
+    const product = await plan();
+    const unit = await esim(product);
+    const waiting = (await ask(product, { topUpOf: unit })).body;
+    const { units: [added] } = await topUp(unit, product);
+    const off = as("ann", { esimTopUpsEnabled: false });
+    const no = { status: 409, body: { code: "top_up_unavailable" } };
+    const wanted = { currency: "AUD", devices: [{ count: 1, plans: [{ planId: product.productId, versionId: product.versionId }] }] };
+    const buy = (change: object) => off.send("POST", "/esims/quotes", { ...wanted, ...change }, { "idempotency-key": randomUUID() });
+    expect(await off.send("GET", `/esims/mine/${unit}/top-ups?currency=AUD`)).toMatchObject(no);
+    expect(await buy({ topUpOf: unit })).toMatchObject(no);
+    expect(await off.send("POST", "/esims/orders", { quoteId: waiting.id, total: waiting.total, points: waiting.total * 100, toPay: 0 })).toMatchObject(no);
+    expect((await buy({})).status).toBe(201);
+    await deliverEsims(services());
+    expect((await reasonOf(added.id)).status).toBe("Delivered");
+  });
+
   it("is not on sale without its plan", async () => {
     const product = await plan();
     const unit = await esim(product);
