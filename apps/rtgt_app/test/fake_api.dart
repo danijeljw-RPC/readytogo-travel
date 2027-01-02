@@ -822,6 +822,10 @@ class FakeApi {
         return (200, bookings);
       case ['POST v1', 'checkouts']:
         final offer = (body['offerIds'] as List).first;
+        // A ticket for some ages only takes a minor whose age is known.
+        bool isMinor(Object? id) => travellers.any((traveller) => traveller['id'] == id && traveller['isMinor'] == true);
+        final withoutAge = (body['travellerAssignments'] as List).cast<Map<String, Object?>>().where((going) => isMinor(going['travellerId']) && going['ageAtTravel'] == null);
+        if (offer == 'e1' && withoutAge.isNotEmpty) return (400, {'code': 'traveller_party_mismatch', 'checkout': null});
         bookings.add(offer == 'e1' ? activityBooking() : booking(product: offer == 'f1' ? 'Flight' : 'Hotel'));
         return (201, bookings.last);
       case ['POST v1', 'checkouts', _, 'acceptance']:

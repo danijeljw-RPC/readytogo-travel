@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:rtgt_app/booking.dart' show Choice, Money, Product;
 import 'package:rtgt_app/airline_logos.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rtgt_app/api.dart';
@@ -3316,9 +3317,18 @@ void main() {
         await press(tester, 'Continue');
         expect(api.calls, isNot(contains('POST v1/checkouts')));
         await tick(tester, 'Kim Taylor');
+        // Nothing about Sam, whose ticket is for anybody from 13 on.
+        expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
+        await press(tester, 'Continue');
+        expect(api.calls, isNot(contains('POST v1/checkouts')));
+        await tester.tap(find.byType(DropdownButtonFormField<int>));
+        await tester.pumpAndSettle();
+        expect(find.text('18'), findsNothing);
+        await tester.tap(find.text('9').last);
+        await tester.pumpAndSettle();
         await press(tester, 'Continue');
         expect(api.sent['POST v1/checkouts'], containsPair('offerIds', ['e1']));
-        expect(api.sent['POST v1/checkouts'], containsPair('travellerAssignments', [{'travellerId': 't1'}, {'travellerId': 't2'}]));
+        expect(api.sent['POST v1/checkouts'], containsPair('travellerAssignments', [{'travellerId': 't1'}, {'travellerId': 't2', 'ageAtTravel': 9}]));
         expect(find.text('Loyalty programmes'), findsNothing);
         expect(api.calls.where((call) => RegExp('add-ons|points|requests|memberships').hasMatch(call)), isEmpty);
         await tick(tester, 'I accept this price and these conditions');
@@ -3339,6 +3349,14 @@ void main() {
         ]);
         expect(details.keys, isNot(contains('passengers')));
         expect(opened, hasLength(1));
+      });
+
+      test('ask for an age only where it decides the ticket', () {
+        List<bool> asks(List<(int?, int?)> ages) {
+          final choice = Choice(offerId: 'o', product: Product.activity, title: 'x', price: const Money('AUD', 1), adults: 1, tickets: [for (final (from, to) in ages) (label: 'x', minAge: from, maxAge: to)]);
+          return [choice.asksAge(isMinor: false), choice.asksAge(isMinor: true)];
+        }
+        expect([asks([]), asks([(null, null)]), asks([(18, 99), (4, 17)]), asks([(18, 64), (65, null)]), asks([(13, 25)])], [[false, false], [false, false], [false, true], [true, true], [true, true]]);
       });
 
       testWidgets('forget the times when the people or the day change', (tester) async {

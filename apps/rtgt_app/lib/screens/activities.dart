@@ -197,7 +197,7 @@ class _TimesState extends State<_Times> with Sending {
 
   /// Who and which day the times are for, whatever has been changed since.
   int _count = 0;
-  List<String> _tickets = const [];
+  List<TicketsFor> _tickets = const [];
 
   /// What is being asked. An earlier answer is for other people or another day.
   int _asking = 0;
@@ -222,7 +222,7 @@ class _TimesState extends State<_Times> with Sending {
   Future<void> _find() => send(() async {
         final asking = ++_asking;
         final people = {..._people};
-        final tickets = [for (final kind in widget.activity.tickets) if (people[kind.category]! > 0) '${kind.name}: ${people[kind.category]}'];
+        final tickets = [for (final kind in widget.activity.tickets) if (people[kind.category]! > 0) (label: '${kind.name}: ${people[kind.category]}', minAge: kind.minAge, maxAge: kind.maxAge)];
         final options = await context.session.api.activityTimes(widget.activity.id, _day, people);
         if (!mounted || asking != _asking) return;
         setState(() {

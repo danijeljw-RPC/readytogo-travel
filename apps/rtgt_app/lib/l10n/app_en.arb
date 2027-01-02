@@ -1608,5 +1608,7 @@
   "errorActivityGone": "This is no longer available. Choose another activity.",
   "errorAnswers": "Check your answers to the organiser's questions.",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
-  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}},
+  "ageOnTheDay": "Age on the day: {name}",
+  "@ageOnTheDay": {"placeholders": {"name": {"type": "String"}}}
 }
