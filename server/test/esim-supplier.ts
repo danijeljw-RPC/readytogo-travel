@@ -24,6 +24,7 @@ export class FakeEsimGo implements EsimGoClient {
   /** Runs while an order is on its way. */
   during: () => Promise<void> = async () => {};
   isListDown = false;
+  mostListed = 1000;
   isHidden = false;
   isOn = true;
   /** Plans that eSIM Go would not put on an eSIM, and what it says when it cannot tell. */
@@ -70,7 +71,8 @@ export class FakeEsimGo implements EsimGoClient {
   }
   async orders(from: Date, to: Date) {
     if (this.isListDown) throw new SupplierError("eSIM Go", "orders", "Unavailable", 500);
-    return this.isHidden ? [] : this.made.filter(({ createdAt }) => createdAt! >= from && createdAt! <= to);
+    const found = this.isHidden ? [] : this.made.filter(({ createdAt }) => createdAt! >= from && createdAt! <= to);
+    return found.length >= this.mostListed ? "too_many" as const : found;
   }
   async installDetails(reference: string) { return this.isHidden ? [] : (await this.order(reference)).lines[0]!.esims; }
   /** How its eSIMs stand, by ICCID. */
