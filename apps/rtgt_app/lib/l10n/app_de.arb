@@ -625,5 +625,6 @@
   "atSeaAndInPort": "Auf See und im Hafen",
   "noSeaService": "Kein bestätigter Empfang auf See für dieses Schiff",
   "seaDetails": "Gib Reederei, Schiff und Daten an, um den Empfang auf See zu prüfen",
-  "seaDays": "{count, plural, one{1 Tag auf See} other{{count} Tage auf See}}"
+  "seaDays": "{count, plural, one{1 Tag auf See} other{{count} Tage auf See}}",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -625,5 +625,6 @@
   "atSeaAndInPort": "Trên biển và tại cảng",
   "noSeaService": "Chưa xác nhận có sóng trên biển cho tàu này",
   "seaDetails": "Thêm hãng tàu, tên tàu và ngày đi để kiểm tra sóng trên biển",
-  "seaDays": "{count, plural, other{{count} ngày trên biển}}"
+  "seaDays": "{count, plural, other{{count} ngày trên biển}}",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }
