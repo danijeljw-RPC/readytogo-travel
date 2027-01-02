@@ -15,6 +15,9 @@ export interface UsageNews { plan: string; remainingBytes: number | null; initia
 /** Whether an email that waits still says something that is true, and is still wanted. */
 export const isUsageNews = async (db: Db, now: Date, unitId: string, template: UsageTemplate): Promise<boolean> =>
   (await db.one(`select 1 from ${fromSql} where a.unit_id = $2 and a.kind = $3 and ${dueSql}`, [now, unitId, usageKinds[template]])) !== undefined;
+/** One that was not sent after all can be due again. */
+export const releaseUsageNews = (db: Db, unitId: string, template: UsageTemplate): Promise<number> =>
+  db.run("update esim.usage_alerts set sent_at = null where unit_id = $1 and kind = $2", [unitId, usageKinds[template]]);
 /** What an email says, as it is known when it is sent. */
 export const usageNews = (db: Db, unitId: string): Promise<UsageNews | undefined> => db.one<UsageNews>(
   `select v.name as plan, s.remaining_bytes as "remainingBytes", s.initial_bytes as "initialBytes", s.is_unlimited as "isUnlimited", s.ends_at as "endsAt"

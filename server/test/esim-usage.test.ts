@@ -201,5 +201,11 @@ describe("the use of eSIMs", () => {
     await sendUsageAlerts(services());
     await wants(unit, false, false);
     expect(await sendNews()).toEqual([]);
+    // It never went out, so it still can. Once it has, it does not come again.
+    await wants(unit, true, false);
+    expect(await sendNews()).toHaveLength(1);
+    await wants(unit, false, false);
+    await wants(unit, true, false);
+    expect(await sendNews()).toEqual([]);
   });
 });
