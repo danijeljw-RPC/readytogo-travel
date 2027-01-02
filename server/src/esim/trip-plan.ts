@@ -40,7 +40,8 @@ export async function planForTrip({ db, now, suppliers }: Pick<Services, "db" | 
   const standing = checkouts.flatMap((checkout) => factsOf(checkout).map((one) => ({ ...one, checkout })));
   const known = new Set((await listPlaces(db)).map(({ code }) => code));
   const placeOf = (code: string | null | undefined) => (code && known.has(code.toUpperCase()) ? code.toUpperCase() : null);
-  const today = now().toISOString().slice(0, 10);
+  // The earliest date that it is anywhere. The app leaves out what is over where the customer is.
+  const today = new Date(now().getTime() - 12 * 3_600_000).toISOString().slice(0, 10);
   const unplaced = new Set<string>();
 
   const flights = standing.flatMap(({ facts }) => (facts?.product === "Flight" ? facts.ways : [])).filter((way) => way.length > 0)
