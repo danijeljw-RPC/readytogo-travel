@@ -13,6 +13,8 @@ create table booking.flight_requests (
     created_at timestamptz not null,
     answered_at timestamptz,
     answered_by character varying(255),
+    -- Withdrawn or cancelled, and only kept because of a legal hold. Nobody is shown it any more.
+    withdrawn_at timestamptz,
     trip_ends_on date not null,
     constraint pk_flight_requests primary key (id),
     constraint uq_flight_requests_key unique (component_booking_id, request_key, flight),
