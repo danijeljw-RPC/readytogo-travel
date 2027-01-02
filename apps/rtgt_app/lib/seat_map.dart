@@ -6,6 +6,7 @@ import 'booking.dart';
 import 'extras.dart';
 import 'fields.dart';
 import 'l10n/app_localizations.dart';
+import 'preferences.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -89,8 +90,22 @@ class _SeatChooserState extends State<SeatChooser> {
   final _across = ScrollController();
   bool _isList = false;
   int _current = 0;
+  Map<String, Preferences> _saved = const {};
 
   static const _cell = 46.0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final saved = await context.session.api.preferencesOrNone();
+      if (mounted) setState(() => _saved = saved);
+    });
+  }
+
+  /// Only marked. Choosing it, and paying for it, is up to the customer.
+  bool _isPreferred(OfferedExtra seat, ExtraTraveller traveller) => seat.seat!.position != null && seat.seat!.position == _saved[traveller.id]?.seat;
 
   @override
   void didUpdateWidget(SeatChooser old) {
@@ -128,7 +143,8 @@ class _SeatChooserState extends State<SeatChooser> {
     final isOwn = own != null && own.seat!.number == number;
     final isFree = seat != null && sitter == null;
     final name = widget.names[isOwn ? traveller.id : sitter];
-    final what = isFree || isOwn ? seatText(context, seat ?? own!, widget.currency) : number;
+    final isPreferred = isFree && _isPreferred(seat, traveller);
+    final what = isFree || isOwn ? [seatText(context, seat ?? own!, widget.currency), if (isPreferred) texts.preferredSeat].join(' · ') : number;
     return Padding(
       padding: const EdgeInsets.all(2),
       child: Semantics(
@@ -146,7 +162,7 @@ class _SeatChooserState extends State<SeatChooser> {
                 dimension: _cell - 4,
                 child: Center(
                   child: name != null ? Text(initialsOf(name), style: context.font(15, weight: 800))
-                    : isFree ? null : const Icon(Icons.close, size: 16, color: Brand.muted)),
+                    : isPreferred ? const Icon(Icons.star, size: 16) : isFree ? null : const Icon(Icons.close, size: 16, color: Brand.muted)),
               ),
             ),
           ),
@@ -205,6 +221,7 @@ class _SeatChooserState extends State<SeatChooser> {
       for (final MapEntry(key: type, value: color) in _colours.entries)
         if ([for (final seat in widget.seats) if (seat.seat!.type == type && seat.isSold && OfferedExtras.suits(seat, traveller)) seat.amount!] case final prices when prices.isNotEmpty)
           item(box(color), [seatTypeName(texts, type), {prices.reduce(min), prices.reduce(max)}.map(price).join(' – ')].join(' · ')),
+      if (widget.seats.any((seat) => seat.isSold && OfferedExtras.suits(seat, traveller) && _isPreferred(seat, traveller))) item(box(Brand.white, const Icon(Icons.star, size: 14)), texts.preferredSeat),
       item(box(Brand.white, const Icon(Icons.close, size: 14, color: Brand.muted)), texts.seatTaken),
     ]);
   }
@@ -218,7 +235,7 @@ class _SeatChooserState extends State<SeatChooser> {
       padding: const EdgeInsets.only(top: 12),
       child: ChoiceField<String>(
         key: ValueKey((traveller.id, own?.id)), label: widget.names[traveller.id] ?? '', value: own?.id ?? '',
-        options: {'': context.texts.noSeat, for (final seat in free) seat.id: seatText(context, seat, widget.currency)},
+        options: {'': context.texts.noSeat, for (final seat in free) seat.id: [seatText(context, seat, widget.currency), if (_isPreferred(seat, traveller)) context.texts.preferredSeat].join(' · ')},
         onChanged: (id) => widget.onChanged(traveller, free.where((seat) => seat.id == id).firstOrNull)),
     );
   }

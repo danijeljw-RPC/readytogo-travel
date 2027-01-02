@@ -11307,6 +11307,185 @@
           }
         }
       }
+    },
+    "/api/v1/preferences": {
+      "get": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "operationId": "ListTravelPreferences",
+        "summary": "The saved preferences of all travellers",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TravelPreferences"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
+    },
+    "/api/v1/travellers/{travellerId}/preferences": {
+      "put": {
+        "tags": [
+          "ConsumerEndpoints"
+        ],
+        "operationId": "SaveTravelPreferences",
+        "summary": "Replaces what is saved for a traveller. Nothing is kept when all of it is empty",
+        "parameters": [
+          {
+            "name": "travellerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TravelPreferencesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TravelPreferences"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "This account cannot do that.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "signedIn": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -19879,6 +20058,10 @@
             "type": "string",
             "x-extensible-enum": [
               "QuietRoom",
+              "OneBed",
+              "SeparateBeds",
+              "HighFloor",
+              "LowFloor",
               "ConnectingRoom",
               "AccessibleRoom",
               "Cot",
@@ -19971,6 +20154,10 @@
             "type": "string",
             "enum": [
               "QuietRoom",
+              "OneBed",
+              "SeparateBeds",
+              "HighFloor",
+              "LowFloor",
               "ConnectingRoom",
               "AccessibleRoom",
               "Cot",
@@ -21257,6 +21444,115 @@
           "isSent": {
             "type": "boolean",
             "description": "A number would go to the airline. Otherwise it is only kept with the booking."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TravelPreferences": {
+        "type": "object",
+        "required": [
+          "travellerId",
+          "seat",
+          "meal",
+          "room"
+        ],
+        "properties": {
+          "travellerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "seat": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "x-extensible-enum": [
+              "Window",
+              "Aisle"
+            ]
+          },
+          "meal": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "x-extensible-enum": [
+              "Vegetarian",
+              "Vegan",
+              "Halal",
+              "Kosher",
+              "GlutenFree",
+              "Diabetic",
+              "LowLactose",
+              "Child"
+            ]
+          },
+          "room": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "x-extensible-enum": [
+                "QuietRoom",
+                "OneBed",
+                "SeparateBeds",
+                "HighFloor",
+                "LowFloor"
+              ]
+            },
+            "description": "Opposites, such as HighFloor and LowFloor, exclude each other."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TravelPreferencesRequest": {
+        "type": "object",
+        "required": [
+          "seat",
+          "meal",
+          "room"
+        ],
+        "properties": {
+          "seat": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "enum": [
+              "Window",
+              "Aisle",
+              null
+            ]
+          },
+          "meal": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "enum": [
+              "Vegetarian",
+              "Vegan",
+              "Halal",
+              "Kosher",
+              "GlutenFree",
+              "Diabetic",
+              "LowLactose",
+              "Child",
+              null
+            ]
+          },
+          "room": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "QuietRoom",
+                "OneBed",
+                "SeparateBeds",
+                "HighFloor",
+                "LowFloor"
+              ]
+            },
+            "description": "Opposites, such as HighFloor and LowFloor, exclude each other."
           }
         },
         "additionalProperties": false

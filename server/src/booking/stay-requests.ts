@@ -18,8 +18,11 @@ import { logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 // What guests ask a hotel for. The hotel need not agree, and nobody at Nuitée tells us by itself whether it did, so staff record its answer.
 // A request made before payment goes out with the booking. A later one changes the remarks of its room and nothing else.
 
-export const requestKinds = { QuietRoom: "Quiet room", ConnectingRoom: "Connecting rooms", AccessibleRoom: "Accessible room", Cot: "Cot", ExtraBed: "Extra bed", ArrivalTime: "Arrival time", Parking: "Parking", Other: "Note" } as const;
+export const requestKinds = { QuietRoom: "Quiet room", OneBed: "One large bed", SeparateBeds: "Separate beds", HighFloor: "High floor", LowFloor: "Low floor", ConnectingRoom: "Connecting rooms", AccessibleRoom: "Accessible room", Cot: "Cot", ExtraBed: "Extra bed", ArrivalTime: "Arrival time", Parking: "Parking", Other: "Note" } as const;
 export type RequestKind = keyof typeof requestKinds;
+/** Nobody can have both in one room. */
+const opposites: readonly (readonly [RequestKind, RequestKind])[] = [["OneBed", "SeparateBeds"], ["HighFloor", "LowFloor"]];
+export const contradicts = (one: RequestKind, other: RequestKind): boolean => opposites.some((pair) => one !== other && pair.includes(one) && pair.includes(other));
 const kinds = Object.keys(requestKinds) as [RequestKind, ...RequestKind[]];
 export const answers = ["Accepted", "Declined", "AwaitingQuote"] as const;
 export type RequestAnswer = (typeof answers)[number];
@@ -120,6 +123,7 @@ export async function askHotel(services: RequestServices, checkout: Checkout, co
     const before = await stayRequestsOf(tx, dataKeys, [component.id]);
     const same = before.filter((request) => request.roomNumber === body.roomNumber && request.kind === body.kind && body.kind !== "Other");
     if (body.kind !== "ArrivalTime" && same.length > 0) return "stay_request_repeated";
+    if (before.some((request) => request.roomNumber === body.roomNumber && request.status !== "Declined" && contradicts(request.kind, body.kind))) return "stay_request_conflict";
     if (before.length - same.length >= mostRequests) return "stay_request_not_possible";
     // Somebody arrives once, so a new time takes the place of the old one.
     await remove(tx, now(), component.id, same.map(({ id }) => id));

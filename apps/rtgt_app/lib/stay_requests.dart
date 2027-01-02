@@ -6,6 +6,7 @@ import 'api.dart';
 import 'booking.dart';
 import 'fields.dart';
 import 'l10n/app_localizations.dart';
+import 'preferences.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -47,10 +48,10 @@ extension StayRequestsApi on Api {
   Future<StayRequests> withdrawRequest(Booking booking, String id) async => StayRequests.fromJson(await delete('${_at(booking)}/$id') as Json);
 }
 
-const _kinds = ['QuietRoom', 'ConnectingRoom', 'AccessibleRoom', 'Cot', 'ExtraBed', 'ArrivalTime', 'Parking', 'Other'];
+const _kinds = ['QuietRoom', 'OneBed', 'SeparateBeds', 'HighFloor', 'LowFloor', 'ConnectingRoom', 'AccessibleRoom', 'Cot', 'ExtraBed', 'ArrivalTime', 'Parking', 'Other'];
 
-String _kindText(Texts texts, String kind) => switch (kind) {
-      'QuietRoom' => texts.quietRoom, 'ConnectingRoom' => texts.connectingRooms, 'AccessibleRoom' => texts.accessibleRoom, 'Cot' => texts.cot,
+String requestText(Texts texts, String kind) => switch (kind) {
+      'QuietRoom' => texts.quietRoom, 'OneBed' => texts.oneLargeBed, 'SeparateBeds' => texts.separateBeds, 'HighFloor' => texts.highFloor, 'LowFloor' => texts.lowFloor, 'ConnectingRoom' => texts.connectingRooms, 'AccessibleRoom' => texts.accessibleRoom, 'Cot' => texts.cot,
       'ExtraBed' => texts.extraBed, 'ArrivalTime' => texts.arrivalTime, 'Parking' => texts.parking, _ => texts.otherRequest,
     };
 
@@ -66,6 +67,7 @@ class StayRequestsView extends StatefulWidget {
 
 class _StayRequestsViewState extends State<StayRequestsView> with Sending {
   StayRequests? _all;
+  Map<String, Preferences> _saved = const {};
 
   @override
   void initState() {
@@ -84,8 +86,10 @@ class _StayRequestsViewState extends State<StayRequestsView> with Sending {
     if (!mounted) return;
     final booking = widget.booking;
     try {
-      final all = await context.session.api.stayRequests(booking);
-      if (mounted && booking.id == widget.booking.id) setState(() => _all = all);
+      final api = context.session.api;
+      final all = await api.stayRequests(booking);
+      final saved = all.canAsk ? await api.preferencesOrNone() : const <String, Preferences>{};
+      if (mounted && booking.id == widget.booking.id) setState(() { _all = all; _saved = saved; });
     } on ApiFailure {
       return;
     }
@@ -96,6 +100,11 @@ class _StayRequestsViewState extends State<StayRequestsView> with Sending {
     if (all != null && mounted) setState(() => _all = all);
   }
 
+  Future<void> _useSaved(List<RoomWish> wishes) async {
+    await showAbout<void>(context, (_) => RoomWishesDialog(booking: widget.booking, rooms: _all!.rooms, wishes: wishes, api: context.session.api));
+    await _read();
+  }
+
   Future<void> _withdraw(StayRequest request) => send(checksForm: false, () async {
         final all = await context.session.api.withdrawRequest(widget.booking, request.id);
         if (mounted) setState(() => _all = all);
@@ -103,7 +112,7 @@ class _StayRequestsViewState extends State<StayRequestsView> with Sending {
 
   String _title(StayRequest request) => [
         if (_all!.rooms > 1) context.texts.roomNumber(request.room),
-        _kindText(context.texts, request.kind), if (request.arrival case final time?) _timeText(context, time),
+        requestText(context.texts, request.kind), if (request.arrival case final time?) _timeText(context, time),
       ].join(' · ');
 
   @override
@@ -136,7 +145,12 @@ class _StayRequestsViewState extends State<StayRequestsView> with Sending {
                     onPressed: isBusy ? null : () => _withdraw(request), child: Text(texts.remove, semanticsLabel: '${texts.remove} ${_title(request)}')),
               ]),
             if (error != null) ErrorNote(error),
-            if (all.canAsk) OutlinedButton.icon(onPressed: isBusy ? null : _ask, icon: const Icon(Icons.add, size: 20), label: Text(texts.askHotel)),
+            if (all.canAsk)
+              Wrap(spacing: 12, runSpacing: 12, children: [
+                if (roomWishes(widget.booking, all.rooms, _saved, all.requests) case final wishes when wishes.isNotEmpty)
+                  OutlinedButton(onPressed: isBusy ? null : () => _useSaved(wishes), child: Text(texts.usePreferences)),
+                OutlinedButton.icon(onPressed: isBusy ? null : _ask, icon: const Icon(Icons.add, size: 20), label: Text(texts.askHotel)),
+              ]),
           ]),
         ),
       ),
@@ -189,7 +203,7 @@ class _AskDialogState extends State<_AskDialog> with Sending {
           ChoiceField<int>(
             label: texts.room, value: _room, options: {for (var room = 1; room <= widget.rooms; room++) room: texts.roomNumber(room)}, onChanged: (room) => setState(() => _room = room)),
         ChoiceField<String>(
-          label: texts.requestKind, value: _kind, options: {for (final kind in _kinds) kind: _kindText(texts, kind)}, onChanged: (kind) => setState(() => _kind = kind)),
+          label: texts.requestKind, value: _kind, options: {for (final kind in _kinds) kind: requestText(texts, kind)}, onChanged: (kind) => setState(() => _kind = kind)),
         if (_kind == 'ArrivalTime')
           PickField<String>(
             label: texts.arrivalTime, empty: texts.chooseTime, value: _arrival, error: texts.errorRequired, show: (time) => _timeText(context, time),

@@ -2998,6 +2998,62 @@ void main() {
         expect(find.text('High floor'), findsOneWidget);
       });
 
+      testWidgets('can start from what the guests have saved, once the customer has checked it', (tester) async {
+        const call = 'POST v1/checkouts/b1/components/c1/requests';
+        Map<String, Object?> guest(String id, String name, int room) => {'travellerId': id, 'givenName': name, 'familyName': 'Taylor', 'roomNumber': room, 'isLead': name != 'Jo'};
+        Map<String, Object?> likes(String id, List<String> room) => {'travellerId': id, 'seat': null, 'meal': 'Halal', 'room': room};
+        final api = signedIn()
+          ..bookings.add({...FakeApi.booking(status: 'Completed'), 'travellers': [guest('t1', 'Sam', 1), guest('t2', 'Jo', 1), guest('t3', 'Kim', 2)]})
+          ..preferences = [likes('t1', ['HighFloor', 'QuietRoom']), likes('t2', ['LowFloor', 'QuietRoom']), likes('t3', ['LowFloor', 'SeparateBeds'])]
+          ..stayRequests = {'canAsk': true, 'roomCount': 2, 'requests': <Object>[FakeApi.stayRequest('q1', 'OneBed', room: 2)]};
+        await open(tester, api, at: '/bookings/b1');
+        expect(api.calls, isNot(contains(call)));
+        await press(tester, 'Use saved preferences');
+        bool isOn(String label) => tester.widget<TickRow>(find.byWidgetPredicate((widget) => widget is TickRow && widget.label == label)).value;
+        // Two in one room want the opposite, so nobody has decided that yet. The hotel was asked for one bed in the other room already.
+        expect([for (final label in ['Room 1 · High floor', 'Room 1 · Quiet room', 'Room 1 · Low floor', 'Room 2 · Low floor']) isOn(label)], [false, true, false, true]);
+        expect(find.byType(TickRow), findsNWidgets(4));
+        Future<void> tap(String label) async {
+          await tester.tap(find.text(label));
+          await tester.pumpAndSettle();
+        }
+
+        await tap('Room 1 · High floor');
+        await tap('Room 1 · Low floor');
+        expect([isOn('Room 1 · High floor'), isOn('Room 1 · Low floor')], [false, true]);
+        // For this stay only.
+        await tap('Room 2 · Low floor');
+        await press(tester, 'Ask the hotel');
+        expect([for (final request in api.stayRequests['requests']! as List) (request as Map)['kind']], ['OneBed', 'QuietRoom', 'LowFloor']);
+        expect(api.preferences, hasLength(3));
+        expect(find.text('Room 1 · Low floor'), findsOneWidget);
+        expect(find.text('Use saved preferences'), findsOneWidget);
+      });
+
+      testWidgets('keep what was sent when a later one fails', (tester) async {
+        final api = signedIn()
+          ..bookings.add(FakeApi.booking(status: 'Completed'))
+          ..preferences = [{'travellerId': 't1', 'seat': null, 'meal': null, 'room': ['QuietRoom']}]
+          ..stayRequests = {'canAsk': true, 'roomCount': 1, 'requests': <Object>[]};
+        await open(tester, api, at: '/bookings/b1');
+        await press(tester, 'Use saved preferences');
+        (api.stayRequests['requests']! as List).add(FakeApi.stayRequest('q9', 'QuietRoom'));
+        api.refusals['POST v1/checkouts/b1/components/c1/requests'] = (409, {'code': 'stay_request_conflict'});
+        await press(tester, 'Ask the hotel');
+        expect(find.text('This contradicts another request for the same room.'), findsOneWidget);
+        await press(tester, 'Cancel');
+        expect(find.text('Quiet room'), findsOneWidget);
+        expect(find.text('Use saved preferences'), findsNothing);
+      });
+
+      testWidgets('offer nothing from what was saved when the hotel cannot be asked', (tester) async {
+        final api = signedIn()
+          ..bookings.add(FakeApi.booking(status: 'Completed'))
+          ..preferences = [{'travellerId': 't1', 'seat': null, 'meal': null, 'room': ['QuietRoom']}];
+        await open(tester, api, at: '/bookings/b1');
+        expect(find.text('Use saved preferences'), findsNothing);
+      });
+
       testWidgets('show what the hotel said, apart from the price of the booking', (tester) async {
         final api = signedIn()..bookings.add(FakeApi.booking(status: 'Completed'));
         api.stayRequests = {
@@ -3108,6 +3164,65 @@ void main() {
       await press(tester, 'Withdraw');
       expect(api.calls, contains('DELETE v1/checkouts/b9/components/c1/flight-requests/q1'));
       expect(find.text('Confirmed by the airline'), findsNothing);
+    });
+
+    testWidgets('a saved meal fills in the request to the airline, which the traveller still has to agree to', (tester) async {
+      const path = 'POST v1/checkouts/b9/components/c1/flight-requests';
+      final api = signedIn()
+        ..preferences = [{'travellerId': 't1', 'seat': null, 'meal': 'Vegan', 'room': <String>[]}]
+        ..bookings.add(FakeApi.booking(id: 'b9', status: 'Completed', product: 'Flight'));
+      api.flightRequests = {'flights': [FakeApi.requestedFlight('ZZ12', 'SYD', 'HBA', '2027-01-09')], 'requests': <Object>[]};
+      await open(tester, api, at: '/bookings/b9');
+      await press(tester, 'Ask the airline');
+      expect([find.text('Meal').evaluate().length, find.text('Vegan').evaluate().length], [greaterThan(0), greaterThan(0)]);
+      await press(tester, 'Save');
+      expect(api.calls, isNot(contains(path)));
+      // Another one for this trip leaves the saved one alone.
+      await tester.tap(find.text('Vegan').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Kosher').last);
+      await tester.pumpAndSettle();
+      await tick(tester, 'The traveller agrees that this is passed on to the airline');
+      await press(tester, 'Save');
+      expect(api.sent[path], containsPair('meal', 'Kosher'));
+      expect(api.preferences.single['meal'], 'Vegan');
+      // It was asked for already, so the next request starts empty.
+      await press(tester, 'Ask the airline');
+      expect(find.text('Vegan'), findsNothing);
+    });
+
+    testWidgets('preferences are saved for a traveller, changed and taken back', (tester) async {
+      Future<void> choose(String label, String option) async {
+        final box = find.descendant(of: find.byWidgetPredicate((widget) => widget is Labelled && widget.label == label), matching: find.byWidgetPredicate((widget) => widget is DropdownButton));
+        await tester.ensureVisible(box);
+        await tester.pumpAndSettle();
+        await tester.tap(box);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(option).last);
+        await tester.pumpAndSettle();
+      }
+
+      const call = 'PUT v1/travellers/t1/preferences';
+      final api = signedIn();
+      await open(tester, api, at: '/travellers');
+      await press(tester, 'Add preferences');
+      await choose('Seat', 'aisle');
+      await choose('Floor', 'High floor');
+      await choose('Floor', 'Low floor');
+      await press(tester, 'Save');
+      expect(api.sent[call], {'seat': 'Aisle', 'meal': null, 'room': ['LowFloor']});
+      expect(find.text('aisle · Low floor'), findsOneWidget);
+      await press(tester, 'Change');
+      await choose('Seat', 'No preference');
+      await choose('Floor', 'No preference');
+      await choose('Meal', 'Vegan');
+      await press(tester, 'Save');
+      expect(api.sent[call], {'seat': null, 'meal': 'Vegan', 'room': <String>[]});
+      await press(tester, 'Change');
+      await choose('Meal', 'No preference');
+      await press(tester, 'Save');
+      expect(api.preferences, isEmpty);
+      expect(find.text('Add preferences'), findsOneWidget);
     });
 
     group('loyalty programmes', () {
@@ -3532,6 +3647,25 @@ void main() {
       await press(tester, 'Back');
       expect(find.text('Total to pay now'), findsOneWidget);
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
+    });
+
+    testWidgets('marks the seats that a traveller prefers, and chooses none', (tester) async {
+      final handle = tester.ensureSemantics();
+      final api = signedIn()
+        ..preferences = [{'travellerId': 't1', 'seat': 'Window', 'meal': null, 'room': <String>[]}]
+        ..extraTravellers = [FakeApi.extraTraveller('t1'), FakeApi.extraTraveller('t2')]
+        ..extras = [for (final (column, position) in [('A', 'Window'), ('B', 'Aisle')]) FakeApi.extraSeat('10$column', position: position, amount: 30)];
+      await acceptFlight(tester, api);
+      await press(tester, 'Continue to payment');
+      expect(find.text('Preferred'), findsOneWidget);
+      expect(find.bySemanticsLabel('10A · window · AUD 30.00 · Preferred'), findsOneWidget);
+      expect(find.bySemanticsLabel('10B · aisle · AUD 30.00'), findsOneWidget);
+      expect(find.text('Sam Taylor · –'), findsOneWidget);
+      // The next traveller has none saved.
+      await tester.tap(find.byType(ChoiceChip).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Preferred'), findsNothing);
+      handle.dispose();
     });
 
     testWidgets('offers seats on a map and in a list, each to one person', (tester) async {

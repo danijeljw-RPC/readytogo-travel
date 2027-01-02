@@ -789,5 +789,18 @@
   "fitUnknown": "Chưa rõ có hợp lệ hay không",
   "goesToAirline": "Sẽ gửi cho hãng hàng không",
   "staysWithUs": "Sẽ không gửi cho hãng hàng không",
+  "preferences": "Sở thích",
+  "addPreferences": "Thêm sở thích",
+  "usePreferences": "Dùng sở thích đã lưu",
+  "noPreference": "Không có yêu cầu",
+  "preferredSeat": "Ưa thích",
+  "seat": "Chỗ ngồi",
+  "beds": "Giường",
+  "floor": "Tầng",
+  "oneLargeBed": "Một giường lớn",
+  "separateBeds": "Giường riêng",
+  "highFloor": "Tầng cao",
+  "lowFloor": "Tầng thấp",
+  "errorRequestConflict": "Yêu cầu này trái với một yêu cầu khác cho cùng phòng.",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

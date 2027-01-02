@@ -4,7 +4,7 @@ import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { putAside } from "../retention/aside.ts";
 import { uuidv7 } from "../lib/ids.ts";
-import { keyedHash, seal, unseal } from "../lib/protect.ts";
+import { keyMark, seal, unseal } from "../lib/protect.ts";
 import { findProgramme, folded, isKind, type Kind } from "./programmes.ts";
 
 // Membership numbers of travellers, and which one a booking was made with. Only the customer sees a whole number. It is never logged.
@@ -37,8 +37,6 @@ async function read(db: Db, { programmeKey, name, kind, number }: Entered): Prom
   return folded(called) !== "" && called.length <= 100 && kind != null && isKind(kind) ? { programme: { key: null, kind, name: called }, number: checked.data } : null;
 }
 
-/** Names a key without telling it. */
-const keyMark = (secret: string): string => keyedHash(secret, "membership-key", "mark").slice(0, 16);
 const [savedPurpose, chosenPurpose] = ["traveller-memberships", "booking-memberships"];
 /** One whose key is gone cannot be read any more. Nothing about it is told but where it is. */
 function open(keys: DataKeys, purpose: string, owner: string, text: string): string | null {

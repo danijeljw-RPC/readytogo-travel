@@ -789,5 +789,18 @@
   "fitUnknown": "Validez desconocida",
   "goesToAirline": "Se enviará a la aerolínea",
   "staysWithUs": "No se enviará a la aerolínea",
+  "preferences": "Preferencias",
+  "addPreferences": "Añadir preferencias",
+  "usePreferences": "Usar preferencias guardadas",
+  "noPreference": "Sin preferencia",
+  "preferredSeat": "Preferido",
+  "seat": "Asiento",
+  "beds": "Camas",
+  "floor": "Planta",
+  "oneLargeBed": "Una cama grande",
+  "separateBeds": "Camas separadas",
+  "highFloor": "Planta alta",
+  "lowFloor": "Planta baja",
+  "errorRequestConflict": "Esto contradice otra solicitud para la misma habitación.",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

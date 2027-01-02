@@ -39,6 +39,16 @@ Each traveller can have several memberships, with one number for each programme.
 - **The booking keeps its own copy** with the programme's name at that time and what became of it: `SavedOnly`, `Submitted`, `Rejected` or `Unknown`. `Submitted` only says that the supplier was told. Later changes to the traveller leave the copy alone.
 - **Deletion.** A saved number goes when the customer removes it, removes the traveller or closes the account. The booking's copy goes 90 days after the trip.
 
+### Preferences
+
+A customer can save what each traveller likes on any trip: a window or aisle seat, a meal, one large bed or separate beds, a high or low floor, and a quiet room. Each of these is optional, and can be changed or taken back by itself. When the last one is taken back, nothing is kept. They go with the traveller and with the account.
+
+- **Nothing is sent or bought by them.** They only fill in forms. Preferred seats are marked on the seat map, and none is chosen. The request to the airline starts with the saved meal, and the traveller still has to agree. "Use saved preferences" lists what the hotel can be asked for, and the customer confirms it.
+- **For one trip.** What is changed in such a form is for that booking only. Taking back a preference later does not withdraw a request that was already made.
+- **Disagreement.** When guests in one room want the opposite, both are shown and neither is ticked. The hotel can only be asked for one of them.
+- **Not offered** where the request itself is not possible, for example while staff have it switched off.
+- **Privacy.** A meal can say something about faith or health, so all of it is encrypted, and staff only see what was requested for a booking. Needs such as an accessible room or a wheelchair, and notes, cannot be saved. They are asked for with each booking.
+
 ## Booking
 
 A booking is the platform's durable representation of an external reservation. It has a platform ID, customer and trip ownership, product category, supplier mappings, external references, current platform and supplier status, price records, cancellation/refund state, current normalised travel detail, reconciliation state and version history.
