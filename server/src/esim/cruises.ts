@@ -68,7 +68,7 @@ export async function plansAtSea(db: Db, at: Date, currency: string, { line, shi
       where s.ship_key = $3 and ${standsSql({ at: "$4", from: "$5", to: "$6" })} order by o.amount_minor, o.product_id, s.id desc`, [at, currency, key, today(at), from, to]);
   const facts = new Map((await versionsOf(db, rows.map(({ versionId }) => versionId), locale)).map((row) => [row.versionId, factsOut(row)]));
   return rows.map(({ productId, versionId, amountMinor, service, provider }) => ({
-    service, provider, plan: { id: productId, versionId, amount: amountMinor / 10 ** digitsOf(currency), ...facts.get(versionId)!, places: [] as string[], placeCount: 0 },
+    service, provider, plan: { id: productId, versionId, amount: amountMinor / 10 ** digitsOf(currency), ...facts.get(versionId)!, places: [] as string[], roamingPlaces: [] as string[], placeCount: 0 },
   }));
 }
 /** Of these plans, those that are for use on a ship, and whether each is proven for this cruise. */
