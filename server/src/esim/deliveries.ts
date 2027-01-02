@@ -12,6 +12,8 @@ import { concernsPlan, fundSettings, recheckProduct, recheckSupply, takeFromHold
 import { accountOf, lastPriceCheck } from "./imports.ts";
 import { refundUndelivered } from "./refunds.ts";
 import { redeemUnits, releaseUnits } from "./points.ts";
+import { findTopUp, readState, saveTopUp } from "./states.ts";
+import { isCompatible } from "./top-ups.ts";
 
 // Gets every paid eSIM from the supplier, each with an order of its own. The supplier takes no number of ours and does not notice a repeat,
 // so after a lost answer we look for the order there. We never just order again.
@@ -38,13 +40,16 @@ interface Item { id: string; order_id: string; attempts: number; created_at: Dat
 interface Unit extends Item {
   reference: string; customerId: string; quoteId: string; productId: string; sku: string; points: number;
   attemptId: number | null; attemptStatus: "Started" | "Unclear" | "Ordered" | null; startedAt: Date | null; supplierReference: string | null; refused: number;
+  /** The eSIM that this is a top-up for, and its number. */
+  topUpOf: string | null; iccid: string | null;
 }
 const unitSql = `
   select f.id, f.order_id, f.attempts, f.created_at, o.reference, o.customer_id as "customerId", o.quote_id as "quoteId", p.id as "productId", p.sku, u.points,
          s.id as "attemptId", s.status as "attemptStatus", s.started_at as "startedAt", s.reference as "supplierReference",
-         (select count(*) from esim.supplier_orders r where r.unit_id = f.id and r.status = 'Refused' and r.failure = 'refused') as refused
+         (select count(*) from esim.supplier_orders r where r.unit_id = f.id and r.status = 'Refused' and r.failure = 'refused') as refused, e.unit_id as "topUpOf", e.iccid
     from esim.fulfilments f join esim.orders o on o.id = f.order_id join esim.order_units u on u.id = f.id
     join esim.quote_units q on q.quote_id = o.quote_id and q.number = u.number join esim.products p on p.id = q.product_id
+    join esim.quotes a on a.id = o.quote_id left join esim.delivered_esims e on e.unit_id = a.top_up_of
     left join esim.supplier_orders s on s.unit_id = f.id and s.status in ('Started', 'Unclear', 'Ordered')
    where f.id = $1`;
 const findUnit = (db: Db, id: string) => db.one<Unit>(unitSql, [id]);
@@ -111,6 +116,14 @@ async function deliver(services: DeliveryServices, unit: Unit): Promise<void> {
   if (problem === "not_orderable") return refused(services, unit, null);
   if (problem) return waitForSupply(services, unit, problem);
 
+  if (unit.iccid) {
+    // So that its first plan is known apart from this one. And it may have changed since this was paid for.
+    await readState(services, unit.topUpOf!);
+    const fits = await isCompatible(services, unit.iccid, unit.sku);
+    if (fits === null) return waitForSupply(services, unit, "supplier_unavailable");
+    if (!fits) return db.transaction((tx) => giveUp(tx, unit.id, "top_up_incompatible", now()));
+  }
+
   const accountId = await accountOf(db, services.esims, now());
   const attemptId = await db.transaction(async (tx) => {
     await tx.one("select id from esim.supplier_accounts where id = $1 for update", [accountId]);
@@ -130,7 +143,7 @@ async function deliver(services: DeliveryServices, unit: Unit): Promise<void> {
 
   let order: SupplierOrder;
   try {
-    order = await services.esims.client!.buy(unit.sku);
+    order = await services.esims.client!.buy(unit.sku, unit.iccid ?? undefined);
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
     logSupplierFailure(error);
@@ -183,6 +196,10 @@ async function keepOrder(services: DeliveryServices, unit: Unit, order: Supplier
   }
   const cost = await costOf(services, order);
   await db.transaction((tx) => markOrdered(tx, unit, { reference, ...cost, spentAt }, now()));
+  if (unit.iccid) {
+    if (order.lines.some(({ esims }) => esims.some(({ iccid }) => iccid !== null && iccid !== unit.iccid))) return hold(services, unit, "esim_topped_up_elsewhere");
+    return confirmTopUp(services, { ...unit, supplierReference: reference });
+  }
   const details = detailsIn(order, unit.sku);
   return details ? handOver(services, unit, details) : notReady(services, unit);
 }
@@ -213,7 +230,21 @@ function detailsIn({ lines }: SupplierOrder, sku: string): InstallDetails | null
 const notReady = (services: DeliveryServices, unit: Unit) =>
   (services.now().getTime() - unit.startedAt!.getTime() >= detailsWithinMs ? hold(services, unit, "esim_details_missing") : wait(services, unit, "esim_not_ready", new Date(services.now().getTime() + minute)));
 
+/** A top-up only counts once the supplier shows it on the customer's own eSIM. */
+async function confirmTopUp(services: DeliveryServices, unit: Unit): Promise<void> {
+  const { db, esims } = services;
+  let plan: Awaited<ReturnType<typeof findTopUp>>;
+  try {
+    plan = await findTopUp(esims.client!, db, { esimUnitId: unit.topUpOf!, iccid: unit.iccid!, sku: unit.sku, reference: unit.supplierReference! });
+  } catch (error) {
+    if (!(error instanceof SupplierError)) throw error;
+    logSupplierFailure(error);
+    plan = null;
+  }
+  return plan ? handOver(services, unit, plan) : notReady(services, unit);
+}
 async function readDetails(services: DeliveryServices, unit: Unit): Promise<void> {
+  if (unit.iccid) return confirmTopUp(services, unit);
   const client = services.esims.client!;
   let details: InstallDetails | null;
   try {
@@ -245,8 +276,11 @@ async function findOrder(services: DeliveryServices, unit: Unit): Promise<void> 
     found = null;
   }
   if (found) {
+    const taken = new Set((await db.query<{ iccid: string }>("select iccid from esim.delivered_esims where iccid = any($1::text[])", [found.flatMap(({ lines }) => lines.flatMap(({ esims }) => esims.flatMap(({ iccid }) => iccid ?? [])))])).map(({ iccid }) => iccid));
     const alike = found.filter(({ reference, createdAt, lines: [line, ...others] }) =>
-      reference && createdAt && createdAt.getTime() >= started - before && createdAt.getTime() <= started + after && line && others.length === 0 && line.sku === unit.sku && line.quantity === 1);
+      reference && createdAt && createdAt.getTime() >= started - before && createdAt.getTime() <= started + after && line && others.length === 0 && line.sku === unit.sku && line.quantity === 1
+      // One for another eSIM is not ours, and a new eSIM is none that somebody has already.
+      && line.esims.every(({ iccid }) => iccid === null || (unit.iccid ? iccid === unit.iccid : !taken.has(iccid))));
     const known = new Set((await db.query<{ reference: string }>("select reference from esim.supplier_orders where reference = any($1::text[])", [alike.map(({ reference }) => reference)])).map(({ reference }) => reference));
     const ours = alike.filter(({ reference }) => !known.has(reference!));
     if (ours.length === 1) return keepOrder(services, unit, ours[0]!, spentAtOf(ours[0]!, now()));
@@ -256,11 +290,16 @@ async function findOrder(services: DeliveryServices, unit: Unit): Promise<void> 
   return now().getTime() - started >= lookForMs ? hold(services, unit, "esim_order_unclear") : wait(services, unit, "order_unclear");
 }
 
+type TopUp = NonNullable<Awaited<ReturnType<typeof findTopUp>>>;
 const purpose = "esim-install";
 /** Tells which key something was encrypted with. */
 export const markOf = (secret: string): string => keyedHash(secret, "esim-key", "mark").slice(0, 16);
-/** Hands the eSIM over, takes its points and settles what was held for it, all at once and once. */
-async function handOver(services: DeliveryServices, claimed: Unit, { iccid, matchingId, smdpAddress }: InstallDetails): Promise<void> {
+async function saveEsim(tx: Db, { id, attemptId }: Unit, { iccid, matchingId, smdpAddress }: InstallDetails, at: Date, key: string): Promise<boolean> {
+  return await tx.run("insert into esim.delivered_esims (unit_id, supplier_order_id, iccid, protected_details, key_mark, delivered_at) values ($1, $2, $3, $4, $5, $6) on conflict (iccid) do nothing",
+    [id, attemptId, iccid, seal(key, purpose, id, { matchingId, smdpAddress }), markOf(key), at]) > 0;
+}
+/** Hands the eSIM or the top-up over, takes its points and settles what was held for it, all at once and once. */
+async function handOver(services: DeliveryServices, claimed: Unit, found: InstallDetails | TopUp): Promise<void> {
   const { db, now, payments: { dataKeys } } = services;
   const unitId = claimed.id;
   const problem = await db.transaction(async (tx) => {
@@ -268,10 +307,9 @@ async function handOver(services: DeliveryServices, claimed: Unit, { iccid, matc
     if (unit.endedAt || unit.attemptStatus !== "Ordered") return null;
     // It is bought, but nobody has it yet, so the supplier may still take it back.
     if (!(await isStillPaid(tx, unit))) return "esim_payment_reversed";
-    if (await tx.one("select 1 from esim.delivered_esims where iccid = $1", [iccid])) return "esim_given_twice";
     const at = now();
-    await tx.run("insert into esim.delivered_esims (unit_id, supplier_order_id, iccid, protected_details, key_mark, delivered_at) values ($1, $2, $3, $4, $5, $6)",
-      [unitId, unit.attemptId, iccid, seal(dataKeys[0], purpose, unitId, { matchingId, smdpAddress }), markOf(dataKeys[0]), at]);
+    const isOurs = "assignment" in found ? await saveTopUp(tx, { unitId, esimUnitId: unit.topUpOf!, supplierOrderId: unit.attemptId! }, found, at) : await saveEsim(tx, unit, found, at, dataKeys[0]);
+    if (!isOurs) return "esim_given_twice";
     await tx.run("update esim.fulfilments set status = 'Delivered', reason = null, next_attempt_at = null, lease_owner = null, lease_expires_at = null, ended_at = $2 where id = $1", [unitId, at]);
     await redeemUnits(tx, unit.customerId, [{ unitId, points: unit.points }], at);
     await settleFunds(tx, unit.order_id, at);
@@ -305,7 +343,7 @@ const settleFunds = (tx: Db, orderId: string, at: Date) => tx.run(
 /** What staff were told about a delivery no longer needs them. */
 const endCases = (tx: Db, unitId: string, at: Date) => tx.run(
   "update booking.operational_cases set resolved_at = $2 where category = 'EsimDelivery' and resolved_at is null and dedupe_key = any($1)",
-  [["esim_delivery_waiting", "esim_order_unclear", "esim_details_missing", "esim_payment_reversed", "esim_given_twice"].map((reason) => caseKey(sameCase(unitId, reason))), at]);
+  [["esim_delivery_waiting", "esim_order_unclear", "esim_details_missing", "esim_payment_reversed", "esim_given_twice", "esim_topped_up_elsewhere"].map((reason) => caseKey(sameCase(unitId, reason))), at]);
 
 /** Encrypts with the newest key what an older one still protects, so that the older one can go. */
 async function sealAgain({ db, payments: { dataKeys } }: DeliveryServices): Promise<void> {
@@ -341,7 +379,7 @@ export async function decide(services: DeliveryServices, unitId: string, asked: 
       return error.kind === "NotFound" || error.kind === "Rejected" ? "reference_unknown" : "supplier_failed";
     }
     const [line, ...others] = order.lines;
-    if (order.reference !== asked.reference || !line || others.length > 0 || line.sku !== unit.sku || line.quantity !== 1) return "does_not_fit";
+    if (order.reference !== asked.reference || !line || others.length > 0 || line.sku !== unit.sku || line.quantity !== 1 || (unit.iccid && line.esims.some(({ iccid }) => iccid !== unit.iccid))) return "does_not_fit";
   }
   const bought = order && await costOf(services, order);
   return db.transaction(async (tx): Promise<StaffProblem | null> => {

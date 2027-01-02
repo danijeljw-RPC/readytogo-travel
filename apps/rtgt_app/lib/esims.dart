@@ -225,6 +225,9 @@ class EsimResults {
 class EsimWish {
   const EsimWish(this.count, this.plans);
 
+  /// One more plan for an eSIM that is there already.
+  EsimWish.topUp(EsimPlan plan) : this(1, [(plan: plan, places: const [], days: null)]);
+
   /// What was found for travellers with the same need.
   EsimWish.option(EsimResults results, this.count, EsimOption option)
       : plans = [
@@ -341,7 +344,7 @@ class EsimStanding {
 /// An eSIM that the customer has paid for.
 class MyEsim {
   MyEsim.fromJson(Json json)
-      : standing = EsimStanding.fromJson(json), orderId = (json['order'] as Json)['id'] as String, orderReference = (json['order'] as Json)['reference'] as String,
+      : standing = EsimStanding.fromJson(json), topUps = _all(json['topUps'], (one) => (unit: EsimUnit.fromJson(one['unit'] as Json, 'AUD'), standing: EsimStanding.fromJson(one))), orderId = (json['order'] as Json)['id'] as String, orderReference = (json['order'] as Json)['reference'] as String,
         id = (json['unit'] as Json)['id'] as String, unit = EsimUnit.fromJson(json['unit'] as Json, 'AUD'),
         alerts = (lowData: (json['alerts'] as Json)['lowData'] as bool, ending: (json['alerts'] as Json)['ending'] as bool), claim = json['claim'] == null ? null : EsimClaim.fromJson(json['claim'] as Json);
 
@@ -353,6 +356,9 @@ class MyEsim {
   final EsimUnit unit;
   final EsimStanding standing;
   final EsimAlerts alerts;
+
+  /// Plans that were bought for it later, oldest first.
+  final List<({EsimUnit unit, EsimStanding standing})> topUps;
   final EsimClaim? claim;
 }
 
@@ -387,7 +393,7 @@ class ClaimedEsim {
 class EsimQuote {
   EsimQuote.fromJson(Json json)
       : id = json['id'] as String, total = Money(json['currency'] as String, (json['total'] as num).toDouble()), expiresAt = DateTime.parse(json['expiresAt'] as String),
-        orderId = json['orderId'] as String?, units = _all(json['units'], (one) => EsimUnit.fromJson(one, json['currency'] as String));
+        orderId = json['orderId'] as String?, topUpOf = json['topUpOf'] as String?, units = _all(json['units'], (one) => EsimUnit.fromJson(one, json['currency'] as String));
 
   final String id;
   final Money total;
@@ -395,6 +401,9 @@ class EsimQuote {
 
   /// The order that was made from it.
   final String? orderId;
+
+  /// The eSIM that it is a top-up for.
+  final String? topUpOf;
   final List<EsimUnit> units;
 }
 
@@ -402,7 +411,7 @@ enum EsimOrderState { unpaid, processing, paid, cancelled, expired }
 
 class EsimOrder {
   EsimOrder.fromJson(Json json)
-      : id = json['id'] as String, reference = json['reference'] as String, payUntil = DateTime.parse(json['payUntil'] as String), points = json['points'] as int,
+      : id = json['id'] as String, reference = json['reference'] as String, payUntil = DateTime.parse(json['payUntil'] as String), points = json['points'] as int, topUpOf = json['topUpOf'] as String?,
         state = switch (json['status']) {
           'Paid' => EsimOrderState.paid, 'Cancelled' => EsimOrderState.cancelled, 'Expired' => EsimOrderState.expired,
           _ => json['isPaymentProcessing'] as bool ? EsimOrderState.processing : EsimOrderState.unpaid,
@@ -419,6 +428,9 @@ class EsimOrder {
   /// The part that is paid with money. Points pay for the rest.
   final Money toPay;
   final int points;
+
+  /// The eSIM that it is a top-up for.
+  final String? topUpOf;
   final List<EsimUnit> units;
 }
 
@@ -537,9 +549,19 @@ extension EsimApi on Api {
         'hotspot': hotspot,
       }) as Json);
 
-  /// With [tripId], the order can be found at that trip.
-  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes, {String? tripId}) async =>
-      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()], 'tripId': ?tripId}) as Json);
+  /// With [tripId], the order can be found at that trip. With [topUpOf], the plan goes on that eSIM.
+  Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes, {String? tripId, String? topUpOf}) async =>
+      EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()], 'tripId': ?tripId, 'topUpOf': ?topUpOf}) as Json);
+  /// The plans that fit on an eSIM, and the number of the page after them. Pages on which nothing fits are left out.
+  Future<(List<EsimPlan>, int?)> esimTopUps(String id, String currency, int page) async {
+    while (true) {
+      final found = await get('v1/esims/mine/$id/top-ups?currency=$currency&page=$page') as Json;
+      final plans = _all(found['plans'], (one) => EsimPlan.fromJson(one, currency));
+      final hasMore = found['hasMore'] as bool;
+      if (plans.isNotEmpty || !hasMore) return (plans, hasMore ? page + 1 : null);
+      page++;
+    }
+  }
   Future<EsimTripPlan> esimTripPlan(String tripId) async => EsimTripPlan.fromJson(await get('v1/esims/trips/$tripId') as Json, DateUtils.dateOnly(DateTime.now()));
   Future<List<EsimOrder>> esimOrdersFor(String tripId) async => _all((await get('v1/esims/orders?tripId=$tripId') as Json)['orders'], EsimOrder.fromJson);
   Future<EsimQuote> esimQuote(String id) async => EsimQuote.fromJson(await get('v1/esims/quotes/$id') as Json);
@@ -554,9 +576,9 @@ extension EsimApi on Api {
     return (points: points, toPay: Money(quote.total.currency, (choice!['toPay'] as num).toDouble()));
   }
 
-  /// The customer has confirmed that the devices can use eSIMs.
+  /// The customer has confirmed that the devices can use eSIMs, or has the eSIM already.
   Future<EsimOrder> orderEsims(EsimQuote quote, PointsChoice? points) async => EsimOrder.fromJson(await post('v1/esims/orders', {
-        'quoteId': quote.id, 'total': quote.total.amount, 'devicesAreReady': true, if (points != null) ...{'points': points.points, 'toPay': points.toPay.amount},
+        'quoteId': quote.id, 'total': quote.total.amount, if (quote.topUpOf == null) 'devicesAreReady': true, if (points != null) ...{'points': points.points, 'toPay': points.toPay.amount},
       }) as Json);
   Future<EsimOrder> esimOrder(String id) async => EsimOrder.fromJson(await get('v1/esims/orders/$id') as Json);
   Future<Uri> esimPaymentPage(String orderId) async => Uri.parse((await post('v1/esims/orders/$orderId/payment', {'returnTo': 'app'}) as Json)['paymentUrl'] as String);

@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
@@ -57,7 +58,7 @@ describe("the use of eSIMs", () => {
     const { iccid, sku: name } = await boughtAs(unit);
     return JSON.stringify({
       iccid, alertType: "Utilisation",
-      bundle: { id: "1", name, initialQuantity: 5e9, remainingQuantity: left, startTime: start.toISOString(), endTime: new Date(start.getTime() + 240 * hour).toISOString(), reference: "r-0", unlimited: false, ...bundle }, ...rest,
+      bundle: { id: "1", name, initialQuantity: 5e9, remainingQuantity: left, startTime: start.toISOString(), endTime: new Date(start.getTime() + 240 * hour).toISOString(), reference: `a-${iccid}`, unlimited: false, ...bundle }, ...rest,
     });
   };
   const post = (body: string, { id = randomUUID() as string, signature = createHmac("sha256", key).update(body).digest("base64"), change = {} } = {}) =>
@@ -84,7 +85,7 @@ describe("the use of eSIMs", () => {
     const ends = new Date(start.getTime() + 240 * hour).toISOString();
     expect(after).toMatchObject({ state: "Active", isInstalled: true, checkedAt: at, usage: { totalMegabytes: 5000, leftMegabytes: 2500, isUnlimited: false, startsAt: start.toISOString(), endsAt: ends } });
     // What unlimited means is part of the plan. A number here would look like a limit.
-    await report(other, 0, { unlimited: true, startTime: null, endTime: null });
+    await report(other, 2e9, { unlimited: true, startTime: null, endTime: null });
     const unlimited = (await list()).find(({ unit: { id } }) => id === other);
     expect(unlimited).toMatchObject({ state: "Active", usage: { totalMegabytes: null, leftMegabytes: null, isUnlimited: true, startsAt: null, endsAt: null } });
     // An old answer does not keep a plan going that is over.
@@ -114,7 +115,7 @@ describe("the use of eSIMs", () => {
     expect(await left()).toEqual(seen);
     // What is asked for can be older than what was just told.
     const { iccid } = await boughtAs(unit);
-    supplier.plans[iccid] = { assignment: "1", state: "active", initialBytes: 5e9, remainingBytes: 2e9 };
+    supplier.plans[iccid] = { state: "active", initialBytes: 5e9, remainingBytes: 2e9 };
     expect((await as("ann").send("GET", `/esims/mine/${unit}`)).body.usage.leftMegabytes).toBe(1000);
     await report(unit, 0);
     expect((await list())[0]).toMatchObject({ state: "Used", usage: { leftMegabytes: 0 } });
@@ -127,13 +128,25 @@ describe("the use of eSIMs", () => {
   it("stays used up when the supplier still gives an older answer", async () => {
     const [unit] = await delivered() as [string];
     const { iccid } = await boughtAs(unit);
-    supplier.plans[iccid] = { assignment: "1", state: "Active", initialBytes: 5e9, remainingBytes: 1e6, isUnlimited: false, endsAt: new Date(start.getTime() + 240 * hour) };
+    supplier.plans[iccid] = { state: "Active", initialBytes: 5e9, remainingBytes: 1e6, isUnlimited: false, endsAt: new Date(start.getTime() + 240 * hour) };
     const look = async () => (await as("ann").send("GET", `/esims/mine/${unit}`)).body;
     expect(await look()).toMatchObject({ state: "Active", usage: { leftMegabytes: 1 } });
     later(hour);
     await report(unit, 0);
     expect(await look()).toMatchObject({ state: "Used", usage: { leftMegabytes: 0 } });
     expect(await list()).toMatchObject([{ state: "Used" }]);
+  });
+
+  it("goes on for those whose plan was known by its number before", async () => {
+    const [unit] = await delivered() as [string];
+    await report(unit, 4e9);
+    const migration = readFileSync("db/migrations/0063_esim_top_ups.sql", "utf8");
+    await database.db.run("update esim.esim_states set assignment = '1'");
+    await database.db.run(migration.match(/^update esim\.esim_states .*;$/m)![0]);
+    await report(unit, 3e9);
+    expect((await list())[0].usage.leftMegabytes).toBe(3000);
+    const { iccid } = await boughtAs(unit);
+    expect(await database.db.query("select assignment from esim.esim_states")).toEqual([{ assignment: `a-${iccid}` }]);
   });
 
   it("is only taken from the supplier, and only for our eSIM and its plan", async () => {

@@ -135,7 +135,8 @@ export async function validateSupply({ db, now, esims }: FundServices, quoteId: 
   const wanted = (await wantedFor(db, quoteId)).filter(({ sku }) => onlySku === null || sku === onlySku);
   let answers: [ValidatedOrder, Organisation];
   try {
-    answers = await ask(client, wanted);
+    const topUp = await db.one<{ iccid: string }>("select d.iccid from esim.quotes q join esim.delivered_esims d on d.unit_id = q.top_up_of where q.id = $1", [quoteId]);
+    answers = await ask(client, wanted, topUp?.iccid);
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
     console.warn(JSON.stringify({ message: "eSIM order could not be validated", quoteId, purpose, kind: error.kind, status: error.status }));
@@ -153,8 +154,8 @@ export async function validateSupply({ db, now, esims }: FundServices, quoteId: 
   if (problem) return refuse(problem, prices.currency, cost);
   return { ok: true, validation: { id: await save(null, prices.currency, cost), accountId, currency: prices.currency, cost, at, units: wanted.flatMap(({ units }) => units), isPart: onlySku !== null } };
 }
-const ask = (client: EsimGoClient, wanted: Wanted[]): Promise<[ValidatedOrder, Organisation]> =>
-  Promise.all([client.validate(wanted.map(({ sku, quantity }) => ({ sku, quantity }))), client.organisation()]);
+const ask = (client: EsimGoClient, wanted: Wanted[], iccid?: string): Promise<[ValidatedOrder, Organisation]> =>
+  Promise.all([client.validate(wanted.map(({ sku, quantity }) => ({ sku, quantity, ...(iccid === undefined ? {} : { iccid }) }))), client.organisation()]);
 
 /** Whether we may sell at the quoted prices for these costs. New costs are saved first, so that staff see the same margins as this. */
 async function costProblem(db: Db, wanted: Wanted[], costs: Map<string, number>, currency: string, quoteId: string, at: Date): Promise<SupplyProblem | null> {

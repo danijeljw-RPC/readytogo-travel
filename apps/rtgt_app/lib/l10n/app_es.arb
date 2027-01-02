@@ -611,5 +611,11 @@
   "emailReminders": "Recordatorios por correo",
   "remindLowData": "Cuando queden pocos datos",
   "remindEnding": "Antes de que termine el plan",
+  "topUp": "Recargar",
+  "topUps": "Recargas",
+  "topUpAdded": "Añadida",
+  "noTopUps": "Ahora mismo no hay planes para esta eSIM.",
+  "errorTopUpUnfit": "Este plan no se puede añadir a esta eSIM. Elige otro.",
+  "errorNoTopUp": "Esta eSIM ya no se puede recargar.",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

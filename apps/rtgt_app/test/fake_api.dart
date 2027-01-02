@@ -59,6 +59,8 @@ class FakeApi {
 
   /// What there is something for sale in.
   List<String> esimCurrencies = ['AUD'];
+  /// What fits on an eSIM, when that is not all plans on one page.
+  List<List<Map<String, Object?>>>? topUpPages;
   List<Map<String, Object?>> esimPlans = [esimPlan(), esimPlan(id: 'p2', name: 'Europe endless', amount: 30, megabytes: null, places: ['FR', 'IT'], daily: 1000, kbps: 512)];
 
   final esimSearches = <Map<String, dynamic>>[];
@@ -116,7 +118,7 @@ class FakeApi {
   bool esimCodeSent = false;
   static const esimLink = 'token-of-the-link', _esimKey = 'key-of-the-hour';
   static Map<String, dynamic> myEsim(String id, {int device = 1, String state = 'Ready', bool? isInstalled, Map<String, dynamic>? claim}) => {
-        'order': {'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'createdAt': '2027-01-02T03:04:00Z'}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': null, 'usage': null, 'alerts': {'lowData': false, 'ending': false}, 'claim': claim,
+        'order': {'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'createdAt': '2027-01-02T03:04:00Z'}, 'state': state, 'isInstalled': isInstalled, 'checkedAt': null, 'usage': null, 'alerts': {'lowData': false, 'ending': false}, 'topUps': <Map<String, dynamic>>[], 'claim': claim,
         'unit': {
           for (final MapEntry(:key, :value) in esimPlan().entries) if (key != 'id' && key != 'placeCount') key: value,
           'id': id, 'planId': 'p1', 'device': device, 'number': device, 'places': const <String>[], 'from': null, 'to': null, 'delivery': 'Ready', 'refund': null,
@@ -151,6 +153,9 @@ class FakeApi {
     final esim = myEsims[id];
     if (esim == null) return (404, {'code': 'esim_not_found'});
     switch ((call.split(' ').first, rest.firstOrNull)) {
+      case ('GET', 'top-ups'):
+        final page = int.parse(asked.last.queryParameters['page']!);
+        return (200, {'currency': asked.last.queryParameters['currency'], 'plans': topUpPages?[page - 1] ?? esimPlans, 'hasMore': topUpPages != null && page < topUpPages!.length});
       case ('POST', 'installation'):
         return (200, esimInstallation);
       case ('POST', 'claim'):
@@ -185,7 +190,7 @@ class FakeApi {
         ];
         esimQuote = {
           'id': 'q1', 'currency': body['currency'], 'total': units.fold<num>(0, (sum, unit) => sum + (unit['amount']! as num)), 'createdAt': '2027-01-02T03:04:00Z', 'expiresAt': '2027-01-02T03:19:00Z',
-          'checkoutId': null, 'orderId': null, 'units': [for (final (index, unit) in units.indexed) {...unit, 'number': index + 1}],
+          'checkoutId': null, 'orderId': null, 'topUpOf': body['topUpOf'], 'units': [for (final (index, unit) in units.indexed) {...unit, 'number': index + 1}],
         };
         return (201, esimQuote);
       case 'GET v1/esims/quotes/q1':
@@ -200,7 +205,7 @@ class FakeApi {
       case 'POST v1/esims/orders':
         esimOrder ??= {
           'id': 'o1', 'reference': 'RTGE-7K2M-9QXA', 'status': body['toPay'] == 0 ? 'Paid' : 'AwaitingPayment', 'createdAt': '2027-01-02T03:04:00Z', 'payUntil': '2027-01-02T03:34:00Z', 'currency': 'AUD',
-          'total': total, 'toPay': body['toPay'] ?? total, 'points': body['points'] ?? 0, 'isPaymentProcessing': false, 'checkoutId': null, 'units': esimQuote!['units'],
+          'total': total, 'toPay': body['toPay'] ?? total, 'points': body['points'] ?? 0, 'isPaymentProcessing': false, 'checkoutId': null, 'topUpOf': esimQuote!['topUpOf'], 'units': esimQuote!['units'],
         };
         esimQuote = {...esimQuote!, 'orderId': 'o1'};
         return (esimOrder!['points'] == (body['points'] ?? 0)) ? (201, esimOrder) : (409, {'code': 'order_already_placed'});

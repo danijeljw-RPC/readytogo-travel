@@ -312,7 +312,7 @@ export const customerMessageSender = (send: SendAnEmail, db: Db, esimsUrl: strin
   if (isUsage(template)) {
     const { unitId } = message.payload as UsagePayload;
     const news = await usageNews(db, unitId);
-    return news ? send(usageEmails[template](account.email, news, `${esimsUrl}/${unitId}`, words)) : { sent: false, retryable: false, errorCode: "esim_unavailable" };
+    return news ? send(usageEmails[template](account.email, news, `${esimsUrl}/${news.esimId}`, words)) : { sent: false, retryable: false, errorCode: "esim_unavailable" };
   }
   if (isPayouts(template)) {
     const payout = await payoutOf(db, message.customerId, (message.payload as PayoutPayload).payoutId);

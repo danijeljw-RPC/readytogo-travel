@@ -611,5 +611,11 @@
   "emailReminders": "邮件提醒",
   "remindLowData": "流量即将用完时",
   "remindEnding": "套餐到期前",
+  "topUp": "充值",
+  "topUps": "充值记录",
+  "topUpAdded": "已添加",
+  "noTopUps": "目前没有适用于此 eSIM 的套餐。",
+  "errorTopUpUnfit": "此套餐无法添加到该 eSIM，请选择其他套餐。",
+  "errorNoTopUp": "此 eSIM 已无法充值。",
   "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

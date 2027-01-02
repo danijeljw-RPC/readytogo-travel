@@ -14,7 +14,7 @@ const waitsMs = 10_000;
 
 /** Who the key belongs to, and what we have there, in an unknown unit. The balance has the test credit in it. */
 export interface Organisation { name: string | null; currency: string | null; balance: number | null; testCredit: number | null }
-export interface OrderLine { sku: string; quantity: number }
+export interface OrderLine { sku: string; quantity: number; /** The eSIM that it is for. Without one, each gets a new eSIM. */ iccid?: string }
 /** What an order would cost, in an unknown unit. */
 export interface ValidatedOrder { isValid: boolean | null; currency: string | null; total: number | null; lines: { sku: string | null; quantity: number | null; price: number | null }[] }
 
@@ -28,22 +28,24 @@ export interface SupplierOrder {
 /** How an eSIM stands. */
 export interface ProfileState { status: string | null; firstInstalledAt: Date | null }
 /** How a bundle on an eSIM stands. */
-export interface PlanState { /** Its number, as one eSIM can have the same bundle twice. */ assignment: string | null; state: string | null; initialBytes: number | null; remainingBytes: number | null; isUnlimited: boolean | null; startsAt: Date | null; endsAt: Date | null }
+export interface PlanState { sku: string; /** Its own reference, as one eSIM can have the same bundle twice. */ assignment: string | null; assignedAt: Date | null; state: string | null; initialBytes: number | null; remainingBytes: number | null; isUnlimited: boolean | null; startsAt: Date | null; endsAt: Date | null }
 
 export interface EsimGoClient {
   /** The answer also holds the key, our address and our people, which go no further than this. */
   organisation(): Promise<Organisation>;
-  /** Asks what new eSIMs with these bundles would cost. It buys nothing. */
+  /** Asks what these bundles would cost. It buys nothing. */
   validate(lines: OrderLine[]): Promise<ValidatedOrder>;
-  /** Buys one new eSIM with this bundle, out of our balance. A repeat buys another one. */
-  buy(sku: string): Promise<SupplierOrder>;
+  /** Buys one of this bundle out of our balance, on a new eSIM or on the one that is given. A repeat buys another one. */
+  buy(sku: string, iccid?: string): Promise<SupplierOrder>;
+  /** Whether the bundle can go on this eSIM. Null when the answer says neither. */
+  isCompatible(iccid: string, sku: string): Promise<boolean | null>;
   order(reference: string): Promise<SupplierOrder>;
   /** Every order that was made between these times. Null when the answer is no list. */
   orders(from: Date, to: Date): Promise<SupplierOrder[] | "too_many" | null>;
   installDetails(reference: string): Promise<InstallDetails[]>;
   profile(iccid: string): Promise<ProfileState>;
-  /** The newest of this bundle on an eSIM. Null when it is not there. */
-  planOn(iccid: string, sku: string): Promise<PlanState | null>;
+  /** Every bundle on an eSIM, also those that are over, in the order that they were put there. */
+  plansOn(iccid: string): Promise<PlanState[]>;
   /** Null when the answer is no list. */
   catalogue(page: number): Promise<Json[] | null>;
   bundle(sku: string): Promise<Json>;
@@ -51,10 +53,18 @@ export interface EsimGoClient {
 
 const ordersPerPage = 50;
 const mostOrderPages = 20;
+const mostPlansOnOne = 200;
+/** `allowReassign` would put a bundle that does not fit on a new eSIM. */
+const bundleLine = ({ sku, quantity, iccid }: OrderLine) => ({ type: "bundle", item: sku, quantity, ...(iccid === undefined ? {} : { iccids: [iccid] }), allowReassign: false });
 const readDetails = (body: Json): InstallDetails => ({ iccid: text(body, "iccid"), matchingId: text(body, "matchingId"), smdpAddress: text(body, "smdpAddress") });
+/** Some answers only give the numbers of the eSIMs. */
+const esimsIn = (line: Json): InstallDetails[] => {
+  const esims = items(line, "esims").map(readDetails);
+  return esims.length > 0 ? esims : (list(line, "iccids") ?? []).map((iccid) => ({ iccid, matchingId: null, smdpAddress: null }));
+};
 const readOrder = (body: Json): SupplierOrder => ({
   reference: text(body, "orderReference"), createdAt: instant(body, "createdDate"), currency: text(body, "currency"), total: number(body, "total"),
-  lines: items(body, "order").map((line) => ({ sku: text(line, "item"), quantity: number(line, "quantity"), esims: items(line, "esims").map(readDetails) })),
+  lines: items(body, "order").map((line) => ({ sku: text(line, "item"), quantity: number(line, "quantity"), esims: esimsIn(line) })),
 });
 
 export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient {
@@ -71,15 +81,15 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
       return { name: text(body, "name"), currency: text(body, "currency"), balance: number(body, "balance"), testCredit: number(body, "testCredit") };
     },
     async validate(lines) {
-      const order = lines.map(({ sku, quantity }) => ({ type: "bundle", item: sku, quantity, allowReassign: false }));
+      const order = lines.map(bundleLine);
       const body = await call("validate", "/orders", { type: "validate", assign: true, order }, waitsMs);
       return {
         isValid: flag(body, "valid"), currency: text(body, "currency"), total: number(body, "total"),
         lines: items(body, "order").map((line) => ({ sku: text(line, "item"), quantity: number(line, "quantity"), price: number(line, "pricePerUnit") })),
       };
     },
-    async buy(sku) {
-      const order = [{ type: "bundle", item: sku, quantity: 1, allowReassign: false }];
+    async buy(sku, iccid) {
+      const order = [bundleLine({ sku, quantity: 1, iccid })];
       return readOrder(await call("order", "/orders", { type: "transaction", assign: true, order }));
     },
     order: async (reference) => readOrder(await call("order check", `/orders/${encodeURIComponent(reference)}`)),
@@ -106,12 +116,18 @@ export function createEsimGoClient(fetcher: Fetcher, key: string): EsimGoClient 
       const installed = number(body, "firstInstalledDateTime");
       return { status: text(body, "profileStatus"), firstInstalledAt: installed ? new Date(installed) : null };
     },
-    async planOn(iccid, sku) {
-      const [found] = items(await call("plan check", `/esims/${encodeURIComponent(iccid)}/bundles/${encodeURIComponent(sku)}`, undefined, waitsMs), "assignments");
-      return found === undefined ? null : {
-        assignment: text(found, "id"), state: text(found, "bundleState"), initialBytes: number(found, "initialQuantity"), remainingBytes: number(found, "remainingQuantity"), isUnlimited: flag(found, "unlimited"),
-        startsAt: instant(found, "startTime"), endsAt: instant(found, "endTime"),
-      };
+    async isCompatible(iccid, sku) {
+      return flag(await call("top-up check", `/esims/${encodeURIComponent(iccid)}/compatible/${encodeURIComponent(sku)}`, undefined, waitsMs), "compatible");
+    },
+    async plansOn(iccid) {
+      const body = await call("plan check", `/esims/${encodeURIComponent(iccid)}/bundles?includeUsed=true&limit=${mostPlansOnOne}`, undefined, waitsMs);
+      return items(body, "bundles").flatMap((bundle) => {
+        const sku = text(bundle, "name");
+        return sku === null ? [] : items(bundle, "assignments").map((found) => ({
+          sku, assignment: text(found, "assignmentReference") ?? text(found, "id"), assignedAt: instant(found, "assignmentDateTime"), state: text(found, "bundleState"),
+          initialBytes: number(found, "initialQuantity"), remainingBytes: number(found, "remainingQuantity"), isUnlimited: flag(found, "unlimited"), startsAt: instant(found, "startTime"), endsAt: instant(found, "endTime"),
+        }));
+      }).sort((one, other) => (one.assignedAt?.getTime() ?? 0) - (other.assignedAt?.getTime() ?? 0));
     },
     async catalogue(page) {
       const body = await call("catalogue", `/catalogue?page=${page}&perPage=${perPage}&orderBy=name&direction=asc`);

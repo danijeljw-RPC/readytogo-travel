@@ -17,7 +17,7 @@ import { searchForTrip, tripSearch } from "./trip-search.ts";
 // What customers see of eSIMs. Costs, suppliers and margins are never in here.
 
 const currencyInvalid = () => new Problem(400, "currency_invalid", "Bad Request");
-const currencyIn = (c: Ctx): string => {
+export const currencyIn = (c: Ctx): string => {
   const currency = c.req.query("currency") ?? "";
   if (!isCurrency(currency) || !isPayable(currency)) throw currencyInvalid();
   return currency;
@@ -28,7 +28,7 @@ const paymentBody = z.strictObject({ returnTo: z.string().min(1).max(50) });
 const refusal = ({ status, code }: Refusal) => new Problem(status, code, titles[status]);
 const localeOf = (c: Ctx) => wordsFor(c.req.raw.headers).locale;
 const oneOrder = async (c: Ctx, customerId: string, id: string) => {
-  const [order] = await findOrders(c.get("services").db, customerId, localeOf(c), id);
+  const [order] = await findOrders(c.get("services").db, customerId, localeOf(c), { id });
   if (!order) throw new Problem(404, "order_not_found", "Not Found");
   return order;
 };
@@ -112,7 +112,7 @@ export const esimRoutes = new Hono<AppEnv>()
   .get("/orders", async (c) => {
     const tripId = c.req.query("tripId") ?? null;
     if (tripId !== null && !isUuid(tripId)) throw requestFailed(400);
-    return c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c), null, tripId) });
+    return c.json({ orders: await findOrders(c.get("services").db, (await activeCustomer(c)).id, localeOf(c), { tripId }) });
   })
   .get("/orders/:id", async (c) => c.json(await oneOrder(c, (await activeCustomer(c)).id, pathId(c, "id"))))
   .post("/orders/:id/payment", async (c) => {

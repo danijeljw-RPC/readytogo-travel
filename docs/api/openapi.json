@@ -7183,7 +7183,7 @@
             }
           },
           "404": {
-            "description": "`checkout_not_found`, `trip_not_found`, or `esims_off` while the shop is closed.",
+            "description": "`checkout_not_found`, `trip_not_found`, `esim_not_found` for a top-up, or `esims_off` while the shop is closed.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7193,7 +7193,7 @@
             }
           },
           "409": {
-            "description": "`plan_unavailable`, `plan_changed` when it is no longer what the customer saw, `amount_not_payable` when the total is too small, `currency_unavailable`, `idempotency_conflict` or `profile_required`.",
+            "description": "`plan_unavailable`, `plan_changed` when it is no longer what the customer saw, `amount_not_payable` when the total is too small, `currency_unavailable`, `idempotency_conflict` or `profile_required`. For a top-up also `esim_not_ready`, `esim_refunded`, `top_up_unavailable`, `top_up_incompatible` when the plan cannot go on that eSIM, or `supply_unavailable`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7511,7 +7511,7 @@
             }
           },
           "400": {
-            "description": "The request is not valid.",
+            "description": "The request is not valid, or `devices_unconfirmed` without `devicesAreReady` for a new eSIM.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7531,7 +7531,7 @@
             }
           },
           "409": {
-            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed`, `order_already_placed` with another number of points, `profile_required`, `too_many_open_orders`, `supply_unavailable` while we cannot get eSIMs, or why the points cannot be used: `points_off`, `points_not_a_member`, `points_too_few`, `points_too_many`, `points_exceed_price` or `points_leave_too_little`.",
+            "description": "`quote_expired`, `total_mismatch`, `plan_unavailable`, `plan_changed`, `order_already_placed` with another number of points, `profile_required`, `too_many_open_orders`, `supply_unavailable` while we cannot get eSIMs, or why the points cannot be used: `points_off`, `points_not_a_member`, `points_too_few`, `points_too_many`, `points_exceed_price` or `points_leave_too_little`. For a top-up also `esim_not_ready`, `esim_refunded`, `top_up_unavailable` or `top_up_incompatible` when the plan cannot go on that eSIM.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8169,6 +8169,110 @@
           },
           "409": {
             "description": "`profile_required`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/esims/mine/{id}/top-ups": {
+      "get": {
+        "tags": [
+          "Esims"
+        ],
+        "summary": "Lists the plans on sale that the supplier would put on this eSIM.",
+        "operationId": "ListEsimTopUps",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "Accept-Language",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EsimTopUpsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`currency_invalid`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`esim_not_found`, or `esims_off`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`esim_not_ready`, `esim_refunded`, `top_up_unavailable` when this eSIM cannot get another plan, `supply_unavailable`, or `profile_required`.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14419,6 +14523,7 @@
           "expiresAt",
           "checkoutId",
           "tripId",
+          "topUpOf",
           "orderId",
           "units"
         ],
@@ -14456,6 +14561,14 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "topUpOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid",
+            "description": "The eSIM that gets one more plan, by the ID of its unit."
           },
           "orderId": {
             "type": [
@@ -14710,6 +14823,7 @@
           "isPaymentProcessing",
           "checkoutId",
           "tripId",
+          "topUpOf",
           "units"
         ],
         "type": "object",
@@ -14772,6 +14886,14 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "topUpOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid",
+            "description": "The eSIM that gets one more plan, by the ID of its unit."
           },
           "units": {
             "type": "array",
@@ -14878,6 +15000,11 @@
             "type": "string",
             "format": "uuid",
             "description": "The customer's own trip that it is for. It changes nothing about the order."
+          },
+          "topUpOf": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the customer's eSIMs, which gets one more plan. Then there is one device with one plan."
           }
         },
         "additionalProperties": false
@@ -14885,8 +15012,7 @@
       "CreateEsimOrderRequest": {
         "required": [
           "quoteId",
-          "total",
-          "devicesAreReady"
+          "total"
         ],
         "type": "object",
         "properties": {
@@ -14903,7 +15029,7 @@
             "enum": [
               true
             ],
-            "description": "The customer confirms that the devices can use eSIMs and are not locked to a provider."
+            "description": "The customer says that the devices can use eSIMs and are not locked to a provider. Not needed for a top-up."
           },
           "points": {
             "type": "integer",
@@ -15116,6 +15242,7 @@
           "isInstalled",
           "checkedAt",
           "usage",
+          "topUps",
           "alerts",
           "claim"
         ],
@@ -15159,7 +15286,7 @@
               "Expired",
               "Unusable"
             ],
-            "description": "`Ready` until the supplier says that it is installed or in use. `Used` has no data left. `Unusable` was taken out of use by the supplier."
+            "description": "`Ready` until the supplier says that it is installed or in use. `Used` has no data left. `Unusable` was taken out of use by the supplier. While a top-up is on it, an eSIM goes on as `Active` or `Installed` after its first plan."
           },
           "isInstalled": {
             "type": [
@@ -15186,6 +15313,13 @@
               }
             ],
             "description": "What was used. Null when the supplier has said nothing of it."
+          },
+          "topUps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimTopUp"
+            },
+            "description": "Plans that were bought for it later, oldest first."
           },
           "alerts": {
             "$ref": "#/components/schemas/EsimAlerts"
@@ -15714,6 +15848,92 @@
           "ending": {
             "type": "boolean",
             "description": "An email once a day before the plan ends, or later for short plans."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimTopUp": {
+        "required": [
+          "order",
+          "unit",
+          "state",
+          "usage"
+        ],
+        "type": "object",
+        "properties": {
+          "order": {
+            "required": [
+              "id",
+              "reference",
+              "createdAt"
+            ],
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "additionalProperties": false
+          },
+          "unit": {
+            "$ref": "#/components/schemas/EsimOrderUnit"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "Preparing",
+              "Failed",
+              "Refunded",
+              "Ready",
+              "Active",
+              "Used",
+              "Expired",
+              "Unusable"
+            ],
+            "description": "`Ready` is on the eSIM and waits for its turn."
+          },
+          "usage": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimUsage"
+              }
+            ],
+            "description": "What was used. Null when the supplier has said nothing of it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EsimTopUpsResponse": {
+        "required": [
+          "currency",
+          "plans",
+          "hasMore"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EsimPlan"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether there is a page after this one. This one can be empty all the same, when none of its plans fits."
           }
         },
         "additionalProperties": false
