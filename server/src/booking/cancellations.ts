@@ -31,8 +31,8 @@ export const readCancellation = async (db: Db, componentId: string): Promise<Can
     "select cancellation_request as request from booking.component_bookings where id = $1", [componentId]))?.request ?? null;
 
 /** Reads a booking's cancellation as it stands now, and keeps others from changing it until this is saved. */
-export const lockCancellation = async (tx: Db, componentId: string) => (await tx.one<{ request: CancellationRequest | null; status: ComponentStatus; caseFor: string | null }>(
-  `select cancellation_request as request, status, cancellation_case_for as "caseFor" from booking.component_bookings where id = $1 for update`, [componentId]))!;
+export const lockCancellation = async (tx: Db, componentId: string) => (await tx.one<{ request: CancellationRequest | null; status: ComponentStatus; reference: string | null; caseFor: string | null }>(
+  `select cancellation_request as request, status, provider_booking_reference as reference, cancellation_case_for as "caseFor" from booking.component_bookings where id = $1 for update`, [componentId]))!;
 
 export const saveCancellation = (db: Db, componentId: string, request: CancellationRequest | null): Promise<number> =>
   db.run("update booking.component_bookings set cancellation_request = $2 where id = $1", [componentId, request && JSON.stringify(request)]);
@@ -53,9 +53,13 @@ export function lastAccepted(request: AcceptedCancellation): AcceptedCancellatio
 const laterThan = (moment: string, last: string | undefined): string =>
   last && moment <= last ? new Date(Date.parse(last) + 1).toISOString() : moment;
 
-/** Keeps a request before the supplier is asked. What was already accepted stays accepted, whatever comes of this one. */
-export const askCancellation = (db: Db, componentId: string, asked: Omit<CancellationRequest, "id" | "acceptedAt" | "earlier">) => db.transaction(async (tx) => {
-  const { request: earlier } = await lockCancellation(tx, componentId);
+/**
+ * Keeps a request before the supplier is asked. What was already accepted stays accepted, whatever comes of this one.
+ * Null when the supplier has replaced the booking with this reference, as the customer then wanted to cancel another one.
+ */
+export const askCancellation = (db: Db, componentId: string, reference: string | null, asked: Omit<CancellationRequest, "id" | "acceptedAt" | "earlier">) => db.transaction(async (tx) => {
+  const { request: earlier, reference: current } = await lockCancellation(tx, componentId);
+  if (current !== reference) return null;
   const known = earlier && isAccepted(earlier) ? { acceptedAt: earlier.acceptedAt, lastAcceptedAt: lastAcceptedAt(earlier), refundAcceptedAt: refundAcceptedAt(earlier) } : null;
   const request = { ...asked, acceptedAt: null, ...known, id: uuidv7(new Date(asked.requestedAt)), requestedAt: laterThan(asked.requestedAt, known?.lastAcceptedAt), earlier };
   await saveCancellation(tx, componentId, request);
