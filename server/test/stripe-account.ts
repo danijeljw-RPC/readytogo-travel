@@ -31,6 +31,11 @@ export class FakeStripe {
     }
     return this.#booked.get(source) ?? null;
   }
+  /** Books everything at this moment, as Stripe does, and not only when somebody looks. */
+  movesNow(): void {
+    for (const { id, status, amount } of this.intents.values()) if (status === "succeeded") this.#book(id, amount, Math.round(amount * 0.02) + 30);
+    for (const { id, amount } of this.refunds) this.#book(id, -amount, 0);
+  }
   #answers = new Map<string, [number, unknown]>();
 
   async fetch(url: string, init: RequestInit): Promise<Response> {

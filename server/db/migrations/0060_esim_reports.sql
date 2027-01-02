@@ -5,6 +5,8 @@ create table esim.stripe_movements (
   id varchar(255) primary key check (id ~ '^txn_[A-Za-z0-9_]+$'),
   payment_id uuid not null references esim.payments (id) on delete restrict,
   kind varchar(20) not null check (kind in ('Charge', 'Refund', 'Dispute')),
+  -- Stripe's ID of the payment, refund or dispute that moved it.
+  source varchar(255) not null,
   -- In the currency that Stripe pays us out in. Below zero is out of our balance. A fee is what Stripe kept, and comes off as well.
   currency char(3) not null references fx.currencies (code),
   amount numeric(18, 3) not null,
@@ -14,6 +16,7 @@ create table esim.stripe_movements (
   created_at timestamptz not null
 );
 create index stripe_movements_payment_idx on esim.stripe_movements (payment_id);
+create index stripe_movements_source_idx on esim.stripe_movements (source);
 create trigger reject_change before update or delete on esim.stripe_movements for each row execute function esim.reject_change();
 -- Payments whose movements are to be read. Every news of a payment puts it here.
 create table esim.movement_reads (
@@ -77,10 +80,14 @@ create trigger reject_change before update or delete on esim.escalations for eac
 create function esim.aud(amount numeric, in_currency char(3), at timestamptz) returns numeric language sql stable as $$
   select case when amount = 0 then 0 when in_currency = 'AUD' then amount else amount * (select r.rate from fx.rate(in_currency, 'AUD', at) r) end
 $$;
+-- When money first moved for a payment, refund or dispute. We can hear of it much later. Null when it has not been read yet.
+create function esim.moved_at(found_source varchar) returns timestamptz language sql stable as $$
+  select min(created_at) from esim.stripe_movements where source = found_source
+$$;
 -- Everything that eSIMs brought in or cost, each at its own moment. Amounts are above zero unless they are taken back.
 create view esim.money_entries as
   with sold as (
-    select u.id as unit_id, u.order_id, u.number, u.money_minor, u.points, u.points_aud, q.currency, c.digits, w.created_at as paid_at
+    select u.id as unit_id, u.order_id, u.number, u.money_minor, u.points, u.points_aud, q.currency, c.digits, coalesce((select esim.moved_at(p.provider_id) from esim.payments p where p.order_id = o.id and p.status = 'Succeeded'), w.created_at) as paid_at
       from esim.orders o join esim.quotes q on q.id = o.quote_id join fx.currencies c on c.code = q.currency join esim.order_units u on u.order_id = o.id
       join esim.order_events w on w.order_id = o.id and w.status = 'Paid'
   ), moved as (
@@ -88,7 +95,7 @@ create view esim.money_entries as
   )
   select order_id, unit_id, 'Sale' as kind, paid_at as at, currency, money_minor / 10::numeric ^ digits as amount, null::numeric as points from sold
   union all
-  select s.order_id, s.unit_id, case r.cause when 'Dispute' then 'Dispute' else 'Refund' end, r.ended_at, s.currency, r.money_minor / 10::numeric ^ s.digits, null
+  select s.order_id, s.unit_id, case r.cause when 'Dispute' then 'Dispute' else 'Refund' end, coalesce(esim.moved_at(r.provider_id), r.ended_at), s.currency, r.money_minor / 10::numeric ^ s.digits, null
     from esim.refunds r join sold s on s.unit_id = r.unit_id where r.status = 'Succeeded' and r.money_minor > 0
   union all
   select order_id, null, 'StripeFee', created_at, currency, fee, null from moved where fee <> 0

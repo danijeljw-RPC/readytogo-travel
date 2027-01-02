@@ -5,10 +5,11 @@ import { createAdminApp } from "../src/admin/app.ts";
 import { areEventsMissing, needsAttention } from "../src/esim/attention.ts";
 import { awardEsims } from "../src/esim/awards.ts";
 import { decide, deliverEsims } from "../src/esim/deliveries.ts";
+import { caseHistory } from "../src/booking/cases.ts";
 import { askForMovements, readMovements } from "../src/esim/movements.ts";
 import { processPaymentEvents, readPaymentEvents } from "../src/esim/payment-events.ts";
 import { findPaymentByProvider, settlePayment } from "../src/esim/payments.ts";
-import { recordCredit, refundByStaff, sendRefunds } from "../src/esim/refunds.ts";
+import { recordCredit, recordRefund, refundByStaff, sendRefunds } from "../src/esim/refunds.ts";
 import { reportEntries, reportMonth, reportMonths } from "../src/esim/report.ts";
 import { findUnknownOrders } from "../src/esim/unknown-orders.ts";
 import { reportMonth as pointsMonth } from "../src/rewards/redemption-report.ts";
@@ -266,6 +267,28 @@ describe("what staff see of eSIM orders", () => {
     expect([(await reportMonth(database.db, "2027-02", true)).withoutCost, (await reportMonth(database.db, "2027-03", true)).withoutCost]).toEqual([1, 0]);
   });
 
+  it("count money in the month in which Stripe moved it, also when we heard of it later", async () => {
+    // The last minutes of February in Sydney.
+    now = new Date("2027-02-28T12:50:00Z");
+    const { units: [unit] } = await buy([3000], { isPaid: false });
+    stripe.pay();
+    stripe.movesNow();
+    later(20);
+    await settle();
+    await jobs();
+    const inMonths = async () => Promise.all(["2027-02", "2027-03", "2027-04"].map(async (month) => { const { Sale, Refund, StripeFee } = (await amounts(month)).amounts; return [Sale, Refund, StripeFee]; }));
+    expect(await inMonths()).toEqual([[30, 0, 0.9], [0, 0, 0], [0, 0, 0]]);
+    // Staff say in April what a refund from March in Stripe's dashboard was for.
+    const refund = stripe.refund(1000);
+    stripe.movesNow();
+    later(40 * day);
+    await settle();
+    expect(await recordRefund(services(), unit!, refund.id, 1000, { id: randomUUID(), reason: "x", by: "staff-1" })).toBeNull();
+    await askForMovements(database.db, (await database.db.one<{ id: string }>("select id from esim.payments"))!.id, now);
+    await jobs();
+    expect(await inMonths()).toEqual([[30, 0, 0.9], [0, 10, 0], [0, 0, 0]]);
+  });
+
   it("leave out what an unknown order cost until it is checked in which unit the supplier counts", async () => {
     const { plans } = await buy([3000]);
     await jobs();
@@ -323,9 +346,12 @@ describe("what staff see of eSIM orders", () => {
     const form = { form: randomUUID(), reason: "The customer says it never came" };
     expect((await staff("POST", `/orders/${id}/help`, { role: "", form })).status).toBe(403);
     expect((await staff("POST", `/orders/${id}/help`, { role: "esim-viewer", form: { ...form, reason: "" } })).status).toBe(400);
-    for (const one of [form, form, { ...form, form: randomUUID(), reason: "And again" }]) expect((await staff("POST", `/orders/${id}/help`, { role: "esim-viewer", form: one })).status).toBe(303);
+    for (const one of [form, form, { ...form, form: randomUUID(), reason: "And again" }]) { later(1); expect((await staff("POST", `/orders/${id}/help`, { role: "esim-viewer", form: one })).status).toBe(303); }
     expect(await database.db.query("select reason, esim_order_id from booking.operational_cases")).toEqual([{ reason: "esim_order_asked_for_help", esim_order_id: id }]);
     expect(await database.db.query("select 1 from esim.escalations")).toHaveLength(2);
+    // Whoever deals with the case reads there what it is about, without a look at the order.
+    const caseId = (await database.db.one<{ id: string }>("select id from booking.operational_cases"))!.id;
+    expect((await caseHistory(database.db, caseId)).map(({ action, actor, note }) => [action, actor, note])).toEqual([["Commented", "staff-1", "The customer says it never came"], ["Commented", "staff-1", "And again"]]);
     expect(await attention()).toEqual(["asked_for_help"]);
     expect((await staff("GET", `/orders/${id}`)).text).toContain("The customer says it never came");
     await database.db.run("update booking.operational_cases set resolved_at = $1", [now]);

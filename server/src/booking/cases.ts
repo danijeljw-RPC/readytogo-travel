@@ -67,6 +67,11 @@ export const caseWorkers = (db: Db) => db.query<{ id: string; name: string }>(
 
 export type CaseChange = { action: "assign"; to: string | null } | { action: "comment"; note: string } | { action: "resolve"; note: string };
 
+export const addCaseEvent = (db: Db, now: Date, id: string, actor: string, change: CaseChange): Promise<number> => db.run(
+  `insert into booking.problem_case_events (id, case_id, action, actor_subject, assigned_to, note, created_at) values ($1, $2, $3, $4, $5, $6, $7)`,
+  [uuidv7(now), id, change.action === "assign" ? (change.to ? "Assigned" : "Unassigned") : change.action === "comment" ? "Commented" : "Resolved",
+    actor, change.action === "assign" ? change.to : null, change.action === "assign" ? null : change.note, now]);
+
 /** Changes a case and records who did it. Returns false when it was already resolved. Comments can still be added then. */
 export const changeCase = (db: Db, now: Date, id: string, actor: string, change: CaseChange): Promise<boolean> => db.transaction(async (tx) => {
   if (change.action !== "comment") {
@@ -77,9 +82,6 @@ export const changeCase = (db: Db, now: Date, id: string, actor: string, change:
     }
     if (changed === 0) return false;
   }
-  await tx.run(
-    `insert into booking.problem_case_events (id, case_id, action, actor_subject, assigned_to, note, created_at) values ($1, $2, $3, $4, $5, $6, $7)`,
-    [uuidv7(now), id, change.action === "assign" ? (change.to ? "Assigned" : "Unassigned") : change.action === "comment" ? "Commented" : "Resolved",
-      actor, change.action === "assign" ? change.to : null, change.action === "assign" ? null : change.note, now]);
+  await addCaseEvent(tx, now, id, actor, change);
   return true;
 });
