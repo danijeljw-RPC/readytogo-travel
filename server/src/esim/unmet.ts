@@ -23,9 +23,9 @@ export function unmetIn(places: string[], isDated: boolean, matches: (Pick<Match
   if (gaps.some(({ reason }) => isOpen(reason, isDated))) return null;
   const short = of(() => true);
   if (short.length > 0) return { kind: "NotEnough", places: all, lacking: short };
-  // The same plan twice covers all the places too.
+  // The same plan twice covers the trip too.
   // Cheaper combinations can leave no room for it among the options.
-  const isMet = all.length === 1 || matches.every(({ options, isCoveredByOne }) => options.some((option) => option.gaps.length === 0 && new Set(option.bundles.map(({ productId }) => productId)).size === 1) || isCoveredByOne());
+  const isMet = matches.every(({ options, isCoveredByOne }) => options.some((option) => option.gaps.length === 0 && new Set(option.bundles.map(({ productId }) => productId)).size === 1) || isCoveredByOne());
   return isMet ? null : { kind: "SeveralPlans", places: all, lacking: [] };
 }
 

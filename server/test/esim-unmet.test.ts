@@ -101,6 +101,17 @@ describe("searches that no single plan covers", () => {
     expect((await page("", ["support-agent"])).status).toBe(403);
   });
 
+  it("are also those in one country that take different plans", async () => {
+    await plan(["FR"], { validityDays: 21, activation: "OnAssignment" });
+    await plan(["FR"], { validityDays: 2 });
+    const found = await search(["FR"], { from: "2027-02-10", to: "2027-03-11" });
+    expect(found.gaps).toEqual([]);
+    expect(found.options[0].coversTrip).toBe(true);
+    expect(await counted()).toMatchObject([{ kind: "SeveralPlans", places: ["FR"], lacking: [], searches: 1 }]);
+    await search(["FR"], { from: "2027-02-10", to: "2027-02-20" });
+    expect(await counted()).toHaveLength(1);
+  });
+
   it("count the plans that have data in all of the places", async () => {
     const roaming = { ...data, usedIn: "Roaming" as const };
     await plan(["JP"], { roaming: ["KR"] });
