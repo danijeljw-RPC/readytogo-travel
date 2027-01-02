@@ -160,6 +160,21 @@ describe("names on a hotel booking", () => {
     });
   });
 
+  it("go to staff once when the last try was interrupted", async () => {
+    await change(1, "Marlow");
+    await database.db.run("update booking.guest_name_changes set attempts = 4, tried_at = $1", [app.services.now()]);
+    app.advance(9);
+    await sendGuestNames(app.services);
+    expect(await cases()).toEqual([]);
+    app.advance(2);
+    await sendGuestNames(app.services);
+    expect([await cases(), sent()]).toEqual([["guest_name_not_sent"], []]);
+    await database.db.run("delete from booking.operational_cases");
+    app.advance(11);
+    await sendGuestNames(app.services);
+    expect(await cases()).toEqual([]);
+  });
+
   it("are not tried again once staff have them, when another name is corrected", async () => {
     app.supplier.reply(amend, { error: { code: 4000, message: "no" } }, 400);
     await change(1, "Marlow");
