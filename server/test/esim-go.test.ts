@@ -138,7 +138,7 @@ describe("the eSIM Go client", () => {
     expect(await client(200, { message: "x" }).api.orders(from, to)).toBeNull();
     const { api, calls } = client(200, Array.from({ length: 50 }, () => made));
     // Too many to know all of them.
-    expect(await api.orders(from, to)).toBeNull();
+    expect(await api.orders(from, to)).toBe("too_many");
     const asked = new URL(calls[1]![0]).searchParams;
     expect([asked.getAll("createdAt"), asked.get("page"), asked.get("includeIccids")]).toEqual([["gte:2023-06-15T10:00:00.000Z", "lte:2023-06-15T11:00:00.000Z"], "2", "true"]);
   });

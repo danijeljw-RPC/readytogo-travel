@@ -237,7 +237,8 @@ async function findOrder(services: DeliveryServices, unit: Unit): Promise<void> 
   const started = unit.startedAt!.getTime();
   let found: SupplierOrder[] | null;
   try {
-    found = await services.esims.client!.orders(new Date(started - before), new Date(started + after));
+    const answer = await services.esims.client!.orders(new Date(started - before), new Date(started + after));
+    found = answer === "too_many" ? null : answer;
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
     logSupplierFailure(error);
