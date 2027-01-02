@@ -209,6 +209,65 @@ describe("seats and bags after ticketing", () => {
     expect(await rows()).toEqual(["Cancelled"]);
   });
 
+  it("stay closed to others until the supplier answers that it has let go of them", async () => {
+    await choose(["Seat 7A"]);
+    const clears = () => app.supplier.calls.filter(({ route, body }) => route === select && (body as any).selectedServices.length === 0).length;
+    app.supplier.fail(select);
+    await app.ok("PUT", path(), { returnTo: "app", extras: [] });
+    expect([await rows(), (await choose(["Checked bag 23kg"])).body.code]).toEqual([["Clearing"], "flight_services_changing"]);
+    await followUp(6);
+    expect([await rows(), clears()]).toEqual([["Clearing"], 2]);
+    app.supplier.reply(select, { data: {} });
+    await followUp(6);
+    expect([await rows(), clears()]).toEqual([["Cancelled"], 3]);
+  });
+
+  it("are not closed to others for ever when the supplier never answers, nor when it has nothing to let go", async () => {
+    await choose(["Seat 7A"]);
+    app.supplier.fail(select);
+    await app.ok("PUT", path(), { returnTo: "app", extras: [] });
+    for (let i = 0; i < 10; i++) await followUp(6);
+    expect(await rows()).toEqual(["Cancelled"]);
+    await database.db.run("update booking.later_extras set status = 'Clearing', expires_at = $1, due_at = $2", [new Date(app.services.now().getTime() + 30 * 60_000), app.services.now()]);
+    app.supplier.reply(select, { error: { code: 44100, description: "nothing selected" } }, 409);
+    await followUp(1);
+    expect(await rows()).toEqual(["Cancelled"]);
+  });
+
+  it("are not taken off by a late repeat of an earlier request", async () => {
+    const [first, second] = [randomUUID(), randomUUID()];
+    const remove = (key: string) => app.send("PUT", path(), { returnTo: "app", extras: [] }, key);
+    // There was nothing to take off yet, and that stays the answer.
+    expect((await remove(first)).body).toEqual({ paymentUrl: null });
+    await choose(["Seat 7A"]);
+    expect((await remove(first)).body).toEqual({ paymentUrl: null });
+    expect(await rows()).toEqual(["AwaitingPayment"]);
+    await remove(second);
+    await choose(["Checked bag 23kg"]);
+    expect((await remove(second)).body).toEqual({ paymentUrl: null });
+    expect(await rows()).toEqual(["Cancelled", "AwaitingPayment"]);
+  });
+
+  it("are closed to others while the supplier lets go of something that nobody asked for", async () => {
+    const usual = async () => Response.json({ data: { batchId: "other", pendingTotal: 999, servicesAmount: 999, currency: "AUD", paymentTypes: ["TRANSACTION_ID"], transactionId: "tr_x", secretKey: "pi_x_secret_x" } });
+    app.supplier.answer(select, async () => ((app.supplier.last(select).body as any).selectedServices.length > 0 ? usual() : new Response("", { status: 503 })));
+    const key = randomUUID();
+    expect((await choose(["Seat 7A"], key)).body.code).toBe("flight_services_unavailable");
+    expect([await rows(), (await choose(["Checked bag 23kg"])).body.code]).toEqual([["Clearing"], "flight_services_changing"]);
+    app.supplier.answer(select, async () => Response.json({ data: {} }));
+    await followUp(6);
+    expect([await rows(), await cases()]).toEqual([[], []]);
+  });
+
+  it("are let go of when the supplier did not answer whether it took them", async () => {
+    app.supplier.answer(select, async () => ((app.supplier.last(select).body as any).selectedServices.length > 0 ? new Response("", { status: 503 }) : Response.json({ data: {} })));
+    expect((await choose(["Seat 7A"])).body.code).toBe("supplier_unavailable");
+    expect([await rows(), app.supplier.last(select).body]).toEqual([[], { selectedServices: [] }]);
+    app.supplier.fail(select);
+    await choose(["Seat 7A"]);
+    expect([await rows(), (await choose(["Checked bag 23kg"])).body.code]).toEqual([["Clearing"], "flight_services_changing"]);
+  });
+
   it("are let go of by the job when a run that took them off ended in the middle", async () => {
     const answer = await choose(["Seat 7A"]);
     await database.db.run("update booking.later_extras set status = 'Clearing', due_at = $1", [app.services.now()]);
