@@ -87,6 +87,20 @@ describe("top-ups", () => {
     expect(await options(unit)).toMatchObject({ status: 409, body: { code: "supply_unavailable" } });
   });
 
+  it("shows more plans a page at a time, also when the first ones do not fit", async () => {
+    const plans: Plan[] = [];
+    for (let count = 0; count < 14; count++) plans.push(await plan({ prices: { AUD: 1000 + count } }));
+    const unit = await esim(plans[0]!);
+    for (const { sku } of plans.slice(0, 12)) supplier.incompatible.add(sku);
+    expect((await options(unit)).body).toEqual({ currency: "AUD", plans: [], hasMore: true });
+    expect(supplier.checked).toHaveLength(12);
+    const more = (page: string) => as("ann").send("GET", `/esims/mine/${unit}/top-ups?currency=AUD&page=${page}`);
+    const second = (await more("2")).body;
+    expect([second.plans.map(({ id }: { id: string }) => id), second.hasMore]).toEqual([plans.slice(12).map(({ productId }) => productId), false]);
+    expect((await more("3")).body).toEqual({ currency: "AUD", plans: [], hasMore: false });
+    for (const page of ["0", "x", "1.5"]) expect((await more(page)).status).toBe(400);
+  });
+
   it("is only for an eSIM of the customer that works and is from the account that we buy from", async () => {
     const product = await plan();
     const unit = await esim(product);
@@ -169,7 +183,7 @@ describe("top-ups", () => {
     const product = await plan();
     const unit = await esim(product);
     await database.db.run("insert into esim.sales_stops (product_id, is_stopped, reason, created_by, created_at) values ($1, true, 'x', 'x', $2)", [product.productId, now]);
-    expect((await options(unit)).body).toEqual({ currency: "AUD", plans: [] });
+    expect((await options(unit)).body).toEqual({ currency: "AUD", plans: [], hasMore: false });
     expect(await ask(product, { topUpOf: unit })).toMatchObject({ status: 409, body: { code: "plan_unavailable" } });
   });
 
@@ -186,6 +200,28 @@ describe("top-ups", () => {
     await deliverEsims(services());
     expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
     expect(supplier.made).toHaveLength(3);
+    expect(await database.db.one("select assignment from esim.delivered_top_ups where unit_id = $1", [id])).toEqual({ assignment: "go-2-0" });
+  });
+
+  it("is not taken for another one of the same plan", async () => {
+    const product = await plan();
+    const unit = await esim(product);
+    const { units: [{ id }] } = await topUp(unit, product);
+    supplier.isTopUpHidden = true;
+    await deliverEsims(services());
+    // Only another order shows on the eSIM, one that staff made in the portal.
+    const iccid = await iccidOf(unit);
+    const own = supplier.added[iccid]!;
+    later(2 * minute);
+    supplier.added[iccid] = [];
+    supplier.add(product.sku, now, iccid);
+    supplier.isTopUpHidden = false;
+    await deliverEsims(services());
+    expect(await reasonOf(id)).toMatchObject({ reason: "esim_not_ready" });
+    supplier.added[iccid]!.push(...own);
+    later(2 * minute);
+    await deliverEsims(services());
+    expect(await reasonOf(id)).toEqual({ status: "Delivered", reason: null });
     expect(await database.db.one("select assignment from esim.delivered_top_ups where unit_id = $1", [id])).toEqual({ assignment: "go-2-0" });
   });
 
