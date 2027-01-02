@@ -62,14 +62,14 @@ export function bookedPerks(rooms: readonly Json[]): BookedPerk[] | null {
   });
 }
 
-/** The accepted perks that a booking does not have, with the room that misses them. Empty when the supplier says nothing about perks. */
+/** The accepted perks that a booking does not have, for each room that misses them, so that two answers can be compared. Empty when the supplier says nothing about perks. */
 export const missingPerks = (accepted: readonly Perk[], booked: readonly BookedPerk[] | null | undefined, roomCount: number): string[] => {
   if (!booked) return [];
   return accepted.flatMap(({ name, rooms }) => {
     const found = booked.find((perk) => perk.name === name);
-    if (!found) return [name];
+    if (found?.rooms.length === 0) return [];
     // What was accepted for the whole stay is for each of its rooms.
     const wanted = rooms.length > 0 ? rooms : Array.from({ length: roomCount }, (_, index) => index + 1);
-    return found.rooms.length === 0 ? [] : wanted.filter((room) => !found.rooms.includes(room)).map((room) => `${name}, room ${room}`);
+    return wanted.filter((room) => !found?.rooms.includes(room)).map((room) => `${name}, room ${room}`);
   });
 };
