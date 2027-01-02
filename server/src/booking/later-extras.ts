@@ -371,11 +371,13 @@ async function followUp(services: BookingServices, sale: Row): Promise<void> {
 
 /** Looks after sales whose customer or supplier never came back, and after their payments. */
 export async function followUpLaterExtras(services: BookingServices): Promise<void> {
-  const now = services.now();
-  const due = await services.db.query<Row>(
-    `update booking.later_extras set due_at = $2 where id in (select id from booking.later_extras where due_at <= $1 order by due_at limit 25 for update skip locked) returning ${columns}`,
-    [now, new Date(now.getTime() + leaseMs)]);
-  for (const sale of due) {
+  // Each is claimed when its turn comes. Of a whole batch, a slow run could lose the last ones to another run, and then let go of what was chosen since.
+  for (let i = 0; i < 25; i++) {
+    const now = services.now();
+    const sale = await services.db.one<Row>(
+      `update booking.later_extras set due_at = $2 where id in (select id from booking.later_extras where due_at <= $1 order by due_at limit 1 for update skip locked) returning ${columns}`,
+      [now, new Date(now.getTime() + leaseMs)]);
+    if (!sale) return;
     try {
       await followUp(services, sale);
     } catch (error) {
