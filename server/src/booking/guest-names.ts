@@ -18,6 +18,8 @@ import { logSupplierFailure, type StayNames, supplierCheckout } from "./supplier
 // It never says what the hotel answered, so our staff find out and record it. What the customer booked with is never overwritten here.
 
 const mostChanges = 10;
+/** Also those that the customer changed again before they went out. */
+const mostRequests = 50;
 const mostAttempts = 4;
 const retryMs = 10 * 60_000;
 const purpose = "guest-names";
@@ -34,7 +36,7 @@ export type GuestNameChange = Omit<Row, "names"> & { from: PersonName; to: Perso
 export async function nameChangesOf(db: Db, keys: DataKeys, componentIds: readonly string[]): Promise<GuestNameChange[]> {
   const rows = await db.query<Row>(
     `select id, component_booking_id as "componentId", room_number as "roomNumber", protected_names as names, status, created_at as "createdAt", sent_at as "sentAt"
-       from booking.guest_name_changes where component_booking_id = any($1::uuid[]) order by created_at, id`, [componentIds]);
+       from booking.guest_name_changes where component_booking_id = any($1::uuid[]) and superseded_at is null order by created_at, id`, [componentIds]);
   return rows.flatMap(({ names, ...row }) => {
     try {
       return [{ ...row, ...unseal<{ from: PersonName; to: PersonName }>(keys, purpose, row.componentId, names) }];
@@ -98,11 +100,12 @@ export async function changeName(services: NameServices, checkout: Checkout, com
   return db.transaction(async (tx) => {
     const locked = await tx.one<{ status: Component["status"] }>("select status from booking.component_bookings where id = $1 for update", [component.id]);
     const before = await nameChangesOf(tx, dataKeys, [component.id]);
-    if (locked?.status !== component.status || before.length >= mostChanges) return "guest_name_not_changeable";
+    const { requests } = (await tx.one<{ requests: number }>("select count(*)::int as requests from booking.guest_name_changes where component_booking_id = $1", [component.id]))!;
+    if (locked?.status !== component.status || before.length >= mostChanges || requests >= mostRequests) return "guest_name_not_changeable";
     // One that has not gone out yet would change the name back.
     const waiting = before.filter((change) => change.roomNumber === roomNumber && !change.sentAt);
     if (isSame(from, to) && waiting.length === 0) return "guest_name_unchanged";
-    await tx.run("delete from booking.guest_name_changes where id = any($1::uuid[])", [waiting.map(({ id }) => id)]);
+    await tx.run("update booking.guest_name_changes set superseded_at = $2 where id = any($1::uuid[]) and sent_at is null", [waiting.map(({ id }) => id), now()]);
     await tx.run(
       `insert into booking.guest_name_changes (id, component_booking_id, request_key, room_number, protected_names, status, created_at, stay_ends_on)
        values ($1, $2, $3, $4, $5, 'Requested', $6, $7) on conflict (component_booking_id, request_key) do nothing`,
@@ -111,9 +114,11 @@ export async function changeName(services: NameServices, checkout: Checkout, com
   });
 }
 
-/** Another booking took the place of the one that had them, and may have been made with the old names. */
+/** Another booking took the place of the one that had them, and may have been made with the old names. Its hotel has confirmed none of them. */
 export const sendNamesAgain = (db: Db, componentId: string): Promise<number> =>
-  db.run("update booking.guest_name_changes set sent_at = null, attempts = 0, tried_at = null where component_booking_id = $1 and status <> 'Declined'", [componentId]);
+  db.run(
+    `update booking.guest_name_changes set sent_at = null, attempts = 0, tried_at = null, status = 'Requested', answered_at = null, answered_by = null
+      where component_booking_id = $1 and status <> 'Declined' and superseded_at is null`, [componentId]);
 
 const toConfirm = (componentId: string) => ({ scope: "guest-names", key: [componentId, "to-confirm"], componentId, category, reason: "guest_name_to_confirm" });
 
@@ -124,7 +129,7 @@ export const answerName = ({ db, now }: Pick<Services, "db" | "now">, checkoutId
       where c.id = n.component_booking_id and n.id = $1 and c.checkout_session_id = $2 and n.sent_at is not null returning n.component_booking_id as "componentId"`,
     [id, checkoutId, isAccepted ? "Accepted" : "Declined", now(), subject]);
   if (!changed) return false;
-  if (!await tx.one("select 1 from booking.guest_name_changes where component_booking_id = $1 and status = 'Requested'", [changed.componentId])) {
+  if (!await tx.one("select 1 from booking.guest_name_changes where component_booking_id = $1 and status = 'Requested' and superseded_at is null", [changed.componentId])) {
     await tx.run("update booking.operational_cases set resolved_at = $2 where dedupe_key = $1 and resolved_at is null", [caseKey(toConfirm(changed.componentId)), now()]);
   }
   return true;
@@ -134,23 +139,25 @@ export const answerName = ({ db, now }: Pick<Services, "db" | "now">, checkoutId
 export async function sendGuestNames(services: BookingServices): Promise<void> {
   const { db } = services;
   const now = services.now();
-  const due = await db.query<{ componentId: string }>(
+  const due = await db.query<{ id: string; componentId: string }>(
     `update booking.guest_name_changes set attempts = attempts + 1, tried_at = $1 where id in (
        select n.id from booking.guest_name_changes n join booking.component_bookings c on c.id = n.component_booking_id
-        where n.sent_at is null and n.attempts < $3 and (n.tried_at is null or n.tried_at <= $2) and c.status = 'Confirmed' and c.provider_booking_reference is not null
+        where n.sent_at is null and n.superseded_at is null and n.attempts < $3 and (n.tried_at is null or n.tried_at <= $2) and c.status = 'Confirmed' and c.provider_booking_reference is not null
         order by n.tried_at nulls first, n.created_at limit 50 for update of n skip locked)
-     returning component_booking_id as "componentId"`, [now, new Date(now.getTime() - retryMs), mostAttempts]);
+     returning id, component_booking_id as "componentId"`, [now, new Date(now.getTime() - retryMs), mostAttempts]);
   for (const componentId of new Set(due.map((row) => row.componentId))) {
+    // Those that were given up on are with staff, and are neither sent again nor in the way of others.
+    const ids = due.flatMap((row) => (row.componentId === componentId ? [row.id] : []));
     try {
-      await sendFor(services, componentId);
+      await sendFor(services, componentId, ids);
     } catch (error) {
       if (error instanceof SupplierError) logSupplierFailure(error);
       else console.error(JSON.stringify({ message: "names could not be sent", componentId, error: String(error) }));
       // After silence the booking is read again first, so that nothing is sent twice. A refusal stays one.
       const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
       await db.transaction(async (tx) => {
-        if (isRefused) await tx.run("update booking.guest_name_changes set attempts = $2 where component_booking_id = $1 and sent_at is null", [componentId, mostAttempts]);
-        if (await tx.one("select 1 from booking.guest_name_changes where component_booking_id = $1 and sent_at is null and attempts >= $2", [componentId, mostAttempts])) {
+        if (isRefused) await tx.run("update booking.guest_name_changes set attempts = $2 where id = any($1::uuid[]) and sent_at is null", [ids, mostAttempts]);
+        if (await tx.one("select 1 from booking.guest_name_changes where id = any($1::uuid[]) and sent_at is null and superseded_at is null and attempts >= $2", [ids, mostAttempts])) {
           await openCase(tx, now, { scope: "guest-names", key: [componentId, "not-sent"], componentId, category, reason: "guest_name_not_sent" });
         }
       });
@@ -158,12 +165,12 @@ export async function sendGuestNames(services: BookingServices): Promise<void> {
   }
 }
 
-async function sendFor(services: BookingServices, componentId: string): Promise<void> {
+async function sendFor(services: BookingServices, componentId: string, ids: readonly string[]): Promise<void> {
   const { db, suppliers, payments } = services;
   const { binding, reference } = (await db.one<{ binding: string; reference: string }>(
     `select provider_binding as binding, provider_booking_reference as reference from booking.component_bookings where id = $1`, [componentId]))!;
   const supplier = supplierCheckout(suppliers, parseBinding(binding)?.provider ?? "");
-  const waiting = (await nameChangesOf(db, payments.dataKeys, [componentId])).filter(({ sentAt }) => !sentAt);
+  const waiting = (await nameChangesOf(db, payments.dataKeys, [componentId])).filter(({ id }) => ids.includes(id));
   // Only the last word on each name counts.
   const wanted = new Map(waiting.map(({ roomNumber, to }) => [roomNumber, to]));
   const missing = (names: StayNames) => new Map([...wanted].filter(([room, to]) => !isSame(nameAt(names, room) ?? { givenName: "", familyName: "" }, to)));
@@ -174,7 +181,7 @@ async function sendFor(services: BookingServices, componentId: string): Promise<
     if (missing(await supplier.stayNames!(reference)).size > 0) throw new SupplierError(LITEAPI, "guest names", "Unavailable", 200, "names_not_kept");
   }
   await db.transaction(async (tx) => {
-    await tx.run("update booking.guest_name_changes set sent_at = $2 where id = any($1::uuid[]) and sent_at is null", [waiting.map(({ id }) => id), services.now()]);
+    await tx.run("update booking.guest_name_changes set sent_at = $2 where id = any($1::uuid[]) and sent_at is null and superseded_at is null", [waiting.map(({ id }) => id), services.now()]);
     await openCase(tx, services.now(), toConfirm(componentId));
   });
 }

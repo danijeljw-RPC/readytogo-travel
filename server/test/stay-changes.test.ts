@@ -41,8 +41,14 @@ describe("other dates or guests for a booked stay", () => {
     app.supplier.reply("POST /v3.0/rates/book", another("hotel-booking"));
     app.supplier.reply("GET /v3.0/bookings/hotel-booking-2", another("hotel-booking"));
   };
+  let holds = 1;
+  /** Every hold of a room has a number and a payment of its own. */
+  const answerHold = async () => {
+    holds++;
+    return new Response(recording("hotel-prebook").replace("prebook-1", `prebook-${holds}`).replaceAll("transaction-1", `transaction-${holds}`), { headers: { "content-type": "application/json" } });
+  };
   const start = async (): Promise<JourneyCheckout> => {
-    app.supplier.reply("POST /v3.0/rates/prebook", recording("hotel-prebook").replace("prebook-1", "prebook-2").replaceAll("transaction-1", "transaction-2"));
+    app.supplier.answer("POST /v3.0/rates/prebook", answerHold);
     const { body } = await book((await rooms()).body.offers[0].offerId);
     await app.accept(body);
     return { id: body.id, travellerId: old.travellerId, componentId: body.components[0].id };
@@ -101,6 +107,40 @@ describe("other dates or guests for a booked stay", () => {
     expect(await statusOf(fresh)).not.toBe("Confirmed");
     expect((await database.db.one<{ s: string }>("select status as s from booking.checkout_sessions where id = $1", [fresh.id]))).toEqual({ s: "RequiresSupport" });
     expect((await rooms()).status).toBe(200);
+  });
+
+  it("are paid for once, even when two were started before either was paid", async () => {
+    const [first, second] = [await start(), await start()];
+    const session = (checkout: JourneyCheckout) => app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout));
+    const page = await app.openPayment(first);
+    const asked = app.supplier.count("POST /v3.0/rates/prebook");
+    const waiting = await session(second);
+    expect([waiting.status, waiting.body.code]).toEqual([409, "stay_change_in_progress"]);
+    expect(app.supplier.count("POST /v3.0/rates/prebook")).toBe(asked);
+    // Once the first is given up, the other is free to be paid.
+    app.supplier.paymentStatus = "requires_payment_method";
+    expect((await app.ok("POST", `${page}/cancel`)).status).toBe("unpaid");
+    app.supplier.paymentStatus = "succeeded";
+    const free = await session(second);
+    expect(free.status, JSON.stringify(free.body)).toBe(200);
+    nextBooking();
+    expect((await pay(second)).status).toBe(200);
+    expect([(await app.get(first)).status, (await app.page(page)).status]).toEqual(["Expired", 410]);
+  });
+
+  it("are opened for payment by one of two windows at the same moment", async () => {
+    const both = [await start(), await start()];
+    const answers = await Promise.all(both.map((checkout) => app.send("POST", `/checkouts/${checkout.id}/payment-session`, paymentRequest(checkout))));
+    expect(answers.map(({ status }) => status).sort()).toEqual([200, 409]);
+    expect(answers.find(({ status }) => status === 409)!.body.code).toBe("stay_change_in_progress");
+  });
+
+  it("are not paid for once another has been booked", async () => {
+    const [first, second] = [await start(), await start()];
+    nextBooking();
+    await pay(first);
+    const refused = await app.send("POST", `/checkouts/${second.id}/payment-session`, paymentRequest(second));
+    expect([refused.status, refused.body.code]).toEqual([409, "stay_already_changed"]);
   });
 
   it("wait while nobody knows whether the new one was booked", async () => {
