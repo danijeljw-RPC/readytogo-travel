@@ -88,10 +88,13 @@ export const listReplaced = (db: Db, checkoutId: string) => db.query<Prebook>(
 export const askServices = async (db: Db, id: string, services: SelectedService[], now: Date): Promise<boolean> => await db.run(
   `update booking.supplier_prebooks set asked_services = $2, asked_at = $3
     where id = $1 and asked_services is null and replaced_at is null and ordered_at is null and booking_reference is null`, [id, JSON.stringify(services), now]) > 0;
-/** The supplier has certainly not changed anything. */
-export const answerServices = (db: Db, id: string) => db.run("update booking.supplier_prebooks set asked_services = null, asked_at = null where id = $1", [id]);
-export const markReplaced = async (db: Db, id: string, now: Date): Promise<boolean> => await db.run(
-  "update booking.supplier_prebooks set replaced_at = $2, asked_services = null, asked_at = null where id = $1 and asked_services is not null", [id, now]) > 0;
+// Once it is settled, its payment is looked at without delay.
+type Asked = Pick<Prebook, "id" | "askedAt">;
+/** The supplier has certainly not changed anything. False when this change was settled before, also when a newer one is on its way. */
+export const answerServices = async (db: Db, { id, askedAt }: Asked): Promise<boolean> => await db.run(
+  "update booking.supplier_prebooks set asked_services = null, asked_at = null, last_checked_at = null where id = $1 and asked_at = $2", [id, askedAt]) > 0;
+export const markReplaced = async (db: Db, { id, askedAt }: Asked, now: Date): Promise<boolean> => await db.run(
+  "update booking.supplier_prebooks set replaced_at = $3, asked_services = null, asked_at = null, last_checked_at = null where id = $1 and asked_at = $2", [id, askedAt, now]) > 0;
 /** Its details have done their work. */
 export const markPaidLate = (db: Db, id: string, now: Date) => db.run(
   "update booking.supplier_prebooks set paid_late_at = $2, protected_details = null where id = $1 and paid_late_at is null", [id, now]);
