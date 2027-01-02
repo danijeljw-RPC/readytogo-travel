@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { checkBookings } from "../src/booking/checks.ts";
-import { perksOf } from "../src/search/perks.ts";
+import { canonicalSnapshot, describeChange } from "../src/booking/versions.ts";
+import { bookedPerks, missingPerks, perksOf } from "../src/search/perks.ts";
 import { testClient, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { expectSchema, schemas } from "./openapi.ts";
@@ -109,7 +110,41 @@ describe("perks from a hotel", () => {
       await checkBookings(app.services);
       expect(await database.db.query("select reason from booking.operational_cases where category = 'Perks'")).toHaveLength(cases);
       const [version] = await database.db.query<{ json: string }>("select canonical_snapshot_json as json from booking.booking_versions");
-      expect(JSON.parse(version!.json).hotel.perks).toEqual(booked?.map(({ name }) => name));
+      expect(JSON.parse(version!.json).hotel.perks).toEqual(booked?.map(({ name }) => ({ name, rooms: [] })));
     });
+
+    it("tell staff once the supplier lists them, and again only about a further loss", async () => {
+      const { app, checkout } = await start([breakfast, late], [breakfast, late]);
+      const booking = JSON.parse(recording("hotel-booking"));
+      await app.ok("POST", `${await app.openPayment(checkout)}/complete`);
+      const check = async (status: string, perks: unknown) => {
+        Object.assign(booking.data, { status });
+        booking.data.bookedRooms[0].rate = { perks };
+        app.supplier.reply("GET /v3.0/bookings/hotel-booking-1", booking);
+        app.advance(60);
+        await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01'");
+        await checkBookings(app.services);
+        return (await database.db.query("select 1 from booking.operational_cases where category = 'Perks'")).length;
+      };
+      const settle = () => database.db.run("update booking.operational_cases set resolved_at = created_at where category = 'Perks'");
+      expect([await check("PENDING", [breakfast, late]), await check("CONFIRMED", undefined), await check("CONFIRMED", [late])]).toEqual([0, 0, 1]);
+      await settle();
+      expect([await check("CONFIRMED", [late]), await check("CONFIRMED", [])]).toEqual([1, 2]);
+      await settle();
+      expect(await check("CONFIRMED", [])).toBe(2);
+    });
+  });
+
+  it("are missed in one of two rooms", () => {
+    const room = (occupancy: number, ...perks: unknown[]) => ({ occupancy_number: occupancy, rate: { perks } });
+    const inRoom = (name: string) => perk(name, 0, "ROOM");
+    const accepted = perksOf([{ perks: [inRoom("Breakfast"), late] }, { perks: [inRoom("Breakfast"), late] }]);
+    const both = bookedPerks([room(2, inRoom("Breakfast"), late), room(1, inRoom("Breakfast"), late)]);
+    const one = bookedPerks([room(2, late), room(1, inRoom("Breakfast"), late)]);
+    expect(both).toEqual([{ name: "Breakfast", rooms: [1, 2] }, { name: "Late check-out if available", rooms: [] }]);
+    expect([missingPerks(accepted, both), missingPerks(accepted, one), missingPerks(accepted, [{ name: "Breakfast", rooms: [] }])]).toEqual([[], ["Breakfast, room 2"], ["Late check-out if available"]]);
+    const hotel = { propertyName: "Novotel", checkIn: "2027-02-11", checkOut: "2027-02-13", room: "Queen", inclusions: [], cancellationPolicy: "" };
+    const snapshot = (perks: typeof one) => canonicalSnapshot({ product: "Hotel", status: "Confirmed", customerConfirmation: "x", hotel: { ...hotel, perks }, flightSegments: [], total: 1, currency: "AUD", supplierObservedAt: null });
+    expect(describeChange(snapshot(both), snapshot(one))).toMatchObject({ flags: ["inclusion"], severity: "Material", tellCustomer: true });
   });
 });
