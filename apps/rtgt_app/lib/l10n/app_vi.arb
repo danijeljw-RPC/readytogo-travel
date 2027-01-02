@@ -870,5 +870,6 @@
   "nameSent": "Đang chuyển đến khách sạn",
   "errorNameInvalid": "Nhập tên bằng chữ, như trong hộ chiếu.",
   "errorNameUnchanged": "Đặt chỗ đã có tên này.",
-  "errorNameNotChangeable": "Không thể đổi tên này ở đây nữa."
+  "errorNameNotChangeable": "Không thể đổi tên này ở đây nữa.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

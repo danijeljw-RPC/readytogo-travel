@@ -1548,5 +1548,7 @@
   "nameSent": "Being passed on to the hotel",
   "errorNameInvalid": "Enter the name in letters, as in the passport.",
   "errorNameUnchanged": "The booking already has this name.",
-  "errorNameNotChangeable": "This name can no longer be changed here."
+  "errorNameNotChangeable": "This name can no longer be changed here.",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

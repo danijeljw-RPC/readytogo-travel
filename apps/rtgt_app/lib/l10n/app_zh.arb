@@ -870,5 +870,6 @@
   "nameSent": "正在转告酒店",
   "errorNameInvalid": "请按护照填写姓名，只用字母或文字。",
   "errorNameUnchanged": "预订上已经是这个姓名。",
-  "errorNameNotChangeable": "此处已无法更改该姓名。"
+  "errorNameNotChangeable": "此处已无法更改该姓名。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

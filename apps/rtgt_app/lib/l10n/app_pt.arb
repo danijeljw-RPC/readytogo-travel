@@ -870,5 +870,6 @@
   "nameSent": "Sendo repassado ao hotel",
   "errorNameInvalid": "Digite o nome com letras, como no passaporte.",
   "errorNameUnchanged": "A reserva já tem este nome.",
-  "errorNameNotChangeable": "Este nome não pode mais ser alterado aqui."
+  "errorNameNotChangeable": "Este nome não pode mais ser alterado aqui.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }
