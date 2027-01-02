@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
-import { notHeldFor } from "../retention/policies.ts";
+import { putAside } from "../retention/aside.ts";
 import { parseBinding } from "../search/offers.ts";
 import { type Feature, hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
@@ -41,7 +42,7 @@ const purpose = "flight-requests";
 export async function flightRequestsOf(db: Db, keys: DataKeys, componentIds: readonly string[]): Promise<FlightRequest[]> {
   const rows = await db.query<Row>(
     `select id, component_booking_id as "componentId", traveller_id as "travellerId", flight, protected_request as request, status, created_at as "createdAt"
-       from booking.flight_requests where component_booking_id = any($1::uuid[]) order by right(flight, 8), flight, created_at, id`, [componentIds]);
+       from booking.flight_requests where component_booking_id = any($1::uuid[]) and withdrawn_at is null order by right(flight, 8), flight, created_at, id`, [componentIds]);
   return rows.flatMap(({ request, ...row }) => {
     try {
       return [{ ...row, ...unseal<Asked>(keys, purpose, row.componentId, request) }];
@@ -93,9 +94,11 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
   const open = await openFlights(services, checkout, component);
   const { db, payments: { dataKeys } } = services;
   const now = services.now();
+  const used = { customerId: checkout.customerId, operation: `AskAirline:${component.id}`, key };
   return db.transaction(async (tx) => {
     const locked = await lock(tx, component);
-    if (await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
+    // Its own rows may be gone, and a late repeat must not undo what the customer did since.
+    if (await wasUsed(tx, used) || await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and request_key = $2", [component.id, key])) return null;
     if (!locked || !isBooked(locked.status) || !body.flights.every((flight) => open.some(({ identity }) => identity === flight))) return "flight_request_not_possible";
     const before = await flightRequestsOf(tx, dataKeys, [component.id]);
     if (before.length + body.flights.length > mostRequests) return "flight_request_not_possible";
@@ -108,6 +111,7 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
         [uuidv7(now), component.id, key, body.travellerId, flight, seal(dataKeys[0], purpose, component.id, { kind: body.kind, meal, note } satisfies Asked), now, endsOn]);
     }
     await tell(tx, now, component.id, "flight_request_waiting");
+    await markUsed(tx, now, used);
     return null;
   });
 }
@@ -115,16 +119,15 @@ export async function askAirline(services: RequestServices, checkout: Checkout, 
 /** The traveller's words are deleted at once. The airline may have them already, so staff take it up with them. Safe to repeat. */
 export const withdrawFlightRequest = ({ db, now }: Pick<Services, "db" | "now">, component: Component, id: string): Promise<void> => db.transaction(async (tx) => {
   await lock(tx, component);
-  const removed = await tx.run("delete from booking.flight_requests where id = $1 and component_booking_id = $2 and status <> 'Declined'", [id, component.id]);
-  if (removed > 0) await tell(tx, now(), component.id, "flight_request_withdrawn");
+  const open = await tx.query<{ id: string }>("select id from booking.flight_requests where id = $1 and component_booking_id = $2 and status <> 'Declined'", [id, component.id]);
+  if (open.length > 0 && await remove(tx, now(), component.id, [id]) > 0) await tell(tx, now(), component.id, "flight_request_withdrawn");
 });
-/** Those under a legal hold are deleted after the trip, once it is released. */
-export const forgetFlightRequests = (db: Db, componentId: string): Promise<number> =>
-  db.run(`delete from booking.flight_requests where component_booking_id = $1 and ${notHeldFor("FlightRequests", "$1")}`, [componentId]);
+const remove = (tx: Db, now: Date, componentId: string, ids: readonly string[] | null) => putAside(tx, now, "FlightRequests", "booking.flight_requests", componentId, ids);
+export const forgetFlightRequests = (tx: Db, now: Date, componentId: string): Promise<number> => remove(tx, now, componentId, null);
 
 /** The airline's answer was for a flight that is no longer on the booking, so staff ask again for the new one. */
 export async function checkFlightRequests(tx: Db, now: Date, componentId: string, flights: readonly BookingSegment[]): Promise<void> {
-  const isStranded = await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and status <> 'Declined' and not (flight = any($2::text[])) limit 1", [componentId, flights.map(({ identity }) => identity)]);
+  const isStranded = await tx.one("select 1 from booking.flight_requests where component_booking_id = $1 and withdrawn_at is null and status <> 'Declined' and not (flight = any($2::text[])) limit 1", [componentId, flights.map(({ identity }) => identity)]);
   if (isStranded) await tell(tx, now, componentId, "flight_request_flight_changed");
 }
 
@@ -133,6 +136,6 @@ export async function answerFlightRequest({ db, now }: Pick<Services, "db" | "no
   if (!(flightAnswers as readonly string[]).includes(answer)) return "flight_answer_invalid";
   const changed = await db.run(
     `update booking.flight_requests r set status = $3, answered_at = $4, answered_by = $5
-       from booking.component_bookings c where c.id = r.component_booking_id and r.id = $1 and c.checkout_session_id = $2`, [id, checkoutId, answer, now(), subject]);
+       from booking.component_bookings c where c.id = r.component_booking_id and r.id = $1 and c.checkout_session_id = $2 and r.withdrawn_at is null`, [id, checkoutId, answer, now(), subject]);
   return changed > 0 ? null : "flight_request_not_found";
 }

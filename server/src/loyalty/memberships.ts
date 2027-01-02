@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type Checkout, type Component, currentRevision } from "../booking/checkout.ts";
 import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import { putAside } from "../retention/aside.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { keyMark, seal, unseal } from "../lib/protect.ts";
 import { findProgramme, folded, isKind, type Kind } from "./programmes.ts";
@@ -108,7 +109,7 @@ export async function keepChoices(tx: Db, keys: DataKeys, now: Date, checkout: C
   const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
   const facts = currentRevision(checkout).components.find((component) => component.offerId === offerId)?.facts;
   const endsOn = facts?.product === "Hotel" ? facts.checkOut : facts?.product === "Flight" ? facts.ways.at(-1)!.at(-1)!.arrival.slice(0, 10) : travelDate;
-  await tx.run("delete from booking.membership_choices where component_booking_id = $1", [componentId]);
+  await putAside(tx, now, "MembershipNumbers", "booking.membership_choices", componentId, null);
   for (const { travellerId, programme: { key, kind, name }, number } of choices) {
     const id = uuidv7(now);
     await tx.run(
@@ -128,7 +129,7 @@ export interface ShownChoice { componentId: string; travellerId: string; program
 export async function choicesOf(db: Db, keys: DataKeys, components: readonly Pick<Component, "id">[]): Promise<ShownChoice[]> {
   const rows = await db.query<{ id: string; componentId: string; travellerId: string; key: string | null; kind: Kind; name: string; sealed: string; outcome: Outcome }>(
     `select id, component_booking_id as "componentId", traveller_id as "travellerId", programme_key as key, programme_kind as kind, programme_name as name, protected_number as sealed, outcome
-       from booking.membership_choices where component_booking_id = any($1::uuid[]) order by traveller_id`, [components.map(({ id }) => id)]);
+       from booking.membership_choices where component_booking_id = any($1::uuid[]) and withdrawn_at is null order by traveller_id`, [components.map(({ id }) => id)]);
   return rows.map(({ id, componentId, travellerId, key, kind, name, sealed, outcome }) =>
     ({ componentId, travellerId, programme: { key, kind, name }, number: masked(open(keys, chosenPurpose, id, sealed) ?? ""), outcome }));
 }
@@ -136,7 +137,7 @@ export async function choicesOf(db: Db, keys: DataKeys, components: readonly Pic
 /** What the supplier or the airline told staff. It can only be refused by somebody who got it. */
 export const recordRefusal = (db: Db, checkoutId: string, componentId: string, travellerId: string): Promise<number> => db.run(
   `update booking.membership_choices m set outcome = 'Rejected' from booking.component_bookings c
-    where c.id = m.component_booking_id and c.checkout_session_id = $1 and c.id = $2 and m.traveller_id = $3 and m.outcome in ('Submitted', 'Unknown')`, [checkoutId, componentId, travellerId]);
+    where c.id = m.component_booking_id and c.checkout_session_id = $1 and c.id = $2 and m.traveller_id = $3 and m.withdrawn_at is null and m.outcome in ('Submitted', 'Unknown')`, [checkoutId, componentId, travellerId]);
 
 /** Encrypts with the newest key what an older one still protects, so that the older one can go. */
 export async function sealMembershipsAgain({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">): Promise<void> {
