@@ -1,4 +1,4 @@
-import { callSupplier, type Fetcher } from "../suppliers/http.ts";
+import { callSupplier, type Fetcher, SupplierError } from "../suppliers/http.ts";
 import { flag, items, type Json, number, text } from "../suppliers/json.ts";
 
 // Our own Stripe account, which only eSIMs use. Hotels and flights are paid to the supplier's merchant and never come here.
@@ -8,6 +8,8 @@ export const STRIPE = "Stripe" as const;
 const version = "2026-09-30.endive";
 export const stripeScript = "https://js.stripe.com/endive/stripe.js";
 const waitsMs = 15_000;
+/** Of a hundred each, and far more than an order ever has. */
+const mostPages = 50;
 
 export interface Intent { id: string; status: string; isLive: boolean | null; currency: string | null; amount: number | null; received: number | null; paymentId: string | null; clientSecret: string | null;
   /** Of its last charge, when that was asked for. */
@@ -68,6 +70,19 @@ export function createStripe(fetcher: Fetcher, { secretKey, publishableKey, mode
       code: text(body, "error", "code"), description: text(body, "error", "message"),
     }),
   });
+  /** All of a payment's refunds or disputes. What is not in it does not exist, so a list that cannot be read to its end is no answer. */
+  const listOf = async (name: "refunds" | "disputes", paymentIntent: string): Promise<Json[]> => {
+    const all: Json[] = [];
+    for (let after: string | null = null, page = 1; page <= mostPages; page++) {
+      const body: Json = await call(name, "GET", `/${name}?${new URLSearchParams({ payment_intent: paymentIntent, limit: "100", ...(after ? { starting_after: after } : {}) })}`);
+      const found = items(body, "data");
+      all.push(...found);
+      if (flag(body, "has_more") !== true) return all;
+      after = text(found.at(-1), "id");
+      if (!after) break;
+    }
+    throw new SupplierError(STRIPE, name, "Unavailable", null);
+  };
   return {
     isLive: mode === "live", publishableKey,
     // Which ways to pay are shown is set in Stripe's dashboard.
@@ -78,10 +93,8 @@ export function createStripe(fetcher: Fetcher, { secretKey, publishableKey, mode
     cancel: (id) => call("payment end", "POST", `/payment_intents/${encodeURIComponent(id)}/cancel`, { cancellation_reason: "abandoned" }).then(readIntent),
     refund: ({ id, paymentIntent, amount }) => call("refund", "POST", "/refunds", { payment_intent: paymentIntent, amount: String(amount), "metadata[refund]": id }, `esim-refund-${id}`).then(readRefund),
     readRefund: (id) => call("refund check", "GET", `/refunds/${encodeURIComponent(id)}`).then(readRefund),
-    // Far fewer than a hundred: each eSIM of an order has a few at most.
-    refundsOf: async (id) => items(await call("refunds", "GET", `/refunds?${new URLSearchParams({ payment_intent: id, limit: "100" })}`), "data").map(readRefund),
-    disputesOf: async (id) => items(await call("disputes", "GET", `/disputes?${new URLSearchParams({ payment_intent: id, limit: "100" })}`), "data")
-      .map((body) => ({ id: text(body, "id") ?? "", status: text(body, "status") ?? "", amount: number(body, "amount"), currency: currencyOf(body) })),
+    refundsOf: async (id) => (await listOf("refunds", id)).map(readRefund),
+    disputesOf: async (id) => (await listOf("disputes", id)).map((body) => ({ id: text(body, "id") ?? "", status: text(body, "status") ?? "", amount: number(body, "amount"), currency: currencyOf(body) })),
     events: async ({ types, since, until, after }) => {
       const asked = new URLSearchParams({ limit: "100", "created[gte]": String(Math.floor(since.getTime() / 1000)), "created[lte]": String(Math.ceil(until.getTime() / 1000)), ...(after ? { starting_after: after } : {}) });
       for (const type of types) asked.append("types[]", type);

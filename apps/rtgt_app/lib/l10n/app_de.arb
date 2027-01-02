@@ -599,5 +599,6 @@
   "errorTooManyLinks": "Für diese eSIM können heute keine weiteren Links gesendet werden.",
   "errorLinkNotSent": "Der Link konnte nicht gesendet werden. Versuch es noch einmal.",
   "codeGoesTo": "Wir senden einen Code an {email}.",
-  "showEsim": "eSIM anzeigen"
+  "showEsim": "eSIM anzeigen",
+  "mostEsims": "Sie können bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

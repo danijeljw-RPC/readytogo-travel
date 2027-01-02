@@ -11,6 +11,8 @@ export class FakeStripe {
   pageOf = 100;
   /** Runs before an answer is given. */
   before: (path: string) => Promise<void> = async () => {};
+  /** Runs once an answer is decided, and before it arrives. */
+  after: (path: string) => Promise<void> = async () => {};
   /** What its list of events holds, the newest first. */
   events: { id: string; type: string; created: number; livemode: boolean; account?: string; data: { object: Record<string, unknown> } }[] = [];
   refunds: { id: string; object: "refund"; status: string; amount: number; currency: string; payment_intent: string; metadata: Record<string, string> }[] = [];
@@ -33,7 +35,9 @@ export class FakeStripe {
     const [status, body] = saved || (failed ? [failed, { error: { type: "api_error", message: "x" } }] as const : this.#answer(init.method!, path, form));
     if (key && status !== 409) this.#answers.set(key, [status, body]);
     if (failed === null) throw new TypeError("connection lost");
-    return new Response(JSON.stringify(body), { status });
+    const answer = JSON.stringify(body);
+    await this.after(path);
+    return new Response(answer, { status });
   }
   #answer(method: string, path: string, form: Record<string, string>): [number, unknown] {
     if (path.startsWith("/events?")) {
@@ -47,8 +51,10 @@ export class FakeStripe {
       const all: { id: string; payment_intent: string }[] = this[resource];
       const one = /^\/refunds\/([^?]+)/.exec(path)?.[1];
       if (one) return all.some(({ id }) => id === one) ? [200, { ...all.find(({ id }) => id === one) }] : [404, { error: { code: "resource_missing", message: "x" } }];
-      const about = new URL(path, "https://x").searchParams.get("payment_intent");
-      return [200, { object: "list", data: all.filter((found) => found.payment_intent === about).map((found) => ({ ...found })), has_more: false }];
+      const asked = new URL(path, "https://x").searchParams;
+      const rest = all.filter((found) => found.payment_intent === asked.get("payment_intent"));
+      const from = rest.findIndex(({ id }) => id === asked.get("starting_after")) + 1;
+      return [200, { object: "list", data: rest.slice(from, from + this.pageOf).map((found) => ({ ...found })), has_more: rest.length > from + this.pageOf }];
     }
     if (resource === "refunds") {
       const paid = this.intents.get(form["payment_intent"]!)!;

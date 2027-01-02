@@ -94,3 +94,6 @@ export const stopSales = ({ db, now }: ShopServices, subject: string, productId:
 /** For selling. What was sold before is read from its own version and price, whatever this says. */
 export const offersAt = (db: Db, at: Date, currency: string, productIds: string[]): Promise<{ productId: string; versionId: number; amountMinor: number; listId: number }[]> => db.query(
   `select product_id as "productId", version_id as "versionId", amount_minor as "amountMinor", list_id as "listId" from esim.offers_at($1, $2) where product_id = any($3::uuid[]) order by product_id`, [at, currency, productIds]);
+/** The versions of these plans that are published and not stopped, with or without a price today. For what was offered at a price before. */
+export const publishedAt = (db: Db, at: Date, productIds: string[]): Promise<{ productId: string; versionId: number }[]> => db.query(
+  `select product_id as "productId", version_id as "versionId" from esim.products_at($1) where product_id = any($2::uuid[]) and not esim.is_stopped(product_id, $1)`, [at, productIds]);
