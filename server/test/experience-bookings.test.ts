@@ -346,6 +346,13 @@ const shown = found.currentRevision.components[0].experience;
       return checkout;
     };
 
+    it("is kept for as long as the trip now lasts", async () => {
+      await ready();
+      await receive(message());
+      await check(booking({ dateTime: "2027-02-20T09:30:00Z" }));
+      expect(await database.db.query("select trip_ends_on::text as day from booking.organiser_messages")).toEqual([{ day: "2027-02-20" }]);
+    });
+
     it("reaches the customer once, and is kept only encrypted", async () => {
       const checkout = await ready();
       expect(await app.ok("GET", path(checkout))).toEqual({ messages: [] });
