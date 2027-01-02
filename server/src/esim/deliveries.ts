@@ -235,7 +235,7 @@ async function confirmTopUp(services: DeliveryServices, unit: Unit): Promise<voi
   const { db, esims } = services;
   let plan: Awaited<ReturnType<typeof findTopUp>>;
   try {
-    plan = await findTopUp(esims.client!, db, { esimUnitId: unit.topUpOf!, iccid: unit.iccid!, sku: unit.sku, reference: unit.supplierReference!, since: unit.startedAt! });
+    plan = await findTopUp(esims.client!, db, { esimUnitId: unit.topUpOf!, iccid: unit.iccid!, sku: unit.sku, reference: unit.supplierReference! });
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
     logSupplierFailure(error);
