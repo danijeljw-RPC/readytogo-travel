@@ -888,5 +888,6 @@
   "searchTheseDates": "Tìm những ngày này",
   "checkInFor": "Làm thủ tục cho {flight} với {airline}",
   "manageWith": "Quản lý đặt chỗ với {airline}",
-  "checkInHelp": "Nhận trợ giúp làm thủ tục {flight}"
+  "checkInHelp": "Nhận trợ giúp làm thủ tục {flight}",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

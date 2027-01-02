@@ -26,9 +26,11 @@ create table esim.refunds (
   ended_at timestamptz,
   constraint refunds_ended_check check ((status in ('Succeeded', 'Failed')) = (ended_at is not null) and (status in ('Succeeded', 'Failed')) = (next_attempt_at is null)),
   constraint refunds_money_check check ((money_minor = 0) = (provider_amount = 0) and (money_minor > 0 or points > 0)),
-  constraint refunds_provider_check check (provider_id is not null or status <> 'Succeeded' or money_minor = 0),
-  constraint refunds_provider_key unique (provider_id, unit_id)
+  constraint refunds_provider_check check (provider_id is not null or status <> 'Succeeded' or money_minor = 0)
 );
+-- A bank's loss can grow for an eSIM when a refund that was on its way turns out to have failed.
+create unique index refunds_provider_key on esim.refunds (provider_id, unit_id) where cause <> 'Dispute';
+create index refunds_dispute_idx on esim.refunds (provider_id) where cause = 'Dispute';
 create index refunds_due_idx on esim.refunds (next_attempt_at, id) where next_attempt_at is not null;
 create index refunds_unit_idx on esim.refunds (unit_id);
 create index refunds_order_idx on esim.refunds (order_id);
