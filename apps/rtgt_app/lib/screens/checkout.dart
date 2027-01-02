@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../activities.dart';
 import '../api.dart';
 import '../booking.dart';
 import '../extras.dart';
@@ -36,6 +37,8 @@ class CheckoutPage extends StatelessWidget {
 
 /// What an airline needs to know. It goes to the airline for this booking and is not kept in the account.
 class _Passenger {
+  /// On the day of an activity, where its tickets go by age.
+  int? age;
   DateTime? born;
   String? gender;
   Country? nationality;
@@ -89,6 +92,8 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
 
   /// The adult chosen as the lead guest of a room. Without a choice it is the first.
   final _leads = <int, String>{};
+  /// For the organiser of an activity. They go with the payment request.
+  final _answers = OrganiserAnswers();
   Booking? _booking;
   bool _isAccepted = false;
   bool _isChanged = false;
@@ -160,6 +165,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     for (final field in [_given, _family, _email, _dialCode, _phone, _coupon]) {
       field.dispose();
     }
+    _answers.dispose();
     _couponButton.dispose();
     _pointsButton.dispose();
     _esimFocus.dispose();
@@ -213,9 +219,9 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   }
 
   Future<void> _review() async {
-    final Choice(:people, :isFlight, :rooms) = widget.choice;
+    final Choice(:people, :isStay, :rooms) = widget.choice;
     final chosen = widget.travellers.where((traveller) => _going.containsKey(traveller.id));
-    final fits = isFlight ? chosen.length == people : rooms.indexed.every((room) {
+    final fits = !isStay ? chosen.length == people : rooms.indexed.every((room) {
       final adults = _adultsIn(room.$1 + 1).length;
       return adults > 0 && adults <= room.$2.adults && chosen.where((traveller) => traveller.isMinor && _rooms[traveller.id] == room.$1 + 1).length <= room.$2.children;
     });
@@ -227,8 +233,8 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         _savesContact = _isChangingContact = false;
       }
       final booking = await session.api.startBooking(widget.tripId, widget.choice.offerId, [
-        for (final id in _going.keys)
-          {'travellerId': id, if (_rooms[id] case final room?) ...{'roomNumber': room, 'isLead': _leadOf(room)?.id == id}},
+        for (final MapEntry(key: id, value: _Passenger(:age)) in _going.entries)
+          {'travellerId': id, 'ageAtTravel': ?age, if (_rooms[id] case final room?) ...{'roomNumber': room, 'isLead': _leadOf(room)?.id == id}},
       ], replaces: widget.choice.replaces);
       if (!mounted) return;
       setState(() {
@@ -304,6 +310,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
                   },
               },
           ],
+        if (_booking case Booking(:final questions) when questions.isNotEmpty) 'answers': _answers.toJson(questions, _going.keys),
         if (_memberships.isNotEmpty)
           'memberships': [
             for (final MapEntry(:key, :value) in _memberships.entries) {'travellerId': key, ...value.programme.asEntered, 'number': value.number, 'mayBeSent': _toAirline.contains(key)},
@@ -510,7 +517,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
   /// Asks what can be added to the stay as it is now. It can be booked without, so a failure is not shown.
   Future<void> _findAddOns() async {
     final booking = _booking;
-    if (booking == null || booking.isFlight) return;
+    if (booking == null || !booking.isStay) return;
     OfferedAddOns? offered;
     try {
       offered = await context.session.api.offeredAddOns(booking);
@@ -536,7 +543,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     final asked = ++_asked;
     final booking = _booking;
     final session = context.session;
-    if (booking == null || booking.isFlight || !session.pointsAtCheckoutEnabled) return;
+    if (booking == null || !booking.isStay || !session.pointsAtCheckoutEnabled) return;
     UsablePoints? found;
     try {
       found = await session.api.usablePoints(booking);
@@ -606,14 +613,23 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
         key: form,
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Heading(texts.whoTravels, style: context.type.headlineSmall), const SizedBox(height: 6),
-          if (widget.choice.isFlight) Text(texts.chooseTravellers(widget.choice.people), style: context.font(17, color: Brand.muted)),
+          if (!widget.choice.isStay) Text([texts.chooseTravellers(widget.choice.people), for (final ticket in widget.choice.tickets) ownDirection(context, ticket.label)].join(' · '), style: context.font(17, color: Brand.muted)),
           const SizedBox(height: 10),
           for (final (index, room) in widget.choice.rooms.indexed) ..._roomForm(context, index + 1, room),
-          if (widget.choice.isFlight) for (final traveller in widget.travellers) ...[
+          if (!widget.choice.isStay) for (final traveller in widget.travellers) ...[
             TickRow(
               label: traveller.name, value: _going.containsKey(traveller.id),
               onChanged: (value) => _choose(traveller, value)),
-            if (_going[traveller.id] case final passenger?)
+            if (_going[traveller.id] case final passenger? when widget.choice.asksAge(isMinor: traveller.isMinor))
+              Padding(
+                padding: const EdgeInsets.only(top: 6, bottom: 22),
+                child: FieldRow(key: ValueKey(traveller.id), [
+                  ChoiceField<int>(
+                    label: texts.ageOnTheDay(ownDirection(context, traveller.name)), value: passenger.age, onChanged: (age) => setState(() => passenger.age = age),
+                    options: {for (var age = traveller.isMinor ? 0 : 18; age <= (traveller.isMinor ? 17 : 120); age++) age: '$age'}),
+                ]),
+              ),
+            if (_going[traveller.id] case final passenger? when widget.choice.isFlight)
               Padding(
                 padding: const EdgeInsets.only(top: 6, bottom: 22),
                 child: FieldRow(key: ValueKey(traveller.id), [
@@ -693,17 +709,21 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
             for (final row in [
               if (_addOns case final offered? when offered.esims.isNotEmpty || offered.rides.isNotEmpty)
                 AddOnFields(offered: offered, isBusy: isBusy, onChanged: (choice, focus) => unawaited(_changeAddOns(choice, focus)), esimFocus: _esimFocus, rideFocus: _rideFocus),
-              if (context.session.couponsEnabled && !widget.choice.isFlight && booking.points == null && booking.addOns.isEmpty) _couponRow(context, booking),
+              if (context.session.couponsEnabled && widget.choice.isStay && booking.points == null && booking.addOns.isEmpty) _couponRow(context, booking),
               if (booking.couponCode == null && booking.addOns.isEmpty) ?_pointsRow(context, booking),
             ]) ...[row, const Padding(padding: EdgeInsets.symmetric(vertical: 16), child: Divider())],
             BookingAmounts(booking, totalLabel: texts.totalToPay, isLive: true, focus: _totalFocus),
           ]),
         ),
         const SizedBox(height: 12),
-        if (!widget.choice.isFlight) StayRequestsView(booking, key: const ValueKey('requests')),
+        if (widget.choice.isStay) StayRequestsView(booking, key: const ValueKey('requests')),
         if (_hasExtras) OutlinedButton(onPressed: isBusy ? null : _changeExtras, child: Text(texts.changeExtras)),
         if (booking.documents case final documents? when widget.choice.isFlight) _documentForm(context, documents),
-        MembershipChoices(
+        if (booking.questions.isNotEmpty)
+          Form(
+            key: form,
+            child: OrganiserQuestions(booking.questions, travellers: [for (final traveller in widget.travellers) if (_going.containsKey(traveller.id)) traveller], answers: _answers)),
+        if (!widget.choice.isActivity) MembershipChoices(
           booking: booking, travellers: [for (final traveller in widget.travellers) if (_going.containsKey(traveller.id)) traveller],
           chosen: _memberships, sent: _toAirline, decided: _decided, isBusy: isBusy,
           onChanged: (id, chosen, {required mayBeSent}) => setState(() {

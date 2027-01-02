@@ -42,7 +42,7 @@ class _Hotel extends StatelessWidget {
       if (reviewCount != null && reviewCount > 0) texts.reviewCount(reviewCount),
     ];
     void choose(StayOffer offer) => context.push('/trips/$tripId/checkout',
-        extra: Choice(offerId: offer.id, isFlight: false, title: name, price: offer.price, adults: found.adults, children: found.children, isBoth: isBoth, rooms: found.occupancies));
+        extra: Choice(offerId: offer.id, product: Product.stay, title: name, price: offer.price, adults: found.adults, children: found.children, isBoth: isBoth, rooms: found.occupancies));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Heading(asWritten(context, name), style: context.isWide ? context.type.displaySmall : null),
       if (facts.isNotEmpty) Text(facts.join(' · '), style: context.font(17, color: Brand.muted)),

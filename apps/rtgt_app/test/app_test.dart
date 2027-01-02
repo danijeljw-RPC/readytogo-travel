@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
+import 'package:rtgt_app/booking.dart' show Choice, Money, Product;
 import 'package:rtgt_app/airline_logos.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:rtgt_app/api.dart';
@@ -3272,6 +3273,209 @@ void main() {
       await press(tester, 'Save');
       expect(api.preferences, isEmpty);
       expect(find.text('Add preferences'), findsOneWidget);
+    });
+
+    group('tours and activities', () {
+      const child = {'id': 't2', 'givenName': 'Kim', 'familyName': 'Taylor', 'relationshipLabel': null, 'isMinor': true};
+      FakeApi shop() => signedIn()..activitiesEnabled = true;
+      Future<void> toTimes(WidgetTester tester, FakeApi api, {Size size = phone}) async {
+        await open(tester, api, at: '/trips/a/activities/7?day=2027-06-02', size: size);
+        await press(tester, 'See times');
+      }
+
+      testWidgets('are only there while they are sold', (tester) async {
+        await open(tester, signedIn(), at: '/trips/a');
+        expect(find.text('Find an activity'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        final api = signedIn();
+        await open(tester, api, at: '/trips/a/activities/7');
+        expect(api.calls.where((call) => call.contains('experiences')), isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        await open(tester, shop(), at: '/trips/a');
+        await press(tester, 'Find an activity');
+        expect(find.text('Tours and activities'), findsOneWidget);
+      });
+
+      testWidgets('are found, chosen for the people who come, and paid for', (tester) async {
+        opened.clear();
+        final api = shop()
+          ..travellers.add(child)
+          ..questions = [
+            FakeApi.question('q1', 'Hotel name', isRequired: false), FakeApi.question('q2', 'Shoe size', isForEach: true),
+            FakeApi.question('q3', 'Language', kind: 'select', choices: [('English', 'en'), ('German', 'de')]),
+          ];
+        await open(tester, api, at: '/trips/a/activities', size: desktop);
+        await press(tester, 'Search');
+        expect(api.sent['POST v1/search/experiences'], {
+          'destination': 'Hobart', 'destinationId': null, 'from': trip['startDate'], 'to': trip['endDate'], 'requestedCurrency': 'AUD', 'pointOfSale': 'AU',
+        });
+        expect(find.text('Rated 4.6 out of 5 · 231 reviews · 2h 0m – 3h 0m'), findsOneWidget);
+        expect(find.text('From AUD 45.00'), findsOneWidget);
+        expect(find.text('Night market walk'), findsOneWidget);
+        // A picture from a site that we do not pass on would show the customer to it.
+        expect(find.byType(Image).evaluate().map((image) => '${(image.widget as Image).image}').where((image) => image.contains('example.com')), isEmpty);
+        await tester.ensureVisible(find.text('Choose').first);
+        await tester.tap(find.text('Choose').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Free cancellation up to 24 hours before.'), findsOneWidget);
+        expect(find.text('Lunch'), findsOneWidget);
+        await tester.tap(find.byTooltip('More: Child (4–12)'));
+        await press(tester, 'See times');
+        expect(api.sent['POST v1/search/experiences/7/times']!['participants'], [{'category': 'child', 'count': 1}, {'category': 'adult', 'count': 1}]);
+        expect(find.text('Sold out'), findsOneWidget);
+        expect(find.textContaining('9:30'), findsOneWidget);
+        await press(tester, 'Choose');
+        expect(find.textContaining('Choose 2 travellers · Child: 1 · Adult: 1'), findsOneWidget);
+        await tick(tester, 'Sam Taylor');
+        await type(tester, {'Mobile number': '0412 345 678'});
+        await press(tester, 'Continue');
+        expect(api.calls, isNot(contains('POST v1/checkouts')));
+        await tick(tester, 'Kim Taylor');
+        // Nothing about Sam, whose ticket is for anybody from 13 on.
+        expect(find.byType(DropdownButtonFormField<int>), findsOneWidget);
+        await press(tester, 'Continue');
+        expect(api.calls, isNot(contains('POST v1/checkouts')));
+        await tester.tap(find.byType(DropdownButtonFormField<int>));
+        await tester.pumpAndSettle();
+        expect(find.text('18'), findsNothing);
+        await tester.tap(find.text('9').last);
+        await tester.pumpAndSettle();
+        await press(tester, 'Continue');
+        expect(api.sent['POST v1/checkouts'], containsPair('offerIds', ['e1']));
+        expect(api.sent['POST v1/checkouts'], containsPair('travellerAssignments', [{'travellerId': 't1'}, {'travellerId': 't2', 'ageAtTravel': 9}]));
+        expect(find.text('Loyalty programmes'), findsNothing);
+        expect(api.calls.where((call) => RegExp('add-ons|points|requests|memberships').hasMatch(call)), isEmpty);
+        await tick(tester, 'I accept this price and these conditions');
+        await press(tester, 'Continue to payment');
+        expect(opened, isEmpty);
+        expect(api.calls.where((call) => call.contains('payment-session')), isEmpty);
+        final sizes = find.descendant(of: find.byWidgetPredicate((widget) => widget is LabelledField && widget.label == 'Shoe size'), matching: find.byType(TextField));
+        await tester.enterText(sizes.first, '42');
+        await tester.enterText(sizes.last, '30');
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('German').last);
+        await tester.pumpAndSettle();
+        await press(tester, 'Continue to payment');
+        final details = api.sent['POST v1/checkouts/b1/payment-session']!;
+        expect(details['answers'], [
+          {'questionId': 'q2', 'travellerId': 't1', 'value': '42'}, {'questionId': 'q2', 'travellerId': 't2', 'value': '30'}, {'questionId': 'q3', 'value': 'de'},
+        ]);
+        expect(details.keys, isNot(contains('passengers')));
+        expect(opened, hasLength(1));
+      });
+
+      test('ask for an age only where it decides the ticket', () {
+        List<bool> asks(List<(int?, int?)> ages) {
+          final choice = Choice(offerId: 'o', product: Product.activity, title: 'x', price: const Money('AUD', 1), adults: 1, tickets: [for (final (from, to) in ages) (label: 'x', minAge: from, maxAge: to)]);
+          return [choice.asksAge(isMinor: false), choice.asksAge(isMinor: true)];
+        }
+        expect([asks([]), asks([(null, null)]), asks([(18, 99), (4, 17)]), asks([(18, 64), (65, null)]), asks([(13, 25)])], [[false, false], [false, false], [false, true], [true, true], [true, true]]);
+      });
+
+      testWidgets('forget the times when the people or the day change', (tester) async {
+        final api = shop();
+        await toTimes(tester, api);
+        expect(api.sent['POST v1/search/experiences/7/times']!['date'], '2027-06-03');
+        expect(find.textContaining('9:30'), findsOneWidget);
+        for (final _ in [1, 2]) {
+          await tester.ensureVisible(find.byTooltip('More: Adult (13+)'));
+          await tester.tap(find.byTooltip('More: Adult (13+)'));
+          await tester.pumpAndSettle();
+        }
+        expect(find.textContaining('9:30'), findsNothing);
+        // Three is the most.
+        expect(tester.widget<IconButton>(find.ancestor(of: find.byTooltip('More: Child (4–12)'), matching: find.byType(IconButton)).first).onPressed, isNull);
+        api.refusals['POST v1/search/experiences/7/times'] = (400, {'code': 'participants_need_company'});
+        await press(tester, 'See times');
+        expect(find.textContaining("can't be booked on their own"), findsOneWidget);
+        api.activityOptions = [];
+        await press(tester, 'See times');
+        expect(find.text('No times on this day'), findsOneWidget);
+      });
+
+      testWidgets('cannot be booked without cancellation terms', (tester) async {
+        await open(tester, shop()..activityPage['cancellation'] = null, at: '/trips/a/activities/7');
+        expect(find.text('Not available'), findsOneWidget);
+        expect(find.text('See times'), findsNothing);
+      });
+
+      testWidgets('show the ticket and the messages once booked', (tester) async {
+        links.clear();
+        final api = shop()
+          ..organiserMessages = [{'messageId': 'm1', 'sender': 'Kayak Co', 'subject': 'New meeting point', 'text': ['Meet at the north jetty.'], 'hasFiles': true, 'receivedAt': '2027-05-30T03:00:00Z'}];
+        api.bookings.add(api.activityBooking(status: 'Completed'));
+        await open(tester, api, at: '/bookings/b1');
+        expect(find.text('Tour or activity'), findsOneWidget);
+        expect(find.byType(QrImageView), findsOneWidget);
+        expect(find.text('4711'), findsOneWidget);
+        expect(find.text('Meet at the north jetty.'), findsOneWidget);
+        expect(find.text('Ask us for the attached files'), findsOneWidget);
+        await press(tester, 'Open ticket');
+        expect(links, [Uri.parse('https://tickets.example.com/t/1')]);
+        expect(find.text('Cancel booking'), findsOneWidget);
+        // Nothing of a stay is asked for.
+        expect(api.calls.where((call) => RegExp('/(hotel|arrival|names|stay-change|requests|memberships|add-ons|ticket)').hasMatch(call)), isEmpty);
+        expect(find.text('Find a flight'), findsNothing);
+      });
+
+      testWidgets('say when there is no ticket yet, and show none for a cancelled one', (tester) async {
+        final api = shop()..voucher = null;
+        api.bookings.add(api.activityBooking(status: 'Completed'));
+        await open(tester, api, at: '/bookings/b1');
+        expect(find.text('Your ticket'), findsOneWidget);
+        expect(find.byType(ErrorNote).evaluate().where((note) => (note.widget as ErrorNote).message != null), isEmpty);
+        await tester.pumpWidget(const SizedBox());
+        api.refusals['GET v1/checkouts/b1/components/c1/voucher'] = (502, {'code': 'supplier_unavailable'});
+        await open(tester, api, at: '/bookings/b1');
+        api.voucher = shop().voucher;
+        await press(tester, 'Try again');
+        expect(find.byType(QrImageView), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        api.bookings..clear()..add(api.activityBooking(status: 'Cancelled'));
+        await open(tester, api, at: '/bookings/b1');
+        expect(find.text('Your ticket'), findsNothing);
+      });
+
+      testWidgets('do not stand in for the stay or the flight of a trip', (tester) async {
+        final api = shop();
+        api.bookings.add(api.activityBooking(status: 'Completed'));
+        await open(tester, api, at: '/trips/a');
+        expect(find.text('Stay and flight'), findsOneWidget);
+        expect(find.text('Harbour kayak tour'), findsOneWidget);
+      });
+
+      testWidgets('fit a small phone with large text in every language', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        for (final language in Language.values) {
+          FakeApi api() {
+            final made = FakeApi(isSignedIn: true, locale: language.code)
+              ..trips.add(trip)..travellers.add(sam)..activitiesEnabled = true
+              ..organiserMessages = [{'messageId': 'm1', 'sender': 'Kayak Co', 'subject': 'New meeting point', 'text': ['Meet at the north jetty.'], 'hasFiles': true, 'receivedAt': '2027-05-30T03:00:00Z'}]
+              ..questions = [FakeApi.question('q1', 'Hotel name', isRequired: false), FakeApi.question('q2', 'Date of birth', kind: 'date', isForEach: true)];
+            return made..bookings.add(made.activityBooking(id: 'b0', status: 'Completed'));
+          }
+          for (final path in ['/trips/a', '/trips/a/activities', '/trips/a/activities/7', '/bookings/b0']) {
+            await open(tester, api(), at: path, language: language, size: const Size(320, 640));
+            expect(tester.takeException(), isNull, reason: '$language $path');
+            if (path.contains('activities')) {
+              final texts = tester.element(find.byType(SunButton).first).texts;
+              await press(tester, path.endsWith('7') ? texts.seeTimes : texts.search);
+              expect(tester.takeException(), isNull, reason: '$language $path answer');
+              if (path.endsWith('7')) {
+                await press(tester, texts.choose);
+                await tick(tester, 'Sam Taylor');
+                await type(tester, {texts.phoneNumber: '0412 345 678'});
+                await press(tester, texts.continueLabel);
+                expect(find.text(texts.organiserQuestions), findsOneWidget, reason: '$language');
+                expect(tester.takeException(), isNull, reason: '$language checkout');
+              }
+            }
+            await tester.pumpWidget(const SizedBox());
+          }
+        }
+      });
     });
 
     group('loyalty programmes', () {

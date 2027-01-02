@@ -300,15 +300,24 @@ typedef FlightAsk = ({String from, String to, DateTime leaves, DateTime? returns
 
 typedef RoomFor = ({int adults, int children});
 
+/// The tickets of one kind for an activity, and the ages that they are for. Null where there is no limit.
+typedef TicketsFor = ({String label, int? minAge, int? maxAge});
+
 /// Somebody on a booking. Without a room on a flight, and on a stay booked before rooms were asked about.
 typedef Guest = ({String name, int? room, bool isLead});
 
+enum Product {
+  stay, flight, activity;
+
+  static Product of(Object? name) => switch (name) { 'Flight' => flight, 'Experience' => activity, _ => stay };
+}
+
 /// What the customer picked from the results, and who it was priced for.
 class Choice {
-  const Choice({required this.offerId, required this.isFlight, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false, this.rooms = const [], this.replaces});
+  const Choice({required this.offerId, required this.product, required this.title, required this.price, required this.adults, this.children = 0, this.infants = 0, this.flight, this.isBoth = false, this.rooms = const [], this.tickets = const [], this.replaces});
 
   final String offerId;
-  final bool isFlight;
+  final Product product;
   final String title;
   final Money price;
   final int adults;
@@ -324,10 +333,41 @@ class Choice {
   /// Who each room of a stay was priced for. Empty for a flight.
   final List<RoomFor> rooms;
 
+  /// What an activity was priced for, such as two adults.
+  final List<TicketsFor> tickets;
+
   /// The booked stay that this one should take the place of.
   final String? replaces;
 
+  bool get isFlight => product == Product.flight;
+  bool get isStay => product == Product.stay;
+  bool get isActivity => product == Product.activity;
+
+  /// Whether the age of somebody decides which ticket is theirs. An adult's only does where adults have other tickets too, such as seniors.
+  bool asksAge({required bool isMinor}) => tickets.any((ticket) => isMinor ? ticket.minAge != null || ticket.maxAge != null
+      : (ticket.minAge ?? 0) > 18 || (ticket.maxAge ?? 0) >= 18 && ticket.maxAge! < 99);
+
   int get people => adults + children + infants;
+}
+
+/// Something that an organiser asks, once for the booking or for each person.
+class Question {
+  Question.fromJson(Json json)
+      : id = json['questionId'] as String, isForEach = json['scope'] == 'participant', kind = json['kind'] as String, label = json['label'] as String,
+        isRequired = json['isRequired'] as bool, maxLength = json['maxLength'] as int?,
+        choices = {for (final choice in json['choices'] as List) (choice as Json)['value'] as String: choice['label'] as String};
+
+  final String id;
+  final bool isForEach;
+
+  /// Anything but a date or a select is answered in words.
+  final String kind;
+  final String label;
+  final bool isRequired;
+  final int? maxLength;
+
+  /// What to show for each value.
+  final Map<String, String> choices;
 }
 
 enum BookingState {
@@ -352,11 +392,11 @@ typedef AgreedRefund = ({double? amount, String currency, bool isEstimate, num? 
 /// What became of the points that a payment took.
 typedef BookedPoints = ({num returned, bool isReturning});
 
-/// One stay or flight, from the price the customer is shown to the finished booking.
+/// One stay, flight or activity, from the price the customer is shown to the finished booking.
 class Booking {
   Booking.fromJson(Json json)
       : id = json['id'] as String, tripId = json['tripId'] as String, revision = json['currentRevision'] as Json,
-        _itinerary = _part(json)['itinerary'] as Json?, componentId = _part(json)['id'] as String, isFlight = _part(json)['product'] == 'Flight',
+        _itinerary = _part(json)['itinerary'] as Json?, componentId = _part(json)['id'] as String, product = Product.of(_part(json)['product']),
         refund = _part(json)['refund'] == null ? null : Refund.fromJson(_part(json)['refund'] as Json),
         paidPoints = switch (_part(json)['points']) {
           {'returned': final num returned, 'isReturning': final bool isReturning} => (returned: returned, isReturning: isReturning),
@@ -405,7 +445,10 @@ class Booking {
   final Json revision;
   final Json? _itinerary;
   final String componentId;
-  final bool isFlight;
+  final Product product;
+  bool get isFlight => product == Product.flight;
+  bool get isStay => product == Product.stay;
+  bool get isActivity => product == Product.activity;
   final Refund? refund;
 
   /// Null unless a cancellation is under way.
@@ -441,6 +484,11 @@ class Booking {
   ({bool isRequired, List<String> types})? get documents => switch (_chosen['passengerRules']) {
         {'document': final String need, 'documentTypes': final List types} when need != 'NotNeeded' && types.isNotEmpty => (isRequired: need == 'Required', types: types.cast()),
         _ => null,
+      };
+
+  /// What the organiser of an activity wants to know before it books.
+  List<Question> get questions => switch (_chosen['experience']) {
+        {'questions': final List asked} => [for (final question in asked) Question.fromJson(question as Json)], _ => const [],
       };
 
   /// What to show: the booking as the airline or hotel has changed it since, or else as it was accepted.
@@ -736,7 +784,7 @@ class HelpRequest {
 }
 
 extension BookingApi on Api {
-  static const _market = {'requestedCurrency': 'AUD', 'pointOfSale': 'AU'};
+  static const market = {'requestedCurrency': 'AUD', 'pointOfSale': 'AU'};
 
   Future<List<T>> _list<T>(String path, T Function(Json) read) async => [for (final item in await get(path) as List) read(item as Json)];
   static List<T> _offers<T>(dynamic answer, T Function(Json) read) => [for (final offer in (answer as Json)['offers'] as List) read(offer as Json)];
@@ -749,7 +797,7 @@ extension BookingApi on Api {
     required String destination, String? placeId, required DateTime from, required DateTime to, required int adults, required List<int> childAges, required int rooms,
   }) async => _offers(await post('v1/search/hotels', {
         'destination': destination, 'destinationId': placeId, 'checkIn': dayOf(from), 'checkOut': dayOf(to), 'adults': adults, 'childAges': childAges,
-        'rooms': rooms, ..._market,
+        'rooms': rooms, ...market,
       }), StayOffer.fromJson);
 
   /// The hotel behind one of the offers above, with its other rooms.
@@ -760,7 +808,7 @@ extension BookingApi on Api {
           {'origin': ask.from, 'destination': ask.to, 'departureDate': dayOf(ask.leaves)},
           if (ask.returns case final day?) {'origin': ask.to, 'destination': ask.from, 'departureDate': dayOf(day)},
         ],
-        'adults': ask.adults, 'children': ask.children, 'infants': ask.infants, 'cabinClass': ask.cabin, ..._market,
+        'adults': ask.adults, 'children': ask.children, 'infants': ask.infants, 'cabinClass': ask.cabin, ...market,
       };
   Future<List<FlightOffer>> searchFlights(FlightAsk ask) async => _offers(await post('v1/search/flights', flightSearch(ask)), FlightOffer.fromJson);
 

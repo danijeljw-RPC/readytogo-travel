@@ -30,6 +30,56 @@ class FakeApi {
   bool hotelsEnabled = true;
   bool flightsEnabled = true;
   bool flightDatesEnabled = false;
+  bool activitiesEnabled = false;
+  List<Map<String, Object?>> activities = [tour(), tour(id: '8', title: 'Night market walk', price: null, isRated: false)];
+  static Map<String, Object?> tour({String id = '7', String title = 'Harbour kayak tour', num? price = 45, bool isRated = true}) => {
+        'experienceId': id, 'title': title, 'summary': 'Paddle around the harbour.', 'photoUrl': 'https://pictures.example.com/kayak.jpg', 'rating': isRated ? 4.6 : null, 'ratingCount': isRated ? 231 : null,
+        'duration': {'min': 120, 'max': 180}, 'fromPrice': price == null ? null : {'amount': price, 'currency': 'AUD'},
+      };
+  static Map<String, Object?> ticketKind(String category, String name, {int? from, int? to, bool needsCompany = false}) => {'category': category, 'name': name, 'minAge': from, 'maxAge': to, 'needsCompany': needsCompany};
+  Map<String, Object?> activityPage = {
+    for (final MapEntry(:key, :value) in tour().entries) if (key != 'summary') key: value,
+    'description': ['Paddle around the harbour.'], 'photoUrls': <String>[], 'highlights': ['See the bridge'], 'included': ['Kayak'], 'excluded': ['Lunch'], 'itemsToBring': ['Towel'], 'notAllowed': ['Pets'],
+    'notSuitableFor': <String>[], 'goodToKnow': ['You will get wet.'], 'meetingPoint': ['At the jetty.'], 'cancellation': 'Free cancellation up to 24 hours before.', 'minPeople': 1, 'maxPeople': 3,
+    'dates': ['2027-06-01', '2027-06-03'], 'categories': [ticketKind('child', 'Child', from: 4, to: 12, needsCompany: true), ticketKind('adult', 'Adult', from: 13)],
+  };
+  List<Map<String, Object?>> activityOptions = [
+    {
+      'optionId': 'o', 'title': 'Morning', 'description': <String>[], 'meetingPoint': null, 'duration': 120, 'languages': <String>[], 'questions': <Object>[],
+      'slots': [
+        {'startsAt': '2027-06-03T09:30:00', 'startsAtZoned': null, 'isAvailable': true, 'price': {'amount': 90, 'currency': 'AUD'}, 'offerId': 'e1'},
+        {'startsAt': '2027-06-03T11:30:00', 'startsAtZoned': null, 'isAvailable': false, 'price': null, 'offerId': null},
+      ],
+    },
+  ];
+  static Map<String, Object?> question(String id, String label, {String kind = 'text', bool isForEach = false, bool isRequired = true, List<(String, String)> choices = const []}) => {
+        'questionId': id, 'scope': isForEach ? 'participant' : 'booking', 'kind': kind, 'label': label, 'isRequired': isRequired, 'maxLength': kind == 'text' ? 40 : null,
+        'choices': [for (final (label, value) in choices) {'label': label, 'value': value}],
+      };
+  List<Map<String, Object?>> questions = [];
+
+  /// Null until the organiser has made it.
+  Map<String, Object?>? voucher = {
+    'reference': 'KAYAK-1', 'ticketUrl': 'https://tickets.example.com/t/1', 'codes': [{'label': null, 'type': 'QR_CODE', 'code': 'QR-1'}, {'label': 'Gate code', 'type': null, 'code': '4711'}],
+    'meetingPoint': ['At the jetty.'], 'instructions': ['Come early.'], 'itemsToBring': ['Towel'], 'notAllowed': <String>[], 'phone': '+61 2 5550 1234', 'email': 'kayak@example.com',
+  };
+  List<Map<String, Object?>> organiserMessages = [];
+
+  /// A kayak tour for one.
+  Map<String, Object?> activityBooking({String id = 'b1', String status = 'AwaitingAcceptance'}) {
+    final made = booking(id: id, status: status, product: 'Experience', total: 90);
+    ((made['currentRevision']! as Map)['components'] as List).first as Map
+      ..['title'] = 'Harbour kayak tour'
+      ..['experience'] = {
+        'title': 'Harbour kayak tour', 'option': 'Morning', 'startsAt': '2027-06-03T09:30:00', 'startsAtZoned': null, 'duration': 120, 'meetingPoint': null,
+        'participants': [{'name': 'Adult', 'count': 1, 'minAge': 13, 'maxAge': null}], 'questions': questions,
+      }
+      ..['lines'] = [
+        {'kind': 'room', 'label': 'Option', 'values': ['Morning']}, {'kind': 'time', 'label': 'Starts', 'values': ['3 Jun 2027 09:30']}, {'kind': 'time', 'label': 'People', 'values': ['Adult: 1']},
+        {'kind': 'terms', 'label': 'Cancellation terms', 'values': ['Free cancellation up to 24 hours before.']},
+      ];
+    return made;
+  }
   List<Map<String, Object?>> datePrices = [];
   bool isOffline = false;
   bool isClosed = false;
@@ -595,7 +645,7 @@ class FakeApi {
     if (call.contains(' v1/') && !call.endsWith('v1/platform') && !call.contains('/esims/claims/') && !isSignedIn) return refused(401, 'request_failed');
     switch (call) {
       case 'GET v1/platform':
-        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled, 'esimCruisesEnabled': esimsEnabled && esimCruisesEnabled, 'esimTopUpsEnabled': esimsEnabled && esimTopUpsEnabled, 'hotelsEnabled': hotelsEnabled, 'flightsEnabled': flightsEnabled, 'flightDatesEnabled': flightDatesEnabled});
+        return (200, {'registrationOpen': registrationOpen, 'couponsEnabled': couponsEnabled, 'rewardsEnabled': rewardsEnabled, 'payoutsEnabled': payoutsEnabled, 'pointsAtCheckoutEnabled': pointsAtCheckoutEnabled, 'esimsEnabled': esimsEnabled, 'esimCruisesEnabled': esimsEnabled && esimCruisesEnabled, 'esimTopUpsEnabled': esimsEnabled && esimTopUpsEnabled, 'hotelsEnabled': hotelsEnabled, 'flightsEnabled': flightsEnabled, 'flightDatesEnabled': flightDatesEnabled, 'experiencesEnabled': activitiesEnabled});
       case 'GET auth/get-session':
         return (200, isSignedIn ? {'user': {'email': email, 'name': 'Sam Taylor', 'twoFactorEnabled': hasTwoStep}} : null);
       case 'POST auth/sign-in/email':
@@ -754,6 +804,16 @@ class FakeApi {
       case ['GET v1', 'search', 'hotels', final id]:
         final offer = stays.where((stay) => stay['offerId'] == id).firstOrNull;
         return offer == null ? refused(404, 'checkout_offer_not_found') : (200, hotelPage ?? hotelWith([room([offer])], name: offer['propertyName']! as String, adults: _adults, children: _children));
+      case ['POST v1', 'search', 'experiences']:
+        return (200, {'experiences': activities});
+      case ['GET v1', 'search', 'experiences', final id]:
+        return id == '7' ? (200, activityPage) : refused(404, 'experience_not_found');
+      case ['POST v1', 'search', 'experiences', _, 'times']:
+        return (200, {'experienceId': '7', 'date': body['date'], 'options': activityOptions});
+      case ['GET v1', 'checkouts', _, 'components', _, 'voucher']:
+        return voucher == null ? refused(404, 'voucher_not_available') : (200, voucher);
+      case ['GET v1', 'checkouts', _, 'components', _, 'messages']:
+        return (200, {'messages': organiserMessages});
       case ['POST v1', 'search', 'flights', 'dates']:
         return (200, {'currency': 'AUD', 'adults': body['adults'], 'children': body['children'], 'infants': body['infants'], 'prices': datePrices});
       case ['POST v1', 'search', 'flights']:
@@ -761,7 +821,12 @@ class FakeApi {
       case ['GET v1', 'checkouts']:
         return (200, bookings);
       case ['POST v1', 'checkouts']:
-        bookings.add(booking(product: (body['offerIds'] as List).first == 'f1' ? 'Flight' : 'Hotel'));
+        final offer = (body['offerIds'] as List).first;
+        // A ticket for some ages only takes a minor whose age is known.
+        bool isMinor(Object? id) => travellers.any((traveller) => traveller['id'] == id && traveller['isMinor'] == true);
+        final withoutAge = (body['travellerAssignments'] as List).cast<Map<String, Object?>>().where((going) => isMinor(going['travellerId']) && going['ageAtTravel'] == null);
+        if (offer == 'e1' && withoutAge.isNotEmpty) return (400, {'code': 'traveller_party_mismatch', 'checkout': null});
+        bookings.add(offer == 'e1' ? activityBooking() : booking(product: offer == 'f1' ? 'Flight' : 'Hotel'));
         return (201, bookings.last);
       case ['POST v1', 'checkouts', _, 'acceptance']:
         // The same yes again is fine, however far the booking has come since.
