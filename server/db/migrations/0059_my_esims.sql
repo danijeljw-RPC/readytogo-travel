@@ -4,6 +4,8 @@ create table esim.esim_states (
   -- The supplier's words for the profile and for the plan on it. Null when its answer had none that we know.
   profile varchar(20) check (profile in ('Released', 'Downloaded', 'Installed', 'Unavailable', 'Deactivated')),
   first_installed_at timestamptz,
+  -- True for good once any answer meant that it was installed. The supplier does not always say when.
+  was_installed boolean not null default false,
   plan varchar(20) check (plan in ('Processing', 'Queued', 'Active', 'Depleted', 'Expired', 'Revoked', 'Lapsed')),
   initial_bytes bigint check (initial_bytes >= 0),
   remaining_bytes bigint check (remaining_bytes >= 0),
@@ -14,6 +16,14 @@ create table esim.esim_states (
   asked_at timestamptz not null,
   read_at timestamptz
 );
+create function esim.keep_installed() returns trigger language plpgsql as $$
+begin
+  new.was_installed := coalesce(new.first_installed_at is not null or new.profile = 'Installed', false) or coalesce(new.plan in ('Active', 'Depleted', 'Expired'), false)
+    or (tg_op = 'UPDATE' and old.was_installed);
+  return new;
+end;
+$$;
+create trigger keep_installed before insert or update on esim.esim_states for each row execute function esim.keep_installed();
 
 -- Lets somebody else install one eSIM, and nothing more. The link goes to one address, and a code sent there has to be typed too.
 create table esim.claims (

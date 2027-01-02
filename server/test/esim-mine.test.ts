@@ -248,6 +248,18 @@ describe("my eSIMs", () => {
     expect((await as("ann", changed).send("POST", `/esims/mine/${unit}/claim`, { email: "kim@example.com" })).status).toBe(200);
   });
 
+  it.each([["Installed", "queued"], ["Released", "active"]])("stay installed when the supplier only ever said so once, as %s and %s", async (status, state) => {
+    const [unit] = await delivered(1) as [string];
+    const iccid = await iccidOf(unit);
+    const says = async (profile: string, plan: string) => {
+      later(2);
+      [supplier.profiles[iccid], supplier.plans[iccid]] = [{ status: profile, firstInstalledAt: null }, { state: plan }];
+      return (await ann("GET", `/${unit}`)).body.isInstalled;
+    };
+    expect([await says("Released", "queued"), await says(status, state), await says("Deactivated", "revoked"), await says("New", "new")]).toEqual([false, true, true, true]);
+    expect((await send(unit)).body.code).toBe("esim_installed");
+  });
+
   it("keep the link from before when the email with a new one does not go out", async () => {
     const [unit] = await delivered(1) as [string];
     const { token } = await send(unit);

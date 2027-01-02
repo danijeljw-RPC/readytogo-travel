@@ -10,7 +10,7 @@ const profiles = ["Released", "Downloaded", "Installed", "Unavailable", "Deactiv
 const plans = ["Processing", "Queued", "Active", "Depleted", "Expired", "Revoked", "Lapsed"] as const;
 const known = <T extends string>(names: readonly T[], said: string | null): T | null => names.find((name) => name.toLowerCase() === said?.toLowerCase()) ?? null;
 
-export interface StateRow { profile: (typeof profiles)[number] | null; firstInstalledAt: Date | null; plan: (typeof plans)[number] | null; readAt: Date | null }
+export interface StateRow { profile: (typeof profiles)[number] | null; wasInstalled: boolean; plan: (typeof plans)[number] | null; readAt: Date | null }
 /** Used: there is no data left. Unusable: the supplier has taken it out of use. */
 export type EsimState = "Preparing" | "Failed" | "Refunded" | "Ready" | "Installed" | "Active" | "Used" | "Expired" | "Unusable";
 
@@ -25,10 +25,10 @@ export function stateOf(delivery: "Preparing" | "Ready" | "Failed", isRefunded: 
 }
 /** Null when nobody told us. One that was installed once counts, because it may not install again. */
 export const wasInstalled = (row: StateRow | undefined): boolean | null =>
-  (row?.firstInstalledAt ? true : !row?.readAt || (row.profile === null && row.plan === null) ? null : row.profile === "Installed" || ["Active", "Depleted", "Expired"].includes(row.plan ?? ""));
+  (row?.wasInstalled ? true : !row?.readAt || (row.profile === null && row.plan === null) ? null : false);
 
 export const statesOf = async (db: Db, unitIds: string[]): Promise<Map<string, StateRow>> => new Map((await db.query<StateRow & { unitId: string }>(
-  `select unit_id as "unitId", profile, first_installed_at as "firstInstalledAt", plan, read_at as "readAt" from esim.esim_states where unit_id = any($1::uuid[])`, [unitIds])).map((row) => [row.unitId, row]));
+  `select unit_id as "unitId", profile, was_installed as "wasInstalled", plan, read_at as "readAt" from esim.esim_states where unit_id = any($1::uuid[])`, [unitIds])).map((row) => [row.unitId, row]));
 
 /** Asks the supplier, at most once a minute for each eSIM. Without an answer, what was known stays. */
 export async function readState({ db, now, esims: { client } }: Pick<Services, "db" | "now" | "esims">, unitId: string): Promise<void> {
