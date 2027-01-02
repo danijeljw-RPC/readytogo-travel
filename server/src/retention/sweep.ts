@@ -80,17 +80,17 @@ const sweeps: Sweep[] = [
   },
   {
     recordClass: "StayRequests", scope: "stay-requests", failure: "delete_failed",
-    candidates: "select id, component_booking_id as subject, stay_ends_on::timestamptz as trigger_at from booking.stay_requests",
+    candidates: "select id, component_booking_id as subject, least(stay_ends_on::timestamptz, withdrawn_at) as trigger_at from booking.stay_requests",
     act: (db, id) => db.run("delete from booking.stay_requests where id = $1", [id]),
   },
   {
     recordClass: "FlightRequests", scope: "flight-requests", failure: "delete_failed",
-    candidates: "select id, component_booking_id as subject, trip_ends_on::timestamptz as trigger_at from booking.flight_requests",
+    candidates: "select id, component_booking_id as subject, least(trip_ends_on::timestamptz, withdrawn_at) as trigger_at from booking.flight_requests",
     act: (db, id) => db.run("delete from booking.flight_requests where id = $1", [id]),
   },
   {
     recordClass: "MembershipNumbers", scope: "membership-numbers", failure: "delete_failed",
-    candidates: "select id, component_booking_id as subject, trip_ends_on::timestamptz as trigger_at from booking.membership_choices",
+    candidates: "select id, component_booking_id as subject, least(trip_ends_on::timestamptz, withdrawn_at) as trigger_at from booking.membership_choices",
     act: (db, id) => db.run("delete from booking.membership_choices where id = $1", [id]),
   },
   {
