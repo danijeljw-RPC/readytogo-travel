@@ -118,7 +118,7 @@ From Nuitée's pages "Exclusive Rates & Perks", "Prebook" and "Retrieve booking"
 - **What is shown.** The name as the hotel writes it, whether it is certain, the room when there are several, and the value in the supplier's own currency. A name that says "if available", "subject to" or "on request" is shown as not guaranteed. A value is never taken off a price or shown as a saving.
 - **Scope.** `HOTEL` is for the whole stay and is repeated with each room, so it is listed once. The pages disagree on the name for a room: `ROOM`, `RATE` and `ROOM_RATE` all count as one. An unknown scope is shown without a room.
 - **Acceptance.** Perks are part of the conditions that a customer accepts. When the final price check leaves one out, changes it or adds one, the customer is asked again before paying.
-- **After booking.** The booking keeps the accepted perks. When the supplier's first answer about a confirmed booking lists its perks and an accepted one is not among them, staff get the case `accepted_perks_missing`. Later changes are sent to the customer like other changes to what a stay includes.
+- **After booking.** The booking keeps the accepted perks. When the supplier lists the perks of a confirmed booking and an accepted one is not among them, or not for every room that it was accepted for, staff get the case `accepted_perks_missing`. They get it again only after a further loss. Later changes are sent to the customer like other changes to what a stay includes.
 - **Guest levels.** `guestLevel` is not used. It was 0 wherever a search gave it, no final price check had one, and we have agreed no levels with Nuitée.
 
 Questions for Nuitée: are perks switched on for our account, for which guest levels, and who settles a perk that a hotel does not give?
