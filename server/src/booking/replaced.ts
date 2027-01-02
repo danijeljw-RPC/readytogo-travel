@@ -3,6 +3,7 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { openCase } from "./cases.ts";
 import { isBooked } from "./customer-messages.ts";
+import { forgetArrivalNotes } from "./hotel-events.ts";
 import { bookingReference } from "./service.ts";
 import { loadCheckouts, saveCheckout } from "./store.ts";
 import { supplierCheckout } from "./suppliers.ts";
@@ -35,6 +36,8 @@ export async function followReplacement(tx: Db, now: Date, { componentId, from, 
   component.updatedAt = now.toISOString();
   checkout.updatedAt = now.toISOString();
   await saveCheckout(tx, checkout);
+  // The old hotel's door codes open nothing at the new one.
+  await forgetArrivalNotes(tx, componentId);
   // A cancellation finds its supplier by this.
   await tx.run("update booking.supplier_prebooks set booking_reference = $2 where booking_reference = $1", [from, to]);
   await tx.run(

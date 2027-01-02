@@ -19,6 +19,7 @@ import {
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
+import { forgetArrivalNotes } from "./hotel-events.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
@@ -604,28 +605,45 @@ export async function retrieveBooking(services: BookingServices, reference: stri
 export async function completePayment(
   services: BookingServices, checkoutId: string, paymentReference: string, completionReference: string,
 ): Promise<Checkout | null> {
-  const load = () => loadCheckout(services.db, checkoutId);
+  const load = async () => {
+    const found = await loadCheckout(services.db, checkoutId);
+    return found && lastPayment(found)?.providerPaymentReference === paymentReference ? found : null;
+  };
+  /**
+   * Another window may send other seats or bags at any moment, and may even have opened the next payment. So the booking is read first and the state
+   * of its payment after it: whatever is sent later than that makes what was read too old to be saved.
+   */
+  const reload = async () => {
+    const found = await load();
+    const payment = await findPrebookByPayment(services.db, paymentReference);
+    if (payment?.askedServices) throw paymentUnknown();
+    return payment?.replacedAt ? null : found;
+  };
   const key = () => `hosted-${compact(uuidv7(services.now()))}`;
   let checkout = await load();
-  if (!checkout || lastPayment(checkout)?.providerPaymentReference !== paymentReference) return null;
+  if (!checkout) return null;
   const held = await findPrebookByPayment(services.db, paymentReference);
+  if (held?.replacedAt) return null;
   if (held?.askedServices) {
     const settled = await settleServices(services, held);
-    if (settled === "Unknown") throw new Problem(502, "payment_check_unavailable", "Payment check unavailable");
-    if (settled === "Changed") return null;
-    checkout = (await load())!;
+    if (settled === "Unknown") throw paymentUnknown();
+    checkout = settled === "Changed" ? null : await reload();
+    if (!checkout) return null;
   }
   if (isDropped(checkout)) {
     const { status } = await checkPayment(services, paymentReference, completionReference);
     if (status !== "Authorised" && status !== "Captured" && status !== "Processing") return checkout;
     restorePayment(checkout, services.now());
-    checkout = await saveOrReload(services, checkout);
+    await saveOrReload(services, checkout);
+    checkout = await reload();
+    if (!checkout) return null;
   }
   if (checkout.status === "PaymentPending") {
     const returned = await returnPayment(services, checkout, completionReference, key());
     // Not knowing is different from not paid, and must never be shown as a failed payment.
-    if (returned.errorCode === "payment_check_unavailable") throw new Problem(502, returned.errorCode, "Payment check unavailable");
-    checkout = (await load())!;
+    if (returned.errorCode === "payment_check_unavailable") throw paymentUnknown();
+    checkout = await reload();
+    if (!checkout) return null;
   }
   if (isUndecided(checkout) && isPaid(lastPayment(checkout)) && checkout.components.every((component) => !component.providerBookingReference)) {
     await book(services, checkout, key());
@@ -633,6 +651,8 @@ export async function completePayment(
   }
   return checkout;
 }
+
+const paymentUnknown = () => new Problem(502, "payment_check_unavailable", "Payment check unavailable");
 
 /** Gives up on a payment, unless it was made after all. */
 export async function abandonPayment(services: BookingServices, checkoutId: string, paymentReference: string): Promise<Checkout | null> {
@@ -808,7 +828,10 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
     const component = current.components.find((item) => item.id === componentId)!;
     recordCancellation(current, component, now());
     try {
-      await saveCheckout(db, current);
+      await db.transaction(async (tx) => {
+        await saveCheckout(tx, current);
+        await forgetArrivalNotes(tx, componentId);
+      });
       return current;
     } catch (error) {
       if (!(error instanceof StaleCheckout) || attempt === 5) throw error;

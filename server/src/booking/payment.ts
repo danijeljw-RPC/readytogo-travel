@@ -3,7 +3,7 @@ import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { mayUseVouchers } from "../search/launch.ts";
-import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replaceStay } from "../search/offers.ts";
+import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replacePrivacy, replaceStay } from "../search/offers.ts";
 import type { Breakdown } from "../search/price.ts";
 import { hasFeature, sellingNow } from "../search/selling.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
@@ -77,6 +77,8 @@ export async function preparePayment(
     });
     return "offer_changed";
   }
+  // So that its payment page closes too when private prices are switched off.
+  if (isPrivate !== (offer.isPrivate ?? false)) await replacePrivacy(db, offer, isPrivate);
   // House rules come only now. The payment page shows them, and the booking keeps them.
   const stay = offer.facts?.product === "Hotel" ? hold.stay : undefined;
   if (stay && offer.facts?.product === "Hotel" && JSON.stringify(stay) !== JSON.stringify(offer.facts.stay)) await replaceStay(db, offer, stay);

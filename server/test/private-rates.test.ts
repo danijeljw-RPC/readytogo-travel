@@ -132,12 +132,37 @@ describe("private rates and savings", () => {
       expect(app.supplier.count("POST /v3.0/rates/prebook")).toBe(0);
     });
 
-    it("sells no price that has become private since the search while that is switched off", async () => {
+    it.each([[800, 410], [700, 200]])("closes the payment page of a price that the final check showed to be private once that is switched off (public from %i)", async (amount, status) => {
+      const app = startJourney(database.db);
+      const checkout = await app.acceptOffer(true);
+      const prebook = JSON.parse(recording("hotel-prebook"));
+      Object.assign(prebook.data, { suggestedSellingPrice: aud(amount) });
+      app.supplier.reply("POST /v3.0/rates/prebook", prebook);
+      const page = await app.openPayment(checkout);
+      expect((await app.page(page)).status).toBe(200);
+      await turn(false);
+      expect((await app.page(page)).status).toBe(status);
+    });
+
+    it.each([[null, 410], [undefined, 410], [true, 410], [false, 200]])("keeps the price of a package private unless the final check says that it is none (%j)", async (isPackageRate, status) => {
+      const app = startJourney(database.db);
+      const prebook = JSON.parse(recording("hotel-prebook"));
+      Object.assign(prebook.data, { price: 734.81, suggestedSellingPrice: 700, isPackageRate });
+      prebook.data.roomTypes[0].rates = [rate(734.81)];
+      app.supplier.reply("POST /v3.0/hotels/rates", ratesOf(room(734.81, { rateType: "package", suggestedSellingPrice: aud(700) })));
+      app.supplier.reply("POST /v3.0/rates/prebook", prebook);
+      const page = await app.openPayment(await app.acceptOffer(true));
+      expect((await app.page(page)).status).toBe(200);
+      await turn(false);
+      expect((await app.page(page)).status).toBe(status);
+    });
+
+    it.each([800, aud(800), aud(700, "USD")])("sells no price that has become private since the search while that is switched off (%j)", async (suggested) => {
       await turn(false);
       const app = startJourney(database.db);
       const checkout = await app.acceptOffer(true);
       const prebook = JSON.parse(recording("hotel-prebook"));
-      Object.assign(prebook.data, { suggestedSellingPrice: 800 });
+      Object.assign(prebook.data, { suggestedSellingPrice: suggested });
       app.supplier.reply("POST /v3.0/rates/prebook", prebook);
       await expect(app.openPayment(checkout)).rejects.toThrow("checkout_offer_unavailable");
       Object.assign(prebook.data, { suggestedSellingPrice: 700 });
