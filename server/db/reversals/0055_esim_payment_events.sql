@@ -19,5 +19,6 @@ begin
   return new;
 end;
 $$;
-alter table esim.payments drop column provider_refunded, drop column is_disputed, drop column has_wrong_answer;
+alter table esim.payments drop column provider_refunded, drop column is_disputed, drop column has_wrong_answer, drop column saved_read, drop column reads;
+alter table booking.operational_cases drop column esim_order_id;
 delete from public.schema_migrations where name = '0055_esim_payment_events.sql';
