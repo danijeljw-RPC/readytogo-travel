@@ -153,6 +153,25 @@ describe("the staff's eSIM shop", () => {
     expect(await change("au_1")).toMatchObject({ status: 400, html: expect.stringContaining("more than one supplier account") });
   });
 
+  it("give no file that would come back as something else", async () => {
+    await open();
+    const draft = (await suggest("AUD")).replace("preview?draft=", "drafts/");
+    const id = draft.split("/").at(-1);
+    await database.db.run("insert into esim.products (id, account_id, sku, created_at) select gen_random_uuid(), (select min(id) from esim.supplier_accounts), 'many' || n, $1 from generate_series(1, 9999) n", [now]);
+    const currencies = ["CAD", "CHF", "EUR", "GBP", "INR", "JPY", "MXN", "NZD", "SGD", "USD"];
+    await database.db.run("insert into esim.price_draft_items (draft_id, product_id, currency, amount_minor) select $1, p.id, c, 100 from esim.products p, unnest($2::varchar[]) c where p.sku like 'many%'", [id, currencies]);
+    expect((await site(viewer!).get(`${draft}/prices.csv`)).html.split("\r\n")).toHaveLength(99_995);
+    await database.db.run("insert into esim.price_draft_items (draft_id, product_id, currency, amount_minor) select $1, id, 'SEK', 100 from esim.products where sku like 'many%' order by sku limit 20", [id]);
+    expect(await site(viewer!).get(`${draft}/prices.csv`)).toMatchObject({ status: 400, html: expect.stringContaining("more prices than one file can hold") });
+    expect((await site(viewer!).get(`${draft}?currency=AUD`)).html).toContain(`${draft}/prices.csv?currency=AUD"`);
+    expect((await site(viewer!).get(`${draft}/prices.csv?currency=AUD`)).html.split("\r\n")).toHaveLength(5);
+    expect((await site(viewer!).get(`${draft}/prices.csv?currency=XXQ`)).status).toBe(400);
+    await database.db.run("delete from esim.price_draft_items where draft_id = $1 and currency <> 'AUD'", [id]);
+    expect((await site(viewer!).get(`${draft}/prices.csv`)).status).toBe(200);
+    services = { ...services, esims: { ...services.esims, account: { ...services.esims.account, environment: "Production" } } };
+    expect(await site(viewer!).get(`${draft}/prices.csv`)).toMatchObject({ status: 400, html: expect.stringContaining("another supplier account") });
+  });
+
   it("do not publish a draft that changed after it was compared", async () => {
     await open();
     const path = await suggest("AUD");

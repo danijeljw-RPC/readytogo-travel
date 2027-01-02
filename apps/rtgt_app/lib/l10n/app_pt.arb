@@ -919,5 +919,6 @@
   "errorTooFew": "Adicione mais pessoas. É necessário um grupo maior.",
   "errorTooManyPeople": "Escolha menos pessoas. Não há lugar para um grupo tão grande.",
   "errorActivityGone": "Isto já não está disponível. Escolha outra atividade.",
-  "errorAnswers": "Verifique suas respostas ao organizador."
+  "errorAnswers": "Verifique suas respostas ao organizador.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

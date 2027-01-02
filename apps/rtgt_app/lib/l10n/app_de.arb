@@ -919,5 +919,6 @@
   "errorTooFew": "Füge weitere Personen hinzu. Dafür ist eine größere Gruppe nötig.",
   "errorTooManyPeople": "Wähle weniger Personen. Für eine so große Gruppe ist kein Platz.",
   "errorActivityGone": "Nicht mehr verfügbar. Wähle eine andere Aktivität.",
-  "errorAnswers": "Prüfe deine Antworten an den Veranstalter."
+  "errorAnswers": "Prüfe deine Antworten an den Veranstalter.",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

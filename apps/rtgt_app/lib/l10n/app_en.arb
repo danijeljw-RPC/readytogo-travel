@@ -1606,5 +1606,7 @@
   "errorTooFew": "Add more people. This needs a larger group.",
   "errorTooManyPeople": "Choose fewer people. There is no room for a group this large.",
   "errorActivityGone": "This is no longer available. Choose another activity.",
-  "errorAnswers": "Check your answers to the organiser's questions."
+  "errorAnswers": "Check your answers to the organiser's questions.",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

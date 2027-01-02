@@ -44,12 +44,15 @@ alter table esim.payments
   -- The customer's bank has asked for the money back at some time.
   add column is_disputed boolean not null default false,
   -- What Stripe holds is not what this order asked for.
-  add column has_wrong_answer boolean not null default false;
+  add column has_wrong_answer boolean not null default false,
+  -- How often Stripe was asked about it, and which of these answers was saved last. One that was asked for earlier says nothing new.
+  add column reads integer not null default 0,
+  add column saved_read integer not null default 0 check (saved_read between 0 and reads);
 create index payments_attention_idx on esim.payments (created_at) where provider_refunded > 0 or is_disputed or has_wrong_answer;
 
 create or replace function esim.guard_payment() returns trigger language plpgsql as $$
 declare
-  free constant text[] := '{status,provider_id,updated_at,provider_refunded,is_disputed,has_wrong_answer}';
+  free constant text[] := '{status,provider_id,updated_at,provider_refunded,is_disputed,has_wrong_answer,reads,saved_read}';
 begin
   if tg_op = 'DELETE' or to_jsonb(new) - free is distinct from to_jsonb(old) - free or (old.provider_id is not null and new.provider_id is distinct from old.provider_id) then
     raise exception 'a payment does not change what is paid';
@@ -60,6 +63,9 @@ begin
   return new;
 end;
 $$;
+
+-- Which eSIM order a problem is about, so that staff can find it.
+alter table booking.operational_cases add column esim_order_id uuid references esim.orders (id) on delete set null;
 
 -- What has to be got from the supplier: every unit once, from the moment that its order is paid.
 create table esim.fulfilments (

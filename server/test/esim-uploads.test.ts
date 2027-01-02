@@ -4,6 +4,7 @@ import { approveImport, discardImport, findImport, missingFrom, previewKey, rows
 import type { Item } from "../src/esim/items.ts";
 import { fillingFrom, readRateSheets } from "../src/esim/rate-sheets.ts";
 import { exactUnits, readUpload, type Staged, templates, type UploadKind } from "../src/esim/uploads.ts";
+import { allCurrencies } from "../src/lib/currencies.ts";
 import type { Services } from "../src/lib/api.ts";
 import { csv } from "../src/lib/csv.ts";
 import { MemoryFiles } from "./files.ts";
@@ -165,18 +166,26 @@ describe("eSIM uploads", () => {
     services = { ...testServices(database.db), now: () => now, files };
   });
   const run = () => runImports(services, async () => {});
+  /** A run stops after 25 seconds and the next one goes on, so a large file on a slow computer takes several. */
+  const runAll = async (id: string) => {
+    for (let times = 0; times < 10; times += 1) {
+      await run();
+      const { status, failure } = (await findImport(database.db, id))!;
+      if (failure || !["Reading", "Comparing", "Approved"].includes(status)) return;
+    }
+  };
   const send = async (kind: UploadKind, file: string | Uint8Array, change: Partial<Upload> = {}) =>
     startUpload(services, "staff-1", { kind, format: typeof file === "string" ? "csv" : "xlsx", fileName: "test", currency: typeof file === "string" ? null : "USD", families: null, file: typeof file === "string" ? bytes(file) : file, ...change });
   const upload = async (...sent: Parameters<typeof send>) => {
     const started = await send(...sent);
     if (typeof started === "string") throw new Error(started);
-    await run();
+    await runAll(started.id);
     return (await findImport(database.db, started.id))!;
   };
   const load = async (...sent: Parameters<typeof send>) => {
     const { id } = await upload(...sent);
     expect(await approveImport(services, "staff-2", id, { reason: "Test", key: await previewKey(database.db, id) })).toBeNull();
-    await run();
+    await runAll(id);
     now = new Date(now.getTime() + 60_000);
     return (await findImport(database.db, id))!;
   };
@@ -319,7 +328,7 @@ describe("eSIM uploads", () => {
 
   it("take 50,000 prices, and publish them together", async () => {
     await load("Items", items(...Array.from({ length: 1000 }, (_, index) => `s${index}`)));
-    const currencies = Intl.supportedValuesOf("currency").slice(0, 50);
+    const currencies = allCurrencies.slice(0, 50);
     const text = `sku,currency,amount\n${currencies.flatMap((currency) => Array.from({ length: 1000 }, (_, index) => `s${index},${currency},${index + 1}\n`)).join("")}`;
     expect(await load("Retail", text)).toMatchObject({ status: "Published", rows: 50_000, added: 50_000, held: 0 });
     expect(await database.db.one("select count(*) as count from esim.price_draft_items")).toEqual({ count: 50_000 });

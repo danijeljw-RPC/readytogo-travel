@@ -91,7 +91,7 @@ export async function refundUndelivered(tx: Db, unitId: string, at: Date): Promi
   if (money > 0) await add(tx, unit, { value: money, money, points: 0 }, { id: uuidv7(at), cause: "NotDelivered", reason: "Not delivered", by: "system" }, at);
 }
 
-const refundCase = (id: string, reason: string) => ({ scope: "esim-refund", key: [id], componentId: null, category: "EsimRefund", reason });
+const refundCase = (id: string, orderId: string, reason: string) => ({ scope: "esim-refund", key: [id], componentId: null, esimOrderId: orderId, category: "EsimRefund", reason });
 interface Item { id: string; unit_id: string; order_id: string; provider_amount: number; points: number; attempts: number; created_at: Date; provider_id: string | null; sent_at: Date | null }
 
 /** Sends the money back that is owed, and looks at what is on its way. */
@@ -109,7 +109,7 @@ async function send(services: RefundServices, item: Item): Promise<void> {
   const wait = (failure: string, at = retryAt(item.attempts, now())) => db.transaction(async (tx) => {
     const isOurs = await tx.run(
       "update esim.refunds set status = 'Retrying', failure = $3, next_attempt_at = $4, lease_owner = null, lease_expires_at = null where id = $1 and status = 'Processing' and attempts = $2", [item.id, item.attempts, failure, at]) > 0;
-    if (isOurs && now().getTime() - item.created_at.getTime() >= tellAfterMs) await openCase(tx, now(), refundCase(item.id, "esim_refund_waiting"));
+    if (isOurs && now().getTime() - item.created_at.getTime() >= tellAfterMs) await openCase(tx, now(), refundCase(item.id, item.order_id, "esim_refund_waiting"));
   });
   const payment = await db.one<{ providerId: string; isLive: boolean }>(`select provider_id as "providerId", is_live as "isLive" from esim.payments where order_id = $1 and status = 'Succeeded'`, [item.order_id]);
   if (!payment || payment.isLive !== stripe!.isLive) return wait("payment_out_of_reach");
@@ -131,14 +131,14 @@ async function send(services: RefundServices, item: Item): Promise<void> {
     if (!(error instanceof SupplierError)) throw error;
     logSupplierFailure(error);
     if (error.kind !== "Rejected") return wait("unanswered");
-    await end(db, item.id, "refused", now());
+    await end(db, item.id, item.order_id, "refused", now());
   }
 }
 /** It did not reach the customer, who is still owed the money. */
-const end = (db: Db, id: string, failure: string, at: Date) => db.transaction(async (tx) => {
+const end = (db: Db, id: string, orderId: string, failure: string, at: Date) => db.transaction(async (tx) => {
   const isNew = await tx.run(
     "update esim.refunds set status = 'Failed', failure = $2, next_attempt_at = null, lease_owner = null, lease_expires_at = null, ended_at = $3 where id = $1 and status <> 'Failed'", [id, failure, at]) > 0;
-  if (isNew) await openCase(tx, at, refundCase(id, "esim_refund_failed"));
+  if (isNew) await openCase(tx, at, refundCase(id, orderId, "esim_refund_failed"));
 });
 
 /** Saves how a refund stands at Stripe. */
@@ -148,7 +148,7 @@ async function settle({ db, now }: RefundServices, id: string, { id: providerId,
   if (!providerId || amount !== row.amount) throw new Error("Stripe's refund is not the one that we asked for");
   if (status === "failed" || status === "canceled") {
     await db.run("update esim.refunds set provider_id = $2 where id = $1 and provider_id is null", [id, providerId]);
-    return end(db, id, status, now());
+    return end(db, id, row.orderId, status, now());
   }
   await db.transaction(async (tx) => {
     await lockOrder(tx, row.orderId);
@@ -164,39 +164,59 @@ async function settle({ db, now }: RefundServices, id: string, { id: providerId,
   });
 }
 
+/** One from the dashboard can have been for several eSIMs, and none of them has it now. */
+const endRecorded = ({ db, now }: RefundServices, orderId: string, { id, status }: StripeRefund) => db.transaction(async (tx) => {
+  await lockOrder(tx, orderId);
+  const isNew = await tx.run("update esim.refunds set status = 'Failed', failure = $3, ended_at = $4 where order_id = $1 and provider_id = $2 and cause = 'AtStripe' and status <> 'Failed'", [orderId, id, status, now()]) > 0;
+  if (isNew) await openCase(tx, now(), refundCase(id, orderId, "esim_refund_failed"));
+});
+
 /** Brings our refunds of a payment up to date with Stripe's, for example when a bank sent one back. */
 export async function readRefunds(services: RefundServices, orderId: string, paymentIntent: string): Promise<void> {
   const { db, esimPayments: { stripe } } = services;
-  if (!(await db.one("select 1 from esim.refunds where order_id = $1 and sent_at is not null and status <> 'Failed'", [orderId]))) return;
-  const ours = new Set((await db.query<{ id: string }>("select id from esim.refunds where order_id = $1 and sent_at is not null and status <> 'Failed'", [orderId])).map(({ id }) => id));
-  for (const refund of await stripe!.refundsOf(paymentIntent)) if (refund.refundId && ours.has(refund.refundId)) await settle(services, refund.refundId, refund);
+  const open = await db.query<{ id: string; providerId: string | null; isOurs: boolean }>(
+    `select id, provider_id as "providerId", sent_at is not null as "isOurs" from esim.refunds where order_id = $1 and (sent_at is not null or cause = 'AtStripe') and status <> 'Failed'`, [orderId]);
+  if (open.length === 0) return;
+  const ours = new Set(open.flatMap(({ id, isOurs }) => (isOurs ? id : [])));
+  const recorded = new Set(open.flatMap(({ providerId, isOurs }) => (isOurs ? [] : providerId ?? [])));
+  for (const refund of await stripe!.refundsOf(paymentIntent)) {
+    if (refund.refundId && ours.has(refund.refundId)) await settle(services, refund.refundId, refund);
+    else if (recorded.has(refund.id) && (refund.status === "failed" || refund.status === "canceled")) await endRecorded(services, orderId, refund);
+  }
 }
 
-/** A dispute that the bank decided against us took the money back, so it counts as gone for the eSIMs of the order that still have some. One that we win later is for staff. */
+/**
+ * A dispute that the bank decided against us took the money back, so it counts as gone for the eSIMs of the order that still have some. One that we win later is for staff.
+ * A refund on its way counts as gone first. If it fails after all, the bank's part grows by it. So bring the refunds up to date before.
+ */
 export async function recordDisputes({ db, now }: RefundServices, orderId: string, disputes: StripeDispute[]): Promise<void> {
   for (const { id, status, amount, currency } of disputes) {
     const isLost = status === "lost";
-    const isKnown = await db.one("select 1 from esim.refunds where provider_id = $1", [id]) !== undefined;
-    if (isLost === isKnown || (!isLost && status !== "won")) continue;
+    if (!isLost && status !== "won") continue;
     await db.transaction(async (tx) => {
       await lockOrder(tx, orderId);
       const at = now();
       if (!isLost) {
-        if (await tx.run("update esim.refunds set status = 'Failed', failure = 'dispute_won', ended_at = $2 where provider_id = $1 and status <> 'Failed'", [id, at]) > 0) await openCase(tx, at, refundCase(id, "esim_dispute_won_later"));
+        if (await tx.run("update esim.refunds set status = 'Failed', failure = 'dispute_won', ended_at = $2 where provider_id = $1 and status <> 'Failed'", [id, at]) > 0) await openCase(tx, at, refundCase(id, orderId, "esim_dispute_won_later"));
         return;
       }
-      if (await tx.one("select 1 from esim.refunds where provider_id = $1", [id])) return;
-      const numbers = await tx.query<{ id: string }>("select id from esim.order_units where order_id = $1 order by number", [orderId]);
+      const { known, wasWon, counted } = (await tx.one<{ known: number; wasWon: boolean; counted: number }>(
+        `select count(*) as known, coalesce(bool_or(status = 'Failed'), false) as "wasWon", coalesce(sum(money_minor), 0) as counted from esim.refunds where provider_id = $1`, [id]))!;
+      if (wasWon) return;
+      const numbers = await tx.query<{ id: string; money: number; currency: string }>(
+        "select u.id, u.money_minor as money, q.currency from esim.order_units u join esim.orders o on o.id = u.order_id join esim.quotes q on q.id = o.quote_id where u.order_id = $1 order by u.number", [orderId]);
+      const unitCurrency = numbers[0]!.currency;
+      const paid = numbers.reduce((sum, { money }) => sum + money, 0);
+      const missing = (currency === unitCurrency && amount !== null ? Math.min(Math.round(amount / stripeAmount(unitCurrency, 1)), paid) : paid) - counted;
+      if (missing <= 0) return;
       for (const unit of numbers) await dropUnsent(tx, unit.id, at);
       const units = await Promise.all(numbers.map(async (unit) => (await findUnit(tx, unit.id))!));
       const left = units.map(({ money, moneyBack }) => money - moneyBack);
-      const all = left.reduce((sum, one) => sum + one, 0);
-      const scale = stripeAmount(units[0]!.currency, 1);
-      const taken = currency === units[0]!.currency && amount !== null ? Math.min(Math.round(amount / scale), all) : all;
+      const taken = Math.min(missing, left.reduce((sum, one) => sum + one, 0));
       for (const [index, money] of share(taken, left).entries()) {
         if (money > 0) await add(tx, units[index]!, { value: money, money, points: 0 }, { id: uuidv7(at), cause: "Dispute", reason: "Dispute lost", by: "stripe", providerId: id }, at);
       }
-      await openCase(tx, at, refundCase(id, "esim_dispute_lost"));
+      if (known === 0) await openCase(tx, at, refundCase(id, orderId, "esim_dispute_lost"));
     });
   }
 }
