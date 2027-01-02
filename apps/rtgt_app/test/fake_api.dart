@@ -422,6 +422,13 @@ class FakeApi {
         'id': id, 'category': 'bag', 'name': name, 'kind': 'Prepaid', 'amount': amount, 'isAvailable': true, 'most': most, 'passengerTypes': ['adult', 'child'], 'isAdultsOnly': false,
         'seat': null, 'bag': {'type': 'Checked', 'pieces': 1, 'weightKg': 23, 'most': mostInAll}, 'segment': segment,
       };
+  List<Map<String, Object?>> extraTravellers = [extraTraveller('t1'), extraTraveller('t2', type: 'infant', isMinor: true)];
+  static Map<String, Object?> extraTraveller(String id, {String type = 'adult', bool isMinor = false}) => {'travellerId': id, 'type': type, 'isMinor': isMinor, 'mayHave': type != 'infant'};
+  static Map<String, Object?> extraSeat(String number, {num amount = 0, String type = 'Standard', String? position, bool isAvailable = true, int segment = 0, List<String> types = const ['adult', 'child'], String id = ''}) => {
+        'id': 'seat$segment$number$id', 'category': 'seat', 'name': 'Seat $number', 'kind': amount == 0 ? 'Free' : 'Prepaid', 'amount': amount, 'isAvailable': isAvailable, 'most': 1, 'passengerTypes': types,
+        'isAdultsOnly': type == 'ExitRow',
+        'seat': {'number': number, 'row': int.parse(number.substring(0, number.length - 1)), 'column': number.substring(number.length - 1), 'type': type, 'position': position}, 'bag': null, 'segment': segment,
+      };
   static Map<String, Object?> extraOnRequest(String category) => {
         'id': category, 'category': category, 'name': 'MEAL SY', 'kind': 'OnRequest', 'amount': null, 'isAvailable': true, 'most': 1, 'passengerTypes': ['adult', 'child'], 'isAdultsOnly': false,
         'seat': null, 'bag': null, 'segment': 0,
@@ -712,7 +719,7 @@ class FakeApi {
       case ['GET v1', 'checkouts', _, 'extras']:
         return (200, {
           'isOpen': extras.isNotEmpty, 'revisionNumber': 1, 'currency': 'AUD', 'chosen': chosenExtras,
-          'travellers': [{'travellerId': 't1', 'type': 'adult', 'isMinor': false, 'mayHave': true}, {'travellerId': 't2', 'type': 'infant', 'isMinor': true, 'mayHave': false}],
+          'travellers': extraTravellers,
           'segments': [for (final (from, to, number) in [('SYD', 'HBA', 'ZZ12'), ('HBA', 'SYD', 'ZZ13')]) {'origin': from, 'destination': to, 'number': number, 'departure': '2027-01-09T09:05:00'}],
           'extras': extras,
         });

@@ -687,5 +687,16 @@
   "errorExtraInvalid": "No se puede añadir para este viajero. Elige de nuevo.",
   "errorExtrasChanging": "Tu último cambio aún se está realizando. Inténtalo de nuevo en un minuto.",
   "errorExtrasDiscount": "No es posible con un cupón o con puntos.",
+  "seatMap": "Mapa de asientos",
+  "seatList": "Lista",
+  "noSeat": "Sin asiento",
+  "seatTaken": "No disponible",
+  "seatWindow": "ventanilla",
+  "seatMiddle": "centro",
+  "seatAisle": "pasillo",
+  "exitRow": "Salida de emergencia",
+  "extraLegroom": "Más espacio para las piernas",
+  "standardSeat": "Asiento estándar",
+  "free": "Gratis",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

@@ -687,5 +687,16 @@
   "errorExtraInvalid": "Das kann für diese Person nicht hinzugefügt werden. Wähle neu.",
   "errorExtrasChanging": "Deine letzte Änderung läuft noch. Versuche es in einer Minute erneut.",
   "errorExtrasDiscount": "Mit Gutschein oder Punkten ist das nicht möglich.",
+  "seatMap": "Sitzplan",
+  "seatList": "Liste",
+  "noSeat": "Kein Sitzplatz",
+  "seatTaken": "Nicht verfügbar",
+  "seatWindow": "Fenster",
+  "seatMiddle": "Mitte",
+  "seatAisle": "Gang",
+  "exitRow": "Notausgang",
+  "extraLegroom": "Mehr Beinfreiheit",
+  "standardSeat": "Standardsitz",
+  "free": "Kostenlos",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -3073,6 +3073,86 @@ void main() {
       expect(find.text('This is no longer available. Choose again.'), findsNothing);
     });
 
+    testWidgets('offers seats on a map and in a list, each to one person', (tester) async {
+      final handle = tester.ensureSemantics();
+      final api = signedIn()
+        ..extraTravellers = [FakeApi.extraTraveller('t1'), FakeApi.extraTraveller('t2', type: 'child', isMinor: true), FakeApi.extraTraveller('t3', type: 'infant', isMinor: true)]
+        ..extras = [
+          for (final (column, position) in [('A', 'Window'), ('B', 'Aisle'), ('C', 'Aisle'), ('D', 'Window')]) ...[
+            FakeApi.extraSeat('10$column', position: position, amount: 52.8, type: 'ExtraLegroom'), FakeApi.extraSeat('12$column', position: position, amount: 30, type: 'ExitRow'),
+          ],
+          FakeApi.extraSeat('11A'), FakeApi.extraSeat('11B', isAvailable: false), FakeApi.extraSeat('11D', types: ['adult']), FakeApi.extraSeat('11D', types: ['child'], id: 'child'),
+          FakeApi.extraSeat('1A', segment: 1), FakeApi.extraBag('e1', 'First bag'),
+        ];
+      Finder seat(String number) => find.byKey(ValueKey('seat $number')).first;
+      bool isOpen(String number) => tester.widget<InkWell>(seat(number)).onTap != null;
+      await acceptFlight(tester, api);
+      await press(tester, 'Continue to payment');
+      expect(find.text('Seats'), findsOneWidget);
+      expect(find.text('SYD – HBA'), findsNWidgets(2));
+      // The infant sits on somebody's lap.
+      expect(find.byType(ChoiceChip), findsNWidgets(3 + 1));
+      expect([for (final number in ['10A', '11A', '11B', '11C', '11D', '12A']) isOpen(number)], [true, true, false, false, true, true]);
+      // The aisle is between the two columns that are beside it.
+      expect(tester.getTopLeft(seat('10C')).dx - tester.getTopLeft(seat('10B')).dx, greaterThan(tester.getTopLeft(seat('10B')).dx - tester.getTopLeft(seat('10A')).dx + 10));
+      expect(find.bySemanticsLabel('10A · window · Extra legroom · AUD 52.80'), findsOneWidget);
+      expect(find.bySemanticsLabel('11B, Not available'), findsOneWidget);
+      expect(find.text('Extra legroom · AUD 52.80'), findsOneWidget);
+
+      await tester.tap(seat('10A'));
+      await tester.pumpAndSettle();
+      // Now it is the next one's turn. A child may not sit beside the emergency exit, nor where somebody sits.
+      expect(find.text('Sam Taylor · 10A'), findsOneWidget);
+      expect([for (final number in ['10A', '12A', '11D']) isOpen(number)], [false, false, true]);
+      expect(find.descendant(of: seat('10A'), matching: find.text('ST')), findsOneWidget);
+      await tester.tap(seat('11D'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('First bag · AUD 50.00').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('First bag · AUD 50.00').first);
+      await tester.pumpAndSettle();
+      expect(find.text('AUD 102.80'), findsOneWidget);
+
+      expect(find.text('Sam Taylor · 10A · window · Extra legroom · AUD 52.80'), findsOneWidget);
+      expect(find.text('Seats · AUD 52.80'), findsOneWidget);
+      await tester.ensureVisible(find.text('List').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('List').first);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<String>).first);
+      await tester.pumpAndSettle();
+      // It is there as the other one's seat, but cannot be chosen by anybody else.
+      expect(find.widgetWithText(DropdownMenuItem<String>, '11D · Free').hitTestable(), findsNothing);
+      await tester.tap(find.text('11A · Free').last);
+      await tester.pumpAndSettle();
+      expect(find.text('AUD 50.00'), findsOneWidget);
+      await press(tester, 'Continue');
+      expect(api.sent['PUT v1/checkouts/b1/extras']!['extras'], unorderedEquals([
+        {'travellerId': 't1', 'extraId': 'seat011A', 'quantity': 1}, {'travellerId': 't2', 'extraId': 'seat011Dchild', 'quantity': 1}, {'travellerId': 't1', 'extraId': 'e1', 'quantity': 1},
+      ]));
+      handle.dispose();
+    });
+
+    testWidgets('fits a wide cabin on a phone, and gives a seat back', (tester) async {
+      final api = signedIn()..extras = [for (var row = 1; row < 40; row++) for (final column in 'ABCDEFGHJK'.split('')) FakeApi.extraSeat('$row$column', position: 'BCGH'.contains(column) ? 'Aisle' : 'Middle')];
+      await acceptFlight(tester, api);
+      tester.view.physicalSize = const Size(360, 760) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+      await tester.pumpAndSettle();
+      await press(tester, 'Continue to payment');
+      expect(tester.takeException(), isNull);
+      await tester.ensureVisible(find.byKey(const ValueKey('seat 2K')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('seat 2K')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sam Taylor · 2K'), findsOneWidget);
+      await press(tester, 'Remove');
+      expect(find.text('Sam Taylor · –'), findsOneWidget);
+      expect(find.text('Continue to payment'), findsOneWidget);
+    });
+
     testWidgets('lets the customer pay without extras', (tester) async {
       final api = signedIn()..extras = [FakeApi.extraBag('e1', 'First bag')];
       await acceptFlight(tester, api);
