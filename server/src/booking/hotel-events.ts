@@ -35,6 +35,9 @@ export interface HotelEvents {
   refunded: number | null;
   currency: string | null;
   refundType: string | null;
+  refundedAt: Date | null;
+  /** What it says of the payment, once that speaks of a refund. */
+  paymentStatus: string | null;
   compensationReason: string | null;
 }
 
@@ -43,6 +46,7 @@ const short = (value: string | null, length: number): string | null => value?.sl
 /** What a booking, as Nuitée sends it, says about all this. */
 export function readHotelEvents(booking: Json): HotelEvents {
   const [written, moved, refunded] = [at(booking, "checkinInstructions"), at(booking, "bookout"), number(booking, "amountRefunded")];
+  const paymentStatus = text(booking, "paymentStatus");
   const phones = [text(written, "propertyContact", "phone"), ...items(written, "propertyContact", "additionalPhones").map((phone) => (typeof phone === "string" ? phone.trim() : null))];
   const notes: ArrivalNotes = {
     instructions: paragraphs(text(written, "instructions")), needsId: flag(written, "idRequired") === true, contactFirst: flag(written, "hasCommunication") === true,
@@ -56,7 +60,8 @@ export function readHotelEvents(booking: Json): HotelEvents {
       distanceMetres: number(moved, "distanceM") === null ? null : Math.round(number(moved, "distanceM")!),
     },
     refunded: refunded !== null && refunded > 0 ? refunded : null, currency: /^[A-Z]{3}$/.exec(text(booking, "currency") ?? "")?.[0] ?? null,
-    refundType: short(text(booking, "refundType"), 50), compensationReason: short(text(booking, "compensationReason"), 200),
+    refundType: short(text(booking, "refundType"), 50), refundedAt: instant(booking, "refundedAt"), paymentStatus: /refund/i.test(paymentStatus ?? "") ? short(paymentStatus, 50) : null,
+    compensationReason: short(text(booking, "compensationReason"), 200),
   };
 }
 
@@ -96,15 +101,20 @@ export const isPaidElsewhere = (destination: string | null): boolean => destinat
 export const askStaff = (db: Db, now: Date, componentId: string, reason: "hotel_relocation_reported" | "hotel_rebooking_reported" | "hotel_compensation_reported" | "supplier_refund_reported" | "flight_compensation_reported" | "experience_price_changed" | "flight_cancellation_reported" | "refund_paid_elsewhere"): Promise<string | undefined> =>
   openCase(db, now, { scope: "hotel-event", key: [componentId], componentId, category: "HotelEvent", reason });
 
+/** Whether the supplier says that it gave anything back. */
+export const isRefundReported = ({ refunded, refundedAt, paymentStatus }: HotelEvents): boolean => refunded !== null || refundedAt !== null || paymentStatus !== null;
+
 /** Records what the supplier says it gave back. Staff decide what that means. Nothing is paid or promised here. */
-export async function keepRefundReport(db: Db, now: Date, componentId: string, { refunded, currency, refundType, compensationReason }: HotelEvents, isStanding: boolean): Promise<void> {
-  if (refunded === null && compensationReason === null) return;
+export async function keepRefundReport(db: Db, now: Date, componentId: string, events: HotelEvents, isStanding: boolean): Promise<void> {
+  const { refunded, currency, refundType, refundedAt, paymentStatus, compensationReason } = events;
+  if (!isRefundReported(events) && compensationReason === null) return;
   const isNew = await db.run(
-    `insert into booking.supplier_refund_reports as r (component_booking_id, refunded, currency, refund_type, compensation_reason, changed_at) values ($1, $2, $3, $4, $5, $6)
+    `insert into booking.supplier_refund_reports as r (component_booking_id, refunded, currency, refund_type, compensation_reason, changed_at, refunded_at, payment_status) values ($1, $2, $3, $4, $5, $6, $7, $8)
      on conflict (component_booking_id) do update set refunded = excluded.refunded, currency = excluded.currency, refund_type = excluded.refund_type,
-       compensation_reason = excluded.compensation_reason, changed_at = excluded.changed_at
-     where (r.refunded, r.currency, r.refund_type, r.compensation_reason) is distinct from (excluded.refunded, excluded.currency, excluded.refund_type, excluded.compensation_reason)`,
-    [componentId, refunded, currency, refundType, compensationReason, now]);
+       compensation_reason = excluded.compensation_reason, changed_at = excluded.changed_at, refunded_at = excluded.refunded_at, payment_status = excluded.payment_status
+     where (r.refunded, r.currency, r.refund_type, r.compensation_reason, r.refunded_at, r.payment_status)
+       is distinct from (excluded.refunded, excluded.currency, excluded.refund_type, excluded.compensation_reason, excluded.refunded_at, excluded.payment_status)`,
+    [componentId, refunded, currency, refundType, compensationReason, now, refundedAt, paymentStatus]);
   if (!isNew) return;
   if (compensationReason !== null) await askStaff(db, now, componentId, "hotel_compensation_reported");
   // After a cancellation, a refund is what everybody expects, and has a place of its own.
@@ -148,11 +158,11 @@ export async function tellOfReplacement(db: Db, now: Date, checkout: Checkout, c
 /** What staff see of it on a booking. That the hotel has written, but never what. */
 export interface StayRecord {
   arrivalNotesAt: Date | null; moves: { kind: string; fromReference: string | null; toReference: string; hotelName: string | null; distanceMetres: number | null; foundAt: Date }[];
-  refunded: number | null; currency: string | null; refundType: string | null; compensationReason: string | null;
+  refunded: number | null; currency: string | null; refundType: string | null; refundedAt: Date | null; paymentStatus: string | null; compensationReason: string | null;
 }
 export async function stayRecords(db: Db, componentIds: string[]): Promise<Map<string, StayRecord>> {
   const rows = await db.query<StayRecord & { id: string }>(
-    `select c.id, n.changed_at as "arrivalNotesAt", r.refunded, r.currency, r.refund_type as "refundType", r.compensation_reason as "compensationReason",
+    `select c.id, n.changed_at as "arrivalNotesAt", r.refunded, r.currency, r.refund_type as "refundType", r.refunded_at as "refundedAt", r.payment_status as "paymentStatus", r.compensation_reason as "compensationReason",
             coalesce((select json_agg(json_build_object('kind', m.kind, 'fromReference', m.from_reference, 'toReference', m.to_reference, 'hotelName', m.to_hotel_name,
               'distanceMetres', m.distance_metres, 'foundAt', m.found_at) order by m.found_at, m.id) from booking.stay_moves m where m.component_booking_id = c.id), '[]') as moves
        from booking.component_bookings c left join booking.arrival_notes n on n.component_booking_id = c.id left join booking.supplier_refund_reports r on r.component_booking_id = c.id

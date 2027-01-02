@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createAdminApp } from "../src/admin/app.ts";
+import type { StaffSignIn } from "../src/admin/account.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { type CustomerMessage, deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
 import { type Email, renderText } from "../src/email/layout.ts";
+import { payRefund } from "../src/booking/refunds.ts";
 import { getBooking } from "../src/booking/views.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { processEvents } from "../src/webhooks/inbox.ts";
@@ -76,6 +79,8 @@ describe("a stay after it is booked", () => {
   const handle = () => processEvents(app.services);
   const arrival = () => app.ok("GET", `/checkouts/${checkout.id}/components/${checkout.componentId}/arrival`);
   const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where resolved_at is null order by created_at, reason")).map(({ reason }) => reason);
+  const staffPage = async () => (await createAdminApp({ ...testServices(database.db), ...app.services, authenticate: async () => ({ subject: "staff-1", email: "s@example.com", roles: ["support-agent"], needsTwoStep: false }) }, {} as StaffSignIn)
+    .request(`/staff/bookings/${checkout.id}`)).text();
   const staffSees = async () => (await getBooking(database.db, checkout.id))!.components[0]!.stay!;
 
   it("gets the hotel's number later, and the customer hears of it once", async () => {
@@ -428,6 +433,43 @@ describe("a stay after it is booked", () => {
     await checkBookings(app.services);
     expect(await cases()).toEqual([]);
     expect((await staffSees()).refunded).toBe(734.81);
+  });
+
+  it("asks daily after a cancellation until Nuitée says that it has refunded, and shows staff when and how much", async () => {
+    await booked();
+    answer({ status: "CANCELLED", paymentStatus: "succeeded", amountRefunded: 0 });
+    await check();
+    const isDue = async () => (await database.db.one<{ due: Date | null }>(`select due_at as due from booking.reconciliation_work where status = 'Pending'`))?.due ?? null;
+    expect((await isDue())!.getTime() - app.services.now().getTime()).toBe(24 * 60 * 60_000);
+    expect(await staffSees()).toMatchObject({ refunded: null, refundedAt: null, paymentStatus: null });
+    expect(await staffPage()).not.toContain("Already refunded");
+    answer({ status: "CANCELLED", paymentStatus: "refunded", amountRefunded: 734.81, refundedAt: "2026-12-28T10:00:00" });
+    app.advance(24 * 60);
+    await checkBookings(app.services);
+    expect(await isDue()).toBeNull();
+    expect(await staffSees()).toMatchObject({ refunded: 734.81, currency: "AUD", refundedAt: new Date("2026-12-28T10:00:00Z"), paymentStatus: "refunded" });
+    const page = await staffPage();
+    expect(page).toMatch(/Refund owed[\s\S]{0,200}Already refunded, says the supplier[\s\S]{0,40}734\.81 \(refunded\), 28 Dec 2026/);
+  });
+
+  it.each([["thirty days", false], ["staff have recorded the refund", true]] as const)("stops asking after %s", async (_, isRecorded) => {
+    await booked();
+    answer({ status: "CANCELLED" });
+    await check();
+    const pending = async () => (await database.db.query("select 1 from booking.reconciliation_work where status = 'Pending'")).length;
+    expect(await pending()).toBe(1);
+    if (isRecorded) expect(await payRefund(app.services, checkout.id, checkout.componentId, 734.81, "staff-1")).toBeNull();
+    else app.advance(30 * 24 * 60);
+    await check();
+    expect(await pending()).toBe(0);
+  });
+
+  it("has a refund without an amount reported too", async () => {
+    await booked();
+    answer({ paymentStatus: "refunded", amountRefunded: null });
+    await check();
+    expect(await cases()).toEqual(["supplier_refund_reported"]);
+    expect(await staffPage()).toContain("Amount not stated (refunded)");
   });
 
   describe("the receipt", () => {

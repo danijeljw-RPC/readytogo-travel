@@ -20988,6 +20988,8 @@
           "refunded",
           "currency",
           "refundType",
+          "refundedAt",
+          "paymentStatus",
           "compensationReason"
         ],
         "properties": {
@@ -21030,6 +21032,21 @@
               "null",
               "string"
             ]
+          },
+          "refundedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time",
+            "description": "When the supplier says it gave the money back."
+          },
+          "paymentStatus": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What the supplier says of the payment, once that speaks of a refund."
           },
           "compensationReason": {
             "type": [

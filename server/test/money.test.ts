@@ -283,6 +283,12 @@ describe("with a database", () => {
       expect((await send("GET", `/staff/money/${made}`)).html).toMatch(/Commission in AUD[\s\S]*hotel-booking-1[\s\S]*Paid/);
       expect((await send("GET", `/staff/money/${made}/download`)).html).toMatch(/Hotel,[\d-]+,hotel-booking-1,2027-02-13,AUD,734\.81,,,,60,,.*,60,Paid,,/);
       expect((await send("GET", "/staff/money/2027-02/download")).html).toContain("60,,'=W7,");
+      await database.db.run(`insert into booking.supplier_ledger (request_id, environment, provider, kind, currency, amount, booked_on, statement, is_contested, created_by, created_at)
+        select gen_random_uuid(), 'Sandbox', 'LiteAPI', 'SearchFee', 'AUD', -1, '2027-02-20', 'S' || n, false, 'manager', now() from generate_series(1, 60) n`);
+      const pages = [(await send("GET", "/staff/money/2027-02")).html, (await send("GET", "/staff/money/2027-02?entries=2")).html];
+      const listed = pages.flatMap((html) => [...html.matchAll(/>S(\d+)</g)].map(([, number]) => Number(number)));
+      expect(listed).toEqual(Array.from({ length: 60 }, (_, index) => index + 1));
+      expect(pages[0]).toContain("page=1&amp;entries=2");
       expect((await send("GET", "/staff/money/download")).html).toContain("AUD,1,734.81,60,0,0,0,0,0,0");
       for (const path of ["/staff/money/2027-13", "/staff/money/margins/Sandbox/Nothing"]) expect((await send("GET", path)).status).toBe(404);
 

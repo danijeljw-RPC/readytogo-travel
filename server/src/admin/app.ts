@@ -334,16 +334,24 @@ const pointsFacts = (found: BookedPrice | undefined, currency: string): [string,
 
 const stayFacts = (stay: StaffComponent["stay"]): [string, Html | string][] => {
   if (!stay) return [];
-  const { hotelConfirmation, arrivalNotesAt, moves, refunded, currency, refundType, compensationReason } = stay;
+  const { hotelConfirmation, arrivalNotesAt, moves, compensationReason } = stay;
   return [
     ...(hotelConfirmation ? [["Hotel confirmation number", code(hotelConfirmation)] as [string, Html]] : []),
     ...(arrivalNotesAt ? [["Arrival instructions", html`Sent to the customer, ${time(arrivalNotesAt)}`] as [string, Html]] : []),
     ...moves.map(({ kind, fromReference, toReference, hotelName, distanceMetres, foundAt }): [string, Html] => (kind === "BookOut"
       ? ["Moved when booked", html`${hotelName ?? "Another hotel"}${distanceMetres === null ? "" : `, ${distanceMetres} m away`}, ${time(foundAt)}`]
       : ["Replaced by the supplier", html`${code(fromReference ?? "")} → ${code(toReference)}, ${time(foundAt)}`])),
-    ...(refunded === null ? [] : [["Refunded, says the supplier", `${currency ? displayMoney(currency, refunded) : refunded}${refundType ? ` (${refundType})` : ""}`] as [string, string]]),
     ...(compensationReason ? [["Compensation, says the supplier", compensationReason] as [string, string]] : []),
   ];
+};
+
+/** What the supplier says it has given back already, so that nobody pays it a second time. */
+const reportedRefund = (stay: StaffComponent["stay"]): [string, string][] => {
+  if (!stay || (stay.refunded === null && !stay.refundedAt && !stay.paymentStatus)) return [];
+  const { refunded, currency, refundType, refundedAt, paymentStatus } = stay;
+  const amount = refunded === null ? "Amount not stated" : currency ? displayMoney(currency, refunded) : formatMoney(refunded);
+  const kind = refundType ?? (paymentStatus ? words(paymentStatus).toLowerCase() : null);
+  return [["Already refunded, says the supplier", `${amount}${kind ? ` (${kind})` : ""}${refundedAt ? `, ${time(refundedAt)}` : ""}`]];
 };
 
 const ticketFacts = (ticket: { airlineReferences: { airline: string; reference: string }[]; ticketedAt: string | null } | null): [string, string | Html][] => (ticket ? [
@@ -379,7 +387,7 @@ ${facts([
     ...component.organiserMessages.map(({ receivedAt, files }): [string, Html] => ["Message from the organiser", html`Sent to the customer, ${time(receivedAt)}${files === 0 ? "" : `, with ${files === 1 ? "a file" : `${files} files`} to ask Nuitée for`}`]), ...pointsFacts(prices.find(({ componentId }) => componentId === component.componentBookingId), booking.currency),
     ["Last checked with supplier", component.lastCheckedAt ? time(component.lastCheckedAt) : "Not yet"],
     ...(component.failureCode ? [["Reason", words(component.failureCode)] as [string, string]] : []),
-    ...(component.refund ? refundFacts(component.refund) : []),
+    ...(component.refund ? refundFacts(component.refund) : []), ...reportedRefund(component.stay),
   ])}
 ${component.flights.length === 0 ? "" : flightsTable(component.flights)}
 ${hotelSection(hotels[index]!)}

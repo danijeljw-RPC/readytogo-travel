@@ -83,8 +83,9 @@ ${used.length === 0 ? "" : html`<h2>Searches</h2>${table(["Month (UTC)", "", "Se
 async function showMonth(c: Ctx) {
   const { db, now } = c.get("services");
   const [month, environment] = [monthIn(c), environmentIn(c)];
-  const shown = numberIn(c, "page") ?? 1;
-  const [bookings, entries, reported, sums] = await Promise.all([bookingsIn(db, environment, now(), month, (shown - 1) * pageSize, pageSize + 1), entriesIn(db, environment, month, 0, 500), reportedIn(db, environment, month), moneyMonths(db, environment, now())]);
+  const [shown, shownEntries] = [numberIn(c, "page") ?? 1, numberIn(c, "entries") ?? 1];
+  const address = (bookingPage: number, entryPage: number) => `${area}/${month}?${query(c)}&page=${bookingPage}&entries=${entryPage}`;
+  const [bookings, entries, reported, sums] = await Promise.all([bookingsIn(db, environment, now(), month, (shown - 1) * pageSize, pageSize + 1), entriesIn(db, environment, month, (shownEntries - 1) * pageSize, pageSize + 1), reportedIn(db, environment, month), moneyMonths(db, environment, now())]);
   const ours = sums.filter((one) => one.month === month);
   return page(c, `Commission, ${monthName(month)}`, html`<p><a href="${area}?${query(c)}">Commission</a></p>
 <div class="title"><h1>${monthName(month)}</h1>${bookings.length + entries.length === 0 ? "" : html`<a class="button" href="${area}/${month}/download?${query(c)}">Download CSV</a>`}</div>
@@ -92,11 +93,12 @@ ${views(c, `/${month}`)}
 <section class="panel">${facts([...ours.map(({ currency, commission }): [string, Html | string] => [`Commission in ${currency}`, cost(currency, commission)]), ["Nuitée's own report, in our account's currency", reported ? `${formatMoney(reported.amount)} (${reported.days} days)` : none]])}</section>
 <h2>Bookings</h2>
 ${bookings.length === 0 ? empty("Nothing was booked in this month.") : bookingTable(c, bookings.slice(0, pageSize))}
-${pageLinks((number) => `${area}/${month}?${query(c)}&page=${number}`, shown, bookings.length > pageSize)}
+${pageLinks((number) => address(number, shownEntries), shown, bookings.length > pageSize)}
 <h2>Payments and charges</h2>
-${entries.length === 0 ? empty("None were added for this month.") : table(["Date", "", "Nuitée booking ID", "Amount", "Statement", "Note", "Who"], entries.map((one) => [
+${entries.length === 0 ? empty("None were added for this month.") : table(["Date", "", "Nuitée booking ID", "Amount", "Statement", "Note", "Who"], entries.slice(0, pageSize).map((one) => [
     formatDate(one.bookedOn), one.isContested ? html`${entryKinds[one.kind]} <span class="pill wait">Contested</span>` : entryKinds[one.kind], one.reference === null ? none : code(one.reference), one.kind === "Checked" ? none : cost(one.currency, one.amount),
-    one.statement, one.note ?? none, `${one.createdBy}, ${time(one.createdAt)}`]))}`);
+    one.statement, one.note ?? none, `${one.createdBy}, ${time(one.createdAt)}`]))}
+${pageLinks((number) => address(shown, number), shownEntries, entries.length > pageSize)}`);
 }
 
 async function showOpen(c: Ctx) {
