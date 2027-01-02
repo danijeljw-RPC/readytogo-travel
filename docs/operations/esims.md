@@ -6,7 +6,7 @@ How staff bring eSIMs from a supplier into our catalogue. What the catalogue kee
 
 ## Before The First Import
 
-1. Run migrations 0043 to 0059. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
+1. Run migrations 0043 to 0060. They add two schemas. 0052 and 0057 also add columns and rules for eSIMs to the points ledger.
 2. Set the secret `ESIM_GO_API_KEY`, with the key of a test account. Without it, staff can look but not read anything new.
 3. Give staff a role: `esim-viewer` to look, `esim-editor` to check prices and read or discard imports, `esim-publisher` to publish. The last two can look too. Our costs are confidential, so give none of them by default.
 4. Under **eSIMs**, check the supplier's prices. Type one SKU with its price and currency from eSIM Go's rate sheet. The page says whether eSIM Go gives the same price, in whole dollars or in cents. Nothing can be imported until they match.
@@ -71,6 +71,37 @@ Open the eSIM under **eSIMs → Deliveries**. Only publishers can give money bac
 | Esim dispute lost | The bank gave the money to the customer. Decide whether used points go back too. |
 | Esim dispute won later | We got money back after we had lost. Decide with finance. |
 | Esim points ... | The daily check found points that do not fit a delivery or a refund. Compare the member's page with the eSIM's page and correct them there. |
+
+## What Needs Attention
+
+**eSIMs → Needs attention** lists the orders where money, points, eSIM Go and the delivery do not fit together, the oldest first. A line disappears by itself once it fits. Each leads to the page where something can be done about it. Nothing on this page buys anything.
+
+| Line | What to do |
+| --- | --- |
+| Paid, not delivered; Delivery is held | See [Deliveries](#deliveries). |
+| Payment has no result; Stripe's event could not be checked; Refund is missing at Stripe | Choose **Check** at the payment. |
+| Payment does not fit the order; Payment is disputed; Refunded in Stripe, for an unknown eSIM | See [Payments](#payments). |
+| Refund is waiting; Refund failed | See [Money Back](#money-back). |
+| Points are still held; eSIM Go money is still held | The order has ended, and they should have been let go within an hour. Raise an issue: it is a fault of ours. |
+| Stripe fee is not known | Stripe gave no fee for a day, so the month's margin is too high. Choose **Check** at the payment. |
+| Staff asked for help | Read the order's page, and resolve it among the problem cases. |
+
+**Stripe's events do not arrive** means that we had to fetch most of the last day's events ourselves. Check the webhook's address and secret in Stripe's dashboard.
+
+**eSIM Go orders without an order of ours** were paid from our balance and made elsewhere, such as in the portal. Once an hour our server compares eSIM Go's list with ours, up to three hours ago, because a new order of ours may still wait for its reference. Find out who made one, then write down what it was for. If it belongs to a held eSIM, choose **It was ordered** there instead.
+
+**Find an order** opens an order by its number, with everything that happened to it. Anybody with access to eSIMs can use it and ask for help there. It shows neither the customer nor what installs an eSIM. Do not type either into a reason.
+
+## Reports
+
+**eSIMs → Reports** shows each month's sales, costs and margin in AUD. Choose a month for its currencies and entries. Both pages have a CSV file, which names no customers.
+
+- A month is a month in Sydney, and each amount counts when it moved: a sale, a refund or a lost dispute when Stripe moved the money, a cost when eSIM Go took the order. What we hear of later still counts then. If a bank returns a refund later, it is taken out of the month that it was in, so download a month again before you close its accounts.
+- AUD is worked out at the exchange rate that we knew at that moment. Later changes of rates, prices, margins or point values change nothing. A dash means that there was no rate.
+- **Margin** is what was paid with money, minus refunds, lost disputes, Stripe's fees and eSIM Go's cost, plus eSIM Go's credits and the exchange difference. The exchange difference is what Stripe's rate made of a payment in another currency, compared with ours. For a refund or dispute it covers only the part that counts in the margin itself. Money that Stripe took and gave back is worked out at the rate of the day when it was taken.
+- **Points** are listed beside it, and are not in the margin. Points used are the part of the price that no money was paid for. [Travel Points](points.md#the-monthly-report) has the same totals.
+- **Test orders** are those of a test account at Stripe or eSIM Go. They are never mixed with the others.
+- eSIM Go's orders without an order of ours are listed under the month, and are not in its margin.
 
 ## Importing
 

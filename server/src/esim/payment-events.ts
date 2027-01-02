@@ -6,6 +6,7 @@ import type { Db } from "../lib/db.ts";
 import { secretsMatch } from "../lib/ids.ts";
 import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
 import { SupplierError } from "../suppliers/http.ts";
+import { askForMovements } from "./movements.ts";
 import { findPaymentByProvider, paymentCase, type PaymentServices, settlePayment } from "./payments.ts";
 import type { StripeEvent } from "./stripe.ts";
 
@@ -56,7 +57,10 @@ async function processEvent(services: PaymentServices, item: Item): Promise<void
   const { db, now } = services;
   const payment = await findPaymentByProvider(db, item.provider_id);
   // Saved before any customer could pay, so one that is not there is not about an eSIM.
-  const outcome = payment ? (await settlePayment(services, payment)).outcome : "unknown_payment";
+  const settled = payment && await settlePayment(services, payment);
+  const outcome = settled?.outcome ?? "unknown_payment";
+  // A refund or a dispute can move money without changing how the payment stands.
+  if (settled?.payment.status === "Succeeded") await askForMovements(db, settled.payment.id, now());
   const at = now();
   const mayRetry = outcome === "unanswered" && item.attempts < maximumAttempts;
   await db.transaction(async (tx) => {

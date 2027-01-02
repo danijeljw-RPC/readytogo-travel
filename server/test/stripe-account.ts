@@ -19,6 +19,23 @@ export class FakeStripe {
   disputes: { id: string; object: "dispute"; status: string; amount: number; currency: string; payment_intent: string }[] = [];
   /** How the next refunds stand when they are made. */
   refundsAre = "succeeded";
+  /** What we are paid out in, how much of that one unit of the customer's money is, and when it happens. Null while Stripe has not booked anything. */
+  settles: { currency: string; rate: number } | null = { currency: "aud", rate: 1 };
+  now = () => new Date("2027-02-01T00:00:00Z");
+  #booked = new Map<string, Record<string, unknown>>();
+  /** What something did to our balance. It stays as it was once it is booked. */
+  #book(source: string, amount: number, fee: number): Record<string, unknown> | null {
+    if (!this.#booked.has(source) && this.settles) {
+      const settled = Math.round(amount * this.settles.rate);
+      this.#booked.set(source, { id: `txn_${this.#booked.size + 1}x`, object: "balance_transaction", amount: settled, fee, net: settled - fee, currency: this.settles.currency, created: Math.floor(this.now().getTime() / 1000) });
+    }
+    return this.#booked.get(source) ?? null;
+  }
+  /** Books everything at this moment, as Stripe does, and not only when somebody looks. */
+  movesNow(): void {
+    for (const { id, status, amount } of this.intents.values()) if (status === "succeeded") this.#book(id, amount, Math.round(amount * 0.02) + 30);
+    for (const { id, amount } of this.refunds) this.#book(id, -amount, 0);
+  }
   #answers = new Map<string, [number, unknown]>();
 
   async fetch(url: string, init: RequestInit): Promise<Response> {
@@ -52,9 +69,13 @@ export class FakeStripe {
       const one = /^\/refunds\/([^?]+)/.exec(path)?.[1];
       if (one) return all.some(({ id }) => id === one) ? [200, { ...all.find(({ id }) => id === one) }] : [404, { error: { code: "resource_missing", message: "x" } }];
       const asked = new URL(path, "https://x").searchParams;
-      const rest = all.filter((found) => found.payment_intent === asked.get("payment_intent"));
+      const rest = all.filter((found) => found.payment_intent === asked.get("payment_intent")) as (typeof this.refunds[number] | typeof this.disputes[number])[];
       const from = rest.findIndex(({ id }) => id === asked.get("starting_after")) + 1;
-      return [200, { object: "list", data: rest.slice(from, from + this.pageOf).map((found) => ({ ...found })), has_more: rest.length > from + this.pageOf }];
+      const isExpanded = path.includes("balance_transaction");
+      const data = rest.slice(from, from + this.pageOf).map((found) => (found.object === "refund"
+        ? { ...found, ...(isExpanded ? { balance_transaction: this.#book(found.id, -found.amount, 0), failure_balance_transaction: found.status === "failed" ? this.#book(`${found.id} failed`, found.amount, 0) : null } : {}) }
+        : { ...found, balance_transactions: [this.#book(found.id, -found.amount, 2500), ...(found.status === "won" ? [this.#book(`${found.id} won`, found.amount, 0)] : [])].filter(Boolean) }));
+      return [200, { object: "list", data, has_more: rest.length > from + this.pageOf }];
     }
     if (resource === "refunds") {
       const paid = this.intents.get(form["payment_intent"]!)!;
@@ -77,6 +98,10 @@ export class FakeStripe {
     if (method === "POST" && action === "cancel") {
       if (!intent.status.startsWith("requires_")) return [400, { error: { code: "payment_intent_unexpected_state", message: "x" } }];
       intent.status = "canceled";
+    }
+    if (intent.latest_charge && path.includes("balance_transaction")) {
+      const charge = { ...intent.latest_charge, balance_transaction: intent.status === "succeeded" ? this.#book(intent.id, intent.amount, Math.round(intent.amount * 0.02) + 30) : null };
+      return [200, { ...intent, latest_charge: charge }];
     }
     return [200, { ...intent }];
   }

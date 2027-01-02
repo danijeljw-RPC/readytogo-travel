@@ -177,6 +177,7 @@ What settling does:
 - **Cancelled in full** means that the customer gets back all that they paid by card. A booking whose refund is unknown is not in it, also when its points were settled.
 - **Points settled** in the state means that staff decided about the points, and that the outcome or the refund is still unknown. **Booked, points returned** is a booking that stands although the customer has the points back: its voucher was used.
 - Points that all came back, for a booking that is not known to stand, are in no month.
+- Points used for eSIMs are in columns of their own, because they have no voucher and nothing of them is at Nuitée. They count in the month in which they left the customer's account for good, and points that came back in the month in which they did. **eSIMs → Reports** has the details.
 - All of it is from our own records.
 
 ### Comparing With Nuitée

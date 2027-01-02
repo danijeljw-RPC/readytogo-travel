@@ -12,6 +12,8 @@ export interface ReportMonth {
   bookings: number; points: number; amount: number;
   /** Of these, the ones whose customers get back all that they paid. */
   cancelled: number; cancelledAmount: number;
+  /** Used for eSIMs, which have no voucher, and given back after a refund. */
+  esimPoints: number; esimAmount: number; esimReturned: number; esimReturnedAmount: number;
 }
 export interface UsedVoucher {
   /** The day in Sydney, as in "2027-01-31". */
@@ -42,15 +44,24 @@ const zone = "'Australia/Sydney'";
 /** When a month begins in Sydney, and when the next one does. */
 const within = `u.held_at >= ($1 || '-01')::timestamp at time zone ${zone} and u.held_at < (($1 || '-01')::timestamp + interval '1 month') at time zone ${zone}`;
 
+const esims = `select e.created_at as at, e.kind, case e.kind when 'Redeemed' then -e.reserved else e.available end as points,
+    u.points_aud * case e.kind when 'Redeemed' then 1 else e.available / u.points end as amount
+  from rewards.entries e join esim.order_units u on u.id = e.esim_unit_id where e.kind in ('Redeemed', 'Returned')`;
+const esimSums = (kind: string, points: string, amount: string) => `coalesce(sum(points) filter (where kind = '${kind}'), 0) as "${points}", round(coalesce(sum(amount) filter (where kind = '${kind}'), 0), 2) as "${amount}"`;
+const esimMonth = `select ${esimSums("Redeemed", "esimPoints", "esimAmount")}, ${esimSums("Returned", "esimReturned", "esimReturnedAmount")} from s`;
 /** Every month from the first with a voucher until now, newest first, also those without any. */
 export const reportMonths = (db: Db, now: Date, offset = 0, limit: number | null = null): Promise<ReportMonth[]> => db.query<ReportMonth>(
   `with u as (${used}),
-    months as (select generate_series(date_trunc('month', min(held_at) at time zone ${zone}), date_trunc('month', greatest($1::timestamptz, max(held_at)) at time zone ${zone}), interval '1 month') as month from u)
-   select to_char(m.month, 'YYYY-MM') as month, ${sums}
-     from months m left join u on date_trunc('month', u.held_at at time zone ${zone}) = m.month group by m.month order by m.month desc offset $2 limit $3`, [now, offset, limit]);
+    s as (${esims}), times as (select held_at as at from u union all select at from s),
+    months as (select generate_series(date_trunc('month', min(at) at time zone ${zone}), date_trunc('month', greatest($1::timestamptz, max(at)) at time zone ${zone}), interval '1 month') as month from times),
+    shown as (select month from months order by month desc offset $2 limit $3)
+   select h.*, x.* from (select m.month as first, to_char(m.month, 'YYYY-MM') as month, ${sums}
+     from shown m left join u on date_trunc('month', u.held_at at time zone ${zone}) = m.month group by m.month) h
+     cross join lateral (${esimMonth} where date_trunc('month', s.at at time zone ${zone}) = h.first) x order by h.first desc`, [now, offset, limit]);
 
 export const reportMonth = async (db: Db, month: string): Promise<ReportMonth> =>
-  (await db.one<ReportMonth>(`with u as (${used}) select $1 as month, ${sums} from u where ${within}`, [month]))!;
+  (await db.one<ReportMonth>(
+    `with u as (${used}), s as (${esims}) select $1 as month, h.*, x.* from (select ${sums} from u where ${within}) h cross join (${esimMonth} where ${within.replaceAll("u.held_at", "s.at")}) x`, [month]))!;
 /** The bookings behind a month, newest first. */
 export const vouchersUsed = (db: Db, month: string, offset = 0, limit: number | null = null): Promise<UsedVoucher[]> => db.query<UsedVoucher>(
   `with u as (${used})

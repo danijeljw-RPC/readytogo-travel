@@ -7,6 +7,7 @@ import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { seal, unseal } from "../lib/protect.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { concernsPlan, recheckSupply, releaseUnpaidFunds } from "./funds.ts";
+import { askForMovements } from "./movements.ts";
 import { addEvent, type OrderStatus } from "./order-events.ts";
 import { stripeAmount } from "./payable.ts";
 import { readRefunds, recordDisputes } from "./refunds.ts";
@@ -153,6 +154,7 @@ async function save({ db, now }: Pick<Services, "db" | "now">, payment: EsimPaym
       await tx.run("update esim.orders set status = 'Paid' where id = $1", [payment.orderId]);
       await addEvent(tx, payment.orderId, "Paid", "paid", "stripe", at);
     }
+    if (isNew && status === "Succeeded") await askForMovements(tx, payment.id, at);
     await tx.run("update esim.payments set has_wrong_answer = false where id = $1 and has_wrong_answer", [payment.id]);
     if (!intent.charge || await tx.run("update esim.payments set saved_read = $2 where id = $1 and saved_read < $2", [payment.id, read]) === 0) return;
     const { refunded } = intent.charge;
@@ -218,5 +220,7 @@ export async function checkPaymentAgain(services: PaymentServices, id: string, r
   if (!payment) return null;
   await services.db.run(
     "insert into esim.payment_replays (id, payment_id, reason, created_by, created_at) values ($1, $2, 'Checked by hand', $3, $4) on conflict (id) do nothing", [replay.id, id, replay.by, services.now()]);
-  return (await settlePayment(services, payment)).outcome;
+  const { outcome, payment: { status } } = await settlePayment(services, payment);
+  if (status === "Succeeded") await askForMovements(services.db, id, services.now());
+  return outcome;
 }

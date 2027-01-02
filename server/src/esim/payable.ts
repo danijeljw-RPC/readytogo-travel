@@ -24,4 +24,7 @@ export function smallestCharge(currency: string, audRate: string): number {
 
 /** Stripe counts only these in whole units. It wants two decimals for HUF, IDR and COP, where our prices have none. */
 const wholeAtStripe = new Set(["JPY", "KRW"]);
-export const stripeAmount = (currency: string, amountMinor: number): number => amountMinor * 10 ** ((wholeAtStripe.has(currency) ? 0 : 2) - digitsOf(currency));
+const stripeDigits = (currency: string): number => (wholeAtStripe.has(currency) ? 0 : 2);
+export const stripeAmount = (currency: string, amountMinor: number): number => amountMinor * 10 ** (stripeDigits(currency) - digitsOf(currency));
+/** From Stripe's units to whole ones, such as dollars. */
+export const fromStripe = (currency: string, amount: number): number => amount / 10 ** stripeDigits(currency);

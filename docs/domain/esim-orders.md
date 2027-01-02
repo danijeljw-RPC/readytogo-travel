@@ -157,6 +157,12 @@ Customers only see `plan_unavailable` or `supply_unavailable`. Staff see why und
 
 `server/src/esim/payable.ts` lists the currencies that Stripe documents a smallest charge for. Nothing is sold in any other, even if a price list has it. A total has to reach that smallest charge, and also AUD 0.50 after conversion, because we are paid out in AUD.
 
+## Reports And Checks
+
+`esim.money_entries` is the one list of what eSIMs brought in and cost, and the reports only add it up. Each entry has its own moment, and `esim.aud` uses the rate that was known then. Rates, quotes and the ledger are never rewritten, so a past month only changes when a refund that had succeeded is returned by the bank.
+
+Stripe's fees and its exchange rate come from its balance transactions, which are read after every news of a payment (`server/src/esim/movements.ts`) and saved once by their own ID. `server/src/esim/unknown-orders.ts` compares the supplier's order list with ours. `server/src/esim/attention.ts` finds what does not fit, and only reads: nothing there orders, charges or refunds.
+
 ## Not Here Yet
 
 Prices are final. No tax is worked out apart, and there are no discounts, so neither is saved. ADR-0018 lists the tax advice that has to come first.
