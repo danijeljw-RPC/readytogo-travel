@@ -282,6 +282,30 @@ describe("seats and bags of a held flight", () => {
     expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ id: older.id, askedServices: newer, replacedAt: null });
   });
 
+  it("are not overwritten by a window that waited for an older change while another one chose again", async () => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.supplier.fail(look);
+    await app.change(app.wanted);
+    app.advance(5);
+    app.supplier.reply(look, held(2, 119.36));
+    app.supplier.reply(attach, held(3, 164.36));
+    const seen = (await loadCheckout(database.db, app.checkout.id))!;
+    const [other, mine] = [[app.wanted[0]!], [app.wanted[1]!]];
+    // The moment in which the older change is settled, and before this window reads the booking again.
+    const db: typeof database.db = Object.assign(Object.create(database.db), {
+      run: async (sql: string, params?: unknown[]) => {
+        const count = await database.db.run(sql, params);
+        if (sql.includes("asked_services = null") && !sql.includes("replaced_at")) expect(await app.change(other)).toEqual({ status: 200, code: null });
+        return count;
+      },
+    });
+    const result = await changeServices({ ...app.services, db }, seen, seen.revisions.at(-1)!.number, mine, randomUUID());
+    expect([result.status, result.errorCode]).toEqual([409, "checkout_revision_changed"]);
+    expect(app.supplier.count(attach)).toBe(3);
+    expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ services: other, askedServices: null });
+  });
+
   it("are not taken from an answer without another payment", async () => {
     const app = await start();
     app.supplier.reply(attach, held(2, 164.36));
