@@ -12,15 +12,15 @@ import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { centreOf, hotelFacts, kilometresBetween, type Library } from "./hotel-library.ts";
-import { readHotelPage } from "./hotel-page.ts";
-import { resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
+import { readHotelPage, withoutRepeats } from "./hotel-page.ts";
+import { findRoomRates, resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
 import { hasFeature, isBlocked, type Selling, sellingNow } from "./selling.ts";
 import { marginsFor } from "../margin/margins.ts";
 import { countUse, type UsageKind } from "../margin/usage.ts";
 import { findAirports, findDestinations } from "./places.ts";
 import type { OfferPrice } from "./price.ts";
-import { checkFlightSearch, checkHotelSearch, flightSearchBody, hotelSearchBody, isCountry } from "./requests.ts";
+import { checkFlightSearch, checkHotelSearch, flightSearchBody, type HotelSearch, hotelSearchBody, isCountry } from "./requests.ts";
 
 const invalidSearch = (code: string) => new Problem(400, code, "The search request is invalid.");
 const unavailable = () => new Problem(503, "search_capability_unavailable", "Search is not available for this market.");
@@ -88,6 +88,19 @@ async function publish<T extends { price: OfferPrice }>(
     sandboxObservation: context.environment === "Sandbox",
     offers: found.map((value) => value.offer).sort((left, right) => left.price.minimumTotal - right.price.minimumTotal),
   });
+}
+
+/** Every room of one hotel, cheapest first. They can be booked like those that a search finds. */
+export async function findRooms(c: Ctx, hotelId: string, asked: HotelSearch) {
+  const search = checkHotelSearch(asked);
+  const { db, suppliers } = c.get("services");
+  const { liteApi, environment } = suppliers;
+  const selling = await sellingNow(db, suppliers);
+  if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "HotelSearch")) throw unavailable();
+  const context = await hotelContext(c, selling, search.pointOfSale);
+  const rates = withoutRepeats(await askSupplier(c, () => counted(c, LITEAPI, "HotelSearch", findRoomRates(liteApi, hotelId, search, context)))).filter(({ issued }) => !isBlocked(selling, issued));
+  await saveOffers(db, rates.map(({ issued }) => issued));
+  return rates.map(({ offer }) => offer);
 }
 
 export const searchRoutes = new Hono<AppEnv>()

@@ -21,6 +21,13 @@ export async function bookedCountry({ liteApi }: Suppliers, { product, supplier,
   return text(booking, "hotel", "country") ?? (hotelId ? text(await fetchHotel(liteApi, hotelId, "en"), "country") : null);
 }
 
+/** The supplier's name for the hotel that is booked now. Null when it does not say. */
+export async function bookedHotelId({ liteApi }: Suppliers, { product, supplier, reference }: BookedStay): Promise<string | null> {
+  if (!liteApi || !reference || product !== "Hotel" || supplier !== LITEAPI) return null;
+  const booking = at(await liteApi.getBooking(`bookings/${encodeURIComponent(reference)}`, "hotel retrieval", 10_000), "data");
+  return text(booking, "hotel", "hotelId") ?? text(booking, "hotelId");
+}
+
 /** What a guest needs to know about the hotel they booked. Null when there is no such booking. */
 export async function bookedHotel({ liteApi }: Suppliers, { product, supplier, reference }: BookedStay, words: Words): Promise<HotelContent | null> {
   if (!liteApi || !reference || product !== "Hotel" || supplier !== LITEAPI) return null;

@@ -6,14 +6,17 @@ import { Problem } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { arrivalOf, receiptOf } from "./arrival.ts";
-import type { Checkout, Component } from "./checkout.ts";
-import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, failure, pointsBody, reminderBody, returnBody, toResponse, worded } from "./contracts.ts";
+import { type Checkout, type Component, currentRevision } from "./checkout.ts";
+import { acceptanceBody, cancellationBody, type CheckoutResult, couponBody, createBody, emptyBody, stayChangeQuery, failure, pointsBody, reminderBody, returnBody, toResponse, worded } from "./contracts.ts";
 import { setDeadlineReminder } from "./deadline-reminders.ts";
-import { bookedHotel, stayOf } from "./hotel-details.ts";
+import { bookedHotel, bookedHotelId, stayOf } from "./hotel-details.ts";
 import { extrasBody } from "./extras.ts";
 import { addOnsBody, offeredAddOns, shownAddOns } from "./hotel-addons.ts";
 import { changeServices, offeredExtras } from "./flight-services.ts";
 import { askHotel, shownRequests, stayRequestBody, withdrawRequest } from "./stay-requests.ts";
+import { marketForChanges, shownChange, stayDatesOf, whyNot } from "./stay-changes.ts";
+import { occupanciesOf } from "../search/occupancy.ts";
+import { findRooms } from "../search/routes.ts";
 import { changeName, guestNameBody, shownNames } from "./guest-names.ts";
 import { askAirline, flightRequestBody, shownFlightRequests, withdrawFlightRequest } from "./flight-requests.ts";
 import { chooseLater, laterExtrasBody, offeredLater } from "./later-extras.ts";
@@ -210,6 +213,33 @@ export const checkoutRoutes = new Hono<AppEnv>()
     const { checkout, component } = await ownedComponent(c);
     await withdrawFlightRequest(c.get("services"), component, pathId(c, "requestId"));
     return c.json(await shownFlightRequests(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  .get("/:checkoutId/components/:componentId/stay-change", async (c) => {
+    const { checkout, component } = await ownedComponent(c);
+    return c.json(await shownChange(c.get("services"), checkout, component), 200, { "cache-control": "private, no-store" });
+  })
+  // What the same hotel has for other dates or guests, beside what the booking is now and what cancelling it would cost.
+  .get("/:checkoutId/components/:componentId/stay-change/rooms", async (c) => {
+    const services = c.get("services");
+    const { checkout, component } = await ownedComponent(c);
+    const asked = stayChangeQuery.safeParse(c.req.query());
+    if (!asked.success) throw problem(c, failure(400, "stay_change_invalid"));
+    const refused = await whyNot(services, checkout, component);
+    const pointOfSale = await marketForChanges(services);
+    if (refused || !pointOfSale) throw problem(c, failure(409, refused ?? "stay_change_not_possible"));
+    const { property, checkIn, checkOut } = stayDatesOf(checkout, component)!;
+    const { total, transactionCurrency: currency } = currentRevision(checkout);
+    let hotelId: string | null = null;
+    try {
+      hotelId = await bookedHotelId(services.suppliers, stayOf(component));
+    } catch (error) {
+      if (!(error instanceof SupplierError)) throw error;
+      logSupplierFailure(error);
+    }
+    const quote = await service.quoteCancellation(services, checkout, component);
+    if (!hotelId || "errorCode" in quote) throw problem(c, failure(502, "supplier_unavailable"));
+    const rooms = await findRooms(c, hotelId, { ...asked.data, destination: property, requestedCurrency: currency, pointOfSale });
+    return c.json({ now: { checkIn, checkOut, total, currency, cancellation: quote }, offers: rooms, occupancies: occupanciesOf(asked.data) }, 200, { "cache-control": "private, no-store" });
   })
   .get("/:checkoutId/components/:componentId/names", async (c) => {
     const { checkout, component } = await ownedComponent(c);

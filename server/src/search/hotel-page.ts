@@ -87,7 +87,7 @@ export async function readHotelPage(
 const roomKey = ({ roomIds, offer }: RoomRate): string => roomIds.length > 0 ? JSON.stringify(roomIds) : offer.roomName;
 
 /** Hotels sell one room on the same conditions through several channels. Only the cheapest is worth showing. */
-function withoutRepeats(rates: readonly RoomRate[]): RoomRate[] {
+export function withoutRepeats(rates: readonly RoomRate[]): RoomRate[] {
   const cheapest = new Map<string, RoomRate>();
   for (const rate of [...rates].sort((a, b) => a.offer.price.minimumTotal - b.offer.price.minimumTotal)) {
     const { rateName, refundable, freeCancellationUntil, perks } = rate.offer;

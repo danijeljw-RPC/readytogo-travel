@@ -871,5 +871,15 @@
   "errorNameInvalid": "Geben Sie den Namen in Buchstaben ein, wie im Pass.",
   "errorNameUnchanged": "Die Buchung hat diesen Namen bereits.",
   "errorNameNotChangeable": "Dieser Name kann hier nicht mehr geändert werden.",
+  "changeStay": "Daten oder Gäste ändern",
+  "bookedNow": "Jetzt gebucht",
+  "keepsStay": "Sie bezahlen den neuen Aufenthalt jetzt. Dieser bleibt gebucht, bis Sie ihn stornieren.",
+  "samePrice": "Gleicher Preis wie jetzt",
+  "dearerBy": "{amount} mehr als jetzt",
+  "cheaperBy": "{amount} weniger als jetzt",
+  "bothStaysBooked": "Beide Aufenthalte sind gebucht. Stornieren Sie den, den Sie nicht mehr brauchen.",
+  "newStay": "Neuen Aufenthalt anzeigen",
+  "earlierStay": "Früheren Aufenthalt anzeigen",
+  "errorStayChange": "Dieser Aufenthalt kann hier jetzt nicht geändert werden.",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

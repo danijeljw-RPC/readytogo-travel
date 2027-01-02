@@ -359,6 +359,24 @@ From "Amend holder or room guest name on a booking". `server/src/booking/guest-n
 - **Limits.** Booked stays until the day before check-in, and ten corrections for each booking.
 - **Not confirmed.** Whether Nuitée's record shows both names straight after an amendment, whether a hotel may charge for it, and how staff learn the hotel's answer. Try it in the sandbox and ask Nuitée before switching it on.
 
+### Other dates or guests for a booked hotel (documentation read on 2027-01-02)
+
+Nuitée can replace a booking: `POST /bookings/{bookingId}/alternative-prebooks`, then `POST /rates/rebook`. We do not use it, and `payment-policy.ts` refuses both. Its page says:
+
+- No payment is taken from the guest for the new booking, and no difference in price is charged or refunded. The whole old payment goes back to the card, and the new booking is billed to our credit line, or to the card on our account.
+- Live, the account has to be allowed to book without payment for that supplier. The sandbox skips this check.
+- When the original cannot be refunded, Nuitée's staff handle the request by hand.
+
+That would have us pay for customers' stays, which this project rules out. So `server/src/booking/stay-changes.ts` takes the same steps with the customer's own payment:
+
+1. **Look.** The customer asks for other dates or guests. We search the same hotel, and show each room's price, its difference to the booked stay and its cancellation terms, beside what cancelling the booked stay gives back now.
+2. **Book.** The chosen room is a checkout like any other, with the price check, the acceptance and the payment in Nuitée's form. It remembers which stay it should take the place of.
+3. **Cancel.** The customer cancels the earlier stay with the usual quote, once the new one is booked. The booking pages and the confirmation email say that both are booked.
+
+- **Nothing here cancels.** When the new booking is refused, costs something else or has an unknown outcome, the earlier one stays as it is, with its reference. While the outcome is unknown, no second change can start.
+- **Cost for the customer.** Both stays are paid for until the earlier one is refunded. The page says so before they choose.
+- **Switch.** "Other dates or guests for booked hotels" on the staff page "Suppliers" is off.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

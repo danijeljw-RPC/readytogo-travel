@@ -871,5 +871,15 @@
   "errorNameInvalid": "Nhập tên bằng chữ, như trong hộ chiếu.",
   "errorNameUnchanged": "Đặt chỗ đã có tên này.",
   "errorNameNotChangeable": "Không thể đổi tên này ở đây nữa.",
+  "changeStay": "Đổi ngày hoặc khách",
+  "bookedNow": "Đang đặt",
+  "keepsStay": "Bạn thanh toán kỳ nghỉ mới ngay bây giờ. Kỳ nghỉ này vẫn được giữ cho đến khi bạn hủy.",
+  "samePrice": "Giá như hiện tại",
+  "dearerBy": "Cao hơn hiện tại {amount}",
+  "cheaperBy": "Thấp hơn hiện tại {amount}",
+  "bothStaysBooked": "Cả hai kỳ nghỉ đều đã được đặt. Hãy hủy kỳ nghỉ bạn không cần nữa.",
+  "newStay": "Xem kỳ nghỉ mới",
+  "earlierStay": "Xem kỳ nghỉ trước",
+  "errorStayChange": "Hiện không thể đổi kỳ nghỉ này ở đây.",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

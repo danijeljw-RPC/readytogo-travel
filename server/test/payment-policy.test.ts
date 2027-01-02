@@ -42,6 +42,9 @@ describe("who pays Nuitée", () => {
   });
 
   it("refuses every address that it does not know, and lets everything be read", () => {
+    // Replacing a booking is billed to us.
+    expect(allows("POST", "rates/rebook", { prebookId: "p1", existingBookingId: "b1", payment: { method: "NONE" } })).toBe(false);
+    expect(allows("POST", "bookings/b1/alternative-prebooks", { checkin: "2027-02-12", checkout: "2027-02-15" })).toBe(false);
     for (const [method, path] of [["PUT", "bookings/b1/amend"], ["POST", "flights/bookings/b1/services"], ["POST", "flights/bookings/b1/extra-charges/precharge"], ["POST", "addons"], ["POST", "rates/book?x=1"], ["PUT", "bookings/"], ["POST", "bookings/b1"]] as const) {
       expect(allows(method, path), path).toBe(false);
       expect(allows(method, path, { payment: paid }), path).toBe(false);

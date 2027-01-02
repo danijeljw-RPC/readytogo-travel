@@ -1549,6 +1549,18 @@
   "errorNameInvalid": "Enter the name in letters, as in the passport.",
   "errorNameUnchanged": "The booking already has this name.",
   "errorNameNotChangeable": "This name can no longer be changed here.",
+  "changeStay": "Change dates or guests",
+  "bookedNow": "Booked now",
+  "keepsStay": "You pay for the new stay now. This one stays booked until you cancel it.",
+  "samePrice": "Same price as now",
+  "dearerBy": "{amount} more than now",
+  "@dearerBy": {"placeholders": {"amount": {"type": "String"}}},
+  "cheaperBy": "{amount} less than now",
+  "@cheaperBy": {"placeholders": {"amount": {"type": "String"}}},
+  "bothStaysBooked": "Both stays are booked. Cancel the one you no longer need.",
+  "newStay": "Show the new stay",
+  "earlierStay": "Show the earlier stay",
+  "errorStayChange": "This stay cannot be changed here now.",
   "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
   "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

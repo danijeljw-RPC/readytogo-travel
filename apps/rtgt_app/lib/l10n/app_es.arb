@@ -871,5 +871,15 @@
   "errorNameInvalid": "Escriba el nombre con letras, como en el pasaporte.",
   "errorNameUnchanged": "La reserva ya tiene este nombre.",
   "errorNameNotChangeable": "Este nombre ya no se puede cambiar aquí.",
+  "changeStay": "Cambiar fechas o huéspedes",
+  "bookedNow": "Reserva actual",
+  "keepsStay": "Ahora paga la nueva estancia. Esta sigue reservada hasta que la cancele.",
+  "samePrice": "Mismo precio que ahora",
+  "dearerBy": "{amount} más que ahora",
+  "cheaperBy": "{amount} menos que ahora",
+  "bothStaysBooked": "Ambas estancias están reservadas. Cancele la que ya no necesite.",
+  "newStay": "Ver la nueva estancia",
+  "earlierStay": "Ver la estancia anterior",
+  "errorStayChange": "Esta estancia no se puede cambiar aquí ahora.",
   "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

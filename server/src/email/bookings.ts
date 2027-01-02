@@ -1,6 +1,7 @@
 import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
 import { type CostItem, type Costs, costsOf } from "../booking/costs.ts";
+import { hasOldStay } from "../booking/stay-changes.ts";
 import { deskEmail, shownDesk } from "../booking/service-desk.ts";
 import { loadCheckout } from "../booking/store.ts";
 import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type KnownRefund, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type TicketNews, type UsagePayload } from "../booking/customer-messages.ts";
@@ -38,6 +39,8 @@ export interface Booked {
   hasArrivalNotes: boolean;
   /** Seats and bags that the airline has confirmed. */
   extras?: Omit<CostItem, "amount">[];
+  /** The stay that this one should take the place of is still booked. */
+  hasOldStay?: boolean;
   /** Nuitée's own desk, which changes flights. Missing where it is not there for a booking. */
   desk?: { name: string; email: string; urgentPhone: string | null } | null;
   /** What the amount is made of. Only needed where it is listed. */
@@ -116,7 +119,7 @@ export function bookingConfirmedEmail(to: string, booked: Booked, words = englis
     to, words, subject: t`Your booking is confirmed`,
     paragraphs: [choose(product, t`The hotel has confirmed your booking.`, t`The airline has confirmed your booking.`)],
     facts: [
-      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), ...costFacts(words, booked), ...deskFacts(words, booked),
+      ...(trip ? tripFacts(words, trip) : [chosen(words, booked)]), people(words, booked), ...costFacts(words, booked), ...deskFacts(words, booked), ...(booked.hasOldStay ? [{ label: words.t`Your earlier stay`, value: words.t`Still booked. Cancel it in Ready To Go Travel if you no longer need it.` }] : []),
       ...(conditions ? [{ label: t`Conditions`, value: localDetail(words, conditions) }] : []),
     ],
     closing: [t`Check that these details are right.`, ...arrivalLine(words, booked), ...(product === "Flight" ? [localTimes(words)] : []), seeBooking(words)],
@@ -390,7 +393,7 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
   const { metadata, checkoutId, ...booked } = found;
   const checkout = await loadCheckout(db, checkoutId);
   const extras = checkout?.extraSales.filter((sale) => sale.componentBookingId === componentId && sale.status === "Confirmed") ?? [];
-  return { ...booked, extras, ...(checkout ? { costs: costsOf(checkout) } : {}), trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
+  return { ...booked, extras, hasOldStay: await hasOldStay(db, checkoutId), ...(checkout ? { costs: costsOf(checkout) } : {}), trip: metadata ? (JSON.parse(metadata) as { trip?: Trip }).trip ?? null : null };
 }
 
 function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1" | "points-terms-v1" | PayoutTemplate | UsageTemplate>, payload: unknown, booked: Booked, words: Words): Email {
