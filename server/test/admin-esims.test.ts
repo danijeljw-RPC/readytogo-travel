@@ -33,7 +33,7 @@ describe("the staff eSIM pages", () => {
         : pathname.endsWith("/catalogue") ? stock.slice((page - 1) * perPage, page * perPage) : stock.find(({ name }) => pathname.endsWith(`/${name}`));
       return new Response(JSON.stringify(body ?? {}), { status: status !== 200 ? status : body ? 200 : 404 });
     }, "test-key");
-    services = { ...testServices(database.db), now: () => now, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0 } };
+    services = { ...testServices(database.db), now: () => now, esims: { client, account: { issuer: "eSIM Go", account: "main", environment: "Test" }, readEveryHours: 0, isBuyingOn: false } };
   });
   const site = (roles: string[] | null) => {
     const app = createAdminApp({ ...services, authenticate: async () => roles && { subject: `staff-${roles[0]}`, email: "staff@example.com", roles, needsTwoStep: false } }, {} as StaffSignIn);

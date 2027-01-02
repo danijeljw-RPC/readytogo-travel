@@ -41,6 +41,8 @@
     "ESIMS_ENABLED": "false",
     // How often the eSIM catalogue is read by itself. 0 is never: eSIM Go has to agree to a pace first.
     "ESIM_READ_EVERY_HOURS": "0",
+    // Orders paid eSIMs from eSIM Go, which takes money from our balance there.
+    "ESIM_BUYING_ENABLED": "false",
     // Reads the reference rates of the European Central Bank four times a day, for our own reports and warnings.
     "EXCHANGE_RATES_ENABLED": "false",
     // Only deploy/local/start.sh turns this on.

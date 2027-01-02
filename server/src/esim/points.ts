@@ -83,6 +83,12 @@ export async function releaseUnits(tx: Db, customerId: string, units: readonly H
     if (points > 0) await addEntry(tx, { customerId, esimUnitId: unitId, kind: "Released", available: points, reserved: -points, dedupeKey: `esim:${unitId}:released`, createdAt: at });
   }
 }
+/** Takes the points of units that were delivered. The caller has locked the member and the order. */
+export async function redeemUnits(tx: Db, customerId: string, units: readonly HeldUnit[], at: Date): Promise<void> {
+  for (const { unitId, points } of units) {
+    if (points > 0) await addEntry(tx, { customerId, esimUnitId: unitId, kind: "Redeemed", available: 0, reserved: -points, dedupeKey: `esim:${unitId}:redeemed`, createdAt: at });
+  }
+}
 /** Whether points are held for an eSIM that is not delivered or given up yet. */
 export const holdsForUnits = async (db: Db, customerId: string): Promise<boolean> => await db.one(
   `select 1 from rewards.entries e where e.customer_id = $1 and e.esim_unit_id is not null and e.kind = 'Reserved'

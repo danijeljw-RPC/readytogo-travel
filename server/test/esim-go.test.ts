@@ -117,6 +117,36 @@ describe("the eSIM Go client", () => {
       { type: "validate", assign: true, order: [{ type: "bundle", item: "esim_1GB_7D_AX_V2", quantity: 2, allowReassign: false }] }]);
     expect(await client(200, { message: "x" }).api.validate([])).toEqual({ isValid: null, currency: null, total: null, lines: [] });
   });
+  const made = {
+    order: [{ type: "bundle", item: "esim_5GB_30D_EU_V3", quantity: 1, subTotal: 9.99, pricePerUnit: 9.99, AllowReassign: false, iccids: ["8912345678901234567"], esims: [{ iccid: "8912345678901234567", matchingId: "AB-12C3DE-4FGHIJ5", smdpAddress: "http://rsp.mockprovider.com" }] }],
+    total: 9.99, currency: "USD", status: "completed", statusMessage: "Order completed: 1 eSIMs assigned", orderReference: "1a2b-3c", createdDate: "2023-06-15T10:30:45.123456789Z", assigned: true,
+  };
+  const read = {
+    reference: "1a2b-3c", createdAt: new Date("2023-06-15T10:30:45.123Z"), currency: "USD", total: 9.99,
+    lines: [{ sku: "esim_5GB_30D_EU_V3", quantity: 1, esims: [{ iccid: "8912345678901234567", matchingId: "AB-12C3DE-4FGHIJ5", smdpAddress: "http://rsp.mockprovider.com" }] }],
+  };
+  it("buys one new eSIM, and reads the order again", async () => {
+    const { api, calls } = client(200, made);
+    expect(await api.buy("esim_5GB_30D_EU_V3")).toEqual(read);
+    expect(JSON.parse(calls[0]![1].body as string)).toEqual({ type: "transaction", assign: true, order: [{ type: "bundle", item: "esim_5GB_30D_EU_V3", quantity: 1, allowReassign: false }] });
+    expect(await api.order("1a/2b")).toEqual(read);
+    expect(calls[1]![0]).toBe("https://api.esim-go.com/v2.5/orders/1a%2F2b");
+  });
+  it("lists the orders of a time, however the list is written", async () => {
+    const [from, to] = [new Date("2023-06-15T10:00:00Z"), new Date("2023-06-15T11:00:00Z")];
+    for (const body of [[made], { orders: [made] }, made]) expect(await client(200, body).api.orders(from, to)).toEqual([read]);
+    expect(await client(200, { message: "x" }).api.orders(from, to)).toBeNull();
+    const { api, calls } = client(200, Array.from({ length: 50 }, () => made));
+    // Too many to know all of them.
+    expect(await api.orders(from, to)).toBeNull();
+    const asked = new URL(calls[1]![0]).searchParams;
+    expect([asked.getAll("createdAt"), asked.get("page"), asked.get("includeIccids")]).toEqual([["gte:2023-06-15T10:00:00.000Z", "lte:2023-06-15T11:00:00.000Z"], "2", "true"]);
+  });
+  it("reads what installs an eSIM", async () => {
+    const { api, calls } = client(200, { iccid: "8944123456789012345", matchingId: "A1B2", smdpAddress: "http://smdp.example.com", pin: "1234" });
+    expect(await api.installDetails("1a 2b")).toEqual([{ iccid: "8944123456789012345", matchingId: "A1B2", smdpAddress: "http://smdp.example.com" }]);
+    expect(calls[0]![0]).toBe("https://api.esim-go.com/v2.5/esims/assignments?reference=1a+2b");
+  });
   it.each([[400, "Rejected"], [401, "Unauthorised"], [403, "Unauthorised"], [404, "NotFound"], [429, "Unavailable"], [500, "Unavailable"], [503, "Unavailable"]])("knows what %i means", async (status, kind) => {
     const failure = await client(status, { message: "x" }, { "retry-after": "7" }).api.catalogue(1).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SupplierError);

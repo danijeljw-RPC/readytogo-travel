@@ -1,13 +1,16 @@
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 
+/** What makes a problem the same one. */
+export const caseKey = ({ scope, key, reason }: { scope: string; key: string[]; reason: string }): string => `${scope}:${sha256Hex([...key, reason].join("\u001f")).toUpperCase()}`;
+
 /** Opens a problem case for staff. The scope and key identify the problem, so it is only opened once until staff resolve it. Returns its ID when it is new. */
 export const openCase = async (
   db: Db, now: Date, problem: { scope: string; key: string[]; componentId: string | null; category: string; reason: string; /** The order of eSIMs that it is about. */ esimOrderId?: string },
 ): Promise<string | undefined> => (await db.one<{ id: string }>(
   `insert into booking.operational_cases (id, component_booking_id, dedupe_key, category, reason, created_at, esim_order_id)
    values ($1, $2, $3, $4, $5, $6, $7) on conflict (dedupe_key) where resolved_at is null do nothing returning id`,
-  [uuidv7(now), problem.componentId, `${problem.scope}:${sha256Hex([...problem.key, problem.reason].join("\u001f")).toUpperCase()}`,
+  [uuidv7(now), problem.componentId, caseKey(problem),
     problem.category, problem.reason, now, problem.esimOrderId ?? null]))?.id;
 
 /** Cases that end the checks of a booking with its supplier. */

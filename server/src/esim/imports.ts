@@ -20,6 +20,8 @@ export interface EsimSettings {
   client: EsimGoClient | null;
   /** How often the whole catalogue is read by itself. 0 is never, until the supplier has said how often it may be. */
   readEveryHours: number;
+  /** Whether paid eSIMs are ordered there, which takes money from our balance. */
+  isBuyingOn: boolean;
 }
 type ImportServices = Pick<Services, "db" | "now" | "esims" | "files">;
 export type ImportStatus = "Reading" | "Comparing" | "Ready" | "Approved" | "Published" | "Failed" | "Discarded";

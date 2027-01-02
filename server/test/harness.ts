@@ -42,7 +42,7 @@ export const testServices = (db: Db): Services => ({
   payoutsEnabled: true,
   pointsAtCheckoutEnabled: true,
   esimsEnabled: true,
-  esims: { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: null, readEveryHours: 0 },
+  esims: { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: null, readEveryHours: 0, isBuyingOn: false },
   esimPayments: { stripe: null, returnTargets: { app: "https://app.example.test/esims/orders/{orderId}" } },
   fx: { fetch: null },
   payments: testPayments,

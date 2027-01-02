@@ -67,6 +67,21 @@ Each minute a job goes through the events. An event is only a reason to ask Stri
 
 When an order becomes `Paid`, by money or by points, PostgreSQL puts each of its eSIMs into `fulfilments` in the same transaction. A unit can be there only once.
 
+## Delivery
+
+`server/src/esim/deliveries.ts` gets every paid eSIM from eSIM Go, each with an order of its own there. So one that fails takes no other with it. eSIM Go accepts no number of ours and does not notice a repeat, and every order takes money from our balance.
+
+1. The payment has to stand, buying must not be stopped, and the supply is checked once more (`recheckSupply`). If one product of an order cannot be had, the others are asked about alone.
+2. A row in `supplier_orders` says that we are about to ask. A unique index allows one for each unit that is open or made.
+3. The order is placed. Its reference, cost, ICCID and installation details are linked to the unit.
+4. In one transaction the eSIM is saved, the unit becomes `Delivered`, and its points `Redeemed`. Once nothing of the order is open, the held cost becomes what was really spent.
+
+Without an answer, or after a crash, the row stays. Then we only look: the supplier's orders from around that time are read, and one is taken if it is the only one of that product that is nobody's. Meanwhile no other order for the same product is placed for 15 minutes, so two are never mixed up. After two hours, or with two that fit, staff decide. Nothing is ever ordered again by itself.
+
+Only answers that say no (400, 401, 403, 404, 422, 429) count as not ordered. After three refusals the unit is `Failed`: its points are `Released` and its money is owed to the customer.
+
+Customers see `delivery` at each unit: `Preparing`, `Ready` or `Failed`. Installation details are encrypted with `DATA_KEY`, tied to their unit, and encrypted again by a job after that key was changed. They are in no answer, page or log.
+
 ## Supplier Cost and Balance
 
 We pay eSIM Go in advance, so an order is only made when it can be delivered from what we have there. `server/src/esim/funds.ts` does this before an order is made, also when points pay for everything.
