@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { chooseDays } from "../src/esim/allowances.ts";
 import { type Match, match, type Need, type Plan, type Stop, type Trip } from "../src/esim/matching.ts";
 
 const plan = (productId: string, base: string[], amountMinor: number | null, change: Partial<Plan> = {}): Plan => ({
@@ -119,6 +120,62 @@ describe("plans for a trip", () => {
     const only = (one: Plan) => match([one], trip(10, ...stops), need(10_000, { mostInstallations: 1 })).options.map(({ bundles }) => bundles);
     expect(only(plan("both", ["FR", "IT"], 100, { validityDays: 5 }))).toEqual([[{ productId: "both", firstDay: 5, lastDay: 9, places: ["FR", "IT"] }]]);
     expect(only(plan("both", ["FR", "IT"], 100, { dataAtHome: 3000 }))).toMatchObject([[{ firstDay: 5, lastDay: 7 }]]);
+  });
+
+  it("count all the data that a plan brings to the trip, whichever plan is taken for a country first", () => {
+    const plans = [
+      plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["IT"], dataRoaming: 10_000 }), plan("a", ["FR"], 100, { dataAtHome: 4000 }), plan("y", ["GB", "IT"], 100, { dataAtHome: 2000 }),
+    ];
+    const found = match(plans, trip(1, "FR", "IT", "GB"), need());
+    expect(namesOf(found)[0]!.split("+").sort()).toEqual(["x", "y"]);
+    expect(found.options[found.ranking.cheapest[0]!]!.fastMegabytes).toBe(13_000);
+    // What is fast on a day cannot be saved for another day, or for the other kind of data.
+    const daily = (highSpeed: Plan["highSpeed"], ...stops: [string, number, number][]) =>
+      match([plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["IT"], dataRoaming: 10_000, highSpeed }), plan("eu", ["FR", "IT"], 100, { dataAtHome: 8000 })], trip(2, ...stops), need());
+    const capped = daily({ megabytes: 5000, per: "24 hours" }, ["FR", 0, 0], ["IT", 1, 1]);
+    expect(namesOf(capped)).toEqual(["eu", "x"]);
+    expect(capped.options.map(({ fastMegabytes }) => fastMegabytes)).toEqual([8000, 6000]);
+    expect(daily({ megabytes: 5000, per: "24 hours" }, ["FR", 0, 1], ["IT", 0, 1]).options.map(({ fastMegabytes }) => fastMegabytes)).toEqual([10_000, 8000]);
+    expect(daily({ megabytes: 9000, per: "Plan" }, ["FR", 0, 0], ["IT", 1, 1]).options.map(({ fastMegabytes }) => fastMegabytes)).toEqual([9000, 8000]);
+  });
+
+  it("go on with the data of one kind when that of the other is over and nothing covers it all", () => {
+    const found = match([plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["GB"], dataRoaming: 4000 })], trip(5, ["FR", 0, 4], ["GB", 1, 4]), need(5000, { mostInstallations: 1 }));
+    expect(found.options).toMatchObject([{ bundles: [{ firstDay: 0, lastDay: 4, places: ["FR", "GB"] }], gaps: [{ place: "FR", firstDay: 1, lastDay: 4 }] }]);
+    // The days with the most countries come first when the data is not enough for all of them.
+    const few = match([plan("x", ["FR", "IT"], 100, { dataAtHome: 2000 })], trip(4, ["FR", 0, 3], ["IT", 1, 1], ["IT", 3, 3]), need(4000, { mostInstallations: 1 }));
+    expect(few.options[0]!.gaps).toEqual([{ place: "FR", firstDay: 0, lastDay: 0, reason: "not_in_option" }, { place: "FR", firstDay: 2, lastDay: 2, reason: "not_in_option" }]);
+    // What is fast on the whole plan counts for both kinds together.
+    const slow = match([plan("x", ["FR"], 100, { dataAtHome: 4000, roaming: ["GB"], dataRoaming: 4000, highSpeed: { megabytes: 2000, per: "Plan" } })], trip(4, ["FR", 0, 2], ["GB", 2, 3]), need(4000, { mostInstallations: 1 }));
+    expect(slow.options[0]!.gaps.reduce((sum, { firstDay, lastDay }) => sum + lastDay - firstDay + 1, 0)).toBe(2);
+    // No day is spent on the kind of data that is over.
+    const both = match([plan("x", ["FR"], 100, { dataAtHome: 1000, roaming: ["GB"], dataRoaming: 4000, highSpeed: { megabytes: 2000, per: "Plan" } })], trip(4, ["FR", 0, 2], ["GB", 3, 3]), need(4000, { mostInstallations: 1 }));
+    expect(both.options[0]!.gaps).toMatchObject([{ place: "FR", firstDay: 1, lastDay: 2 }]);
+  });
+
+  it("use the days that help in the most places, whatever the limits", () => {
+    expect(chooseDays([{ days: 1, home: 5, roaming: 0 }, { days: 1, home: 0, roaming: 5 }, { days: 1, home: 3, roaming: 3 }], { home: 1, roaming: 1, together: 2 })).toEqual([{ home: 1, roaming: 0 }, { home: 0, roaming: 1 }, { home: 0, roaming: 0 }]);
+    let seed = 7;
+    const random = (most: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % most; };
+    for (let round = 0; round < 3000; round += 1) {
+      const kinds = Array.from({ length: 1 + random(4) }, () => ({ days: 1 + random(2), home: random(7), roaming: random(7) }));
+      const limits = { home: random(5), roaming: random(5), together: 1 + random(6) };
+      const days = kinds.flatMap((kind) => Array.from({ length: kind.days }, () => kind));
+      let best = 0;
+      const tryAll = (index: number, home: number, roaming: number, together: number, sum: number): void => {
+        best = Math.max(best, sum);
+        const day = days[index];
+        if (!day) return;
+        for (const [one, other] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+          if (home >= one && roaming >= other && together >= (one | other)) tryAll(index + 1, home - one, roaming - other, together - (one | other), sum + one * day.home + other * day.roaming);
+        }
+      };
+      tryAll(0, limits.home, limits.roaming, limits.together, 0);
+      const chosen = chooseDays(kinds, limits);
+      const sumOf = (valueOf: (at: number) => number) => kinds.reduce((sum, _, index) => sum + valueOf(index), 0);
+      expect([sumOf((at) => chosen[at]!.home * kinds[at]!.home + chosen[at]!.roaming * kinds[at]!.roaming), sumOf((at) => chosen[at]!.home) <= limits.home, sumOf((at) => chosen[at]!.roaming) <= limits.roaming,
+        sumOf((at) => Math.max(chosen[at]!.home, chosen[at]!.roaming)) <= limits.together, kinds.every(({ days: all }, at) => chosen[at]!.home <= all && chosen[at]!.roaming <= all)], `round ${round}`).toEqual([best, true, true, true, true]);
+    }
   });
 
   it("are never more plans than one traveller can buy", () => {

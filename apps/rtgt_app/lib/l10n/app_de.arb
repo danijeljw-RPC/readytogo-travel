@@ -550,5 +550,6 @@
   "errorPointsLeave": "Der Rest ist zu klein, um ihn abzubuchen. Nutze weniger Punkte oder genug für den ganzen Preis.",
   "errorOrderNotFound": "Wir können diese Bestellung nicht finden.",
   "esimNotDelivered": "Nicht geliefert",
-  "refundOnItsWay": "Erstattung unterwegs"
+  "refundOnItsWay": "Erstattung unterwegs",
+  "mostEsims": "Sie können bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

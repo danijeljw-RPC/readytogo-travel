@@ -91,7 +91,7 @@ export async function refundUndelivered(tx: Db, unitId: string, at: Date): Promi
   if (money > 0) await add(tx, unit, { value: money, money, points: 0 }, { id: uuidv7(at), cause: "NotDelivered", reason: "Not delivered", by: "system" }, at);
 }
 
-const refundCase = (id: string, reason: string) => ({ scope: "esim-refund", key: [id], componentId: null, category: "EsimRefund", reason });
+const refundCase = (id: string, orderId: string, reason: string) => ({ scope: "esim-refund", key: [id], componentId: null, esimOrderId: orderId, category: "EsimRefund", reason });
 interface Item { id: string; unit_id: string; order_id: string; provider_amount: number; points: number; attempts: number; created_at: Date; provider_id: string | null; sent_at: Date | null }
 
 /** Sends the money back that is owed, and looks at what is on its way. */
@@ -109,7 +109,7 @@ async function send(services: RefundServices, item: Item): Promise<void> {
   const wait = (failure: string, at = retryAt(item.attempts, now())) => db.transaction(async (tx) => {
     const isOurs = await tx.run(
       "update esim.refunds set status = 'Retrying', failure = $3, next_attempt_at = $4, lease_owner = null, lease_expires_at = null where id = $1 and status = 'Processing' and attempts = $2", [item.id, item.attempts, failure, at]) > 0;
-    if (isOurs && now().getTime() - item.created_at.getTime() >= tellAfterMs) await openCase(tx, now(), refundCase(item.id, "esim_refund_waiting"));
+    if (isOurs && now().getTime() - item.created_at.getTime() >= tellAfterMs) await openCase(tx, now(), refundCase(item.id, item.order_id, "esim_refund_waiting"));
   });
   const payment = await db.one<{ providerId: string; isLive: boolean }>(`select provider_id as "providerId", is_live as "isLive" from esim.payments where order_id = $1 and status = 'Succeeded'`, [item.order_id]);
   if (!payment || payment.isLive !== stripe!.isLive) return wait("payment_out_of_reach");
@@ -131,14 +131,14 @@ async function send(services: RefundServices, item: Item): Promise<void> {
     if (!(error instanceof SupplierError)) throw error;
     logSupplierFailure(error);
     if (error.kind !== "Rejected") return wait("unanswered");
-    await end(db, item.id, "refused", now());
+    await end(db, item.id, item.order_id, "refused", now());
   }
 }
 /** It did not reach the customer, who is still owed the money. */
-const end = (db: Db, id: string, failure: string, at: Date) => db.transaction(async (tx) => {
+const end = (db: Db, id: string, orderId: string, failure: string, at: Date) => db.transaction(async (tx) => {
   const isNew = await tx.run(
     "update esim.refunds set status = 'Failed', failure = $2, next_attempt_at = null, lease_owner = null, lease_expires_at = null, ended_at = $3 where id = $1 and status <> 'Failed'", [id, failure, at]) > 0;
-  if (isNew) await openCase(tx, at, refundCase(id, "esim_refund_failed"));
+  if (isNew) await openCase(tx, at, refundCase(id, orderId, "esim_refund_failed"));
 });
 
 /** Saves how a refund stands at Stripe. */
@@ -148,7 +148,7 @@ async function settle({ db, now }: RefundServices, id: string, { id: providerId,
   if (!providerId || amount !== row.amount) throw new Error("Stripe's refund is not the one that we asked for");
   if (status === "failed" || status === "canceled") {
     await db.run("update esim.refunds set provider_id = $2 where id = $1 and provider_id is null", [id, providerId]);
-    return end(db, id, status, now());
+    return end(db, id, row.orderId, status, now());
   }
   await db.transaction(async (tx) => {
     await lockOrder(tx, row.orderId);
@@ -182,7 +182,7 @@ export async function recordDisputes({ db, now }: RefundServices, orderId: strin
       await lockOrder(tx, orderId);
       const at = now();
       if (!isLost) {
-        if (await tx.run("update esim.refunds set status = 'Failed', failure = 'dispute_won', ended_at = $2 where provider_id = $1 and status <> 'Failed'", [id, at]) > 0) await openCase(tx, at, refundCase(id, "esim_dispute_won_later"));
+        if (await tx.run("update esim.refunds set status = 'Failed', failure = 'dispute_won', ended_at = $2 where provider_id = $1 and status <> 'Failed'", [id, at]) > 0) await openCase(tx, at, refundCase(id, orderId, "esim_dispute_won_later"));
         return;
       }
       if (await tx.one("select 1 from esim.refunds where provider_id = $1", [id])) return;
@@ -196,7 +196,7 @@ export async function recordDisputes({ db, now }: RefundServices, orderId: strin
       for (const [index, money] of share(taken, left).entries()) {
         if (money > 0) await add(tx, units[index]!, { value: money, money, points: 0 }, { id: uuidv7(at), cause: "Dispute", reason: "Dispute lost", by: "stripe", providerId: id }, at);
       }
-      await openCase(tx, at, refundCase(id, "esim_dispute_lost"));
+      await openCase(tx, at, refundCase(id, orderId, "esim_dispute_lost"));
     });
   }
 }

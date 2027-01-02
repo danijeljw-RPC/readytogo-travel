@@ -69,7 +69,12 @@ describe("money back for eSIMs", () => {
   const giveBack = (unit: string, value: number, asked = by()) => refundByStaff(services(), unit, value, asked);
   const refunds = () => database.db.query("select cause, status, money_minor as money, points, failure from esim.refunds order by created_at, cause desc, money_minor desc");
   const sent = () => stripe.refunds.map(({ amount, status }) => `${amount} ${status}`);
-  const cases = async () => (await database.db.query<{ reason: string }>("select reason from booking.operational_cases where resolved_at is null order by created_at, reason")).map(({ reason }) => reason);
+  const cases = async () => {
+    const found = await database.db.query<{ reason: string; orderId: string | null }>('select reason, esim_order_id as "orderId" from booking.operational_cases where resolved_at is null order by created_at, reason');
+    // Staff have to see which order each is about.
+    expect(found.filter(({ orderId }) => orderId === null)).toEqual([]);
+    return found.map(({ reason }) => reason);
+  };
   const shownRefunds = async (id: string) => (await client().send("GET", `/esims/orders/${id}`)).body.units.map(({ refund }: any) => refund);
   /** Two eSIMs for AUD 30 each, of which AUD 10 are paid with 1,000 points. Delivered, and the points that they earned are given. */
   const twoTravellers = async () => {

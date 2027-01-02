@@ -29,7 +29,8 @@ create table esim.balance_readings (
   created_at timestamptz not null,
   constraint balance_readings_answer_check check ((failure is null) = (balance is not null) and (balance is null or currency is not null) and (test_credit is null or balance is not null))
 );
-create index balance_readings_account_idx on esim.balance_readings (account_id, id desc);
+-- An answer can be saved after one to a later question, so the time decides.
+create index balance_readings_account_idx on esim.balance_readings (account_id, created_at desc, id desc);
 
 create table esim.fund_settings (
   id bigint generated always as identity primary key,
@@ -118,6 +119,6 @@ create trigger reject_change before update on esim.validations for each row exec
 create function esim.funds_left(account bigint) returns numeric language sql stable as $$
   select r.balance - case when s.counts_test_credit then 0 else coalesce(r.test_credit, 0) end
          - coalesce((select sum(h.amount) from esim.fund_holds h where h.account_id = account and (h.outcome is null or (h.outcome = 'Spent' and h.ended_at >= r.created_at))), 0)
-    from (select * from esim.balance_readings b where b.account_id = account and b.balance is not null order by b.id desc limit 1) r
+    from (select * from esim.balance_readings b where b.account_id = account and b.balance is not null order by b.created_at desc, b.id desc limit 1) r
     left join lateral (select f.counts_test_credit from esim.fund_settings f where f.account_id = account order by f.id desc limit 1) s on true
 $$;
