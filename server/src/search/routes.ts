@@ -13,7 +13,7 @@ import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { centreOf, hotelFacts, kilometresBetween, type Library } from "./hotel-library.ts";
 import { readHotelPage } from "./hotel-page.ts";
-import { searchLiteApiHotels } from "./liteapi-hotels.ts";
+import { resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
 import { hasFeature, isBlocked, type Selling, sellingNow } from "./selling.ts";
 import { marginsFor } from "../margin/margins.ts";
@@ -120,7 +120,11 @@ export const searchRoutes = new Hono<AppEnv>()
     const context = await hotelContext(c, selling, search.pointOfSale);
     const library = libraryFor(c, liteApi);
     const [found, centre] = await Promise.all([
-      askSupplier(c, () => counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, context))), search.destinationId ? centreOf(library, search.destinationId) : null,
+      askSupplier(c, async () => {
+        const placeId = search.destinationId ?? await counted(c, LITEAPI, "PlaceSearch", resolvePlace(liteApi, search));
+        return placeId ? counted(c, LITEAPI, "HotelSearch", searchLiteApiHotels(liteApi, search, placeId, context)) : [];
+      }),
+      search.destinationId ? centreOf(library, search.destinationId) : null,
     ]);
     const shown = found.filter(({ issued }) => !isBlocked(selling, issued));
     const facts = await hotelFacts(library, shown.flatMap(({ issued }) => issued.hotelId ?? []));
