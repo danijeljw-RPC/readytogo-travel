@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
+import { checkBookings } from "../src/booking/checks.ts";
 import { masked, sealMembershipsAgain } from "../src/loyalty/memberships.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { acceptanceOf, type JourneyCheckout, startJourney } from "./journey.ts";
 import { described, expectSchema, schemas } from "./openapi.ts";
+import { recording } from "./supplier-stub.ts";
 
 const logs = (["info", "warn", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation(() => {}));
 const logged = () => JSON.stringify(logs.map((log) => log.mock.calls));
@@ -177,6 +179,20 @@ describe("memberships", () => {
       expect(html).toContain("•••• 678");
       expect(html).toContain("Not sent to the supplier");
       expect(html).not.toContain("0012345678");
+    });
+
+    it("are kept until 90 days after the trip as it is now", async () => {
+      const { paymentSession } = (await pay([{ travellerId: ann, ...qantas, number: "0012345678" }])).body;
+      await app.ok("POST", `${new URL(paymentSession.paymentUrl).pathname}/complete`);
+      const reply = JSON.parse(recording("flight-booking"));
+      const [{ booking }] = reply.data;
+      booking.status = "CONFIRMED";
+      Object.assign(booking.journey.segments.at(-1), { departureTime: "2027-02-20T08:10:00", arrivalTime: "2027-02-20T09:40:00" });
+      app.supplier.reply("GET /v3.0/flights/bookings/flight-booking-1", reply);
+      app.advance(10);
+      await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01', status = 'Pending'");
+      await checkBookings(app.services);
+      expect(await database.db.query("select trip_ends_on::text as day from booking.membership_choices")).toEqual([{ day: "2027-02-20" }]);
     });
 
     it("are deleted 90 days after the trip", async () => {

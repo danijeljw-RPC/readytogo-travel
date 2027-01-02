@@ -8,7 +8,7 @@ import { openCase } from "./cases.ts";
 import { type Checkout, currentRevision } from "./checkout.ts";
 import { enqueueBookingChange } from "./customer-messages.ts";
 import type { RetrievedState } from "./suppliers.ts";
-import { tripOf } from "./versions.ts";
+import { type Trip, tripOf } from "./versions.ts";
 
 // What becomes of a stay between its booking and the arrival: what the hotel writes to its guest, another hotel, and money that the supplier gives back.
 
@@ -116,11 +116,30 @@ export async function keepBookOut(db: Db, now: Date, checkout: Checkout, compone
     [uuidv7(now), componentId, reference, moved.fromHotelId, moved.hotelId, moved.hotelName, moved.distanceMetres, now]);
   if (!isNew) return;
   await openCase(db, now, { scope: "booking-change", key: [componentId, reference], componentId, category: "TravelBlockingChange", reason: "hotel_moved_when_booked" });
+  await tellOfMove(db, now, checkout, componentId, null, state && tripOf(state));
+}
+
+const acceptedHotel = (checkout: Checkout, componentId: string): string | null => {
   const offerId = checkout.components.find(({ id }) => id === componentId)?.offerId;
   const facts = currentRevision(checkout).components.find((component) => component.offerId === offerId)?.facts;
-  const after = state && tripOf(state);
-  const before = after?.hotel && facts?.product === "Hotel" ? { ...after, hotel: { ...after.hotel, propertyName: facts.property } } : null;
-  await enqueueBookingChange(db, now, checkout, componentId, null, "TravelBlocking", { componentId, product: "Hotel", flags: ["relocation"], diff: [], before, after });
+  return facts?.product === "Hotel" ? facts.property : null;
+};
+/** Nothing but the accepted offer says which hotel it was before. */
+const tellOfMove = (db: Db, now: Date, checkout: Checkout, componentId: string, versionId: string | null, after: Trip | null) => {
+  const property = acceptedHotel(checkout, componentId);
+  const before = after?.hotel && property !== null ? { ...after, hotel: { ...after.hotel, propertyName: property } } : null;
+  return enqueueBookingChange(db, now, checkout, componentId, versionId, "TravelBlocking", { componentId, product: "Hotel", flags: ["relocation"], diff: [], before, after });
+};
+
+/** A search and a booking may write one name in two ways. */
+const letters = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/** Called with the first description of a booking. If it is one that the supplier made in place of ours, at another hotel, no later one will say so. Returns whether the customer is told. */
+export async function tellOfReplacement(db: Db, now: Date, checkout: Checkout, componentId: string, versionId: string, trip: Trip): Promise<boolean> {
+  const property = acceptedHotel(checkout, componentId);
+  if (!trip.hotel || property === null || letters(trip.hotel.propertyName) === letters(property)) return false;
+  if (!(await db.one("select 1 from booking.stay_moves where component_booking_id = $1 and kind = 'Replaced'", [componentId]))) return false;
+  await tellOfMove(db, now, checkout, componentId, versionId, trip);
+  return true;
 }
 
 /** What staff see of it on a booking. That the hotel has written, but never what. */
