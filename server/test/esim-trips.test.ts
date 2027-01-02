@@ -53,6 +53,17 @@ describe("the countries of a booked trip", () => {
     expect(shown([long], [stay("SG", "03-01", "03-02"), stay("MY", "03-02", "03-03"), stay("SG", "03-03", "03-04")])).toEqual(["SG 03-01 03-02", "MY 03-02 03-03", "SG 03-03 03-04", "GB 03-05 03-05"]);
   });
 
+  it("know from flights inside a country that somebody is still there", () => {
+    const [there, inside] = [way("AU 03-01 08:00, GB 03-02 05:00"), way("GB 03-08 09:00, GB 03-08 10:00")];
+    expect(shown([there, inside], [stay("GB", "03-02", "03-05")])).toEqual(["GB 03-02 03-08"]);
+    expect(shown([there, inside], [stay("GB", "03-02", "03-05")], "03-10")).toEqual(["GB 03-02 03-10"]);
+    expect(shown([there, inside, way("GB 03-12 08:00, AU 03-13 10:00")])).toEqual(["GB 03-02 03-12"]);
+    // No stopover, when they flew on inside the country.
+    expect(shown([way("AU 03-01 08:00, NZ 03-01 13:00"), way("NZ 03-01 15:00, NZ 03-01 16:00"), way("NZ 03-02 08:00, US 03-02 09:00")])).toEqual(["NZ 03-01 03-02", "US 03-02 03-02"]);
+    // At home it says nothing about the days abroad.
+    expect(shown([way("AU 03-01 06:00, AU 03-01 07:00"), there, way("GB 03-06 08:00, AU 03-07 10:00"), way("AU 03-07 12:00, AU 03-07 13:00")], [], "03-09")).toEqual(["GB 03-02 03-06"]);
+  });
+
   it("count a second visit by itself", () => {
     expect(shown([out, way("GB 03-05 09:00, FR 03-05 11:00"), way("FR 03-08 09:00, GB 03-08 10:00"), back])).toEqual(
       ["SG 03-01 03-01 optional", "GB 03-02 03-05", "FR 03-05 03-08", "GB 03-08 03-12", "SG 03-13 03-13 optional"]);
