@@ -166,6 +166,26 @@ describe("seats and bags that were paid for", () => {
     expect(await due()).toBe(24 * 60);
   });
 
+  it("go to staff after a day also when the flight has left by then, and are not asked about for ever", async () => {
+    const app = await start();
+    await app.pay();
+    const [{ booking: { journey } }] = JSON.parse(recording("flight-extras")).data;
+    // It leaves at 21:00 in Melbourne, two hours after it was booked.
+    const today = (time: string) => time.replace(/^.{16}/, "2026-12-28T21:00");
+    app.says({ [first]: "confirmed", [second]: "pending" }, { journey: { ...journey, segments: journey.segments.map((segment: any) => ({ ...segment, departureTime: today(segment.departureTime), arrivalTime: today(segment.arrivalTime).replace("21:00", "22:30") })) } });
+    await app.check();
+    expect(await cases()).toEqual([]);
+    const due = async () => (await database.db.one<{ due: Date | null }>("select due_at as due from booking.reconciliation_work where status = 'Pending'"))?.due ?? null;
+    let looks = 0;
+    for (let next = await due(); next; next = await due()) {
+      expect(++looks).toBeLessThan(100);
+      app.advance(Math.max((next.getTime() - app.services.now().getTime()) / 60_000, 0));
+      await checkBookings(app.services);
+    }
+    expect(await cases()).toEqual(["extra_not_confirmed"]);
+    expect(app.services.now().getTime() - Date.parse("2026-12-28T08:00:00Z")).toBeLessThan(25 * 60 * 60_000);
+  });
+
   it("never lead to more money back than was paid, when the booking is cancelled too", async () => {
     const app = await start();
     await app.pay();
