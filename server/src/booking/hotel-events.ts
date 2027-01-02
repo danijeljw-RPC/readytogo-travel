@@ -89,8 +89,11 @@ export async function readArrivalNotes(db: Db, keys: DataKeys, componentId: stri
   return notes ? { ...notes, changedAt: kept.changedAt } : null;
 }
 
+/** Anywhere but back to how the customer paid. Nuitée need not say. */
+export const isPaidElsewhere = (destination: string | null): boolean => destination !== null && destination !== "original_payment" && destination !== "unknown";
+
 /** Something about a stay that staff have to look into. The event and the check that follows it open one case between them. */
-export const askStaff = (db: Db, now: Date, componentId: string, reason: "hotel_relocation_reported" | "hotel_rebooking_reported" | "hotel_compensation_reported" | "supplier_refund_reported" | "flight_compensation_reported" | "flight_cancellation_reported"): Promise<string | undefined> =>
+export const askStaff = (db: Db, now: Date, componentId: string, reason: "hotel_relocation_reported" | "hotel_rebooking_reported" | "hotel_compensation_reported" | "supplier_refund_reported" | "flight_compensation_reported" | "flight_cancellation_reported" | "refund_paid_elsewhere"): Promise<string | undefined> =>
   openCase(db, now, { scope: "hotel-event", key: [componentId], componentId, category: "HotelEvent", reason });
 
 /** Records what the supplier says it gave back. Staff decide what that means. Nothing is paid or promised here. */

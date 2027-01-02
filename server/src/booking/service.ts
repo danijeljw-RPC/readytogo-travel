@@ -31,13 +31,15 @@ import { forgetStayRequests, remarksOf, stayRequestsOf } from "./stay-requests.t
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { numbersToSend } from "../loyalty/eligibility.ts";
 import { type Choice, keepChoices, readChoices } from "../loyalty/memberships.ts";
-import { keepBookOut } from "./hotel-events.ts";
+import { forCustomer } from "./cancellation-amounts.ts";
+import { askStaff, isPaidElsewhere, keepBookOut } from "./hotel-events.ts";
+import { hasAirlineChange } from "./tickets.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
 import { claimOrder, detailRetentionMs, findPrebookByBooking, findPrebookByPayment, forgetOrder, latePaymentMs, markBooked, paymentOperation, type Prebook, readDetails, releaseOrder } from "./prebooks.ts";
 import { StaleCheckout } from "./stale.ts";
 import { enqueueCheck, loadCheckout, loadCheckouts, saveCheckout } from "./store.ts";
 import { sellingNow } from "../search/selling.ts";
-import { type CancellationQuote, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
+import { type CancellationQuote, type CancelOutcome, type Execution, foundNow, logSupplierFailure, notBooked, notCancellable, supplierCheckout } from "./suppliers.ts";
 
 /** Longer than any supplier may take to answer, so a second attempt never overlaps the first. */
 const holdLeaseMs = 2.5 * 60_000;
@@ -756,70 +758,31 @@ export async function recover(services: BookingServices, checkout: Checkout): Pr
   return { ...reply.value, status: reply.status as ContentfulStatusCode };
 }
 
-/**
- * A voucher paid for part of the price, so that part does not go to the customer. Nuitée reports a full refund of the
- * whole price for such a booking. How it reports a partial one is not known: this takes that to be before the discount too.
- * A coupon is taken off the refund first. Points share it with the card.
- */
-function lessDiscount(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
-  const { discount, points, transactionCurrency } = currentRevision(checkout);
-  if (discount === 0 || !quote.canCancel) return quote;
-  // The discount cannot be taken from other money, so staff handle it.
-  if (quote.currency !== null && quote.currency !== transactionCurrency) return notCancellable("refund_currency_differs");
-  if (quote.refundAmount === null) return { ...quote, cancellationFee: null, ...(points === null ? {} : { pointsReturned: null }) };
-  const charged = toCents(chargedFor(checkout, component.id));
-  if (points !== null) {
-    // The same share of the money and of the points, each rounded down, so together never more than the supplier gives back.
-    const refunded = Math.max(toCents(quote.refundAmount), 0);
-    const price = quote.cancellationFee === null ? toCents(priceOf(currentRevision(checkout))) : refunded + toCents(quote.cancellationFee);
-    if (price <= 0) return notCancellable("refund_not_known");
-    const share = Number(BigInt(Math.min(refunded, price)) * BigInt(charged) / BigInt(price));
-    return { ...quote, refundAmount: fromCents(share), cancellationFee: fromCents(charged - share), pointsReturned: pointsForRefund(points, refunded, price) };
-  }
-  const refund = Math.min(Math.max(toCents(quote.refundAmount) - toCents(discount), 0), charged);
-  return { ...quote, refundAmount: fromCents(refund), cancellationFee: quote.cancellationFee === null ? null : fromCents(charged - refund) };
-}
-
-/** What a supplier gives back to us is not the customer's when they were never charged. */
-const forCustomer = (checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote =>
-  quote.canCancel && lastPayment(checkout)?.isCollected === false
-    ? { ...quote, refundAmount: 0, cancellationFee: null, isEstimate: false } : lessExtras(checkout, component, lessAddOns(checkout, component, lessDiscount(checkout, component, quote)));
-
-/**
- * An eSIM or a ride voucher never comes back with the stay, whether it was delivered or not: one that was not has a refund of its own. The supplier's price
- * may or may not have them in it, so what it says it would return and keep tells. They are never combined with a discount.
- */
-function lessAddOns(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
-  const revision = currentRevision(checkout);
-  const addOns = toCents(addOnsTotal(revision.components.find(({ offerId }) => offerId === component.offerId)?.facts));
-  if (addOns === 0 || !quote.canCancel || quote.refundAmount === null) return quote;
-  if (quote.currency !== null && quote.currency !== revision.transactionCurrency) return notCancellable("refund_currency_differs");
-  const charged = toCents(chargedFor(checkout, component.id));
-  const isIncluded = quote.cancellationFee === null || toCents(quote.refundAmount) + toCents(quote.cancellationFee) >= charged;
-  const refund = Math.min(Math.max(toCents(quote.refundAmount) - (isIncluded ? addOns : 0), 0), charged - addOns);
-  return { ...quote, refundAmount: fromCents(refund), cancellationFee: quote.cancellationFee === null ? null : fromCents(Math.max(toCents(chargedWithoutExtraRefunds(checkout, component.id)) - refund, 0)) };
-}
-
-/** A seat or bag that was not delivered is refunded by itself, so it cannot be refunded again with the booking. */
-function lessExtras(checkout: Checkout, component: Component, quote: CancellationQuote): CancellationQuote {
-  const most = chargedWithoutExtraRefunds(checkout, component.id);
-  if (!quote.canCancel || quote.refundAmount === null || checkout.extraRefunds.length === 0 || quote.refundAmount <= most || (quote.currency !== null && quote.currency !== currentRevision(checkout).transactionCurrency)) return quote;
-  return { ...quote, refundAmount: most, cancellationFee: quote.cancellationFee === null ? null : 0 };
-}
-
 /** No points are promised that will not come: they went back already, or staff have settled them. */
 const withPoints = async ({ db }: BookingServices, checkout: Checkout, quote: CancellationQuote): Promise<CancellationQuote> =>
   (quote.pointsReturned === undefined || await canComeBack(db, checkout.id) ? quote : { ...quote, pointsReturned: 0 });
 
+/** Nuitée's published fee for a case of its servicing desk. It is waived for a full refund and when the airline changed the flights. */
+const serviceFee = { amount: 25, currency: "EUR" };
+const mayHaveServiceFee = ({ product }: Component, { canCancel, cancellationFee }: CancellationQuote): boolean => product === "Flight" && canCancel && cancellationFee !== 0;
+interface QuoteNotes {
+  /** The airline changed the flights, so more may be owed than for a customer's own wish to cancel. */
+  isAirlineChange: boolean;
+  /** What Nuitée may charge the customer itself. */
+  serviceFee: { amount: number; currency: string } | null;
+}
+
 /** What cancelling would refund right now, or the code of what stopped the quote. */
 export async function quoteCancellation(
   services: BookingServices, checkout: Checkout, component: Component,
-): Promise<CancellationQuote | { errorCode: string }> {
+): Promise<(CancellationQuote & QuoteNotes) | { errorCode: string }> {
   const reference = component.providerBookingReference;
-  if (component.status !== "Confirmed" || !reference) return notCancellable("booking_not_cancellable");
+  if (component.status !== "Confirmed" || !reference) return { ...notCancellable("booking_not_cancellable"), isAirlineChange: false, serviceFee: null };
   try {
     const { supplier, product } = await bookedWith(services, reference);
-    return withPoints(services, checkout, forCustomer(checkout, component, await supplier.quote(product, reference, services.now())));
+    const quote = await withPoints(services, checkout, forCustomer(checkout, component, await supplier.quote(product, reference, services.now())));
+    const isAirlineChange = quote.canCancel && await hasAirlineChange(services.db, component);
+    return { ...quote, isAirlineChange, serviceFee: !isAirlineChange && mayHaveServiceFee(component, quote) ? serviceFee : null };
   } catch (error) {
     if (error instanceof SupplierError) return { errorCode: "supplier_unavailable" };
     throw error;
@@ -842,7 +805,7 @@ export async function cancel(
     if (component.status !== "Confirmed" || !reference) return released(409, checkout, "booking_not_cancellable");
     const checkSoon = (tx = db) => enqueueCheck(tx, component, "CustomerCancellation", `checkout:${compact(checkout.id)}`, now());
     let asked: Awaited<ReturnType<typeof askCancellation>> = null;
-    let finished: boolean;
+    let outcome: CancelOutcome;
     try {
       const { supplier, product } = await bookedWith(services, reference);
       const quote = await withPoints(services, checkout, forCustomer(checkout, component, await supplier.quote(product, reference, now())));
@@ -855,14 +818,15 @@ export async function cancel(
         ...(quote.pointsReturned === undefined ? {} : { pointsReturned: quote.pointsReturned }),
       });
       if (!asked) return released(409, (await loadCheckout(db, checkout.id))!, "cancellation_quote_changed");
-      finished = await supplier.cancel(product, reference);
+      outcome = await supplier.cancel(product, reference);
     } catch (error) {
       if (!(error instanceof SupplierError)) throw error;
       if (asked && (error.kind === "Rejected" || error.kind === "Conflict")) await withdrawCancellation(db, component.id, asked);
       await checkSoon();
       return released(502, checkout, "supplier_unavailable");
     }
-    if (!finished) {
+    if (isPaidElsewhere(outcome.destination)) await askStaff(db, now(), component.id, "refund_paid_elsewhere");
+    if (!outcome.isFinished) {
       const request = asked;
       await db.transaction(async (tx) => {
         const accepted = await acceptCancellation(tx, component.id, request, now());
@@ -873,6 +837,8 @@ export async function cancel(
       return completed(202, (await loadCheckout(db, checkout.id))!);
     }
     const cancelled = await recordCancelled(services, checkout, component.id);
+    // The final refund comes with the booking itself.
+    if (component.product === "Flight") await checkSoon();
     if (currentRevision(cancelled).points === null) return completed(200, cancelled);
     await returnPointsOf(services, checkout.id);
     return completed(200, (await loadCheckout(db, checkout.id))!);

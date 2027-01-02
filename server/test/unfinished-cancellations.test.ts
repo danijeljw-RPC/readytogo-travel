@@ -165,7 +165,7 @@ describe("a cancellation the supplier has not finished", () => {
       const client = createLiteApiClient(async () => yes(), "sand_test");
       const cancel = (error: Error) => liteApiCheckout({ ...client, getData: async () => { throw error; } }, new Map()).cancel("Flight", "flight-booking-1");
       await expect(cancel(own)).rejects.toBe(own);
-      expect(await cancel(new SupplierError("LiteAPI", "flight retrieval", "Unavailable", null))).toBe(false);
+      expect(await cancel(new SupplierError("LiteAPI", "flight retrieval", "Unavailable", null))).toEqual({ isFinished: false, destination: null });
     });
 
     it("is checked in the next minute", async () => {
@@ -448,7 +448,7 @@ describe("a cancellation the supplier has not finished", () => {
       const [event, ...others] = await events();
       expect(others).toEqual([]);
       expect(event).toMatchObject({ action: "Resolved", actor: "staff-1" });
-      for (const text of [reason, `Requested: ${askedAt}`, `Accepted: ${askedAt}`, "Refund: AUD 90.80", "Cancellation fee: AUD 28.56"]) expect(event!.note).toContain(text);
+      for (const text of [reason, `Requested: ${askedAt}`, `Accepted: ${askedAt}`, "Estimated refund: AUD 90.80", "Estimated cancellation fee: AUD 28.56"]) expect(event!.note).toContain(text);
       expect((await staff.get(`/staff/problem-cases/${(await cases())[0]!.id}`)).html).toContain(reason);
 
       for (const _ of [1, 2]) await booking.jobs();
@@ -763,7 +763,7 @@ describe("a cancellation the supplier has not finished", () => {
     const booking = await booked();
     expect((await booking.component()).cancellation).toBeNull();
     const reply = await booking.ask();
-    const shown = { requestedAt: expect.any(String), refundAmount: 90.8, cancellationFee: 28.56, currency: "AUD", isEstimate: false, pointsReturned: null };
+    const shown = { requestedAt: expect.any(String), refundAmount: 90.8, cancellationFee: 28.56, currency: "AUD", isEstimate: true, pointsReturned: null };
     expect(reply.body.components[0].cancellation).toEqual(shown);
     expect((await booking.component()).cancellation).toEqual(shown);
     await declineFor(booking);

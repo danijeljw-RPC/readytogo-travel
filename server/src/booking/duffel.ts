@@ -93,7 +93,7 @@ export function duffelCheckout(client: DuffelClient): SupplierCheckout {
       const id = text(await createCancellation(reference), "id");
       if (!id) throw incomplete(DUFFEL, "order cancellation");
       const confirmed = await client.post(`air/order_cancellations/${encodeURIComponent(id)}/actions/confirm`, undefined, "order cancellation");
-      return text(confirmed, "confirmed_at") !== null;
+      return { isFinished: text(confirmed, "confirmed_at") !== null, destination: null };
     },
   };
 }

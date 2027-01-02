@@ -8,6 +8,7 @@ import { parseBinding } from "../search/offers.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
+import { keepCancelIntent, keepFinalRefund, nextRefundCheck } from "./final-refunds.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { applyExtras, isWaitingForExtras, nextExtraDeadline, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, enqueueTicketNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
@@ -185,6 +186,8 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         });
       }
     }
+    if (found.cancelled) await keepFinalRefund(tx, now, checkout, component, found.cancelled);
+    if (found.cancelIntentAt && state.status === "Confirmed" && isBooked(component.status)) await keepCancelIntent(tx, now, checkout, componentId, found.cancelIntentAt);
     if (component.product === "Flight") {
       if (isStopped(component.status)) await forgetFlightRequests(tx, now, componentId);
       else if (isChanged && previous) await checkFlightRequests(tx, now, componentId, state.flightSegments);
@@ -231,7 +234,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     // Travellers check in with the airline's own reference, which may follow a little later.
     const lacksReference = state.airlineReferences?.length === 0;
     if (trip.confirmation && !lacksReference) await releaseConfirmation(tx, componentId, now);
-    const usual = nextCheck(component, work.created_at, now);
+    const usual = nextCheck(component, work.created_at, now) ?? nextRefundCheck(checkout, component, found, now);
     // A bag may be confirmed after its flight, and once the flight has left, staff still have to hear of one that is not.
     const latest = usual ?? nextExtraDeadline(checkout, componentId, now);
     const waited = now.getTime() - work.created_at.getTime();

@@ -844,5 +844,9 @@
   "emailItinerary": "Gửi lịch trình qua email",
   "itinerarySent": "Lịch trình đang được gửi đến {email}",
   "stopsAt": "Dừng trên đường tại {airports}",
+  "refundUpTo": "Bạn có thể được hoàn tối đa {amount}. Hãng bay quyết định số tiền cuối cùng.",
+  "cancelsEveryone": "Thao tác này hủy tất cả chuyến bay của {names}.",
+  "airlineChangedFirst": "Hãng bay đã đổi chuyến của bạn nên bạn có thể được hoàn nhiều hơn. Hãy hỏi chúng tôi trước khi hủy.",
+  "serviceFeeMay": "Nuitée có thể thu thêm phí dịch vụ {amount}.",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

@@ -20,7 +20,7 @@ import { bookedAddOns, isAddOnRefusal, pricedAddOns, readPackages, toRequest } f
 import { airlineReferencesOf } from "./tickets.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
 import {
-  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, executionOf, type HeldPrice, type HeldService, type Hold, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
+  type BookingRequest, type CancellationQuote, flightPrebook, type Execution, type FinalRefund, executionOf, type HeldPrice, type HeldService, type Hold, type LaterSelection, foundNow, incomplete, logSupplierFailure, notBooked,
   notCancellable, type SupplierCheckout, toBookingSegment,
 } from "./suppliers.ts";
 
@@ -62,7 +62,8 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     }));
     const amounts = readFlightAmounts(booking);
     const services = liteApiBooked(booking);
-    return { travellers, ...(amounts ? { amounts } : {}), ...(services ? { services } : {}), ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
+    const wasCancelled = text(booking, "status")?.startsWith("CANCELLED") === true;
+    return { travellers, cancelIntentAt: instant(booking, "cancelIntentAt") ?? null, ...(wasCancelled ? { cancelled: finalRefundOf(at(booking, "cancellation")) } : {}), ...(amounts ? { amounts } : {}), ...(services ? { services } : {}), ...executionOf(reference, isCharged(text(booking, "status")) ? "charged" : status, segments.length === 0 || segments.length !== found.length ? null : {
       product: "Flight", status, customerConfirmation: text(booking, "pnr") ?? text(booking, "bookingRef") ?? reference,
       hotel: null, flightSegments: segments.map(toBookingSegment), total: number(booking, "pricing", "totalAmount"),
       currency: text(booking, "pricing", "currency"), supplierObservedAt: null,
@@ -275,8 +276,11 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       try {
         const quote = need(firstItem(await client.getData(
           `flights/bookings/${encodeURIComponent(reference)}/cancellations`, operation), "data"), operation);
+        // A voucher of the airline's holds money that we could neither show nor follow, so people handle that.
+        if (text(quote, "destination") === "voucher") return notCancellable("refund_as_voucher");
         return {
-          canCancel: true, isEstimate: text(quote, "confidence") !== "confirmed",
+          // Nuitée calls every quote the most that may come back, and never a promise.
+          canCancel: true, isEstimate: true,
           refundAmount: number(quote, "refund", "display", "amount"), cancellationFee: number(quote, "penalty", "display", "amount"),
           currency: text(quote, "refund", "display", "currency") ?? text(quote, "penalty", "display", "currency"), reasonCode: null,
         };
@@ -289,18 +293,25 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     async cancel(product, reference) {
       if (product === "Hotel") {
         const reply = await client.putBooking(`bookings/${encodeURIComponent(reference)}`, "hotel cancellation");
-        return isCancelled(text(need(at(reply, "data"), "hotel cancellation"), "status"));
+        return { isFinished: isCancelled(text(need(at(reply, "data"), "hotel cancellation"), "status")), destination: null };
       }
-      await client.postData(`flights/bookings/${encodeURIComponent(reference)}/cancellations`, {}, "flight cancellation");
+      const reply = await client.postData(`flights/bookings/${encodeURIComponent(reference)}/cancellations`, {}, "flight cancellation");
       // Nuitée has taken it by now, so a read that fails says nothing against it.
       const booking = await getFlight(reference).catch((error: unknown) => {
         if (!(error instanceof SupplierError)) throw error;
         logSupplierFailure(error);
         return undefined;
       });
-      return isCancelled(text(booking, "status"));
+      return { isFinished: isCancelled(text(booking, "status")), destination: text(firstItem(reply, "data") ?? at(reply, "data"), "destination") };
     },
   };
+}
+
+/** While the airline still decides, Nuitée says 0 for both. */
+function finalRefundOf(cancellation: Json | undefined): FinalRefund | null {
+  const [refundAmount, cancellationFee, currency] = [number(cancellation, "refund_amount"), number(cancellation, "cancellation_fee"), text(cancellation, "currency")];
+  if (refundAmount === null || cancellationFee === null || currency === null || refundAmount < 0 || cancellationFee < 0) return null;
+  return refundAmount === 0 && cancellationFee === 0 ? null : { refundAmount, cancellationFee, currency };
 }
 
 const flightServices = "flight services";

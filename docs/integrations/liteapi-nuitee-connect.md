@@ -318,6 +318,16 @@ Changing to another fare after the tickets are issued is not possible here. It g
 
 Times are the timetable's. Nothing here is live flight status.
 
+### Cancelling a flight (documentation read on 2027-01-02)
+
+Only a whole booking can be cancelled through the API. Everything else, such as one traveller, another date or a name, is for Nuitée's own desk (#133).
+
+- **Quote.** `GET /flights/bookings/{bookingId}/cancellations`. Nuitée calls the refund "the potential maximum", so we always show it as an estimate. We ask again when the customer agrees, and stop if the refund differs from the one they saw. We therefore do not use `expiresAt`. With `destination: voucher` the customer cannot cancel by themselves, as we could neither show nor follow an airline voucher.
+- **Fee.** Nuitée's price list has 25 EUR for a voluntary change and partial refunds, and none for an automated full refund. The quote says that it may apply, unless the whole price comes back or the airline changed the flights. Whether it applies to a cancellation through the API has to be confirmed. We never collect it.
+- **Cancelling.** `POST` on the same address. 202 means that the airline still decides, and the booking stays `CONFIRMED`. If its answer is lost, a `cancelIntentAt` from after our request shows that Nuitée took it.
+- **Final refund.** From `cancellation` on the booking, never from an event or from our own sums. While both amounts are 0, the airline has not decided. We ask daily for up to 30 days, and at once after `flight.book.cancelled`, which may come again with corrected amounts. The customer is told when the refund differs from what they were told before.
+- **Staff** get a case when the final refund is below the quote, differs from one already paid, cannot be applied because points or a coupon were used, or goes somewhere other than back to the customer's card.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

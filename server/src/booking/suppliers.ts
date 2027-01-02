@@ -83,11 +83,19 @@ export type Execution = BookingReport & {
   services?: BookedService[];
   /** What was sold with a stay. Missing when the supplier says nothing of it. Never logged. */
   addOns?: BookedAddOn[];
+  /** Only for flights. When the supplier took a request to cancel, which it keeps afterwards. */
+  cancelIntentAt?: Date | null;
+  /** What a flight's cancellation came to. Null while that is not decided, and missing for a booking that was not cancelled. */
+  cancelled?: FinalRefund | null;
   /** For our accounts. Missing when the supplier says nothing of it. */
   amounts?: SupplierAmounts;
   /** Only from a supplier that does not repeat our reference. Never stored or logged. */
   travellers?: { givenName: string; familyName: string }[];
 };
+
+export interface FinalRefund { refundAmount: number; cancellationFee: number; currency: string }
+/** Whether a cancellation is over, and where the supplier says the money goes, if it says so. */
+export interface CancelOutcome { isFinished: boolean; destination: string | null }
 
 export interface CancellationQuote {
   canCancel: boolean;
@@ -185,7 +193,7 @@ export interface SupplierCheckout {
   /** Replaces the remarks of these rooms and nothing else. Every supplier that can read them has this. */
   changeRemarks?(reference: string, remarks: ReadonlyMap<number, string>): Promise<void>;
   /** Returns whether the supplier has finished cancelling. */
-  cancel(product: Product, reference: string): Promise<boolean>;
+  cancel(product: Product, reference: string): Promise<CancelOutcome>;
 }
 
 export function supplierCheckout(suppliers: Suppliers, provider: string): SupplierCheckout {

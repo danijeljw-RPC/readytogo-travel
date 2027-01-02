@@ -2,7 +2,7 @@ import type { CancellationRequest } from "../booking/cancellations.ts";
 import type { Product } from "../booking/checkout.ts";
 import { type CostItem, type Costs, costsOf } from "../booking/costs.ts";
 import { loadCheckout } from "../booking/store.ts";
-import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type TicketNews, type UsagePayload } from "../booking/customer-messages.ts";
+import { type AccountClosedPayload, type CheckedPayment, type Deadline, type FailedExtras, isUsage, type KnownRefund, type NoRefund, type PayoutPayload, type PayoutTemplate, type SendCustomerMessage, type StayNews, type Template, type TicketNews, type UsagePayload } from "../booking/customer-messages.ts";
 import { type UsageTemplate, usageNews } from "../esim/usage-news.ts";
 import type { BookingSegment } from "../booking/suppliers.ts";
 import type { Difference, Trip } from "../booking/versions.ts";
@@ -27,6 +27,8 @@ export interface Booked {
   travellers: string[];
   /** What staff have recorded as refunded, or null when nothing yet. */
   refundPaid: number | null;
+  /** What the supplier decided on for a cancelled flight. Missing while that is only a quote. */
+  finalRefund?: Pick<CancellationRequest, "refundAmount" | "cancellationFee" | "currency"> | null;
   /** As the supplier last described it. */
   trip: Trip | null;
   /** The hotel has written to its guest. What it wrote is only shown after signing in. */
@@ -173,10 +175,12 @@ const refundOf = ({ t, money }: Words, { refundAmount, cancellationFee, currency
 
 export function bookingCancelledEmail(to: string, booked: Booked, request: CancellationRequest, words = english): Email {
   const { t } = words;
-  const { facts, text } = refundOf(words, request, booked);
+  const { finalRefund } = booked;
+  const { facts, text } = refundOf(words, finalRefund ? { ...request, ...finalRefund, isEstimate: false } : request, booked);
+  const isLost = finalRefund?.refundAmount === 0 && request.refundAmount !== 0;
   return {
     to, words, subject: t`Your booking is cancelled`,
-    paragraphs: [t`We have cancelled this booking, as you asked.`, text],
+    paragraphs: [t`We have cancelled this booking, as you asked.`, isLost ? t`The airline does not refund anything for this booking.` : text],
     facts: [...referenceOf(words, booked), chosen(words, booked, t`Cancelled`), paid(words, booked), ...facts], closing: [help(words)],
   };
 }
@@ -328,6 +332,16 @@ export function extrasFailedEmail(to: string, booked: Booked, { extras, currency
   };
 }
 
+export function refundKnownEmail(to: string, booked: Booked, { amount, fee, currency }: KnownRefund, words = english): Email {
+  const { t, money } = words;
+  return {
+    to, words, subject: t`Your refund amount is known`,
+    paragraphs: [amount === 0 ? t`The airline does not refund anything for this booking.` : t`The airline has told us your refund. It has not been paid yet.`],
+    facts: [{ label: t`Refund`, value: money(currency, amount) }, ...(fee ? [{ label: t`Cancellation fee`, value: money(currency, fee) }] : []), ...referenceOf(words, booked), chosen(words, booked, t`Cancelled`), paid(words, booked)],
+    closing: [help(words)],
+  };
+}
+
 export function refundNoneEmail(to: string, booked: Booked, { arePointsKept }: NoRefund, words = english): Email {
   const { t } = words;
   return {
@@ -355,6 +369,8 @@ async function findBooked(db: Db, componentId: string): Promise<Booked | undefin
             coalesce((select p.is_collected from booking.payment_attempts p where p.checkout_session_id = c.checkout_session_id
                        order by p.created_at desc, p.id desc limit 1), true) as "isCollected",
             (select f.paid_amount from booking.refunds f where f.component_booking_id = c.id) as "refundPaid",
+            (select json_build_object('refundAmount', f.amount, 'cancellationFee', f.fee, 'currency', f.currency) from booking.refunds f
+              where f.component_booking_id = c.id and c.product = 'Flight' and not f.is_estimate and f.amount is not null) as "finalRefund",
             array(select t.given_name || ' ' || t.family_name from booking.traveller_snapshots t
                    where t.checkout_session_id = c.checkout_session_id and t.offer_id = c.offer_id order by t.id) as travellers,
             (select b.metadata_json from booking.booking_versions b where b.component_booking_id = c.id
@@ -384,6 +400,7 @@ function bookingEmail(to: string, template: Exclude<Template, "account-closed-v1
     case "payment-checked-v1": return paymentCheckedEmail(to, booked, payload as CheckedPayment, words);
     case "refund-paid-v1": return refundPaidEmail(to, booked, payload as PaidRefund, words);
     case "extras-failed-v1": return extrasFailedEmail(to, booked, payload as FailedExtras, words);
+    case "refund-known-v1": return refundKnownEmail(to, booked, payload as KnownRefund, words);
     case "refund-none-v1": return refundNoneEmail(to, booked, payload as NoRefund, words);
     case "stay-news-v1": return stayNewsEmail(to, booked, payload as StayNews, words);
     case "ticket-news-v1": return ticketNewsEmail(to, booked, payload as TicketNews, words);

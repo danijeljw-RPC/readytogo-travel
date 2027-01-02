@@ -41,6 +41,8 @@ async function changesOf(db: Db, componentId: string) {
   }).reverse();
 }
 
+export const hasAirlineChange = async (db: Db, { id, product }: Pick<Component, "id" | "product">): Promise<boolean> => product === "Flight" && (await changesOf(db, id)).length > 0;
+
 const latestOf = (checkout: Checkout, { id }: Component): Trip | null => checkout.trips.find(({ componentId }) => componentId === id)?.latest ?? null;
 
 /** Nothing but the changes is given for a booking that does not stand, since its references open nothing any more. */

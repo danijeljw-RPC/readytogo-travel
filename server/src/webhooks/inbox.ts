@@ -1,7 +1,7 @@
 import { openCase } from "../booking/cases.ts";
 import type { ComponentStatus, Product } from "../booking/checkout.ts";
 import { isBooked } from "../booking/customer-messages.ts";
-import { askStaff } from "../booking/hotel-events.ts";
+import { askStaff, isPaidElsewhere } from "../booking/hotel-events.ts";
 import { findReplacement, followReplacement, type Replacement } from "../booking/replaced.ts";
 import { enqueueCheck } from "../booking/store.ts";
 import { logSupplierFailure } from "../booking/suppliers.ts";
@@ -161,6 +161,7 @@ const questionIn = ({ event_name: eventName, raw_body: body }: Item, { status, i
   if (eventName === "flight.book.compensation") return "flight_compensation_reported";
   // Nuitée says here only that it happened. The booking may look the same.
   if (eventName === "flight.book.provider_notification" && isBooked(status) && !isCancelling && noticeIn(body) === "flight_cancellation") return "flight_cancellation_reported";
+  if (eventName === "flight.book.cancelled" && isPaidElsewhere(destinationIn(body))) return "refund_paid_elsewhere";
   return eventName === "booking.refund" && isBooked(status) && !isCancelling ? "supplier_refund_reported" : null;
 };
 
@@ -168,6 +169,13 @@ const questionIn = ({ event_name: eventName, raw_body: body }: Item, { status, i
 const noticeIn = (body: string): string | null => {
   const { response } = JSON.parse(body) as { response: string };
   return text(JSON.parse(response) as Json, "providerNotification", "notificationType");
+};
+
+/** Where Nuitée says the money of a cancelled flight goes. */
+const destinationIn = (body: string): string | null => {
+  const { response } = JSON.parse(body) as { response: string };
+  const result = JSON.parse(response) as Json;
+  return text(result, "destination") ?? text(result, "data", "destination");
 };
 
 /** Every matching text anywhere in the value, in its order. */
