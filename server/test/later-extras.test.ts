@@ -268,6 +268,25 @@ describe("seats and bags after ticketing", () => {
     expect([await rows(), (await choose(["Checked bag 23kg"])).body.code]).toEqual([["Clearing"], "flight_services_changing"]);
   });
 
+  it("are taken up one by one, so that a slow run never lets go of what was chosen since", async () => {
+    await choose(["Seat 7A"]);
+    await database.db.run("update booking.later_extras set status = 'Clearing', due_at = $1", [app.services.now()]);
+    // Another booking's, which the slow run takes up first.
+    await app.ok("POST", `${await app.openPayment(await app.acceptOffer(true))}/complete`);
+    await database.db.run(
+      `insert into booking.later_extras select (jsonb_populate_record(l, jsonb_build_object('id', gen_random_uuid(), 'component_booking_id', c.id, 'checkout_session_id', c.checkout_session_id,
+         'request_key', 'other', 'payment_reference', 'other', 'browser_token_hash', 'other', 'due_at', l.due_at - interval '1 minute'))).*
+       from booking.later_extras l, booking.component_bookings c where c.id <> l.component_booking_id limit 1`);
+    const claimed: number[] = [];
+    for (const route of [select, select.replace("flight-booking-1", "hotel-booking-1")]) app.supplier.answer(route, async () => {
+      claimed.push(Number((await database.db.one<{ n: string }>("select count(*) as n from booking.later_extras where status = 'Clearing' and due_at > $1", [app.services.now()]))!.n));
+      return Response.json({ data: {} });
+    });
+    await followUp(1);
+    expect(claimed).toEqual([1, 1]);
+    expect(await rows()).toEqual(["Cancelled", "Cancelled"]);
+  });
+
   it("are let go of by the job when a run that took them off ended in the middle", async () => {
     const answer = await choose(["Seat 7A"]);
     await database.db.run("update booking.later_extras set status = 'Clearing', due_at = $1", [app.services.now()]);
