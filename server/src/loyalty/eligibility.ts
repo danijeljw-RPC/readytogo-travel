@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { type Checkout, type Component, currentRevision } from "../booking/checkout.ts";
 import type { Services } from "../lib/api.ts";
+import { latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import type { FlownBy } from "../search/facts.ts";
@@ -92,7 +93,7 @@ export async function addRule({ db, now }: RuleServices, by: string, programmeKe
   const read = ruleForm.safeParse(form);
   if (!read.success) return `${String(read.error.issues[0]?.path[0] ?? "ends")}_invalid`;
   const rule = read.data;
-  if (rule.checked > now().toISOString().slice(0, 10)) return "checked_invalid";
+  if (rule.checked > latestDay(now())) return "checked_invalid";
   if ((await findProgramme(db, programmeKey))?.kind !== "Airline") return "programme_unknown";
   await db.run(
     `insert into loyalty.partner_rules (id, programme_key, marketing_carrier, operating_carrier, provider, booking_codes, fare_families, is_eligible, source, checked_on, starts_on, ends_on, created_by, created_at)
