@@ -12,7 +12,7 @@ import { type Checkout, type Component, currentRevision } from "./checkout.ts";
 import { isBooked } from "./customer-messages.ts";
 import type { PersonName } from "./names.ts";
 import type { BookingServices } from "./payment.ts";
-import { type BookedStayAt, holdStay, isStillBooked } from "./stay-amendments.ts";
+import { type BookedStayAt, holdStay, isStillBooked, longestRunMs } from "./stay-amendments.ts";
 import { logSupplierFailure, type StayNames, supplierCheckout } from "./suppliers.ts";
 
 // The names on the booking of a stay: the person who booked, and one guest for each room. Nuitée changes its own record at once and its staff tell the hotel.
@@ -22,6 +22,8 @@ const mostChanges = 10;
 /** Also those that the customer changed again before they went out. */
 const mostRequests = 50;
 const mostAttempts = 4;
+/** The number of attempts of one that was given up on, and that staff have been told of. */
+const withStaff = mostAttempts + 1;
 const retryMs = 10 * 60_000;
 const purpose = "guest-names";
 const category = "GuestNames";
@@ -121,6 +123,7 @@ export const sendNamesAgain = (db: Db, componentId: string): Promise<number> =>
     `update booking.guest_name_changes set sent_at = null, attempts = 0, tried_at = null, status = 'Requested', answered_at = null, answered_by = null
       where component_booking_id = $1 and status <> 'Declined' and superseded_at is null`, [componentId]);
 
+const notSent = (componentId: string) => ({ scope: "guest-names", key: [componentId, "not-sent"], componentId, category, reason: "guest_name_not_sent" });
 const toConfirm = (componentId: string) => ({ scope: "guest-names", key: [componentId, "to-confirm"], componentId, category, reason: "guest_name_to_confirm" });
 
 /** What the hotel said, as staff heard it. Returns false when there is no such change, or nothing was sent yet. */
@@ -146,12 +149,21 @@ export async function sendGuestNames(services: BookingServices): Promise<void> {
     `select n.component_booking_id as "componentId", c.provider_binding as binding, c.provider_booking_reference as reference
        from booking.guest_name_changes n join booking.component_bookings c on c.id = n.component_booking_id
       where ${isDue} and c.status = 'Confirmed' and c.provider_booking_reference is not null group by 1, 2, 3 order by min(n.tried_at) nulls first, min(n.created_at) limit 50`, limits);
+  // A run that ended during the last try told nobody.
+  const interrupted = [mostAttempts, new Date(now.getTime() - longestRunMs)];
+  const isInterrupted = "sent_at is null and superseded_at is null and attempts = $1 and tried_at <= $2";
+  for (const { componentId } of await db.query<{ componentId: string }>(`select distinct component_booking_id as "componentId" from booking.guest_name_changes where ${isInterrupted} limit 50`, interrupted)) {
+    await db.transaction(async (tx) => {
+      const given = await tx.run(`update booking.guest_name_changes set attempts = $3 where component_booking_id = $4 and ${isInterrupted}`, [...interrupted, withStaff, componentId]);
+      if (given > 0) await openCase(tx, now, notSent(componentId));
+    });
+  }
   for (const booked of due) {
     const { componentId } = booked;
     await holdStay(services, componentId, async () => {
       // Those that were given up on are with staff, and are neither sent again nor in the way of others.
       const ids = (await db.query<{ id: string }>(
-        `update booking.guest_name_changes set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue} returning id`, [...limits, now, componentId])).map(({ id }) => id);
+        `update booking.guest_name_changes set attempts = attempts + 1, tried_at = $3 where component_booking_id = $4 and ${isDue} returning id`, [...limits, services.now(), componentId])).map(({ id }) => id);
       if (ids.length === 0) return;
       try {
         await sendFor(services, booked, ids);
@@ -162,10 +174,10 @@ export async function sendGuestNames(services: BookingServices): Promise<void> {
         const isRefused = error instanceof SupplierError && error.kind !== "Unavailable";
         await db.transaction(async (tx) => {
           if (!await isStillBooked(tx, booked)) return;
-          if (isRefused) await tx.run("update booking.guest_name_changes set attempts = $2 where id = any($1::uuid[]) and sent_at is null", [ids, mostAttempts]);
-          if (await tx.one("select 1 from booking.guest_name_changes where id = any($1::uuid[]) and sent_at is null and superseded_at is null and attempts >= $2", [ids, mostAttempts])) {
-            await openCase(tx, now, { scope: "guest-names", key: [componentId, "not-sent"], componentId, category, reason: "guest_name_not_sent" });
-          }
+          const given = await tx.run(
+            "update booking.guest_name_changes set attempts = $2 where id = any($1::uuid[]) and sent_at is null and superseded_at is null and (attempts = $3 or ($4 and attempts < $3))",
+            [ids, withStaff, mostAttempts, isRefused]);
+          if (given > 0) await openCase(tx, now, notSent(componentId));
         });
       }
     });

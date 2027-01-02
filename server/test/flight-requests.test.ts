@@ -4,6 +4,7 @@ import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { enqueueCheck, loadCheckout } from "../src/booking/store.ts";
+import { sweepRetention } from "../src/retention/sweep.ts";
 import { forgetFlightRequests } from "../src/booking/flight-requests.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { acceptanceOf, type JourneyCheckout, startJourney } from "./journey.ts";
@@ -134,16 +135,36 @@ describe("requests to an airline", () => {
     expect(await database.db.query("select 1 from booking.flight_requests")).toEqual([]);
   });
 
-  it("stay when the flight is cancelled while they are under a legal hold", async () => {
+  it("are not brought back by a late repeat after they were withdrawn", async () => {
+    const [out] = await flights();
+    const key = randomUUID();
+    const { body } = await ask({ flights: [out], kind: "Bassinet" }, key);
+    await app.ok("DELETE", path(`/${body.requests[0].id}`));
+    expect((await ask({ flights: [out], kind: "Bassinet" }, key)).body.requests).toEqual([]);
+    expect((await ask({ flights: [out], kind: "Bassinet" })).body.requests).toHaveLength(1);
+  });
+
+  it("are only put aside when they are withdrawn or the flight is cancelled while they are under a legal hold", async () => {
     const [out] = await flights();
     await ask({ flights: [out], kind: "Bassinet" });
     await database.db.run(`with held as (insert into retention.legal_holds (id, matter_reference, reason, authorized_owner_subject, created_at_utc, review_by_utc) values (gen_random_uuid(), 'M-1', 'x', 'x', now(), now()) returning id)
       insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) select gen_random_uuid(), id, 'FlightRequests', $1 from held`, [checkout.componentId]);
-    await forgetFlightRequests(database.db, checkout.componentId);
-    expect((await shown()).requests).toHaveLength(1);
+    const kept = async () => (await database.db.query("select 1 from booking.flight_requests")).length;
+    const sweep = (days: number) => sweepRetention({ ...testServices(database.db), now: () => new Date(app.services.now().getTime() + days * 24 * 60 * 60_000) });
+    const { requests: [one] } = await shown();
+    for (let i = 0; i < 2; i++) expect((await app.ok("DELETE", path(`/${one.id}`))).requests).toEqual([]);
+    expect([await kept(), await cases()]).toEqual([1, ["flight_request_waiting", "flight_request_withdrawn"]]);
+    expect((await record(one.id, "Confirmed")).status).toBe(404);
+    await ask({ flights: [out], kind: "Bassinet" });
+    await forgetFlightRequests(database.db, app.services.now(), checkout.componentId);
+    expect([await kept(), (await shown()).requests]).toEqual([2, []]);
+    await sweep(8);
+    expect(await kept()).toBe(2);
     await database.db.run("update retention.legal_holds set released_at_utc = now()");
-    await forgetFlightRequests(database.db, checkout.componentId);
-    expect((await shown()).requests).toEqual([]);
+    await sweep(6);
+    expect(await kept()).toBe(2);
+    await sweep(8);
+    expect(await kept()).toBe(0);
   });
 
   it("go back to staff when the airline changes the flight, and are forgotten when it is cancelled", async () => {
