@@ -3,13 +3,15 @@ import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { openCase } from "./cases.ts";
 import type { SelectedService } from "../search/facts.ts";
-import { type Checkout, type Component, currentRevision, isPaidWithBooking, type ExtraRefund, type ExtraSale, type ExtraStatus, hasPaid, lastPayment, refundableLeft } from "./checkout.ts";
+import { type Checkout, type Component, currentRevision, type ExtraRefund, type ExtraSale, type ExtraStatus, hasPaid, isPaidWithBooking, lastPayment, leftForExtras, refundableLeft } from "./checkout.ts";
 
 // Seats and bags that were paid for. A confirmed flight says nothing about them, so each has a state and a refund of its own.
 // We never send money back from here: a refund is what staff have to see to, once.
 
 /** One seat or bag as a booking at the supplier has it. */
 export interface BookedService {
+  /** Our IDs of what it can be. Empty when the supplier says too little of it. */
+  extraIds: string[];
   passengerIndex: number; category: string; name: string; seat: string | null; origin: string | null; destination: string | null; quantity: number;
   status: ExtraStatus;
   /** In the supplier's words. */
@@ -66,18 +68,25 @@ export function oweLaterExtras(checkout: Checkout, now: Date): string[] {
 const addEvent = (checkout: Checkout, extraSaleId: string, status: ExtraStatus, supplierStatus: string | null, actor: string, now: Date) =>
   checkout.extraEvents.push({ id: uuidv7(now), extraSaleId, status, supplierStatus, actor, createdAt: now.toISOString() });
 
-const isSame = (sale: ExtraSale, service: BookedService): boolean => sale.passengerIndex === service.passengerIndex && sale.category === service.category
-  && (sale.seat === null ? sale.name === service.name : sale.seat === service.seat) && sale.origin === service.origin && sale.destination === service.destination;
+type Look = Pick<BookedService, "passengerIndex" | "category" | "name" | "seat" | "origin" | "destination">;
+const looksLike = (sale: ExtraSale, other: Look): boolean => sale.passengerIndex === other.passengerIndex && sale.category === other.category
+  && (sale.seat === null ? sale.name === other.name : sale.seat === other.seat) && sale.origin === other.origin && sale.destination === other.destination;
+const isExactly = (sale: ExtraSale, service: BookedService): boolean => sale.passengerIndex === service.passengerIndex && service.extraIds.includes(sale.extraId);
+const quantityOf = (all: readonly { quantity: number }[]): number => all.reduce((sum, { quantity }) => sum + quantity, 0);
 
+interface Stand { status: ExtraStatus; supplierStatus: string | null; /** One of some that cannot be told apart was not delivered. */ isUnclear: boolean }
 /** How one stands among everything that the supplier lists. It can be there more than once, such as after a second attempt. */
-function stateOf(sale: ExtraSale, services: readonly BookedService[]): { status: ExtraStatus; supplierStatus: string | null } {
-  const own = services.filter((service) => isSame(sale, service));
+function stateOf(sale: ExtraSale, sales: readonly ExtraSale[], services: readonly BookedService[]): Stand {
+  const isNamed = (one: ExtraSale) => services.some((service) => isExactly(one, service));
+  const own = services.filter((service) => (isNamed(sale) ? isExactly(sale, service) : looksLike(sale, service) && !sales.some((other) => isExactly(other, service))));
+  // Two bags of another weight can have the same name. When nothing tells them apart, one answer must not count for both.
+  const alike = isNamed(sale) ? [sale] : sales.filter((other) => other === sale || (other.status !== "Failed" && looksLike(sale, other) && !isNamed(other)));
   const of = (status: ExtraStatus) => own.filter((service) => service.status === status);
-  const confirmed = of("Confirmed");
-  if (confirmed.reduce((sum, { quantity }) => sum + quantity, 0) >= sale.quantity) return { status: "Confirmed", supplierStatus: confirmed[0]!.supplierStatus };
+  const [confirmed, failed] = [of("Confirmed"), of("Failed")];
+  if (quantityOf(confirmed) >= quantityOf(alike)) return { status: "Confirmed", supplierStatus: confirmed[0]!.supplierStatus, isUnclear: false };
   // With only some of them there, staff find out what is owed.
-  if (own.length > 0 && of("Failed").length === own.length) return { status: "Failed", supplierStatus: own.at(-1)!.supplierStatus };
-  return { status: "Waiting", supplierStatus: confirmed.length > 0 ? "partly confirmed" : of("Waiting")[0]?.supplierStatus ?? null };
+  if (own.length > 0 && failed.length === own.length && (alike.length === 1 || quantityOf(failed) >= quantityOf(alike))) return { status: "Failed", supplierStatus: own.at(-1)!.supplierStatus, isUnclear: false };
+  return { status: "Waiting", supplierStatus: confirmed.length > 0 ? "partly confirmed" : of("Waiting")[0]?.supplierStatus ?? null, isUnclear: alike.length > 1 && failed.length > 0 };
 }
 
 export interface ExtraNews { failed: ExtraSale[]; recovered: ExtraSale[]; late: ExtraSale[] }
@@ -85,14 +94,14 @@ export interface ExtraNews { failed: ExtraSale[]; recovered: ExtraSale[]; late: 
 /** Takes over what the supplier says about the seats and bags of a booking that stands. Null when it says nothing. */
 export function applyExtras(checkout: Checkout, componentId: string, services: readonly BookedService[] | null, now: Date): ExtraNews {
   const news: ExtraNews = { failed: [], recovered: [], late: [] };
-  for (const sale of checkout.extraSales) {
-    if (sale.componentBookingId !== componentId) continue;
-    const { status, supplierStatus } = services ? stateOf(sale, services) : { status: sale.status, supplierStatus: null };
+  const sales = checkout.extraSales.filter((sale) => sale.componentBookingId === componentId);
+  for (const sale of sales) {
+    const { status, supplierStatus, isUnclear } = services ? stateOf(sale, sales, services) : { status: sale.status, supplierStatus: null, isUnclear: false };
     // Silence takes nothing back: not what was confirmed, nor what staff or the supplier said had failed.
     // One that failed and was then bought again is not there twice.
-    const isBoughtAgain = sale.status === "Failed" && checkout.extraSales.some((other) => other !== sale && other.status === "Confirmed" && other.createdAt > sale.createdAt && services?.some((service) => isSame(sale, service) && isSame(other, service)));
+    const isBoughtAgain = sale.status === "Failed" && checkout.extraSales.some((other) => other !== sale && other.status === "Confirmed" && other.createdAt > sale.createdAt && services?.some((service) => looksLike(sale, service) && looksLike(other, service)));
     if (status !== sale.status && status !== "Waiting" && !isBoughtAgain) change(checkout, sale, status, supplierStatus, "supplier", now, news);
-    if (sale.status === "Waiting" && now.getTime() - Date.parse(sale.createdAt) >= waitMs) news.late.push(sale);
+    if ((isUnclear && sale.status !== "Failed") || (sale.status === "Waiting" && now.getTime() - Date.parse(sale.createdAt) >= waitMs)) news.late.push(sale);
   }
   return news;
 }
@@ -111,8 +120,11 @@ function change(checkout: Checkout, sale: ExtraSale, status: ExtraStatus, suppli
   }
   news.failed.push(sale);
   if (sale.amount === 0 || known?.paidAt) return;
+  // The refund of a whole booking may have it already, unless it was paid for later.
+  const left = isPaidWithBooking(checkout, sale) ? leftForExtras(checkout, sale.componentBookingId) : sale.amount;
+  if (left === 0) return;
   // Of one that the airline had confirmed, nobody knows yet what it gives back.
-  const amount = before === "Confirmed" ? null : sale.amount;
+  const amount = before === "Confirmed" ? null : Math.min(sale.amount, left);
   if (known) Object.assign(known, { amount, withdrawnAt: null });
   else checkout.extraRefunds.push({ id: uuidv7(now), extraSaleId: sale.id, amount, currency: sale.currency, createdAt: now.toISOString(), withdrawnAt: null, paidAmount: null, paidBy: null, paidAt: null });
 }
@@ -126,7 +138,7 @@ export async function openExtraCases(tx: Db, now: Date, componentId: string, { f
     // Staff hear of it once, however often it is checked again.
     if (!(await tx.one("select 1 from booking.extra_sale_events where extra_sale_id = $1 and actor = 'reminder'", [sale.id]))) {
       await open(sale, "extra_not_confirmed");
-      await tx.run("insert into booking.extra_sale_events (id, extra_sale_id, status, actor, created_at) values ($1, $2, 'Waiting', 'reminder', $3)", [uuidv7(now), sale.id, now]);
+      await tx.run("insert into booking.extra_sale_events (id, extra_sale_id, status, actor, created_at) values ($1, $2, $3, 'reminder', $4)", [uuidv7(now), sale.id, sale.status, now]);
     }
   }
 }
