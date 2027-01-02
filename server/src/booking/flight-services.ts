@@ -46,8 +46,10 @@ export async function changeServices(services: BookingServices, checkout: Checko
       const settled = await settleServices(services, held);
       if (settled === "Unknown") return released(409, checkout, "flight_services_changing");
       if (settled === "Changed") return released(409, (await loadCheckout(db, checkout.id))!, "checkout_revision_changed");
-      held = (await findHeld(db, checkout.id))!;
+      held = await findHeld(db, checkout.id);
       checkout = (await loadCheckout(db, checkout.id))!;
+      // Another window may have chosen again in the meantime.
+      if (currentRevision(checkout).number !== revisionNumber) return released(409, checkout, "checkout_revision_changed");
     }
     const supplier = held && supplierCheckout(suppliers, held.provider);
     const party = held && readDetails(payments.dataKeys, held)?.party;
@@ -68,17 +70,17 @@ export async function changeServices(services: BookingServices, checkout: Checko
       return released(502, checkout, "payment_check_unavailable");
     }
 
+    const asked = { ...held, askedServices: ordered(wanted), askedAt: now() };
     try {
       await db.transaction(async (tx) => {
         // From here on, until the supplier's answer is known, nobody can pay or book with what was held.
-        if (!(await askServices(tx, held.id, ordered(wanted), now()))) throw new StaleCheckout();
+        if (!(await askServices(tx, asked.id, asked.askedServices, asked.askedAt))) throw new StaleCheckout();
         await saveCheckout(tx, checkout);
       });
     } catch (error) {
       if (!(error instanceof StaleCheckout)) throw error;
       return released(409, (await loadCheckout(db, checkout.id))!, "checkout_revision_changed");
     }
-    const asked = { ...held, askedServices: ordered(wanted), askedAt: now() };
     const items = wanted.map(({ travellerId, serviceId, quantity }) => ({ passengerIndex: passengers.indexOf(travellerId), serviceId, quantity }));
     for (const isLast of [false, true]) {
       try {
@@ -88,7 +90,7 @@ export async function changeServices(services: BookingServices, checkout: Checko
         logSupplierFailure(error);
         // A refusal the second time says nothing about the first.
         if (error.kind !== "Unavailable" && !isLast) {
-          await answerServices(db, held.id);
+          await answerServices(db, asked);
           return released(409, checkout, error.kind === "Rejected" || error.kind === "Conflict" ? "flight_services_unavailable" : "checkout_offer_unavailable");
         }
         // It may have been done all the same. If it was not, sending the whole set once more does no harm.
@@ -128,7 +130,7 @@ async function replaceHeld(services: BookingServices, asked: Prebook, found: Hel
     try {
       await db.transaction(async (tx) => {
         // Someone else has found out the same.
-        if (!(await markReplaced(tx, asked.id, now))) return;
+        if (!(await markReplaced(tx, asked, now))) return;
         // Nobody can pay for what is not wanted any more.
         if (!isHeldFor(checkout, asked)) return;
         replaceHeldPrice(checkout, { total, currency: found.currency, breakdown: found.breakdown, services: attached, expiresAt: asked.expiresAt.toISOString() }, now);
@@ -151,14 +153,14 @@ async function replaceHeld(services: BookingServices, asked: Prebook, found: Hel
 export async function settleServices(services: BookingServices, held: Prebook): Promise<"Changed" | "Unchanged" | "Unknown"> {
   const { db, now, suppliers } = services;
   const current = await findPrebook(db, held.id);
-  if (!current?.askedServices || !current.askedAt) return current?.replacedAt ? "Changed" : "Unchanged";
+  if (!current?.askedServices || !current.askedAt) return stateOf(current);
   const waited = now().getTime() - current.askedAt.getTime();
   if (waited < changeLeaseMs) return "Unknown";
   try {
     const found = await supplierCheckout(suppliers, current.provider).heldPrice!(current.supplierPrebookId!);
     if (found.transactionId !== current.supplierTransactionId) {
       await replaceHeld(services, current, found);
-      return "Changed";
+      return stateOf(await findPrebook(db, held.id));
     }
   } catch (error) {
     if (!(error instanceof SupplierError)) throw error;
@@ -166,9 +168,10 @@ export async function settleServices(services: BookingServices, held: Prebook): 
     // After a day nothing can be booked with it in any case.
     if (error.kind !== "NotFound" && waited <= giveUpAfterMs) return "Unknown";
   }
-  await answerServices(db, current.id);
-  return "Unchanged";
+  // While we looked, someone else may have found out, and the customer may have chosen again.
+  return await answerServices(db, current) ? "Unchanged" : stateOf(await findPrebook(db, held.id));
 }
+const stateOf = (held: Prebook | undefined) => (held?.askedServices ? "Unknown" : held?.replacedAt ? "Changed" : "Unchanged");
 
 /** Whether money arrived in a payment that another one has replaced. It pays for nothing, so staff get it back. */
 export async function isPaidLate(services: BookingServices, replaced: Prebook): Promise<boolean> {
