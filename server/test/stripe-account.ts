@@ -51,8 +51,10 @@ export class FakeStripe {
       const all: { id: string; payment_intent: string }[] = this[resource];
       const one = /^\/refunds\/([^?]+)/.exec(path)?.[1];
       if (one) return all.some(({ id }) => id === one) ? [200, { ...all.find(({ id }) => id === one) }] : [404, { error: { code: "resource_missing", message: "x" } }];
-      const about = new URL(path, "https://x").searchParams.get("payment_intent");
-      return [200, { object: "list", data: all.filter((found) => found.payment_intent === about).map((found) => ({ ...found })), has_more: false }];
+      const asked = new URL(path, "https://x").searchParams;
+      const rest = all.filter((found) => found.payment_intent === asked.get("payment_intent"));
+      const from = rest.findIndex(({ id }) => id === asked.get("starting_after")) + 1;
+      return [200, { object: "list", data: rest.slice(from, from + this.pageOf).map((found) => ({ ...found })), has_more: rest.length > from + this.pageOf }];
     }
     if (resource === "refunds") {
       const paid = this.intents.get(form["payment_intent"]!)!;

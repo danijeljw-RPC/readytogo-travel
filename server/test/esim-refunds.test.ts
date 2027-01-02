@@ -270,6 +270,21 @@ describe("money back for eSIMs", () => {
     expect(sent()[0]).toBe("2500 succeeded");
   });
 
+  it("reads all of Stripe's refunds, however many there are", async () => {
+    const { units } = await twoTravellers();
+    stripe.pageOf = 2;
+    for (const _ of [1, 2, 3, 4, 5]) expect(await giveBack(units[0]!, 300)).toBeNull();
+    await after(1);
+    expect(sent()).toHaveLength(5);
+    const oldest = stripe.refunds.at(-1)!;
+    stripe.refundFails(oldest);
+    expect(await check()).toBe("saved");
+    expect(await database.db.query("select provider_id from esim.refunds where status = 'Failed'")).toEqual([{ provider_id: oldest.id }]);
+    // Half a list is none.
+    stripe.failing = [{ path: /starting_after/, status: 500 }];
+    expect(await check()).toBe("unanswered");
+  });
+
   it("counts what the bank took in full when a refund that was on its way fails after a lost dispute", async () => {
     const { units } = await twoTravellers();
     stripe.refundsAre = "pending";
