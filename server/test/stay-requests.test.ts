@@ -163,6 +163,15 @@ describe("requests to a hotel", () => {
     expect(await isSent()).toEqual([]);
   });
 
+  it("are kept for as long as the stay now lasts", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    app.supplier.reply(reading, { data: { ...recorded, checkout: "2027-02-20" } });
+    await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01', status = 'Pending'");
+    await checkBookings(app.services);
+    expect(await database.db.query("select stay_ends_on::text as day from booking.stay_requests")).toEqual([{ day: "2027-02-20" }]);
+  });
+
   it("can never change a name or pay for anything", () => {
     const may = (body: unknown) => () => requireCustomerFunded("LiteAPI", "x", "PUT", "bookings/b/amend", body);
     expect(may({ guests: [{ occupancyNumber: 1, remarks: "Cot" }] })).not.toThrow();

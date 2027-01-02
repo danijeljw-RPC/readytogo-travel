@@ -12,11 +12,12 @@ import { applyRetrievedStatus, type Checkout, type Component, currentRevision, e
 import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
-import { forgetArrivalNotes, keepArrivalNotes, keepNotesUntil, keepRefundReport } from "./hotel-events.ts";
+import { forgetArrivalNotes, keepArrivalNotes, keepRefundReport } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { enqueueCheck, loadCheckouts, saveCheckout } from "./store.ts";
+import { keepUntilTripEnds } from "./trip-end.ts";
 import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf, withEarlierPerks } from "./versions.ts";
 
 // Asks suppliers how our bookings stand, on a schedule and whenever something suggests a change.
@@ -197,6 +198,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       const endsOn = state.hotel?.checkOut ?? state.flightSegments.at(-1)?.scheduledArrival.slice(0, 10) ?? null;
       await keepAmounts(tx, now, { componentId, environment: services.suppliers.environment, provider: parseBinding(component.providerBinding)?.provider ?? "", reference, endsOn }, found.amounts);
     }
+    if (isBooked(component.status)) await keepUntilTripEnds(tx, componentId, trip);
     if (found.hotel) {
       await keepRefundReport(tx, now, componentId, found.hotel, isBooked(component.status));
       if (isStopped(component.status)) {
@@ -205,7 +207,6 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       }
       // Those of the hotel before open nothing at this one, and may be newer.
       else if (trip.hotel && tripBefore?.hotel && trip.hotel.propertyName !== tripBefore.hotel.propertyName) await forgetArrivalNotes(tx, componentId);
-      if (isBooked(component.status) && state.hotel) await keepNotesUntil(tx, componentId, state.hotel.checkOut);
       // Nothing that comes after the stay is of use, and its door codes should not come back.
       if (isBooked(component.status) && state.hotel && !hasLongEnded("Hotel", state.hotel.checkOut, now)) {
         const hasNotes = found.hotel.arrival !== null && await keepArrivalNotes(tx, now, services.payments.dataKeys, componentId, found.hotel.arrival, state.hotel.checkOut);
