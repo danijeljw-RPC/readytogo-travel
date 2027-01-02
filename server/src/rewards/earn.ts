@@ -1,3 +1,4 @@
+import { endsOn } from "../booking/experience-trip.ts";
 import { readCancellation } from "../booking/cancellations.ts";
 import { pointsCheckCategory } from "../booking/cases.ts";
 import { addOnsTotal, chargedFor, type Checkout, type Component, currentRevision, isPaid } from "../booking/checkout.ts";
@@ -102,13 +103,16 @@ async function award(tx: Db, now: () => Date, componentId: string): Promise<void
   const booking = await lockBooking(tx, componentId);
   if (!booking) return;
   const { checkout, component } = booking;
+  // Nothing is set for these, so they earn nothing.
+  const { product } = component;
+  if (product === "Experience") return;
   const payment = checkout.payments.findLast((item) => isPaid(item) && item.isCollected);
   if (!payment || !isBooked(component.status)) return;
   const { customerId } = checkout;
   const at = new Date(payment.createdAt);
   const provider = parseBinding(component.providerBinding)?.provider ?? "";
-  const rule = await ruleAt(tx, component.product, provider, at);
-  const settings = await earningSettingsAt(tx, component.product, provider, at);
+  const rule = await ruleAt(tx, product, provider, at);
+  const settings = await earningSettingsAt(tx, product, provider, at);
   const value = await pointValueAt(tx, at);
   // An eSIM or a voucher sold with a stay earns nothing.
   const { minimumTotal, breakdown = null, facts } = currentRevision(checkout).components.find(({ offerId }) => offerId === component.offerId)!;
@@ -223,6 +227,7 @@ export const endOfTrip = (checkout: Checkout, componentId: string): string | nul
   const latest = checkout.trips.find((trip) => trip.componentId === componentId)?.latest;
   const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
   const booked = currentRevision(checkout).components.find((item) => item.offerId === offerId)?.facts;
+  if (booked?.product === "Experience") return endsOn(latest?.experience ?? booked);
   return latest?.hotel?.checkOut ?? lastDay(latest?.flights.map(({ scheduledArrival }) => scheduledArrival))
     ?? (booked?.product === "Hotel" ? booked.checkOut : lastDay(booked?.ways.flat().map(({ arrival }) => arrival)));
 };

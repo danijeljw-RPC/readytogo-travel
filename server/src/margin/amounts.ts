@@ -31,6 +31,18 @@ export function readHotelAmounts(booking: Json): SupplierAmounts | null {
   };
 }
 
+/** An experience says what the card was charged and what we earn of it. */
+export function readExperienceAmounts(booking: Json): SupplierAmounts | null {
+  const [currency, total, refund] = [currencyOf(text(booking, "currency")), number(booking, "price"), at(booking, "refund")];
+  if (!currency || total === null) return null;
+  const isSame = text(refund, "currency") === currency;
+  return {
+    currency, total, base: null, taxes: null, fees: null, commission: number(booking, "clientCommission") ?? number(booking, "commission"), isWorkedOut: false,
+    ticketingFee: null, merchantFee: null, ancillaryFee: null, processingFee: null, voucher: number(booking, "voucherTotalAmount"), goodwill: null,
+    refunded: isSame ? number(refund, "refundAmount") : null, refundType: short(text(refund, "refundType")), cancellationFee: isSame ? number(refund, "cancellationFee") : null,
+  };
+}
+
 /**
  * Flights never state our commission. Base, taxes and fees are the airline's own amounts and only the total has our part, so the rest is ours. With seats or
  * bags in the price that no longer holds, as their own prices are not known, and nothing is worked out.

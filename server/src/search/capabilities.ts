@@ -20,10 +20,13 @@ export interface Capability {
   evidenceNote: string;
 }
 
+/** What is sold, by what it is called where capabilities are listed. */
+export const capabilityOf = { Hotel: "Accommodation", Flight: "Flight", Experience: "Experience" } as const satisfies Record<string, Product>;
+
 /** What the connected suppliers could do. Whether we sell it is decided by staff, in selling.ts. */
 export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }, pointOfSale = "AU"): Capability[] {
-  const build = (provider: string, product: Product, search: Operation, carrierCode: string | null, later: readonly Operation[] = ["PriceVerification", "Booking"]): Capability[] =>
-    [search, ...later].flatMap((operation) =>
+  const build = (provider: string, product: Product, search: Operation, carrierCode: string | null): Capability[] =>
+    [search, "PriceVerification" as const, "Booking" as const].flatMap((operation) =>
       (["Sandbox", "Production"] as const).map((environment) => ({
         provider, environment, pointOfSale, product, operation, carrierCode,
         enabled: false,
@@ -34,8 +37,7 @@ export function capabilitiesFor(suppliers: { liteApi: boolean; duffel: boolean }
   return [
     ...(suppliers.liteApi ? build(LITEAPI, "Accommodation", "HotelSearch", null) : []),
     ...(suppliers.liteApi ? build(LITEAPI, "Flight", "FlightSearch", "*") : []),
-    // Only to be looked at. Booking them is not built.
-    ...(suppliers.liteApi ? build(LITEAPI, "Experience", "ExperienceSearch", null, []) : []),
+    ...(suppliers.liteApi ? build(LITEAPI, "Experience", "ExperienceSearch", null) : []),
     ...(suppliers.duffel ? build(DUFFEL, "Flight", "FlightSearch", "*") : []),
   ];
 }

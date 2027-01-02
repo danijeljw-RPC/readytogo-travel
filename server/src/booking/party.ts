@@ -4,6 +4,7 @@ import type { IssuedOffer, OfferParty } from "../search/offers.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { type Checkout, currentRevision } from "./checkout.ts";
 import { checkDocument, documentBody, type TravelDocument } from "./documents.ts";
+import { answerBody, type ExperienceParty, makeExperienceParty } from "./experience-party.ts";
 import { allocateRooms } from "./rooms.ts";
 import { choiceBody } from "../loyalty/memberships.ts";
 
@@ -17,6 +18,8 @@ export const paymentBody = z.strictObject({
   })).nullish(),
   /** The loyalty programme that each traveller chose for this booking alone. */
   memberships: z.array(choiceBody).max(50).nullish(),
+  /** What the organiser of an experience wants to know. */
+  answers: z.array(answerBody).max(500).nullish(),
   returnTo: z.string().nullish(),
 });
 export type PaymentRequest = z.output<typeof paymentBody>;
@@ -41,6 +44,8 @@ export interface Party {
   passengers: Passenger[];
   /** Whose name the hotel gets, for each room in order. Empty for flights. */
   rooms: { givenName: string; familyName: string }[];
+  /** Only on its way to the supplier. Missing on what is kept, and for anything else. */
+  experience?: ExperienceParty;
 }
 /** What was kept for payments opened before customers said who sleeps in which room. Their stays are still booked as they were then. */
 export type KeptParty = Party | (Omit<Party, "rooms"> & { guests: { givenName: string; familyName: string; isMinor: boolean }[] });
@@ -51,7 +56,7 @@ export function leadsOf(party: KeptParty, offer: OfferParty): Party["rooms"] {
 }
 
 /** What may be kept until the booking is made. */
-export const withoutDocuments = (party: Party): Party => ({ ...party, passengers: party.passengers.map(({ document: _, membership: __, ...passenger }) => passenger) });
+export const withoutDocuments = ({ experience: _, ...party }: Party): Party => ({ ...party, passengers: party.passengers.map(({ document: _, membership: __, ...passenger }) => passenger) });
 
 export type PassengerType = "adult" | "child" | "infant";
 
@@ -92,6 +97,14 @@ export function createParty(
     if (!placed.ok) return fail(placed.code);
     const leads = placed.guests.filter(({ isLead }) => isLead).sort((a, b) => a.roomNumber! - b.roomNumber!);
     return { ok: true, party: { contact, passengers: [], rooms: leads.map(({ givenName, familyName }) => ({ givenName, familyName })) } };
+  }
+
+  if (offer.product === "Experience") {
+    // What was asked when the customer accepted, or what is asked by now.
+    const asked = currentRevision(checkout).components.find((component) => component.offerId === offer.offerId)?.facts;
+    if (asked?.product !== "Experience") return fail("experience_answers_invalid");
+    const made = makeExperienceParty(asked, travellers, request.answers ?? []);
+    return made.ok ? { ok: true, party: { contact, passengers: [], rooms: [], experience: made.party } } : made;
   }
 
   const supplied = request.passengers ?? [];

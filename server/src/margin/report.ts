@@ -17,7 +17,7 @@ export const openStates = ["Overdue", "Differs", "OtherCurrency", "ToReturn", "U
 const lateAfterDays = 14;
 
 export interface BookingMoney extends SupplierAmounts {
-  componentId: string; checkoutId: string; reference: string; product: "Hotel" | "Flight"; status: string; state: State;
+  componentId: string; checkoutId: string; reference: string; product: "Hotel" | "Flight" | "Experience"; status: string; state: State;
   /** By Sydney time. */
   bookedOn: string; endsOn: string | null;
   /** In the booking's currency. */

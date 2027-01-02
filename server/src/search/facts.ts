@@ -1,12 +1,25 @@
 import type { Saving } from "./distribution.ts";
 import { day, isoOf, localDetail, type Words } from "../lib/words.ts";
 import type { FlightSegment } from "./flights.ts";
+import type { BookingQuestion } from "./experiences.ts";
 import { isPerksSentence, type Perk } from "./perks.ts";
 
 /** What was chosen, as separate details. The conditions are the same English ones the customer accepts. */
 export type OfferFacts =
   | { product: "Hotel"; property: string; room: string; checkIn: string; checkOut: string; terms: string; timeZone?: string | null; /** Missing on what was chosen before these were kept. */ stay?: StayDetails; /** What the supplier sells with the stay, apart from its own conditions and price. */ addOns?: HotelAddOn[] }
-  | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string; /** Missing until the supplier has been asked, and for one that is not. */ passengers?: PassengerRules; /** Seats and bags that the price includes. */ services?: SelectedService[] };
+  | { product: "Flight"; carrier: string; ways: FlightSegment[][]; terms: string; /** Missing until the supplier has been asked, and for one that is not. */ passengers?: PassengerRules; /** Seats and bags that the price includes. */ services?: SelectedService[] }
+  | ExperienceFacts;
+
+/** A time slot of a tour or activity, in the supplier's words and in the language of whoever chose it. */
+export interface ExperienceFacts {
+  product: "Experience"; experienceId: string; optionId: string; title: string; option: string;
+  /** On a clock there, and the same with the offset from UTC where the country tells. */
+  startsAt: string; startsAtZoned: string | null; country: string | null;
+  /** In minutes. */
+  duration: number | null; meetingPoint: string | null;
+  participants: { category: string; name: string; count: number; minAge: number | null; maxAge: number | null }[];
+  questions: BookingQuestion[]; terms: string; locale: string;
+}
 
 /** What a price for a stay is for, and what the hotel itself asks for. Its names and notes stay as the hotel wrote them. */
 export interface StayDetails {
@@ -152,10 +165,27 @@ function describeSentence(words: Words, detail: string): Description {
   };
 }
 
+const lengthOf = ({ locale }: Words, minutes: number): string => {
+  const unit = (count: number, name: "day" | "hour" | "minute") => (count > 0 ? [new Intl.NumberFormat(locale, { style: "unit", unit: name, unitDisplay: "long" }).format(count)] : []);
+  return [...unit(Math.floor(minutes / 1440), "day"), ...unit(Math.floor(minutes / 60) % 24, "hour"), ...unit(minutes % 60, "minute")].join(" ");
+};
+
 /** What to show for a booking, one detail to a line. */
 export function describe(words: Words, facts: OfferFacts | null | undefined, detail = ""): Description {
   if (!facts) return describeSentence(words, detail);
   const { t, date, dateTime, money } = words;
+  if (facts.product === "Experience") {
+    const { title, option, startsAt, duration, participants, meetingPoint, terms } = facts;
+    return {
+      title,
+      lines: [
+        ...(option && option !== title ? [{ kind: "room" as const, label: t`Option`, values: [option] }] : []),
+        { kind: "time", label: t`Starts`, values: [dateTime(startsAt)] }, ...(duration ? [{ kind: "time" as const, label: t`Duration`, values: [lengthOf(words, duration)] }] : []),
+        { kind: "time", label: t`People`, values: participants.map(({ name, count }) => `${name}: ${words.number(count)}`) },
+        ...(meetingPoint ? [{ kind: "terms" as const, label: t`Meeting point`, values: [meetingPoint] }] : []), { kind: "terms", label: t`Cancellation terms`, values: [terms] },
+      ],
+    };
+  }
   const [first, ...rest] = facts.terms.split(/(?<=\.) /);
   if (facts.product === "Hotel") {
     const atProperty = rest.filter((sentence) => sentence.endsWith("payable at the property."));

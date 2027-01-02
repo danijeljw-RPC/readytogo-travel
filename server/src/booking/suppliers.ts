@@ -17,6 +17,7 @@ import { liteApiCheckout } from "./liteapi.ts";
 import type { SupplierAmounts } from "../margin/amounts.ts";
 import type { BookedService } from "./extra-sales.ts";
 import type { BookedAddOn, EsimPackage } from "./liteapi-addons.ts";
+import type { ExperienceVoucher } from "./liteapi-experiences.ts";
 import type { HotelEvents } from "./hotel-events.ts";
 import type { KeptParty, PassengerType, Party } from "./party.ts";
 import type { Prebook } from "./prebooks.ts";
@@ -39,6 +40,8 @@ export interface Hold {
   isPrivate?: boolean;
   /** What the hotel says now. Only for stays. */
   stay?: StayDetails;
+  /** When the supplier lets go of it, if that is sooner than our own time to pay. */
+  expiresAt?: Date;
   /** What is sold with a stay, with its price now. */
   addOns?: HotelAddOn[];
 }
@@ -53,6 +56,16 @@ export interface BookingSegment {
   destination: string;
   scheduledDeparture: string;
   scheduledArrival: string;
+}
+
+/** An experience in the supplier's words. */
+export interface SaidExperience {
+  title: string | null; option: string | null;
+  /** When it starts, as the supplier writes it. That may be there or in UTC, so it only tells whether something moved. */
+  said: string | null;
+  meetingPoint: string | null;
+  /** Whether the tickets are there. What is on them is only read when the customer asks. */
+  hasVoucher: boolean;
 }
 
 /** A booking as the supplier describes it, for noticing later changes. */
@@ -70,6 +83,8 @@ export interface RetrievedState {
     propertyName: string; checkIn: string; checkOut: string; room: string; inclusions: string[]; cancellationPolicy: string; /** Null when the supplier does not say, and missing in versions kept before they were read. */ perks?: BookedPerk[] | null;
   } | null;
   flightSegments: BookingSegment[];
+  /** Missing for anything else. */
+  experience?: SaidExperience;
   total: number | null;
   currency: string | null;
   supplierObservedAt: Date | null;
@@ -78,6 +93,8 @@ export type Execution = BookingReport & {
   state: RetrievedState | null;
   /** It was cancelled with charges, so it was made before. */
   isCharged?: boolean;
+  /** What the supplier held for it, when it says so. */
+  prebookId?: string;
   /** Our own reference, when the supplier repeats it. */
   clientReference?: string;
   /** Only for stays. */
@@ -86,9 +103,9 @@ export type Execution = BookingReport & {
   services?: BookedService[];
   /** What was sold with a stay. Missing when the supplier says nothing of it. Never logged. */
   addOns?: BookedAddOn[];
-  /** Only for flights. When the supplier took a request to cancel, which it keeps afterwards. */
+  /** Not for stays. When the supplier took a request to cancel, which it keeps afterwards. */
   cancelIntentAt?: Date | null;
-  /** What a flight's cancellation came to. Null while that is not decided, and missing for a booking that was not cancelled. */
+  /** What a cancellation came to. Never for stays. Null while that is not decided, and missing for a booking that was not cancelled. */
   cancelled?: FinalRefund | null;
   /** For our accounts. Missing when the supplier says nothing of it. */
   amounts?: SupplierAmounts;
@@ -183,6 +200,10 @@ export interface SupplierCheckout {
   changeServices?(prebookId: string, services: HeldService[]): Promise<HeldPrice>;
   /** What is held now. Changes nothing. Every supplier that can change services has this. */
   heldPrice?(prebookId: string): Promise<HeldPrice>;
+  /** An offer of an experience as it is now. Holds nothing. */
+  verifyExperience?(offer: IssuedOffer, now: Date): Promise<IssuedOffer>;
+  /** The tickets of an experience. Null until they are there. */
+  voucher?(reference: string): Promise<ExperienceVoucher | null>;
   /** The price, flights and conditions as they are now, for a supplier whose hold does not show them all. Holds nothing. */
   verify?(offer: IssuedOffer): Promise<VerifiedFlight>;
   /** The voucher, if any, pays for part of the price. A supplier that will not take it, or not sell the add-ons, holds nothing. */

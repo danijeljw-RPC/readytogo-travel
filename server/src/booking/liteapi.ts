@@ -16,6 +16,7 @@ import { customerPayment } from "../suppliers/payment-policy.ts";
 import type { RetrievedStatus } from "./checkout.ts";
 import { readHotelEvents } from "./hotel-events.ts";
 import { liteApiAttached, liteApiBooked, liteApiLater, liteApiOffered, liteApiSale } from "./liteapi-extras.ts";
+import { liteApiExperiences } from "./liteapi-experiences.ts";
 import { bookedAddOns, isAddOnRefusal, pricedAddOns, readPackages, toRequest } from "./liteapi-addons.ts";
 import { airlineReferencesOf } from "./tickets.ts";
 import { leadsOf, passengerTypeOn } from "./party.ts";
@@ -46,6 +47,7 @@ const need = <T>(value: T | null | undefined, operation: string): T => {
 };
 
 export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): SupplierCheckout {
+  const experiences = liteApiExperiences(client);
   const getHotel = async (reference: string) =>
     need(at(await client.getBooking(`bookings/${encodeURIComponent(reference)}`, "hotel retrieval"), "data"), "hotel retrieval");
   const getFlight = async (reference: string) =>
@@ -228,10 +230,13 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       }), flightServices),
     heldPrice: async (prebookId) => heldPrice(await client.getData(`flights/prebooks/${encodeURIComponent(prebookId)}`, "flight prebook lookup"), "flight prebook lookup"),
 
+    verifyExperience: experiences.verify,
+    voucher: experiences.voucher,
     verify: (offer) => verifyLiteApiFlight(client, airports, offer),
 
     async hold(offer, party, voucherCode, now, addOns) {
       if (offer.product === "Hotel") return holdHotel(offer, voucherCode, now, addOns);
+      if (offer.product === "Experience") return voucherCode === null ? experiences.hold(offer, party) : "voucher_refused";
       const operation = flightPrebook;
       const { contact } = party;
       const data = need(firstItem(await client.postData("flights/prebooks", {
@@ -263,6 +268,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
     },
 
     async book(request) {
+      if (request.offer.product === "Experience") return experiences.book(request);
       const hotel = request.offer.product === "Hotel";
       try {
         return await (hotel ? bookHotel(request) : bookFlight(request));
@@ -276,7 +282,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       }
     },
 
-    // Flights are booked without our reference, so they cannot be found by it.
+    // Flights and experiences are booked without our reference, so they cannot be found by it.
     findOrder: async ({ product, reference }) => (product === "Hotel" ? findHotel(reference) : null),
 
     stayRemarks,
@@ -292,10 +298,11 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
       });
     },
 
-    retrieve: async (product, reference) => product === "Hotel" ? mapHotel(await getHotel(reference)) : mapFlight(await getFlight(reference)),
+    retrieve: async (product, reference) => product === "Hotel" ? mapHotel(await getHotel(reference)) : product === "Experience" ? experiences.retrieve(reference) : mapFlight(await getFlight(reference)),
 
     async quote(product, reference, now) {
       if (product === "Hotel") return quoteHotel(await getHotel(reference), now);
+      if (product === "Experience") return experiences.quote(reference);
       const operation = "flight cancellation quote";
       try {
         const quote = need(firstItem(await client.getData(
@@ -319,6 +326,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const reply = await client.putBooking(`bookings/${encodeURIComponent(reference)}`, "hotel cancellation");
         return { isFinished: isCancelled(text(need(at(reply, "data"), "hotel cancellation"), "status")), destination: null };
       }
+      if (product === "Experience") return experiences.cancel(reference);
       const reply = await client.postData(`flights/bookings/${encodeURIComponent(reference)}/cancellations`, {}, "flight cancellation");
       // Nuitée has taken it by now, so a read that fails says nothing against it.
       const booking = await getFlight(reference).catch((error: unknown) => {

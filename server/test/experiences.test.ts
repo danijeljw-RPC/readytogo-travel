@@ -86,8 +86,8 @@ describe("tours and activities", () => {
     expect(body.options).toHaveLength(1);
     expect(body.options[0]).toMatchObject({ optionId: "1416025", duration: 120, questions: [{ questionId: "name", scope: "participant", kind: "text", maxLength: 50 }, { questionId: "born" }, { questionId: "size", choices: [{ label: "Small", value: "S" }] }] });
     expect(body.options[0].slots).toEqual([
-      { startsAt: "2027-02-11T09:30:00", startsAtZoned: "2027-02-11T09:30:00+01:00", isAvailable: true, price: { amount: 101.25, currency: "AUD" } },
-      { startsAt: "2027-02-11T14:00:00", startsAtZoned: "2027-02-11T14:00:00+01:00", isAvailable: false, price: null }, { startsAt: "2027-02-11T16:00:00", startsAtZoned: "2027-02-11T16:00:00+01:00", isAvailable: false, price: null }]);
+      { startsAt: "2027-02-11T09:30:00", startsAtZoned: "2027-02-11T09:30:00+01:00", isAvailable: true, price: { amount: 101.25, currency: "AUD" }, offerId: expect.stringMatching(/^off_/) },
+      { startsAt: "2027-02-11T14:00:00", startsAtZoned: "2027-02-11T14:00:00+01:00", isAvailable: false, price: null, offerId: null }, { startsAt: "2027-02-11T16:00:00", startsAtZoned: "2027-02-11T16:00:00+01:00", isAvailable: false, price: null, offerId: null }]);
     expect(JSON.stringify(body)).not.toMatch(/commission|7\.5/);
     app.supplier.reply(details!, { data: { ...tour, locations: [{ country: "AU" }] } });
     offer(option([slot("2027-02-11T09:30:00", 50)], { title: undefined }));

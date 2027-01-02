@@ -17,6 +17,9 @@ import { addPrebook, findPrebookByOperation, findPrebookByPayment, hashToken, is
 import type { AddOnKind } from "./liteapi-addons.ts";
 import { type Hold, logSupplierFailure, supplierCheckout } from "./suppliers.ts";
 
+/** Whoever pays at the last moment still has to be booked before the supplier lets go. */
+const bookingMarginMs = 60_000;
+
 /** What booking code needs from outside. */
 export type BookingServices = Pick<Services, "db" | "now" | "suppliers" | "payments" | "couponsEnabled" | "rewardsEnabled" | "pointsAtCheckoutEnabled">;
 
@@ -121,6 +124,8 @@ export async function preparePayment(
   }
 
   const now = services.now();
+  const expiresAt = new Date(Math.min(now.getTime() + paymentWindowMs, (hold.expiresAt?.getTime() ?? Infinity) - bookingMarginMs));
+  if (expiresAt <= now) throw new SupplierError(provider, "payment preparation", "Unavailable", null, "hold_too_short");
   const browserToken = randomBytes(32).toString("hex");
   const paymentReference = `rtgtpay_${uuidv7(now).replaceAll("-", "")}`;
   const prebook: Prebook = {
@@ -128,7 +133,7 @@ export async function preparePayment(
     supplierPrebookId: hold.prebookId, supplierTransactionId: hold.transactionId,
     protectedDetails: protect(payments.dataKeys[0], paymentReference, { browserToken, paymentSecret: hold.paymentSecret, party: withoutDocuments(party) }),
     browserTokenHash: hashToken(browserToken), returnTo, amount: fromCents(toCents(hold.charged)), currency: hold.currency, status: "AwaitingPayment",
-    bookingReference: null, createdAt: now, orderedAt: null, expiresAt: new Date(now.getTime() + paymentWindowMs),
+    bookingReference: null, createdAt: now, orderedAt: null, expiresAt,
     services: [], askedServices: null, askedAt: null, replacedAt: null, paidLateAt: null,
   };
   // If another request got there first, both customers' tabs must show its page.

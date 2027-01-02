@@ -208,7 +208,7 @@ async function show(c: Ctx) {
   ${part(revision.points === null ? t`Discount` : t`Points used`, `−${words.money(prebook.currency, revision.discount)}`)}
   `;
   const summary = html`<section aria-labelledby="summary">
-  <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : t`Your flight`}</h1>
+  <h1 id="summary">${prebook.product === "Hotel" ? t`Your stay` : prebook.product === "Experience" ? t`Your activity` : t`Your flight`}</h1>
   ${chosen.lines.length === 0 ? html`<p class="detail">${offer ? localDetail(words, offer.productDetail) : t`Your selected trip`}</p>` : html`<p class="chosen">${offer?.facts?.product === "Flight" ? offer.facts.carrier : chosen.title}</p>
   ${offer?.facts?.product === "Flight" ? flightWays(words, offer.facts.ways) : ""}
   <dl>${chosen.lines.filter(({ kind }) => kind !== "notes" && (offer?.facts?.product !== "Flight" || kind !== "time")).map(({ label, values }) => html`<div><dt>${label}</dt>${values.map((value) => html`<dd><bdi>${value}</bdi></dd>`)}</div>`)}</dl>
@@ -255,7 +255,7 @@ async function confirming(c: Ctx) {
   const title = later ? t`Confirming your extras` : t`Confirming your booking`;
   return page(c, words, title, html`<main class="single" data-mode="return" data-words="${spoken(words)}">
 <section>
-  <img class="scene" src="/pay/assets/${prebook?.product === "Hotel" ? "hotel" : "flight"}.svg" alt="">
+  ${prebook?.product === "Experience" ? "" : html`<img class="scene" src="/pay/assets/${prebook?.product === "Hotel" ? "hotel" : "flight"}.svg" alt="">`}
   <h1>${title}</h1>
   <p>${t`Keep this page open. This usually takes less than a minute.`}</p>
   <div class="progress" role="progressbar" aria-label="${title}"></div>

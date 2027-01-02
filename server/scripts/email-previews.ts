@@ -4,7 +4,7 @@ import { html, raw } from "hono/html";
 import type { CancellationRequest } from "../src/booking/cancellations.ts";
 import {
   accountClosedEmail, bookingCancelledEmail, bookingChangeEmail, bookingConfirmedEmail, bookingFailedEmail, bookingPendingEmail,
-  extrasFailedEmail, bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, deadlineEmail, itineraryEmail, paymentCheckedEmail, refundKnownEmail, refundNoneEmail, refundPaidEmail, ticketNewsEmail, stayNewsEmail, type Booked,
+  extrasFailedEmail, bookingReminderEmail, cancellationDeclinedEmail, cancellationRequestedEmail, deadlineEmail, itineraryEmail, paymentCheckedEmail, refundKnownEmail, refundNoneEmail, refundPaidEmail, ticketNewsEmail, stayNewsEmail, voucherNewsEmail, type Booked,
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
@@ -48,6 +48,12 @@ const stay: Booked = {
   trip: { confirmation: "HV-204518", hotel, flights: [] },
   detail: "Harbour View Hotel Melbourne, Queen Room, 11 Feb 2027 to 13 Feb 2027. Breakfast included. Free cancellation until 10 Feb 2027 00:00 local time at the hotel.",
 };
+const tour: Booked = {
+  ...flight, product: "Experience", amount: 101.25, costs: { ...flight.costs!, price: 101.25, base: null, taxes: null, fees: null, extras: [], total: 101.25, paid: [{ currency: "AUD", amount: 101.25 }] },
+  trip: { confirmation: "TOUR-204518", hotel: null, flights: [], experience: {
+    title: "Morning tour of the old town", option: "In English", startsAt: "2027-02-12T09:30:00", startsAtZoned: "2027-02-12T09:30:00+01:00", country: "FR", duration: 120, meetingPoint: "At the main entrance.", hasVoucher: true, said: null, saidMeetingPoint: null, isElsewhere: false } },
+  detail: "Morning tour of the old town, In English, 12 Feb 2027 09:30. Free cancellation up to 24 hours before the experience starts.",
+};
 const request: CancellationRequest = {
   requestedAt: "2026-12-28T08:00:00Z", acceptedAt: null, refundAmount: 634.81, cancellationFee: 100, currency: "AUD", isEstimate: false,
 };
@@ -70,6 +76,9 @@ export const samples: Sample[] = [
     "Flight confirmed": bookingConfirmedEmail(to, flight),
     "Hotel confirmed": bookingConfirmedEmail(to, stay),
     "Confirmed, no reference yet": bookingConfirmedEmail(to, { ...flight, trip: null }),
+    "Activity confirmed": bookingConfirmedEmail(to, tour),
+    "Activity tickets": voucherNewsEmail(to, tour),
+    "Activity reminder": bookingReminderEmail(to, { ...tour, trip: tour.trip! }),
     "Still being confirmed": bookingPendingEmail(to, flight),
     "Payment being checked": bookingPendingEmail(to, { ...stay, paymentStatus: "OutcomeUnknown" }),
     "Booking failed": bookingFailedEmail(to, { ...flight, trip: null }),

@@ -91,7 +91,7 @@ export async function changeMembership({ db, payments: { dataKeys }, now }: Memb
 export const removeMembership = (db: Db, customerId: string, id: string) => db.run("delete from consumer.memberships where id = $1 and customer_id = $2", [id, customerId]);
 export const forgetMemberships = (db: Db, customerId: string) => db.run("delete from consumer.memberships where customer_id = $1", [customerId]);
 
-const kindFor = { Flight: "Airline", Hotel: "Hotel" } as const;
+const kindFor = { Flight: "Airline", Hotel: "Hotel", Experience: null } as const;
 /** What was chosen for the travellers of one booking, at most one for each. Null when it cannot be right. */
 export async function readChoices(db: Db, checkout: Checkout, offerId: string, product: keyof typeof kindFor, entered: readonly z.output<typeof choiceBody>[]): Promise<Choice[] | null> {
   const choices: Choice[] = [];

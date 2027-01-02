@@ -12,7 +12,7 @@ import { nextDeskCheck } from "./service-desk.ts";
 import { keepCancelIntent, keepFinalRefund, nextRefundCheck } from "./final-refunds.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { applyExtras, isWaitingForExtras, nextExtraDeadline, openExtraCases } from "./extra-sales.ts";
-import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, enqueueTicketNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
+import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, enqueueTicketNews, enqueueVoucherNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { checkFlightRequests, forgetFlightRequests } from "./flight-requests.ts";
 import { keepAddOnCodes } from "./hotel-addons.ts";
 import { forgetStayRequests } from "./stay-requests.ts";
@@ -21,6 +21,7 @@ import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { enqueueCheck, loadCheckouts, saveCheckout } from "./store.ts";
+import { type BookedExperience, endsOn, isAsAccepted, placeExperience, startsBetween } from "./experience-trip.ts";
 import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf, withEarlierPerks, withEarlierTicket } from "./versions.ts";
 import { keepUntilTripEnds } from "./trip-end.ts";
 
@@ -127,11 +128,13 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       return finish(tx, "IgnoredStale", "supplier_state_stale", next);
     }
 
-    const snapshot = canonicalSnapshot(state);
+    const accepted = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts;
+    const experience = accepted?.product === "Experience" && state.experience ? placeExperience(accepted, tripBefore?.experience ?? null, state.experience) : undefined;
+    const snapshot = canonicalSnapshot(state, experience);
     const hash = snapshotHash(snapshot);
     const isChanged = component.currentCanonicalHash !== hash;
     component.lastReconciledAt = now.toISOString();
-    component.nextDepartureAt = nextDeparture(state, now);
+    component.nextDepartureAt = nextDeparture(state, now, experience);
     if (isChanged) {
       component.currentCanonicalHash = hash;
       component.currentVersionNumber += 1;
@@ -151,7 +154,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     const payment = lastPayment(checkout);
     if (payment && component.status !== "BookingPending" && payment.status !== "OutcomeUnknown") await forgetDetails(tx, payment.providerPaymentReference);
 
-    const trip = tripOf(state);
+    const trip = tripOf(state, experience);
     let isToldOfChange = false;
     if (isChanged) {
       const versionId = uuidv7(now);
@@ -193,8 +196,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       if (isStopped(component.status)) await forgetFlightRequests(tx, now, componentId);
       else if (isChanged && previous) await checkFlightRequests(tx, now, componentId, state.flightSegments);
     }
+    if (!previous && accepted?.product === "Experience" && state.experience && !isAsAccepted(accepted, state.experience)) {
+      await openCase(tx, now, { scope: "experience-time", key: [componentId], componentId, category: "Experience", reason: "experience_time_differs" });
+    }
     // The customer paid for what they were promised, so staff ask the supplier about a perk that the booking does not have.
-    const accepted = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts;
     const promised = state.status === "Confirmed" && accepted?.product === "Hotel" ? accepted.stay?.perks ?? [] : [];
     const roomCount = accepted?.product === "Hotel" ? accepted.stay?.rooms.length ?? 1 : 1;
     const missing = missingPerks(promised, state.hotel?.perks, roomCount);
@@ -207,8 +212,8 @@ async function check(services: BookingServices, work: Work): Promise<void> {
       if (isNews) await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: perksMissing });
     }
     if (found.amounts) {
-      const endsOn = state.hotel?.checkOut ?? state.flightSegments.at(-1)?.scheduledArrival.slice(0, 10) ?? null;
-      await keepAmounts(tx, now, { componentId, environment: services.suppliers.environment, provider: parseBinding(component.providerBinding)?.provider ?? "", reference, endsOn }, found.amounts);
+      const lastDay = state.hotel?.checkOut ?? state.flightSegments.at(-1)?.scheduledArrival.slice(0, 10) ?? (experience ? endsOn(experience) : null);
+      await keepAmounts(tx, now, { componentId, environment: services.suppliers.environment, provider: parseBinding(component.providerBinding)?.provider ?? "", reference, endsOn: lastDay }, found.amounts);
     }
     if (isBooked(component.status)) await keepUntilTripEnds(tx, componentId, trip);
     if (found.hotel) {
@@ -231,9 +236,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     if (trip.airlineReferences && isBooked(component.status) && isChanged && !isToldOfChange && tripBefore !== null && JSON.stringify(trip.airlineReferences) !== JSON.stringify(tripBefore.airlineReferences)) {
       await enqueueTicketNews(tx, now, checkout, componentId, trip, component.currentVersionNumber, { isNew: !tripBefore.airlineReferences });
     }
+    if (experience?.hasVoucher && !tripBefore?.experience?.hasVoucher && isBooked(component.status) && !isToldOfChange) await enqueueVoucherNews(tx, now, checkout, componentId, trip);
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, trip);
     // Travellers check in with the airline's own reference, which may follow a little later.
-    const lacksReference = state.airlineReferences?.length === 0;
+    const lacksReference = state.airlineReferences?.length === 0 || experience?.hasVoucher === false;
     if (trip.confirmation && !lacksReference) await releaseConfirmation(tx, componentId, now);
     const planned = nextCheck(component, work.created_at, now) ?? nextRefundCheck(checkout, component, found, now);
     // Also after the last departure, when nothing else is planned.
@@ -286,9 +292,9 @@ function isStale(state: RetrievedState, component: Component, previous: Date | n
   return observed !== null && previous !== null && observed < previous;
 }
 
-/** The next flight still to leave, so the way home is watched after the way out has flown. */
-function nextDeparture(state: RetrievedState, now: Date): string | null {
-  const departures = state.flightSegments.map((segment) => new Date(segment.scheduledDeparture).toISOString());
+/** The next flight still to leave, so the way home is watched after the way out has flown, or the start of an experience. */
+function nextDeparture(state: RetrievedState, now: Date, experience: BookedExperience | undefined): string | null {
+  const departures = [...state.flightSegments.map((segment) => new Date(segment.scheduledDeparture)), ...(experience ? [startsBetween(experience).latest] : [])].map((time) => time.toISOString());
   return departures.filter((departure) => departure > now.toISOString()).sort()[0] ?? null;
 }
 
@@ -303,7 +309,7 @@ function nextCheck(component: Component, askedSince: Date, now: Date): Date | nu
   return new Date(Math.min(usual.getTime(), now.getTime() + pendingInterval(now.getTime() - askedSince.getTime())));
 }
 
-/** Hotels are checked daily. Flights are too, then hourly in the last day before departure. */
+/** Hotels are checked daily. Flights and experiences are too, then hourly in the last day before they begin. */
 function usualCheck(component: Component, now: Date): Date | null {
   if (isOver(component)) return null;
   const tomorrow = now.getTime() + day;

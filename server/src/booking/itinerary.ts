@@ -33,6 +33,13 @@ export function changedFacts(checkout: Checkout, componentId: string, facts: Off
       ({ ...segment, originName: names.get(segment.origin) ?? null, destinationName: names.get(segment.destination) ?? null })));
     return timetable(ways) === timetable(facts.ways) ? null : { ...facts, ways: withOnboard(ways, facts.ways) };
   }
+  if (facts.product === "Experience") {
+    const { experience } = latest;
+    if (!experience) return null;
+    const { isElsewhere } = experience;
+    if (!isElsewhere && experience.startsAt === facts.startsAt) return null;
+    return { ...facts, startsAt: experience.startsAt, startsAtZoned: experience.startsAtZoned, meetingPoint: isElsewhere ? experience.meetingPoint : facts.meetingPoint };
+  }
   const { hotel } = latest;
   if (!hotel) return null;
   // Suppliers may write names one way in a search and another in a booking, so only a later change of name counts.

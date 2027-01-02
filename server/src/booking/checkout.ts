@@ -8,7 +8,7 @@ import { fromCents, toCents } from "../lib/money.ts";
 // The rules of a checkout. Each function changes the checkout and returns null, or leaves it alone
 // and returns the code of the rule that stopped it. Times are ISO strings in UTC.
 
-export type Product = "Hotel" | "Flight";
+export type Product = "Hotel" | "Flight" | "Experience";
 export type CheckoutStatus =
   | "AwaitingAcceptance" | "ReadyForPayment" | "PaymentPending" | "BookingPending"
   | "Completed" | "Failed" | "RequiresSupport" | "Expired" | "Cancelled";
@@ -228,7 +228,7 @@ export type RetrievedStatus = "Pending" | "Confirmed" | "Cancelled" | "Failed" |
 
 export const acceptancePolicy = "checkout-v1";
 const maximumCents = 999_999_999_999_999;
-const productOrder: Product[] = ["Hotel", "Flight"];
+const productOrder: Product[] = ["Hotel", "Flight", "Experience"];
 const byProduct = (a: { product: Product }, b: { product: Product }) => productOrder.indexOf(a.product) - productOrder.indexOf(b.product);
 
 export const currentRevision = (checkout: Checkout): Revision => checkout.revisions.reduce((a, b) => (b.number > a.number ? b : a));
@@ -343,6 +343,8 @@ function revise(checkout: Checkout, offers: readonly CheckoutOffer[], discount: 
       const { expiresAt, facts } = candidate.components.find(({ offerId }) => offerId === component.offerId)!;
       component.expiresAt = expiresAt;
       if (component.facts?.product === "Flight" && facts?.product === "Flight" && facts.passengers) component.facts = { ...component.facts, passengers: facts.passengers };
+      // What the organiser asks is nothing to agree to.
+      if (component.facts?.product === "Experience" && facts?.product === "Experience") component.facts = { ...component.facts, questions: facts.questions };
     }
     current.expiresAt = candidate.expiresAt;
     checkout.expiresAt = candidate.expiresAt;
@@ -694,11 +696,15 @@ const rulesOf = (facts: OfferFacts | null | undefined): string[][] => {
   return [rules?.document === "Required" ? rules.documentTypes : [], rules?.nationalities ?? []];
 };
 
+/** What an experience is, apart from its name and start, which are in the sentence about the offer. */
+const experienceOf = (facts: OfferFacts | null | undefined) => facts?.product !== "Experience" ? [] :
+  [facts.duration, facts.meetingPoint, facts.participants.map(({ category, name, count, minAge, maxAge }) => [category, name, count, minAge, maxAge])];
+
 /** Everything the customer agreed to, for comparing two revisions. How long an offer stands is not part of it. */
 const essence = (revision: Revision): string => JSON.stringify([
   revision.total, revision.transactionCurrency, revision.couponId, revision.points, revision.discount,
   ...revision.components.toSorted(byProduct).map((component) => [
     component.product, component.offerId, component.providerBinding, component.productDetail, component.minimumTotal,
-    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts), component.facts?.product === "Flight" ? component.facts.services ?? [] : [],
+    component.providerRevision, component.termsHash, flightsOf(component.facts), rulesOf(component.facts), component.facts?.product === "Flight" ? component.facts.services ?? [] : [], experienceOf(component.facts),
   ]),
 ]);

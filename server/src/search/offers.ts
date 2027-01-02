@@ -3,7 +3,7 @@ import type { Db } from "../lib/db.ts";
 import { sha256Hex } from "../lib/ids.ts";
 import { formatMoney } from "../lib/money.ts";
 import type { OfferFacts, StayDetails } from "./facts.ts";
-import { canBook, type Environment } from "./capabilities.ts";
+import { canBook, capabilityOf, type Environment } from "./capabilities.ts";
 import type { Breakdown } from "./price.ts";
 import { hasFeature, isBlocked, type Selling } from "./selling.ts";
 
@@ -21,7 +21,7 @@ export interface IssuedOffer {
   provider: string;
   environment: Environment;
   pointOfSale: string;
-  product: "Hotel" | "Flight";
+  product: "Hotel" | "Flight" | "Experience";
   supplierOfferId: string;
   /** The supplier's search this came from, for a supplier that takes one order from each search. */
   supplierSearchId?: string | null;
@@ -41,7 +41,7 @@ export interface IssuedOffer {
   party: OfferParty;
   /** Where the hotel is. Missing when unknown, and for flights. */
   timeZone?: string | null;
-  /** Check-in, or the last departure. */
+  /** Check-in, the last departure, or the day of an experience. */
   travelDate: string;
   issuedAt: string;
   expiresAt: string;
@@ -96,7 +96,7 @@ export const replacePrivacy = (db: Db, { offerId, total, currency }: IssuedOffer
 
 /** Whether we would sell this offer now, however long it still stands. */
 export const isOnSale = (selling: Selling, offer: IssuedOffer): boolean =>
-  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, offer.product === "Hotel" ? "Accommodation" : "Flight", offer.carrierCode) && !isBlocked(selling, offer)
+  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, capabilityOf[offer.product], offer.carrierCode) && !isBlocked(selling, offer)
   && (!offer.isPrivate || hasFeature(selling, "PrivateRates", offer.provider, offer.pointOfSale));
 
 export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unavailable" | "checkout_offer_expired";

@@ -1,3 +1,4 @@
+import { seatPeople } from "./experience-party.ts";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { resolveBookingContext, findActiveCustomer } from "../consumer/booking-context.ts";
 import { checkCoupon, discountFor, findByEnteredCode, holdsUse, releaseUse, reportUnreleased, reserveUse } from "../coupons/apply.ts";
@@ -83,14 +84,21 @@ async function resolveCheckoutOffer(
   };
 }
 
-/** Asks the supplier about a flight again, and keeps what it says now. Without an answer it throws a supplier error, and nothing has changed. */
-async function verifyFlight({ db, suppliers }: BookingServices, offerId: string): Promise<void> {
+/** Asks the supplier about a flight or an experience again, and keeps what it says now. Without an answer it throws a supplier error, and nothing has changed. */
+async function verifyOffer({ db, suppliers, now }: BookingServices, offerId: string): Promise<void> {
   const offer = await findOffer(db, offerId);
   if (!offer) return;
-  const found = await supplierCheckout(suppliers, offer.provider).verify?.(offer).catch((error: unknown) => {
+  const supplier = supplierCheckout(suppliers, offer.provider);
+  const noted = (error: unknown): never => {
     if (error instanceof SupplierError) logSupplierFailure(error);
     throw error;
-  });
+  };
+  if (offer.product === "Experience") {
+    const current = await supplier.verifyExperience?.(offer, now()).catch(noted);
+    if (current) await replaceOffer(db, current);
+    return;
+  }
+  const found = await supplier.verify?.(offer).catch(noted);
   if (!found) return;
   const { total, currency, terms, carrier, ways, passengers } = found;
   const isSamePrice = total === offer.total && currency === offer.currency;
@@ -169,12 +177,13 @@ export async function create(services: BookingServices, subject: string, request
     const inRooms = resolved.offer.product === "Hotel" ? allocateRooms(resolved.party, going)
       : going.every((guest) => guest.roomNumber === null && !guest.isLead) ? { ok: true as const, guests: going } : { ok: false as const, code: "room_allocation_invalid" };
     if (!inRooms.ok) return completed(400, null, inRooms.code);
+    if (resolved.offer.facts?.product === "Experience" && !seatPeople(resolved.offer.facts.participants, going)) return completed(400, null, "traveller_party_mismatch");
     try {
-      if (resolved.offer.product === "Flight") await verifyFlight(services, offerId);
+      if (resolved.offer.product !== "Hotel") await verifyOffer(services, offerId);
     } catch (error) {
       return refusedOffer(null, error);
     }
-    const verified = resolved.offer.product === "Flight" ? await resolveCheckoutOffer(services, offerId) : resolved;
+    const verified = resolved.offer.product !== "Hotel" ? await resolveCheckoutOffer(services, offerId) : resolved;
     if (!verified.ok) return completed(verified.status, null, verified.code);
     // What the customer chose from the results is the first revision, so that they are told when it is another one by now. The results never said what the airline needs.
     const { facts } = verified.offer;
@@ -421,10 +430,10 @@ async function holdAndPay(services: BookingServices, checkout: Checkout, makePar
     }
   };
 
-  if (component.product === "Flight") {
+  if (component.product !== "Hotel") {
     if (!(await resolveOnSale(services, checkout))) return released(503, checkout, "booking_capability_unavailable");
     try {
-      await verifyFlight(services, component.offerId);
+      await verifyOffer(services, component.offerId);
     } catch (error) {
       return refusedOffer(checkout, error);
     }
@@ -857,7 +866,7 @@ export async function cancel(
     }
     const cancelled = await recordCancelled(services, checkout, component.id);
     // The final refund comes with the booking itself.
-    if (component.product === "Flight") await checkSoon();
+    if (component.product !== "Hotel") await checkSoon();
     if (currentRevision(cancelled).points === null) return completed(200, cancelled);
     await returnPointsOf(services, checkout.id);
     return completed(200, (await loadCheckout(db, checkout.id))!);

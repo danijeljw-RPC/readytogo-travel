@@ -11,11 +11,12 @@ const legOf = ({ marketingCarrier, flightNumber, origin, destination, scheduledD
 const isSame = (ours: string[], theirs: string[]) => JSON.stringify(ours.toSorted()) === JSON.stringify(theirs.toSorted());
 
 /**
- * Whether what the supplier shows is the booking we asked for. Our own reference tells, if it is repeated. Without it, the travellers and
+ * Whether what the supplier shows is the booking we asked for. Our own reference tells, if it is repeated, and so does what was held for it. Without it, the travellers and
  * flights have to be there and all the same, and so does the total if there is one. Null when what is shown does not tell.
  */
 export function isOurs(checkout: Checkout, componentId: string, reference: string, prebook: Prebook, found: Execution): boolean | null {
   if (found.clientReference !== undefined) return found.clientReference === reference;
+  if (found.prebookId !== undefined) return found.prebookId === prebook.supplierPrebookId;
   const { offerId } = checkout.components.find(({ id }) => id === componentId)!;
   const facts = currentRevision(checkout).components.find((item) => item.offerId === offerId)?.facts;
   const { state, travellers } = found;

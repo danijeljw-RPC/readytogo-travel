@@ -7,13 +7,14 @@ import { Problem } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
-import { type Capability, canAsk, canSearch } from "./capabilities.ts";
+import { canAsk, canBook, type Capability, canSearch } from "./capabilities.ts";
 import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
 import { checkDateSearch, findDatePrices } from "./flight-dates.ts";
 import { centreOf, hotelFacts, kilometresBetween, type Library } from "./hotel-library.ts";
 import { readHotelPage, withoutRepeats } from "./hotel-page.ts";
+import { experienceOffer } from "./experience-offers.ts";
 import { checkExperienceId, checkExperienceSearch, checkParticipants, checkTimesRequest, experienceSearchBody, experienceTimesBody, findTimes, readExperience, searchExperiences } from "./experiences.ts";
 import { findRoomRates, resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
 import { findOffer, type IssuedOffer, saveOffers } from "./offers.ts";
@@ -206,7 +207,17 @@ export const searchRoutes = new Hono<AppEnv>()
     const problem = checkParticipants(experience.page, asked.participants);
     if (problem) throw invalidSearch(problem);
     const options = await askAboutExperience(c, () => counted(c, LITEAPI, "ExperienceSearch", findTimes(client, id, experience, asked, locale, now())));
-    return c.json({ experienceId: id, date: asked.date, options });
+    const { capabilities, environment } = await sellingNow(c.get("services").db, c.get("services").suppliers);
+    const context = { environment, pointOfSale: asked.pointOfSale, locale, now: now() };
+    const isSold = canBook(capabilities, LITEAPI, environment, asked.pointOfSale, "Experience", null);
+    const issued: IssuedOffer[] = [];
+    const shown = options.map((option) => ({ ...option, slots: option.slots.map((slot) => {
+      const offer = isSold ? experienceOffer(experience, asked, option, slot, context) : null;
+      if (offer) issued.push(offer);
+      return { ...slot, offerId: offer?.offerId ?? null };
+    }) }));
+    await saveOffers(c.get("services").db, issued);
+    return c.json({ experienceId: id, date: asked.date, options: shown });
   })
 
   .post("/flights/dates", async (c) => {

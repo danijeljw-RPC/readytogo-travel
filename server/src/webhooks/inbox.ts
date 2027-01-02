@@ -57,6 +57,8 @@ const bookingEvents: Record<Provider, ReadonlySet<string>> = {
     "booking.compensation", "flight.attachServices", "flight.book.created", "flight.book.pending.confirmation", "flight.book.confirmed",
     "flight.book.cancelled", "flight.book.failed", "flight.book.expired",
     "flight.book.schedule_changed", "flight.book.provider_notification", "flight.book.compensation", "flight.book.services_sold", "flight.book.services_failed",
+    "experience.book.pending.confirmation", "experience.book.confirmed", "experience.book.voucher.available", "experience.book.updated.datetime",
+    "experience.book.updated.price", "experience.book.cancelled", "experience.book.failed",
   ]),
   [DUFFEL]: new Set([
     "order.created", "order.updated", "order.airline_initiated_change_detected", "air.order.changed", "order_cancellation.created",
@@ -159,6 +161,8 @@ const questionIn = ({ event_name: eventName, raw_body: body }: Item, { status, i
   if (eventName.startsWith("booking.rebook.")) return "hotel_rebooking_reported";
   if (eventName === "booking.compensation") return "hotel_compensation_reported";
   if (eventName === "flight.book.compensation") return "flight_compensation_reported";
+  // The customer has paid what they accepted.
+  if (eventName === "experience.book.updated.price" && isBooked(status) && !isCancelling) return "experience_price_changed";
   // Nuitée says here only that it happened. The booking may look the same.
   if (eventName === "flight.book.provider_notification" && isBooked(status) && !isCancelling && noticeIn(body) === "flight_cancellation") return "flight_cancellation_reported";
   if (eventName === "flight.book.cancelled" && isPaidElsewhere(destinationIn(body))) return "refund_paid_elsewhere";
