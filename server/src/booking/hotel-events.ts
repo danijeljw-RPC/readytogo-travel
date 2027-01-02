@@ -82,6 +82,9 @@ export async function keepArrivalNotes(db: Db, now: Date, keys: DataKeys, compon
     [componentId, seal(keys[0], purpose, componentId, notes), sentAt, now, stayEndsOn, isNew]);
   return isNew;
 }
+/** The stay may end on another day now, and the notes are kept until a while after it. */
+export const keepNotesUntil = (db: Db, componentId: string, stayEndsOn: string): Promise<number> =>
+  db.run("update booking.arrival_notes set stay_ends_on = $2::date where component_booking_id = $1 and stay_ends_on <> $2::date", [componentId, stayEndsOn]);
 export const forgetArrivalNotes = (db: Db, componentId: string): Promise<number> => db.run("delete from booking.arrival_notes where component_booking_id = $1", [componentId]);
 export async function readArrivalNotes(db: Db, keys: DataKeys, componentId: string): Promise<(ArrivalNotes & { changedAt: Date }) | null> {
   const kept = await db.one<{ notes: string; changedAt: Date }>(`select protected_notes as notes, changed_at as "changedAt" from booking.arrival_notes where component_booking_id = $1`, [componentId]);

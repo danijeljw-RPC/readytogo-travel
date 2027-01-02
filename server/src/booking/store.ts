@@ -6,6 +6,7 @@ import { followWithPoints, knownRefund, type SavedState } from "../rewards/redem
 import { changeCase, openCancellationCases } from "./cases.ts";
 import { type Checkout, type Component, type ComponentStatus, type Product, usesPoints } from "./checkout.ts";
 import { enqueueProgress } from "./customer-messages.ts";
+import { withHotelNumber } from "./itinerary.ts";
 import { oweRefunds } from "./refunds.ts";
 import { StaleCheckout } from "./stale.ts";
 
@@ -53,7 +54,10 @@ const loadSql = `
     'refunds', ${rows("id componentBookingId amount fee currency isEstimate createdAt paidAmount paidBy paidAt",
       "booking.refunds", "x.created_at, x.id")} where x.checkout_session_id = s.id),
     'trips', (select coalesce(json_agg(json_build_object('componentId', c.id, 'first', ${trip("")}, 'latest', ${trip("desc")},
-        'isMoved', exists (select 1 from booking.stay_moves m where m.component_booking_id = c.id and m.kind = 'BookOut'))), '[]')
+        'isMoved', exists (select 1 from booking.stay_moves m where m.component_booking_id = c.id and (m.kind = 'BookOut'
+          or not exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id and v.observed_at < m.found_at))),
+        'references', (select json_agg(r.reference) from (select c.provider_booking_reference as reference
+          union select m.from_reference from booking.stay_moves m where m.component_booking_id = c.id) r))), '[]')
       from booking.component_bookings c where c.checkout_session_id = s.id
         and exists (select 1 from booking.booking_versions v where v.component_booking_id = c.id)),
     'redemption', (select json_build_object('used', d.points, 'value', d.amount, 'returned', case d.status when 'Returned' then d.points_back else 0 end,
@@ -68,6 +72,7 @@ export async function loadCheckouts(db: Db, filter: string, values: unknown[]): 
   const found = await db.query<{ checkout: string }>(`${loadSql} ${filter}`, values);
   return found.map((row) => {
     const checkout = parse<Checkout>(row.checkout);
+    checkout.trips = checkout.trips.map(withHotelNumber);
     remember(checkout);
     return checkout;
   });
