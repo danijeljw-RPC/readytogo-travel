@@ -7,7 +7,7 @@ import { Problem } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
-import { type Capability, canSearch } from "./capabilities.ts";
+import { type Capability, canAsk, canSearch } from "./capabilities.ts";
 import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
@@ -169,7 +169,7 @@ export const searchRoutes = new Hono<AppEnv>()
     const { db, suppliers, now } = c.get("services");
     const { liteApi, airports, environment } = suppliers;
     const selling = await sellingNow(db, suppliers);
-    if (!liteApi || !canSearch(selling.capabilities, environment, search.pointOfSale, "FlightSearch") || !hasFeature(selling, "FlexibleDates", LITEAPI, search.pointOfSale)) throw unavailable();
+    if (!liteApi || !canAsk(selling.capabilities, LITEAPI, environment, search.pointOfSale, "FlightSearch") || !hasFeature(selling, "FlexibleDates", LITEAPI, search.pointOfSale)) throw unavailable();
     const context = { environment, searchedAt: now(), margins: await marginsFor(db, selling, search.pointOfSale) };
     const prices = await askSupplier(c, () => findDatePrices({ db, client: liteApi, airports }, search, context, (searches, ask) => counted(c, LITEAPI, "FlightSearch", ask(), searches)));
     return c.json({ currency: search.requestedCurrency, adults: search.adults, children: search.children, infants: search.infants, prices });
@@ -180,7 +180,7 @@ export const searchRoutes = new Hono<AppEnv>()
     const { liteApi, duffel, airports, environment } = suppliers;
     const selling = await sellingNow(db, suppliers);
     const capabilities = selling.capabilities;
-    const sells = (provider: string) => capabilities.some((capability) => capability.enabled && capability.provider === provider && capability.operation === "FlightSearch" && capability.pointOfSale === search.pointOfSale);
+    const sells = (provider: string) => canAsk(capabilities, provider, environment, search.pointOfSale, "FlightSearch");
     if (!canSearch(capabilities, environment, search.pointOfSale, "FlightSearch")) throw unavailable();
     const context = { environment, searchedAt: now(), margins: await marginsFor(db, selling, search.pointOfSale) };
     const results = await Promise.allSettled([

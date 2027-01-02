@@ -24,9 +24,11 @@ extension FlightDatesApi on Api {
 
 /// The lowest price for each day around a search. Choosing other days only searches again.
 class FlightDates extends StatefulWidget {
-  const FlightDates(this.asked, {super.key, required this.onSearch});
+  const FlightDates(this.asked, {super.key, required this.bookable, required this.onSearch});
 
   final FlightAsk asked;
+  /// The first and the last day that the search form takes. The supplier may have later ones.
+  final (DateTime, DateTime) bookable;
   final void Function(DateTime leaves, DateTime? returns) onSearch;
 
   @override
@@ -40,7 +42,9 @@ class _FlightDatesState extends State<FlightDates> with Sending {
 
   Future<void> _load() => send(checksForm: false, () async {
         final prices = await context.session.api.datePrices(widget.asked);
-        if (mounted) setState(() => _prices = prices);
+        final (first, last) = widget.bookable;
+        bool isBookable(DateTime day) => !day.isBefore(first) && !day.isAfter(last);
+        if (mounted) setState(() => _prices = [for (final each in prices) if (isBookable(each.leaves) && isBookable(each.returns ?? each.leaves)) each]);
       });
 
   Money? _lowest(Iterable<DatePrice> prices) => prices.map((each) => each.total).nonNulls.fold<Money?>(null, (low, each) => low == null || each.amount < low.amount ? each : low);
