@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Services } from "../lib/api.ts";
 import { digitsOf } from "../lib/currencies.ts";
-import { isDate } from "../lib/dates.ts";
+import { isDate, latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { mostDays } from "./matching.ts";
 import { listPlaces, placeName } from "./places.ts";
@@ -58,8 +58,6 @@ export const shipServices = ["AtSea", "Combined"] as const;
 /** A record counts while its proof stands, and only for a cruise that is over before it ends. */
 const standsSql = (days: { at: string; from: string; to: string }) => `s.withdrawn_at is null and s.recheck_on >= ${days.at} and s.starts_on <= ${days.from} and s.ends_on >= ${days.to}`;
 const today = (at: Date): string => at.toISOString().slice(0, 10);
-/** The furthest that anybody's calendar is. */
-const latestDay = (at: Date): string => today(new Date(at.getTime() + 14 * 60 * 60_000));
 
 /** What is for sale for use on this ship during the whole cruise. Null when the ship or the dates are not known. */
 export async function plansAtSea(db: Db, at: Date, currency: string, { line, ship, from, to }: Pick<Cruise, "line" | "ship" | "from" | "to">, locale: string) {
