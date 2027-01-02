@@ -1,4 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
 import { customerMessageSender } from "../src/email/bookings.ts";
@@ -134,6 +135,18 @@ describe("the use of eSIMs", () => {
     await report(unit, 0);
     expect(await look()).toMatchObject({ state: "Used", usage: { leftMegabytes: 0 } });
     expect(await list()).toMatchObject([{ state: "Used" }]);
+  });
+
+  it("goes on for those whose plan was known by its number before", async () => {
+    const [unit] = await delivered() as [string];
+    await report(unit, 4e9);
+    const migration = readFileSync("db/migrations/0063_esim_top_ups.sql", "utf8");
+    await database.db.run("update esim.esim_states set assignment = '1'");
+    await database.db.run(migration.match(/^update esim\.esim_states .*;$/m)![0]);
+    await report(unit, 3e9);
+    expect((await list())[0].usage.leftMegabytes).toBe(3000);
+    const { iccid } = await boughtAs(unit);
+    expect(await database.db.query("select assignment from esim.esim_states")).toEqual([{ assignment: `a-${iccid}` }]);
   });
 
   it("is only taken from the supplier, and only for our eSIM and its plan", async () => {
