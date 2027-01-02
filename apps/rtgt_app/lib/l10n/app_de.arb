@@ -888,5 +888,6 @@
   "searchTheseDates": "Diese Tage suchen",
   "checkInFor": "Für {flight} bei {airline} einchecken",
   "manageWith": "Buchung bei {airline} verwalten",
-  "checkInHelp": "Hilfe beim Check-in für {flight}"
+  "checkInHelp": "Hilfe beim Check-in für {flight}",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

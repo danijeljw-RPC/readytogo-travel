@@ -1572,5 +1572,7 @@
   "manageWith": "Manage booking with {airline}",
   "@manageWith": {"placeholders": {"airline": {"type": "String"}}},
   "checkInHelp": "Get help with {flight} check-in",
-  "@checkInHelp": {"placeholders": {"flight": {"type": "String"}}}
+  "@checkInHelp": {"placeholders": {"flight": {"type": "String"}}},
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

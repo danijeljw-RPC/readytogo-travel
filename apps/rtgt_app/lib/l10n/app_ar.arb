@@ -888,5 +888,6 @@
   "searchTheseDates": "ابحث في هذه التواريخ",
   "checkInFor": "تسجيل الوصول لرحلة {flight} مع {airline}",
   "manageWith": "إدارة الحجز مع {airline}",
-  "checkInHelp": "الحصول على مساعدة في تسجيل الوصول لرحلة {flight}"
+  "checkInHelp": "الحصول على مساعدة في تسجيل الوصول لرحلة {flight}",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }
