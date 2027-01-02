@@ -672,5 +672,6 @@
   "bringId": "Leve um documento de identidade",
   "contactHotelFirst": "Fale com o hotel antes de ir",
   "tellArrivalTime": "Informe ao hotel o horário da sua chegada",
-  "receipt": "Recibo"
+  "receipt": "Recibo",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

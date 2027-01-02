@@ -69,10 +69,10 @@ $$;
 -- What the supplier asked last, in the currency that we charge: in that currency if it did, or else the newest that can be worked out.
 create function esim.cost_in(product uuid, in_currency char(3), at timestamptz) returns table (amount numeric, currency char(3), converted numeric, as_of date) language sql stable rows 1 as $$
   select w.amount, w.currency, w.amount * case when w.currency = in_currency then 1 else t.per_eur / f.per_eur end,
-         case when w.currency = in_currency then (at at time zone 'UTC')::date when f.currency = 'EUR' then t.as_of when t.currency = 'EUR' then f.as_of else least(f.as_of, t.as_of) end
+         case when w.currency = in_currency then (at at time zone 'UTC')::date when w.currency = 'EUR' then t.as_of when in_currency = 'EUR' then f.as_of else least(f.as_of, t.as_of) end
     from esim.wholesale_prices w
-    left join fx.rates_at(at) f on f.currency = w.currency
-    left join fx.rates_at(at) t on t.currency = in_currency
+    left join lateral fx.rate_of(w.currency, at) f on true
+    left join lateral fx.rate_of(in_currency, at) t on true
    where w.product_id = product and w.observed_at <= at and (w.currency = in_currency or t.per_eur / f.per_eur is not null)
    order by w.observed_at desc, (w.currency = in_currency) desc, w.id desc limit 1
 $$;

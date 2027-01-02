@@ -672,5 +672,6 @@
   "bringId": "Mang theo giấy tờ tùy thân",
   "contactHotelFirst": "Liên hệ khách sạn trước khi đến",
   "tellArrivalTime": "Báo cho khách sạn giờ bạn đến",
-  "receipt": "Biên lai"
+  "receipt": "Biên lai",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }
