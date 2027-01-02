@@ -1,5 +1,5 @@
 import type { Services } from "../lib/api.ts";
-import { isDate } from "../lib/dates.ts";
+import { isDate, latestDay } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 
 // Airlines' own pages for checking in and for looking after a booking. Nuitée gives neither, so staff record them.
@@ -50,7 +50,7 @@ export const saveAirlineLinks = ({ db, now }: Pick<Services, "db" | "now">, type
     if (checkIn === "unsafe" || manage === "unsafe") return "url_invalid";
     if (!checkIn && !manage) return "url_missing";
     if (!evidence || evidence.length > 500) return "evidence_invalid";
-    if (!isDate(verifiedOn) || verifiedOn > now().toISOString().slice(0, 10)) return "verified_invalid";
+    if (!isDate(verifiedOn) || verifiedOn > latestDay(now())) return "verified_invalid";
     await tx.run("lock table booking.airline_links in share row exclusive mode");
     if (await tx.one("select 1 from booking.airline_links where request_id = $1", [requestId])) return null;
     if (((await airlineLinksOf(tx, airline, 1))[0]?.id ?? 0) !== seen) return "links_changed";
