@@ -95,6 +95,10 @@ class Api {
 
 DateTime? _date(dynamic value) => value == null ? null : DateTime.parse(value as String);
 
+/// Days on the calendar from one date to the next. When the clocks change, one of them lasts 23 or 25 hours.
+int daysBetween(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
 /// A calendar day as the API writes it.
 String dayOf(DateTime date) =>
     '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';

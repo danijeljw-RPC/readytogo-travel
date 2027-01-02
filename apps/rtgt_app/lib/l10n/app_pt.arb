@@ -759,5 +759,6 @@
   "fees": "Taxas",
   "boughtLater": "Comprado depois",
   "paidAmount": "Pago",
-  "dueNow": "A pagar agora"
+  "dueNow": "A pagar agora",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

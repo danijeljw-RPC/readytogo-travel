@@ -8,7 +8,7 @@ import { forgetClaims } from "../src/esim/claims.ts";
 import { refundByStaff } from "../src/esim/refunds.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
-import { testClient, testServices, useDatabase } from "./harness.ts";
+import { testClient, testPayments, testServices, useDatabase } from "./harness.ts";
 import { expectSchema, schemas } from "./openapi.ts";
 import { customerIdOf, emptyTables, givePoints, joinProgramme, setUpProgramme } from "./points-at-checkout.ts";
 
@@ -23,10 +23,12 @@ describe("my eSIMs", () => {
   let supplier = new FakeEsimGo();
   let emails: Email[] = [];
   let isMailDown = false;
+  /** Runs once, while the next email is on its way. */
+  let onMail: () => Promise<void> = async () => {};
   let logged: string[] = [];
   beforeEach(async () => {
     vi.restoreAllMocks();
-    [now, supplier, emails, isMailDown, logged] = [start, new FakeEsimGo(), [], false, []];
+    [now, supplier, emails, isMailDown, logged, onMail] = [start, new FakeEsimGo(), [], false, [], async () => {}];
     for (const level of ["error", "warn", "log"] as const) vi.spyOn(console, level).mockImplementation((line: unknown) => { logged.push(String(line)); });
     supplier.now = () => now;
     await database.db.run("truncate esim.orders, esim.quotes, booking.operational_cases, consumer.customers cascade");
@@ -45,7 +47,7 @@ describe("my eSIMs", () => {
   });
   const settings = (change: object = {}) => ({
     now: () => now, esims: supplier.settings,
-    esimClaims: { claimUrl: "https://app.example.test/esims/claim", send: esimClaimSender(async (email) => { if (!isMailDown) emails.push(email); return isMailDown ? { sent: false, retryable: true, errorCode: "x" } : { sent: true, reference: "m" }; }) },
+    esimClaims: { claimUrl: "https://app.example.test/esims/claim", send: esimClaimSender(async (email) => { if (!isMailDown) emails.push(email); const run = onMail; onMail = async () => {}; await run(); return isMailDown ? { sent: false, retryable: true, errorCode: "x" } : { sent: true, reference: "m" }; }) },
     ...change,
   });
   const services = () => ({ ...testServices(database.db), ...settings() });
@@ -195,6 +197,100 @@ describe("my eSIMs", () => {
     expect((await ann("POST", `/${refunded}/installation`)).body.code).toBe("esim_refunded");
     expect((await guest("open", { token: sent.token })).body.code).toBe("claim_invalid");
     expect((await ann("GET", "")).body.esims.map(({ state }: any) => state).sort()).toEqual(["Installed", "Ready", "Refunded"]);
+  });
+
+  it("are all in the list, however many orders came to nothing since", async () => {
+    const [unit] = await buy(1) as [string];
+    const { productId, versionId } = await sell(database.db, now, ["DE"], { prices: { AUD: 3000 } });
+    later(1);
+    for (let count = 0; count < 51; count++) {
+      const quote = (await as("ann").send("POST", "/esims/quotes", { currency: "AUD", devices: [{ count: 1, plans: [{ planId: productId, versionId }] }] }, { "idempotency-key": randomUUID() })).body;
+      const { body } = await as("ann").send("POST", "/esims/orders", { quoteId: quote.id, total: quote.total, devicesAreReady: true });
+      expect((await as("ann").send("POST", `/esims/orders/${body.id}/cancellation`)).status).toBeLessThan(300);
+    }
+    expect((await ann("GET", "")).body.esims.map(({ unit: { id } }: any) => id)).toEqual([unit]);
+  });
+
+  it("count as installed once they were, also when the supplier's words are new to us", async () => {
+    const [unit] = await delivered(1) as [string];
+    supplier.profiles[await iccidOf(unit)] = { status: "Something new", firstInstalledAt: now };
+    supplier.plans[await iccidOf(unit)] = { state: "something else" };
+    expect((await send(unit)).body.code).toBe("esim_installed");
+    expect((await ann("GET", `/${unit}`)).body.isInstalled).toBe(true);
+  });
+
+  it("are still not given to a second person after the first one's address was deleted", async () => {
+    const [unit, unopened] = await delivered() as [string, string];
+    const { token } = await send(unit);
+    await guest("installation", { token, key: await confirm(token) });
+    await send(unopened);
+    later(121 * day);
+    for (const _ of [1, 2]) await forgetClaims(services());
+    expect(await database.db.query("select unit_id, protected_email, email_mark from esim.claims")).toEqual([{ unit_id: unit, protected_email: null, email_mark: null }]);
+    expect((await ann("GET", "")).body.esims.map(({ claim }: any) => claim)).toEqual([null, null]);
+    expect((await send(unit, "lee@example.com")).body.code).toBe("esim_opened");
+    // The buyer still can.
+    expect((await ann("POST", `/${unit}/installation`)).status).toBe(200);
+    expect((await send(unopened, "lee@example.com")).status).toBe(200);
+  });
+
+  it("can still be seen and sent again after the key was changed and the old one is gone", async () => {
+    const [unit] = await delivered(1) as [string];
+    const { token } = await send(unit);
+    await guest("installation", { token, key: await confirm(token) });
+    const old = testPayments.dataKeys[0];
+    const during = { payments: { ...testPayments, dataKeys: ["new-key", old] as [string, string] } };
+    const changed = { payments: { ...testPayments, dataKeys: ["new-key"] as [string] } };
+    await deliverEsims({ ...services(), ...during });
+    await forgetClaims({ ...services(), ...during });
+    expect((await as("ann", changed).send("GET", "/esims/mine")).body.esims).toMatchObject([{ claim: { email: "kim@example.com" } }]);
+    expect((await as(null, changed).send("POST", "/esims/claims/open", { token })).status).toBe(200);
+    expect((await as("ann", changed).send("POST", `/esims/mine/${unit}/claim`, { email: "lee@example.com" })).body.code).toBe("esim_opened");
+    expect((await as("ann", changed).send("POST", `/esims/mine/${unit}/claim`, { email: "kim@example.com" })).status).toBe(200);
+  });
+
+  it.each([["Installed", "queued"], ["Released", "active"]])("stay installed when the supplier only ever said so once, as %s and %s", async (status, state) => {
+    const [unit] = await delivered(1) as [string];
+    const iccid = await iccidOf(unit);
+    const says = async (profile: string, plan: string) => {
+      later(2);
+      [supplier.profiles[iccid], supplier.plans[iccid]] = [{ status: profile, firstInstalledAt: null }, { state: plan }];
+      return (await ann("GET", `/${unit}`)).body.isInstalled;
+    };
+    expect([await says("Released", "queued"), await says(status, state), await says("Deactivated", "revoked"), await says("New", "new")]).toEqual([false, true, true, true]);
+    expect((await send(unit)).body.code).toBe("esim_installed");
+  });
+
+  it("keep the link from before when the email with a new one does not go out", async () => {
+    const [unit] = await delivered(1) as [string];
+    const { token } = await send(unit);
+    const key = await confirm(token);
+    isMailDown = true;
+    for (const email of ["kim@example.com", "lee@example.com"]) expect((await send(unit, email)).body.code).toBe("claim_not_sent");
+    isMailDown = false;
+    expect((await ann("GET", `/${unit}`)).body.claim.email).toBe("kim@example.com");
+    expect((await guest("installation", { token, key })).status).toBe(200);
+    expect((await events()).filter((event) => event.startsWith("ClaimSent"))).toHaveLength(1);
+  });
+
+  it("are not given to a second person when the first opens the link, or the buyer takes it back, while another email is on its way", async () => {
+    const [unit] = await delivered(1) as [string];
+    const { token } = await send(unit);
+    const key = await confirm(token);
+    onMail = async () => { await guest("installation", { token, key }); };
+    expect((await send(unit, "lee@example.com")).body.code).toBe("esim_opened");
+    expect((await guest("open", { token: tokenIn(emails.at(-1)!) })).body.code).toBe("claim_invalid");
+    expect((await guest("open", { token })).status).toBe(200);
+    onMail = async () => { await ann("DELETE", `/${unit}/claim`); };
+    await send(unit);
+    expect((await ann("GET", `/${unit}`)).body.claim).toBeNull();
+    expect((await guest("open", { token: tokenIn(emails.at(-1)!) })).body.code).toBe("claim_invalid");
+    // Of two at the same time the later one counts, whichever email went out first.
+    let later = "";
+    onMail = async () => { onMail = async () => {}; later = (await send(unit)).token; };
+    await send(unit);
+    expect((await guest("open", { token: later })).status).toBe(200);
+    expect((await database.db.query("select 1 from esim.claims where revoked_at is null")).length).toBe(1);
   });
 
   it("limit links, codes and guesses, and say when an email did not go out", async () => {

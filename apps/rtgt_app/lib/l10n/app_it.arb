@@ -759,5 +759,6 @@
   "fees": "Commissioni",
   "boughtLater": "Acquistato dopo",
   "paidAmount": "Pagato",
-  "dueNow": "Da pagare ora"
+  "dueNow": "Da pagare ora",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

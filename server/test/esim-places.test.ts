@@ -125,6 +125,12 @@ describe("where eSIMs can be bought for", () => {
         expect(await editor().post("/groups/new", { ...form, key: "a-b", ...change }), JSON.stringify(change)).toMatchObject({ status: 400, html: expect.stringMatching(new RegExp(`${text}[\\s\\S]*Japan und Korea`)) });
       }
       expect((await viewer().post("/groups/new", { ...form, key: "a-b" })).status).toBe(403);
+      // Those who may only look see everything that is saved, without a form.
+      const shown = (await viewer().get("/groups/japan-korea")).html;
+      expect(shown).toMatch(/Kind[\s\S]*Collection[\s\S]*Shown to customers[\s\S]*No[\s\S]*countries\/KR[\s\S]*Name, [\s\S]*Japan &amp; Korea[\s\S]*Other names[\s\S]*Picture/);
+      expect(shown).not.toContain("<form class=\"panel\"");
+      expect((await viewer().get("/countries/GB")).html).toMatch(/Other names[\s\S]*UK[\s\S]*Picture[\s\S]*flag\.gb/);
+      for (const path of ["/groups/new", "/countries/new"]) expect((await viewer().get(path)).status).toBe(403);
       for (const path of ["/groups/none", "/countries/QQ"]) expect((await viewer().get(path)).status).toBe(404);
     });
 

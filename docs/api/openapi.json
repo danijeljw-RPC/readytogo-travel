@@ -13474,7 +13474,8 @@
           "componentBookingId",
           "createdAt",
           "assignedTo",
-          "resolvedAt"
+          "resolvedAt",
+          "esimOrder"
         ],
         "type": "object",
         "properties": {
@@ -13518,6 +13519,13 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "esimOrder": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The number of the eSIM order that it is about."
           }
         },
         "additionalProperties": false
@@ -15806,6 +15814,155 @@
         },
         "additionalProperties": false
       },
+      "EsimMatchedPlan": {
+        "required": [
+          "id",
+          "versionId",
+          "name",
+          "family",
+          "amount",
+          "validityDays",
+          "activation",
+          "data",
+          "roamingData",
+          "highSpeed",
+          "throttleKbps",
+          "hotspot",
+          "technologies",
+          "places",
+          "roamingPlaces",
+          "placeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "versionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "family": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "validityDays": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "activation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "When its days start to count. Null when the supplier does not say."
+          },
+          "data": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ]
+          },
+          "roamingData": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EsimData"
+              }
+            ],
+            "description": "For the countries that it reaches by roaming, when the supplier says so."
+          },
+          "highSpeed": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "required": [
+                  "megabytes",
+                  "per"
+                ],
+                "type": "object",
+                "properties": {
+                  "megabytes": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "per": {
+                    "type": "string",
+                    "description": "Within 24 hours or for the whole plan.",
+                    "enum": [
+                      "24 hours",
+                      "Plan"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            ],
+            "description": "What comes before the plan slows down."
+          },
+          "throttleKbps": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "description": "The speed after that.",
+            "format": "int32"
+          },
+          "hotspot": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "Null when nobody has confirmed it either way."
+          },
+          "technologies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Places of the trip, or of those asked about, where it works."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
+          },
+          "placeCount": {
+            "type": "integer",
+            "description": "All places where it works.",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "EsimPlan": {
         "required": [
           "id",
@@ -15822,6 +15979,7 @@
           "hotspot",
           "technologies",
           "places",
+          "roamingPlaces",
           "placeCount"
         ],
         "type": "object",
@@ -15943,6 +16101,13 @@
             },
             "description": "Places of the trip, or of those asked about, where it works."
           },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
+          },
           "placeCount": {
             "type": "integer",
             "description": "All places where it works.",
@@ -16013,7 +16178,7 @@
           "plans": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/EsimPlan"
+              "$ref": "#/components/schemas/EsimMatchedPlan"
             },
             "description": "Those in the options."
           }
@@ -16120,6 +16285,7 @@
           "hotspot",
           "technologies",
           "places",
+          "roamingPlaces",
           "placeCount",
           "countries"
         ],
@@ -16245,6 +16411,13 @@
             },
             "description": "Places of the trip, or of those asked about, where it works."
           },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
+          },
           "placeCount": {
             "type": "integer",
             "description": "All places where it works.",
@@ -16266,6 +16439,7 @@
           "planId",
           "versionId",
           "places",
+          "roamingPlaces",
           "from",
           "to",
           "amount",
@@ -16306,6 +16480,13 @@
               "type": "string"
             },
             "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "from": {
             "type": [
@@ -16520,6 +16701,7 @@
           "planId",
           "versionId",
           "places",
+          "roamingPlaces",
           "from",
           "to",
           "amount",
@@ -16569,6 +16751,13 @@
               "type": "string"
             },
             "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "from": {
             "type": [
@@ -17325,6 +17514,7 @@
           "name",
           "family",
           "places",
+          "roamingPlaces",
           "from",
           "to",
           "validityDays",
@@ -17353,6 +17543,13 @@
               "type": "string"
             },
             "description": "What it was chosen for. Empty when only the plan was chosen."
+          },
+          "roamingPlaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Those of the places where only the data for roaming works."
           },
           "from": {
             "type": [
@@ -19007,7 +19204,7 @@
           },
           "kind": {
             "type": "string",
-            "enum": [
+            "x-extensible-enum": [
               "QuietRoom",
               "ConnectingRoom",
               "AccessibleRoom",
@@ -19016,7 +19213,8 @@
               "ArrivalTime",
               "Parking",
               "Other"
-            ]
+            ],
+            "description": "More kinds may follow. Show one that is not known as another request."
           },
           "arrivalTime": {
             "type": [

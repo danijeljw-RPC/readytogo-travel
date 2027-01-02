@@ -38,7 +38,7 @@ async function withStates({ db, now, payments: { dataKeys } }: Pick<Services, "d
 async function findOne(services: Pick<Services, "db" | "now" | "payments">, customerId: string, unitId: string, locale: string) {
   const { db } = services;
   const found = await db.one<{ orderId: string }>(`select order_id as "orderId" from esim.order_units where id = $1`, [unitId]);
-  const mine = found ? await withStates(services, [...await findOrders(db, customerId, locale, { topUpOf: unitId }), ...await findOrders(db, customerId, locale, { id: found.orderId })]) : [];
+  const mine = found ? await withStates(services, [...await findOrders(db, customerId, locale, { topUpOf: unitId, isPaid: true }), ...await findOrders(db, customerId, locale, { id: found.orderId })]) : [];
   return mine.find(({ unit }) => unit.id === unitId);
 }
 const buyerOf = async (db: Db, unitId: string) =>
@@ -72,7 +72,7 @@ export const myEsimRoutes = new Hono<AppEnv>()
   .use("/claims/*", async (c, next) => { await next(); c.header("cache-control", "no-store"); })
   .get("/mine", async (c) => {
     const services = c.get("services");
-    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c))) });
+    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c), { isPaid: true })) });
   })
   .get("/mine/:id", async (c) => {
     const { id: customerId } = await activeCustomer(c);
@@ -131,8 +131,8 @@ export const myEsimRoutes = new Hono<AppEnv>()
     const { unitId, installation } = accepted(await showToRecipient(services, body.token, body.key));
     const { unit, state, isInstalled, checkedAt, usage, topUps } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
     // What it cost, who bought it and what else they bought is nobody else's business.
-    const { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
-    return c.json({ plan: { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt,
+    const { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
+    return c.json({ plan: { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt,
       // Of the plan that the eSIM uses now.
       usage: topUps.find((one) => one.state === "Active")?.usage ?? usage, installation });
   });
