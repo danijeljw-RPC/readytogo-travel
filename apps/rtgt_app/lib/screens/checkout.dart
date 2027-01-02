@@ -198,7 +198,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     }
     // What changed it meanwhile reads it again if it has to.
     if (!mounted || reading != _readings || !identical(shown, _booking)) return;
-    if (latest.number == shown.number) return setState(() => _booking = latest);
+    if (latest.number == shown.number) return setState(() => _take(latest));
     // What is being sent finds out by itself.
     if (isBusy) return;
     _showChanged(latest);
@@ -326,7 +326,11 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
           unawaited(_findAddOns());
           return;
         }
-        if (_needsAcceptance.contains(failure.code)) setState(() => _isAccepted = _isPriceSettled = false);
+        // What the airline asks of passengers can be new without another price.
+        setState(() {
+          _take(latest);
+          if (_needsAcceptance.contains(failure.code)) _isAccepted = _isPriceSettled = false;
+        });
         rethrow;
       }
     });
@@ -394,13 +398,24 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
     'price_acceptance_required', 'checkout_not_awaiting_acceptance', 'checkout_not_ready_for_payment', 'checkout_acceptance_mismatch', 'checkout_expired',
   };
 
+  /// The booking as it is now. The number of a document that the airline takes no more is not one of another.
+  void _take(Booking latest) {
+    final (before, after) = (_booking?.documents?.types, latest.documents?.types);
+    if (before != null && after != null) {
+      for (final _Passenger(:document) in _going.values) {
+        if (document != null && document.typeOf(before) != document.typeOf(after)) document.number.clear();
+      }
+    }
+    _booking = latest;
+  }
+
   /// Shows a booking that is no longer the one on screen, for the customer to accept again.
   /// [isCouponDropped] when the API may have taken the coupon off, not the customer in another window.
   void _showChanged(Booking latest, {bool isCouponDropped = false}) => setState(() {
         _arePointsChanged = _booking!.points != latest.points;
         _areAddOnsLost = _booking!.addOns.difference(latest.addOns).isNotEmpty;
         _isCouponLost = isCouponDropped && _booking!.couponCode != null && latest.couponCode == null;
-        _booking = latest;
+        _take(latest);
         _isAccepted = _isPriceSettled = false;
         _isChanged = true;
       });
@@ -469,7 +484,7 @@ class _CheckoutState extends State<_Checkout> with Sending, FollowsLanguage {
       onDone();
       setState(() {
         _isChanged = latest.price.amount != shown.price.amount || latest.termsHash != shown.termsHash;
-        _booking = latest;
+        _take(latest);
         _isAccepted = _isPriceSettled = false;
       });
     }, checksForm: false);
