@@ -3,10 +3,11 @@ import { fromCents, toCents } from "../lib/money.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { at, firstItem, flag, instant, items, type Json, localTime, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
-import { type FlightSegment, type IssuedFlight, issueFlight, type SearchContext, splitLegs } from "./flights.ts";
+import { type FlightSegment, type IssuedFlight, issueFlight, otherName, type SearchContext, splitLegs } from "./flights.ts";
 import type { Margins } from "../margin/margins.ts";
 import type { PassengerRules } from "./facts.ts";
 import type { IssuedOffer } from "./offers.ts";
+import { onboardOf, withOnboard } from "./onboard.ts";
 import { type AirportCache, getAirport } from "./places.ts";
 import { type Breakdown, breakdownOf, type StatedCharges, supplierPrice } from "./price.ts";
 import type { FlightSearch } from "./requests.ts";
@@ -58,7 +59,10 @@ function mapJourney(search: FlightSearch, context: SearchContext, journey: Json,
   if (!supplierOfferId || total === null || !currency) return null;
 
   const found = items(journey, "segments");
-  const segments = found.flatMap((segment) => liteApiSegment(segment, zones) ?? []);
+  const segments = found.flatMap((segment) => {
+    const read = liteApiSegment(segment, zones);
+    return read ? [{ ...read, onboard: onboardOf(supplierOffer, text(segment, "segmentKey")) }] : [];
+  });
   if (segments.length === 0 || segments.length !== found.length) return null;
   const taxes = number(display, "taxes") ?? 0;
   const fees = number(display, "fees") ?? 0;
@@ -116,7 +120,7 @@ export async function verifyLiteApiFlight(client: LiteApiClient, airports: Airpo
   if (!isSameJourney) throw new SupplierError(LITEAPI, operation, "NotFound", 200, "other_journey");
   return {
     total: fromCents(toCents(total)), currency, breakdown: breakdownOf(total, flightCharges(journey, currency)), terms: flightTerms(fareOf(journey)),
-    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways, passengers: { ...rulesOf(journey), loyalty: loyaltyOf(journey) }, expiresAt: instant(journey, "expiration"),
+    carrier: text(found[0], "carrier", "marketingName") ?? segments[0]!.marketingCarrier, ways: withOnboard(ways, searched ?? []), passengers: { ...rulesOf(journey), loyalty: loyaltyOf(journey) }, expiresAt: instant(journey, "expiration"),
   };
 }
 
@@ -175,6 +179,7 @@ export function liteApiSegment(segment: Json, zones: Map<string, string | null>)
     origin, destination, departure, arrival, marketingCarrier: carrier,
     operatingCarrier: text(segment, "carrier", "operatingCode") ?? carrier,
     flightNumber: text(segment, "flight", "marketingNumber") ?? "", originName: text(segment, "originName"), destinationName: text(segment, "destinationName"),
+    operatedBy: otherName(text(segment, "carrier", "operatingName"), text(segment, "carrier", "marketingName")), onboard: null,
   };
 }
 

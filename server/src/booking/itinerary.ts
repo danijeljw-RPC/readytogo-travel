@@ -1,5 +1,6 @@
 import type { OfferFacts } from "../search/facts.ts";
 import { type FlightSegment, splitLegs } from "../search/flights.ts";
+import { withOnboard } from "../search/onboard.ts";
 import type { Checkout } from "./checkout.ts";
 import type { BookingSegment } from "./suppliers.ts";
 import type { Trip } from "./versions.ts";
@@ -30,7 +31,7 @@ export function changedFacts(checkout: Checkout, componentId: string, facts: Off
     const names = new Map(facts.ways.flat().flatMap((segment) => [[segment.origin, segment.originName], [segment.destination, segment.destinationName]] as const));
     const ways = splitLegs(latest.flights.map(segmentOf), legs).map((way) => way.map((segment) =>
       ({ ...segment, originName: names.get(segment.origin) ?? null, destinationName: names.get(segment.destination) ?? null })));
-    return timetable(ways) === timetable(facts.ways) ? null : { ...facts, ways };
+    return timetable(ways) === timetable(facts.ways) ? null : { ...facts, ways: withOnboard(ways, facts.ways) };
   }
   const { hotel } = latest;
   if (!hotel) return null;

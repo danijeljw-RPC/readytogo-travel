@@ -520,6 +520,7 @@ class _FlightCard extends StatelessWidget {
           Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 40, children: [for (final leg in legs) Expanded(child: leg)])
         else
           Column(spacing: 18, children: legs),
+        if (offer.legs.any((flights) => flights.any((flight) => flight.operatedBy != null || flight.onboard != null))) _OnBoard(offer.legs),
         const SizedBox(height: 14),
         Text(ownDirection(context, fare.name), style: context.font(17, weight: 650)),
         const SizedBox(height: 10),
@@ -540,6 +541,42 @@ class _FlightCard extends StatelessWidget {
         PriceRow(offer.price, action: texts.choose, name: name, onChoose: onChoose),
       ]),
     );
+  }
+}
+
+/// Each flight of a result, with who flies it and what is on board. Closed until somebody wants to know.
+class _OnBoard extends StatefulWidget {
+  const _OnBoard(this.legs);
+
+  final List<List<Segment>> legs;
+
+  @override
+  State<_OnBoard> createState() => _OnBoardState();
+}
+
+class _OnBoardState extends State<_OnBoard> {
+  bool _isOpen = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 6),
+      Semantics(
+        expanded: _isOpen,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _isOpen = !_isOpen), iconAlignment: IconAlignment.end, icon: Icon(_isOpen ? Icons.expand_less : Icons.expand_more, size: 20),
+          label: Text(texts.onBoard, semanticsLabel: [texts.onBoard, for (final flights in widget.legs) for (final flight in flights) flight.flight].join(', ')))),
+      if (_isOpen)
+        for (final flight in widget.legs.expand((flights) => flights))
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(asWritten(context, '${flight.flight} · ${flight.origin} – ${flight.destination}'), style: context.font(17, weight: 650)),
+              if (flight.operatedBy == null && flight.onboard == null) Text(texts.notKnown, style: context.font(16, color: Brand.muted)) else FlightFacts(flight, isOpen: true),
+            ]),
+          ),
+    ]);
   }
 }
 

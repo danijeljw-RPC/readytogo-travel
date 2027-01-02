@@ -207,9 +207,75 @@ class _Way extends StatelessWidget {
             _Stop(flight.arrival, code: flight.destination, name: flight.destinationName, day: newDay(flight.arrival)),
           ]),
         ),
+        Padding(padding: const EdgeInsetsDirectional.only(start: _Stop.timeWidth, top: 4), child: FlightFacts(flight)),
       ],
     ]);
   }
+}
+
+/// Who flies it, in what, and what is on board once it is opened. Takes no room when nobody says.
+class FlightFacts extends StatefulWidget {
+  const FlightFacts(this.flight, {super.key, this.isOpen = false});
+
+  final Segment flight;
+
+  /// Without a button to open it.
+  final bool isOpen;
+
+  @override
+  State<FlightFacts> createState() => _FlightFactsState();
+}
+
+class _FlightFactsState extends State<FlightFacts> {
+  late bool _isOpen = widget.isOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final texts = context.texts;
+    final Segment(:operatedBy, :onboard, :flight) = widget.flight;
+    final small = context.font(16, color: Brand.muted);
+    final hasMore = onboard != null && (onboard.items.isNotEmpty || onboard.pitch != null);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (operatedBy != null) Text(texts.operatedBy(ownDirection(context, operatedBy)), style: small),
+      if (onboard?.aircraft case final aircraft?) Text(texts.plannedAircraft(ownDirection(context, aircraft)), style: small),
+      if (hasMore && !widget.isOpen)
+        Semantics(
+          expanded: _isOpen,
+          child: TextButton.icon(
+            onPressed: () => setState(() => _isOpen = !_isOpen), iconAlignment: IconAlignment.end, icon: Icon(_isOpen ? Icons.expand_less : Icons.expand_more, size: 20),
+            label: Text(texts.onBoard, semanticsLabel: '${texts.onBoard}, $flight'))),
+      if (hasMore && _isOpen)
+        for (final (icon, text, isGood) in onboardLines(context, onboard))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+              Icon(icon, size: 20, color: isGood ? Brand.ink : Brand.muted), Expanded(child: Text(text, style: context.font(16, color: isGood ? Brand.ink : Brand.muted))),
+            ]),
+          ),
+    ]);
+  }
+}
+
+/// One line for each kind, such as "Power: AC, USB-A · Free", and whether there is any.
+List<(IconData, String, bool)> onboardLines(BuildContext context, Onboard onboard) {
+  final texts = context.texts;
+  String option(String name) => switch (name) {
+        'Streaming' => texts.optionStreaming, 'Seatback' => texts.optionSeatback, 'Overhead' => texts.optionOverhead, 'Meal' => texts.meal, 'LightMeal' => texts.optionLightMeal,
+        'Snack' => texts.optionSnack, _ => asWritten(context, name),
+      };
+  return [
+    for (final (kind, name, icon) in [
+      ('Wifi', texts.wifi, Icons.wifi), ('Power', texts.powerSockets, Icons.power_outlined), ('Entertainment', texts.entertainment, Icons.movie_outlined), ('Food', texts.food, Icons.restaurant_outlined),
+    ])
+      switch (onboard.items[kind]) {
+        null => (icon, '$name: ${texts.notKnown}', false),
+        (isAvailable: false, isPaid: _, options: _) => (icon, '$name: ${texts.notOnBoard}', false),
+        (isAvailable: true, :final isPaid, :final options) => (
+            icon,
+            '$name: ${[if (options.isNotEmpty) options.map(option).join(', '), switch (isPaid) { true => texts.forAFee, false => texts.free, null => texts.costNotKnown }].join(' · ')}', true),
+      },
+    if (onboard.pitch case final pitch?) (Icons.airline_seat_legroom_normal_outlined, texts.seatPitch((pitch * 2.54).round(), pitch), true),
+  ];
 }
 
 class _Stop extends StatelessWidget {

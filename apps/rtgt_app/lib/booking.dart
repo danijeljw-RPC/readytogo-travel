@@ -116,12 +116,29 @@ class HotelPerk {
   final Money? value;
 }
 
+/// What the airline plans to have on board. A kind that is not in [items] is not known, which is not the same as missing.
+class Onboard {
+  Onboard.fromJson(Json json)
+      : aircraft = json['aircraft'] as String?, pitch = json['seatPitchInches'] as int?,
+        items = {
+          for (final item in json['items'] as List)
+            (item as Json)['kind'] as String: (isAvailable: item['isAvailable'] as bool, isPaid: item['isPaid'] as bool?, options: [...(item['options'] as List).cast<String>()]),
+        };
+
+  final String? aircraft;
+
+  /// In inches, from one seat to the same point of the next.
+  final int? pitch;
+  final Map<String, ({bool isAvailable, bool? isPaid, List<String> options})> items;
+}
+
 class Segment {
   Segment.fromJson(Json json)
       : origin = json['origin'] as String, destination = json['destination'] as String, flight = '${json['marketingCarrier']}${json['flightNumber']}',
         departure = _wall(json['departure'] as String), arrival = _wall(json['arrival'] as String),
         leavesAt = DateTime.parse(json['departure'] as String), landsAt = DateTime.parse(json['arrival'] as String),
-        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?;
+        originName = json['originName'] as String?, destinationName = json['destinationName'] as String?, operatedBy = json['operatedBy'] as String?,
+        onboard = json['onboard'] == null ? null : Onboard.fromJson(json['onboard'] as Json);
 
   /// The clock at the airport, whatever the device's own time zone.
   static DateTime _wall(String time) => DateTime.parse(time.substring(0, 19));
@@ -139,6 +156,10 @@ class Segment {
   /// The airports' names, when the supplier gives them.
   final String? originName;
   final String? destinationName;
+
+  /// The airline that flies it, when that is another one.
+  final String? operatedBy;
+  final Onboard? onboard;
 
   Duration get length => landsAt.difference(leavesAt);
 }
