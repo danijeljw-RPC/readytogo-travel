@@ -233,6 +233,18 @@ describe("requests to a hotel", () => {
     });
   });
 
+  it("still go to the new hotel when the old booking refuses them after it was replaced", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    app.supplier.answer(amend, async () => {
+      await followReplacement(database.db, app.services.now(), { componentId: checkout.componentId, from: "hotel-booking-1", to: "hotel-booking-2" });
+      return Response.json({ error: { code: 404, message: "not found" } }, { status: 404 });
+    });
+    await sendStayRequests(app.services);
+    expect(await database.db.query("select attempts, sent_at from booking.stay_requests")).toEqual([{ attempts: 0, sent_at: null }]);
+    expect(await cases()).toEqual([]);
+  });
+
   it("are kept for as long as the stay now lasts", async () => {
     await booked();
     await ask({ kind: "Cot" });
