@@ -351,7 +351,15 @@ const shown = found.currentRevision.components[0].experience;
         await sweepRetention({ db: database.db, now: () => new Date(at), files: testServices(database.db).files });
         return (await app.ok("GET", path(checkout))).messages.length;
       };
-      expect([await left("2027-03-12T00:00:00Z"), await left("2027-03-15T00:00:00Z")]).toEqual([1, 0]);
+      // Nothing of it stays anywhere else, where it would be kept for longer.
+      const copies = () => database.db.query("select 1 from booking.webhook_inbox where event_name = 'experience.supplier.message' and raw_body <> ''");
+      expect(await copies()).toEqual([]);
+      const holdId = randomUUID();
+      await database.db.run("insert into retention.legal_holds (id, matter_reference, reason, authorized_owner_subject, created_at_utc, review_by_utc) values ($1, 'M-1', 'x', 'x', now(), '2028-01-01')", [holdId]);
+      await database.db.run("insert into retention.legal_hold_scopes (id, legal_hold_id, record_class, component_booking_id) values ($1, $2, 'WebhookPayloadBody', $3)", [randomUUID(), holdId, checkout.componentId]);
+      expect([await left("2027-03-12T00:00:00Z"), await left("2027-03-15T00:00:00Z")]).toEqual([1, 1]);
+      await database.db.run("update retention.legal_holds set released_at_utc = now() where id = $1", [holdId]);
+      expect(await left("2027-03-15T00:00:00Z")).toBe(0);
     });
   });
 

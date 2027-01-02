@@ -69,6 +69,8 @@ const sweeps: Sweep[] = [
   {
     recordClass: "OrganiserMessages", scope: "organiser-messages", failure: "delete_failed",
     candidates: "select id, component_booking_id as subject, trip_ends_on::timestamptz as trigger_at from booking.organiser_messages",
+    // They came in an event, which keeps no copy of them.
+    alsoHeldBy: ["WebhookPayloadBody"],
     act: (db, id) => db.run("delete from booking.organiser_messages where id = $1", [id]),
   },
   {

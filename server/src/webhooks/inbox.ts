@@ -149,7 +149,11 @@ async function process(db: Db, now: Date, item: Item, replacement: Replacement |
     const question = isFollowed ? null : questionIn(item, component);
     if (question) await askStaff(db, now, component.id, question);
     // Where or when to meet may have changed with it.
-    if (item.event_name === organiserEvent && !await keepMessage(db, now, (await loadCheckout(db, component.checkoutId))!, component.id, item.raw_body)) await report("WebhookPayload", "organiser_message_unreadable", component.id);
+    if (item.event_name === organiserEvent) {
+      if (!await keepMessage(db, now, (await loadCheckout(db, component.checkoutId))!, component.id, item.raw_body)) await report("WebhookPayload", "organiser_message_unreadable", component.id);
+      // It is kept with the booking now, and is deleted there. A second copy would stay longer.
+      else await db.run(`update ${inbox} set raw_body = '' where id = $1`, [item.id]);
+    }
     await enqueueCheck(db, component, "Webhook", item.correlation_id, now);
     await finish("Completed", null, component.id);
   } else if (references.length > 0 && mayAskAgain) {
