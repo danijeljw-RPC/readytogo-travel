@@ -9,7 +9,7 @@ import { runJobs } from "../src/jobs.ts";
 import { SupplierError } from "../src/suppliers/http.ts";
 import { createLiteApiClient } from "../src/suppliers/liteapi.ts";
 import type { StaffAlert } from "../src/support/alerts.ts";
-import { acceptCancellation, type AcceptedCancellation, askCancellation, readCancellation } from "../src/booking/cancellations.ts";
+import { acceptCancellation, type AcceptedCancellation, askCancellation as askAbout, readCancellation } from "../src/booking/cancellations.ts";
 import { openCase } from "../src/booking/cases.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { recordCancellation } from "../src/booking/checkout.ts";
@@ -21,6 +21,12 @@ import { lockWaits } from "./database.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
 import { recording } from "./supplier-stub.ts";
+
+/** As the customer asks for it, about the booking that we have now. */
+const askCancellation = async (db: Db, componentId: string, asked: Parameters<typeof askAbout>[3]) => {
+  const { reference } = (await db.one<{ reference: string | null }>("select provider_booking_reference as reference from booking.component_bookings where id = $1", [componentId]))!;
+  return (await askAbout(db, componentId, reference, asked))!;
+};
 
 vi.spyOn(console, "warn").mockImplementation(() => {});
 const logged = vi.spyOn(console, "info").mockImplementation(() => {});
