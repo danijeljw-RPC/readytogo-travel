@@ -641,5 +641,6 @@
   "errorDocumentExpired": "تنتهي صلاحية إحدى وثائق السفر قبل آخر رحلة.",
   "errorNationality": "لا يُباع هذا السعر لكل الجنسيات التي أدخلتها. اختر رحلة أخرى.",
   "passportNumber": "رقم جواز السفر",
-  "identityCardNumber": "رقم بطاقة الهوية"
+  "identityCardNumber": "رقم بطاقة الهوية",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

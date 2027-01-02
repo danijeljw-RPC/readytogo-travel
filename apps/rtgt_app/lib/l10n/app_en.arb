@@ -1265,5 +1265,7 @@
   "errorDocumentExpired": "A travel document expires before the last flight.",
   "errorNationality": "This fare is not sold to every nationality you entered. Choose another flight.",
   "passportNumber": "Passport number",
-  "identityCardNumber": "Identity card number"
+  "identityCardNumber": "Identity card number",
+  "mostEsims": "You can buy up to {most} eSIMs at a time. This is {count}.",
+  "@mostEsims": {"placeholders": {"most": {"type": "String"}, "count": {"type": "String"}}}
 }

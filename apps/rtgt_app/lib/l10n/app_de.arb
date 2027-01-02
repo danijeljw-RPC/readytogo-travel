@@ -641,5 +641,6 @@
   "errorDocumentExpired": "Ein Reisedokument läuft vor dem letzten Flug ab.",
   "errorNationality": "Dieser Tarif gilt nicht für alle angegebenen Staatsangehörigkeiten. Bitte anderen Flug wählen.",
   "passportNumber": "Reisepassnummer",
-  "identityCardNumber": "Ausweisnummer"
+  "identityCardNumber": "Ausweisnummer",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

@@ -641,5 +641,6 @@
   "errorDocumentExpired": "有旅行证件在最后一段航班前到期。",
   "errorNationality": "此票价不适用于您填写的所有国籍。请选择其他航班。",
   "passportNumber": "护照号码",
-  "identityCardNumber": "身份证号码"
+  "identityCardNumber": "身份证号码",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }
