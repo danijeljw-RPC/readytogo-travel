@@ -331,17 +331,19 @@ describe("a cancellation the supplier has not finished", () => {
       const booking = await accepted();
       const { componentId } = booking.checkout;
       booking.app.advance(48 * hour);
-      // Neither goes on before both have taken the booking.
-      let isTaken = () => {};
+      // Each takes the booking before either goes on. At the very same moment, only one of them would take it.
+      const taken = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       let runs = 0;
-      const both = new Promise<void>((resolve) => { isTaken = resolve; });
       const { db } = database;
       const transaction: Db["transaction"] = async (work) => {
-        if (++runs === 2) isTaken();
-        await both;
+        taken[runs++]!.resolve();
+        await taken[1]!.promise;
         return db.transaction(work);
       };
-      await Promise.all([1, 2].map(() => followUpCancellations({ now: booking.app.services.now, db: { ...db, transaction } })));
+      const run = () => followUpCancellations({ now: booking.app.services.now, db: { ...db, transaction } });
+      const first = run();
+      await taken[0]!.promise;
+      await Promise.all([first, run()]);
       expect(runs).toBe(2);
       expect(await cases()).toMatchObject([{ componentId }]);
       expect(errors).not.toHaveBeenCalled();
