@@ -1,4 +1,4 @@
-import { hasUsualPrice, isPrivatePrice, savingOf, suggestedPrice } from "../search/distribution.ts";
+import { hasSuggestedPrice, hasUsualPrice, isPrivatePrice, savingOf, suggestedPrice } from "../search/distribution.ts";
 import { flightCharges, liteApiSegment, timeZones, verifyLiteApiFlight } from "../search/liteapi-flights.ts";
 import { readRates } from "../search/liteapi-hotels.ts";
 import { perksOf } from "../search/perks.ts";
@@ -136,7 +136,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         // The final price check often says nothing about the usual price. For the same price, the saving is then the same.
         const isSamePrice = toCents(total) === toCents(offer.total) && currency === offer.currency;
         const saving = !before ? null : hasUsualPrice(rates) ? savingOf(undefined, rates, total, currency, now) : isSamePrice ? before : null;
-        const suggested = number(data, "suggestedSellingPrice") ?? suggestedPrice(undefined, rates, currency);
+        const suggested = number(data, "suggestedSellingPrice") ?? suggestedPrice(at(data, "suggestedSellingPrice"), rates, currency);
         const isPackage = at(data, "isPackageRate") === true;
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
@@ -144,7 +144,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
           terms: hotelTerms({ ...read, perks, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving, ...(perks ? { perks } : {}) },
           // When it says nothing about the same price, what the search said still holds.
-          ...(suggested === null && !isPackage && isSamePrice ? {} : { isPrivate: isPrivatePrice(total, suggested, isPackage) }),
+          ...(!hasSuggestedPrice(data, rates) && !isPackage && isSamePrice ? {} : { isPrivate: isPrivatePrice(total, suggested, isPackage) }),
         };
       }
       const operation = flightPrebook;

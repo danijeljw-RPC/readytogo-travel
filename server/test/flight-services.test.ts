@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { changeServices } from "../src/booking/flight-services.ts";
-import { findHeld, listReplaced } from "../src/booking/prebooks.ts";
+import { changeServices, settleServices } from "../src/booking/flight-services.ts";
+import { askServices, findHeld, listReplaced } from "../src/booking/prebooks.ts";
 import { loadCheckout } from "../src/booking/store.ts";
 import { sweepCheckouts } from "../src/booking/sweep.ts";
 import type { SelectedService } from "../src/search/facts.ts";
@@ -259,6 +259,27 @@ describe("seats and bags of a held flight", () => {
       expect(app.supplier.last(book).body.payment.transactionId).toBe("transaction-2");
       expect(await cases()).toEqual([]);
     });
+  });
+
+  it.each([["nothing had changed", held(2, 119.36)], ["another change was made", recording("flight-services")]])("wait for a newer change when a slow look at an older one says that %s", async (_, answer) => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.supplier.fail(look);
+    await app.change(app.wanted);
+    app.advance(5);
+    const older = (await findHeld(database.db, app.checkout.id))!;
+    const newer = [app.wanted[0]!];
+    let looks = 0;
+    app.supplier.answer(look, async () => {
+      if (++looks > 1) return Response.json(held(2, 119.36));
+      // Meanwhile someone else finds out, and the customer chooses again.
+      expect(await settleServices(app.services, older)).toBe("Unchanged");
+      app.advance(1);
+      expect(await askServices(database.db, older.id, newer, app.services.now())).toBe(true);
+      return typeof answer === "string" ? new Response(answer) : Response.json(answer);
+    });
+    expect(await settleServices(app.services, older)).toBe("Unknown");
+    expect(await findHeld(database.db, app.checkout.id)).toMatchObject({ id: older.id, askedServices: newer, replacedAt: null });
   });
 
   it("are not taken from an answer without another payment", async () => {
