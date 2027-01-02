@@ -20,6 +20,10 @@ export const tripOf = (state: RetrievedState): Trip => ({
   flights: state.flightSegments.toSorted((a, b) => Date.parse(a.scheduledDeparture) - Date.parse(b.scheduledDeparture)),
 });
 
+/** What a supplier said once about the perks of a hotel and now leaves out is not taken back. Only a list says that there are none. */
+export const withEarlierPerks = (state: RetrievedState, before: Trip | null): RetrievedState =>
+  state.hotel && !state.hotel.perks && before?.hotel?.perks && before.hotel.propertyName === state.hotel.propertyName ? { ...state, hotel: { ...state.hotel, perks: before.hotel.perks } } : state;
+
 /** The booking as JSON in its fixed form. */
 export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringify({
   product: state.product,
@@ -33,7 +37,7 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
     inclusions: state.hotel.inclusions.map((item) => item.trim()).filter(Boolean).sort(ascending),
     cancellationPolicy: state.hotel.cancellationPolicy.trim(),
     // Left out when there are none, as in the versions before perks were read.
-    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted(ascending) } : {}),
+    ...(state.hotel.perks?.length ? { perks: state.hotel.perks.toSorted((a, b) => ascending(a.name, b.name)) } : {}),
   },
   flightSegments: state.flightSegments.toSorted((a, b) => ascending(a.identity, b.identity)).map((segment) => ({
     identity: segment.identity.trim(),
@@ -77,7 +81,7 @@ function compare(before: unknown, after: unknown, path: string): Difference[] {
 /** The first match wins. */
 const flags: [pattern: RegExp, flag: string][] = [
   [/scheduled(Departure|Arrival)/, "schedule"], [/^flightSegments$/, "itinerary"], [/origin|destination/, "airport"],
-  [/flightNumber/, "flight-number"], [/room/, "room"], [/inclusions|perks/, "inclusion"], [/cancellationPolicy/, "policy"],
+  [/flightNumber/, "flight-number"], [/inclusions|perks/, "inclusion"], [/room/, "room"], [/cancellationPolicy/, "policy"],
   [/propertyName/, "relocation"], [/status/, "status"],
 ];
 const flagFor = (path: string): string => flags.find(([pattern]) => pattern.test(path))?.[1] ?? "details";

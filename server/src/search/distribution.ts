@@ -23,6 +23,9 @@ const wholeIn = (price: Json, currency: string): number | null => (text(price, "
  */
 export const isPrivatePrice = (charged: number, suggested: number | null, isPackage: boolean): boolean => isPackage || suggested === null || toCents(charged) < toCents(suggested);
 export const suggestedPrice = (whole: Json, rates: readonly Json[], currency: string): number | null => wholeIn(whole, currency) ?? sumOf(rates, "suggestedSellingPrice", currency);
+/** Whether the final price check says anything about it, also in a currency that we cannot compare. */
+export const hasSuggestedPrice = (whole: Json, rates: readonly Json[]): boolean =>
+  at(whole, "suggestedSellingPrice") != null || rates.some((rate) => items(rate, "retailRate", "suggestedSellingPrice").length > 0);
 
 /** Names of promotions that run on the day. One without dates has no end. */
 function promotionsOf(rates: readonly Json[], today: string): string[] {

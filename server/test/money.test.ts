@@ -8,7 +8,7 @@ import { readCommissionReports } from "../src/margin/commission-reports.ts";
 import { addEntry, type EntryInput } from "../src/margin/ledger.ts";
 import { currentMargins, type MarginInput, setMargin } from "../src/margin/margins.ts";
 import { bookingsIn, moneyMonths, openBookings } from "../src/margin/report.ts";
-import { usageMonths } from "../src/margin/usage.ts";
+import { countUse, usageMonths } from "../src/margin/usage.ts";
 import { testClient, testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
 import { recording, SupplierStub } from "./supplier-stub.ts";
@@ -192,6 +192,28 @@ describe("with a database", () => {
       expect((await booking(after(20))).state).toBe("Unclear");
     });
 
+    it("lets staff accept a payment in another currency, until there is another", async () => {
+      await answer({ commission: 60 });
+      await entry({ currency: "EUR", amount: 36 });
+      expect(await entry({ kind: "Checked", note: "Converted by Nuitée" }, after(9))).toBeNull();
+      expect((await booking(after(20))).state).toBe("Checked");
+      expect(await openBookings(database.db, "Sandbox", after(20), 0, 5)).toEqual([]);
+      await entry({ currency: "EUR", amount: 3, statement: "W8" }, after(10));
+      expect((await booking(after(20))).state).toBe("OtherCurrency");
+    });
+
+    it("counts a booking in the month in which it was made, however late it is first checked", async () => {
+      app.advance(40 * 24 * 60);
+      await answer({ commission: 60 });
+      expect(await month()).toBe("2027-02");
+      expect(await bookingsIn(database.db, "Sandbox", app.services.now(), "2026-12")).toMatchObject([{ bookedOn: "2026-12-28" }]);
+      expect(await moneyMonths(database.db, "Sandbox", app.services.now())).toMatchObject([{ month: "2026-12", bookings: 1 }]);
+      const use = (at: string) => countUse(database.db, new Date(at), { ...sandbox, provider: "LiteAPI", kind: "HotelSearch", isRefused: false });
+      await use("2026-12-28T08:00:00Z");
+      await use("2027-02-06T08:00:00Z");
+      expect((await usageMonths(database.db, "Sandbox", "LiteAPI", 5)).filter(({ kind }) => kind === "HotelSearch").map(({ month, bookings }) => [month, bookings])).toEqual([["2027-02", 0], ["2026-12", 1]]);
+    });
+
     it("takes only entries that make sense", async () => {
       await answer({ commission: 60 });
       const bad: [Partial<EntryInput>, string][] = [
@@ -271,6 +293,21 @@ describe("with a database", () => {
       await run(2);
       expect(supplier.count(route)).toBe(3);
     });
+  });
+
+  it("counts the look for a place that a search for hotels makes", async () => {
+    const supplier = new SupplierStub();
+    const client = testClient(database.db, { now: () => now, suppliers: supplier.suppliers() });
+    const { destinationId: _, ...unplaced } = stay;
+    const counts = async () => Object.fromEntries((await usageMonths(database.db, "Sandbox", "LiteAPI", 5)).map(({ kind, count }) => [kind, count]));
+    supplier.reply("GET /v3.0/data/places", { data: [] });
+    expect((await client.send("POST", "/search/hotels", unplaced)).status).toBe(200);
+    expect(await counts()).toEqual({ PlaceSearch: 1 });
+    supplier.reply("GET /v3.0/data/places", { data: [{ placeId: "place-1", displayName: "Melbourne", formattedAddress: "Victoria, Australia" }] });
+    supplier.reply("POST /v3.0/hotels/rates", json("hotel-rates"));
+    await client.send("POST", "/search/hotels", unplaced);
+    await client.send("POST", "/search/hotels", stay);
+    expect(await counts()).toEqual({ PlaceSearch: 2, HotelSearch: 2 });
   });
 
   it("counts searches, and those that were refused as too many", async () => {
