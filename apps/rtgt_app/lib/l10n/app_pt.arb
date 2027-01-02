@@ -880,5 +880,6 @@
   "bothStaysBooked": "As duas estadias estão reservadas. Cancele a que não precisa mais.",
   "newStay": "Ver a nova estadia",
   "earlierStay": "Ver a estadia anterior",
-  "errorStayChange": "Esta estadia não pode ser alterada aqui agora."
+  "errorStayChange": "Esta estadia não pode ser alterada aqui agora.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

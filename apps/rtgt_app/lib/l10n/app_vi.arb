@@ -880,5 +880,6 @@
   "bothStaysBooked": "Cả hai kỳ nghỉ đều đã được đặt. Hãy hủy kỳ nghỉ bạn không cần nữa.",
   "newStay": "Xem kỳ nghỉ mới",
   "earlierStay": "Xem kỳ nghỉ trước",
-  "errorStayChange": "Hiện không thể đổi kỳ nghỉ này ở đây."
+  "errorStayChange": "Hiện không thể đổi kỳ nghỉ này ở đây.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

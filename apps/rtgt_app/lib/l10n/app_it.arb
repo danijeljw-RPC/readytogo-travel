@@ -880,5 +880,6 @@
   "bothStaysBooked": "Entrambi i soggiorni sono prenotati. Annulli quello che non Le serve più.",
   "newStay": "Mostra il nuovo soggiorno",
   "earlierStay": "Mostra il soggiorno precedente",
-  "errorStayChange": "Questo soggiorno non può essere modificato qui ora."
+  "errorStayChange": "Questo soggiorno non può essere modificato qui ora.",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
