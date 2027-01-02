@@ -377,6 +377,17 @@ That would have us pay for customers' stays, which this project rules out. So `s
 - **Cost for the customer.** Both stays are paid for until the earlier one is refunded. The page says so before they choose.
 - **Switch.** "Other dates or guests for booked hotels" on the staff page "Suppliers" is off.
 
+### Flight prices for nearby dates (documentation read, and sandbox tried, on 2027-01-02)
+
+From "Flexible-date price matrix". After a flight search, customers can see the lowest price for three days before and after, one way or there and back. `server/src/search/flight-dates.ts`.
+
+- **Access.** Our sandbox account gets `403`, code `40301`: "Flights matrix API access is not enabled for this account". Nuitée has to enable it. Until then, and until staff switch on "Flight prices for nearby dates", nobody sees it.
+- **Only a hint.** Choosing days makes a full search with the same route, travellers and cabin, and its price is checked again before payment.
+- **Gaps stay gaps.** Days that Nuitée leaves out, marks as failed, or prices in another currency say "No price".
+- **Limits.** One way and return only, from today at the departure airport to 11 months ahead.
+- **Cost.** A grid is up to 7 searches one way and 49 for a return. They are counted as that many on the "Commission" page. An answer is kept for 20 minutes, without anything about who asked.
+- **Ask Nuitée.** Whether a price is for all travellers together, as we show it. Whether the cabin filter applies to the grid. Whether each pair of days counts towards the limit on searches per booking.
+
 ### Membership numbers (documentation read on 2027-01-02)
 
 **Flights.** Written in the references of `POST /flights/rates`, `/flights/verify` and `/flights/prebooks`:

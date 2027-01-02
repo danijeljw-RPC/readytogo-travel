@@ -14,9 +14,10 @@ import { retentionRoutes } from "./retention/routes.ts";
 import { arePointsUsable } from "./rewards/checkout-points.ts";
 import { arePayoutsOpen } from "./rewards/payouts.ts";
 import { rewardsRoutes } from "./rewards/routes.ts";
-import { canSearch } from "./search/capabilities.ts";
+import { canAsk, canSearch } from "./search/capabilities.ts";
 import { searchRoutes } from "./search/routes.ts";
-import { sellingNow } from "./search/selling.ts";
+import { LITEAPI } from "./suppliers/liteapi.ts";
+import { hasFeature, sellingNow } from "./search/selling.ts";
 import { supportRoutes } from "./support/routes.ts";
 import { webhookRoutes } from "./webhooks/routes.ts";
 
@@ -69,12 +70,14 @@ export const createApp = (services: Services) => {
     return limit === null ? next() : limited(limit ?? "PUBLIC_API")(c, next);
   });
   api.get("/platform", async (c) => {
-    const { environment, capabilities } = await sellingNow(services.db, services.suppliers);
+    const selling = await sellingNow(services.db, services.suppliers);
+    const { environment, capabilities } = selling;
     return c.json({
       product: "readytogo.travel", shortcode: "RTGT", apiVersion: "v1", registrationOpen: services.registrationOpen, couponsEnabled: services.couponsEnabled,
       rewardsEnabled: services.rewardsEnabled, payoutsEnabled: arePayoutsOpen(services), pointsAtCheckoutEnabled: arePointsUsable(services), esimsEnabled: services.esimsEnabled,
       esimCruisesEnabled: services.esimsEnabled && services.esimCruisesEnabled, esimTopUpsEnabled: services.esimsEnabled && services.esimTopUpsEnabled,
       hotelsEnabled: canSearch(capabilities, environment, "AU", "HotelSearch"), flightsEnabled: canSearch(capabilities, environment, "AU", "FlightSearch"),
+      flightDatesEnabled: canAsk(capabilities, LITEAPI, environment, "AU", "FlightSearch") && hasFeature(selling, "FlexibleDates", LITEAPI, "AU"),
     });
   });
   api.route("/", consumerRoutes);

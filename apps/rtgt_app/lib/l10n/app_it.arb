@@ -881,5 +881,10 @@
   "newStay": "Mostra il nuovo soggiorno",
   "earlierStay": "Mostra il soggiorno precedente",
   "errorStayChange": "Questo soggiorno non può essere modificato qui ora.",
+  "nearbyDates": "Prezzi per date vicine",
+  "noPrice": "Nessun prezzo",
+  "noDatePrices": "Nessun prezzo per date vicine.",
+  "datePricesFor": "Da, in totale per {party}. I prezzi possono cambiare.",
+  "searchTheseDates": "Cerca queste date",
   "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

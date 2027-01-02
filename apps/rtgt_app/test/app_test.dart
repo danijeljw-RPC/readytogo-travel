@@ -667,6 +667,55 @@ void main() {
       expect(find.text('Hobart Airport'), findsNothing);
     });
 
+    testWidgets('shows prices for nearby dates, and searches the chosen ones for the same journey', (tester) async {
+      final day = DateUtils.dateOnly(DateTime.now()).add(const Duration(days: 20));
+      String at(int days) => dayOf(DateTime(day.year, day.month, day.day + days));
+      final api = signedIn()..flights = [FakeApi.flight()];
+      await open(tester, api, at: '/trips/a/flights', size: phone);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      expect(find.text('Prices for nearby dates'), findsNothing);
+
+      api.flightDatesEnabled = true;
+      Map<String, Object?> price(int out, int back, num? total) => {'departureDate': at(out), 'returnDate': at(back), 'total': total};
+      api.datePrices = [price(-1, 3, 210.2), price(-1, 4, null), price(0, 3, 300), price(0, 4, 280), price(1, 3, null)];
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, api, at: '/trips/a/flights', size: phone);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Prices for nearby dates');
+      expect(api.sent['POST v1/search/flights/dates'], api.sent['POST v1/search/flights']);
+      expect(find.text('From, in total for 1 adult. Prices can change.'), findsOneWidget);
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data?.replaceAll(RegExp('[\u2066-\u2069]'), '')].nonNulls.join('|');
+      // The lowest of each departure, then the returns that go with the chosen one.
+      expect(shown(), matches(r'AUD 211\|[^|]*\|AUD 280\|[^|]*\|No price\|Return date\|[^|]*\|AUD 300\|[^|]*\|AUD 280'));
+      expect(find.text('Search these dates'), findsNothing);
+      final prices = find.byWidgetPredicate((widget) => widget is Text && (widget.data ?? '').contains('AUD 211'));
+      await tester.ensureVisible(prices);
+      await tester.tap(prices);
+      await tester.pumpAndSettle();
+      await press(tester, 'Search these dates');
+      expect((api.sent['POST v1/search/flights']!['legs'] as List).map((leg) => [(leg as Map)['origin'], leg['departureDate']]), [['SYD', at(-1)], ['HBA', at(3)]]);
+      expect(api.sent['POST v1/search/flights'], containsPair('cabinClass', 'Economy'));
+      expect(find.text('Prices for nearby dates'), findsOneWidget);
+    });
+
+    testWidgets('offers no nearby dates that the form cannot take', (tester) async {
+      final now = DateUtils.dateOnly(DateTime.now());
+      DateTime after(int days) => DateTime(now.year, now.month, now.day + days);
+      final api = signedIn()..flights = [FakeApi.flight()]..flightDatesEnabled = true;
+      api.datePrices = [for (final days in [-1, 0, 329, 332]) {'departureDate': dayOf(after(days)), 'returnDate': null, 'total': 400 + days}];
+      await open(tester, api, at: '/trips/a/flights', size: phone);
+      await suggest(tester, field('From'), 'syd', 'Sydney (SYD)');
+      await suggest(tester, field('To'), 'hob', 'Hobart (HBA)');
+      await press(tester, 'Search');
+      await press(tester, 'Prices for nearby dates');
+      String shown() => [for (final text in tester.widgetList<Text>(find.byType(Text))) text.data].nonNulls.join('|');
+      expect([for (final total in ['AUD 399', 'AUD 400', 'AUD 729', 'AUD 732']) shown().contains(total)], [false, true, true, false]);
+    });
+
     testWidgets('shows the airline by its logo, or a plane when there is none', (tester) async {
       final api = signedIn()..flights = [FakeApi.flight(carrier: 'Jetstar', code: 'JQ'), FakeApi.flight(id: 'f2', carrier: 'Unknown Air')];
       await open(tester, api, at: '/trips/a/flights', size: desktop);

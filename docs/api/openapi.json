@@ -2726,6 +2726,77 @@
         }
       }
     },
+    "/api/v1/search/flights/dates": {
+      "post": {
+        "tags": [
+          "SearchEndpoints"
+        ],
+        "operationId": "FindFlightDatePrices",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlightSearchHttpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlightDatePrices"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Bad Gateway",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests. Wait a minute and try again.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lowest flight prices for nearby dates"
+      }
+    },
     "/api/v1/checkouts": {
       "post": {
         "tags": [
@@ -14655,7 +14726,8 @@
           "esimCruisesEnabled",
           "esimTopUpsEnabled",
           "hotelsEnabled",
-          "flightsEnabled"
+          "flightsEnabled",
+          "flightDatesEnabled"
         ],
         "type": "object",
         "properties": {
@@ -14707,6 +14779,10 @@
           "flightsEnabled": {
             "type": "boolean",
             "description": "Whether customers can search and book flights."
+          },
+          "flightDatesEnabled": {
+            "type": "boolean",
+            "description": "Whether customers can see flight prices for nearby dates."
           }
         },
         "additionalProperties": false
@@ -23334,6 +23410,70 @@
               "$ref": "#/components/schemas/RoomOccupancy"
             },
             "description": "Who each room was priced for, in order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlightDatePrice": {
+        "type": "object",
+        "required": [
+          "departureDate",
+          "returnDate",
+          "total"
+        ],
+        "properties": {
+          "departureDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "returnDate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "total": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "The lowest price for everybody together. Null when there is none for these days. Not a promise: search again with the chosen days."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlightDatePrices": {
+        "type": "object",
+        "required": [
+          "currency",
+          "adults",
+          "children",
+          "infants",
+          "prices"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "adults": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "children": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "infants": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlightDatePrice"
+            }
           }
         },
         "additionalProperties": false

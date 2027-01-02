@@ -881,5 +881,10 @@
   "newStay": "查看新住宿",
   "earlierStay": "查看之前的住宿",
   "errorStayChange": "目前无法在此更改该住宿。",
+  "nearbyDates": "邻近日期价格",
+  "noPrice": "无价格",
+  "noDatePrices": "没有邻近日期的价格。",
+  "datePricesFor": "{party}的最低总价。价格可能变动。",
+  "searchTheseDates": "搜索这些日期",
   "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

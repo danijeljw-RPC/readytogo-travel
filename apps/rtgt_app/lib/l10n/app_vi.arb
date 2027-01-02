@@ -881,5 +881,10 @@
   "newStay": "Xem kỳ nghỉ mới",
   "earlierStay": "Xem kỳ nghỉ trước",
   "errorStayChange": "Hiện không thể đổi kỳ nghỉ này ở đây.",
+  "nearbyDates": "Giá các ngày lân cận",
+  "noPrice": "Không có giá",
+  "noDatePrices": "Không có giá cho các ngày lân cận.",
+  "datePricesFor": "Từ, tổng cho {party}. Giá có thể thay đổi.",
+  "searchTheseDates": "Tìm những ngày này",
   "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

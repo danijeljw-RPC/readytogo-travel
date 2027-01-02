@@ -7,10 +7,11 @@ import { Problem } from "../lib/problem.ts";
 import { DUFFEL } from "../suppliers/duffel.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
-import { type Capability, canSearch } from "./capabilities.ts";
+import { type Capability, canAsk, canSearch } from "./capabilities.ts";
 import { searchDuffelFlights } from "./duffel-flights.ts";
 import type { SearchContext } from "./flights.ts";
 import { searchLiteApiFlights } from "./liteapi-flights.ts";
+import { checkDateSearch, findDatePrices } from "./flight-dates.ts";
 import { centreOf, hotelFacts, kilometresBetween, type Library } from "./hotel-library.ts";
 import { readHotelPage, withoutRepeats } from "./hotel-page.ts";
 import { findRoomRates, resolvePlace, searchLiteApiHotels } from "./liteapi-hotels.ts";
@@ -42,16 +43,16 @@ async function askSupplier<T>(c: Ctx, work: () => Promise<T>): Promise<T> {
 }
 
 /** Counts a search for the staff who watch what it can cost. One that cannot be counted still goes on. */
-async function counted<T>(c: Ctx, provider: string, kind: UsageKind, work: Promise<T>): Promise<T> {
+async function counted<T>(c: Ctx, provider: string, kind: UsageKind, work: Promise<T>, searches = 1): Promise<T> {
   const { db, now, suppliers } = c.get("services");
-  const count = (isRefused: boolean) => countUse(db, now(), { environment: suppliers.environment, provider, kind, isRefused })
+  const count = (isRefused: boolean, searches: number) => countUse(db, now(), { environment: suppliers.environment, provider, kind, isRefused, searches })
     .catch((error: unknown) => console.error(JSON.stringify({ message: "search not counted", error: String(error) })));
   try {
     const found = await work;
-    await count(false);
+    await count(false, searches);
     return found;
   } catch (error) {
-    await count(error instanceof SupplierError && error.status === 429);
+    await count(error instanceof SupplierError && error.status === 429, 1);
     throw error;
   }
 }
@@ -167,13 +168,23 @@ export const searchRoutes = new Hono<AppEnv>()
     return c.json(page);
   })
 
+  .post("/flights/dates", async (c) => {
+    const search = checkDateSearch(checkFlightSearch(await readBody(c, flightSearchBody)));
+    const { db, suppliers, now } = c.get("services");
+    const { liteApi, airports, environment } = suppliers;
+    const selling = await sellingNow(db, suppliers);
+    if (!liteApi || !canAsk(selling.capabilities, LITEAPI, environment, search.pointOfSale, "FlightSearch") || !hasFeature(selling, "FlexibleDates", LITEAPI, search.pointOfSale)) throw unavailable();
+    const context = { environment, searchedAt: now(), margins: await marginsFor(db, selling, search.pointOfSale) };
+    const prices = await askSupplier(c, () => findDatePrices({ db, client: liteApi, airports }, search, context, (searches, ask) => counted(c, LITEAPI, "FlightSearch", ask(), searches)));
+    return c.json({ currency: search.requestedCurrency, adults: search.adults, children: search.children, infants: search.infants, prices });
+  })
   .post("/flights", async (c) => {
     const search = checkFlightSearch(await readBody(c, flightSearchBody));
     const { db, suppliers, now } = c.get("services");
     const { liteApi, duffel, airports, environment } = suppliers;
     const selling = await sellingNow(db, suppliers);
     const capabilities = selling.capabilities;
-    const sells = (provider: string) => capabilities.some((capability) => capability.enabled && capability.provider === provider && capability.operation === "FlightSearch" && capability.pointOfSale === search.pointOfSale);
+    const sells = (provider: string) => canAsk(capabilities, provider, environment, search.pointOfSale, "FlightSearch");
     if (!canSearch(capabilities, environment, search.pointOfSale, "FlightSearch")) throw unavailable();
     const context = { environment, searchedAt: now(), margins: await marginsFor(db, selling, search.pointOfSale) };
     const results = await Promise.allSettled([
