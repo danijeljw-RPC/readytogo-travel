@@ -325,6 +325,33 @@ describe("seats and bags of a held flight", () => {
     if (isOpened) expect((await app.page(newPage)).status).toBe(200);
   });
 
+  it("keep an old page from cancelling while another window's change is on its way", async () => {
+    const app = await start();
+    app.supplier.fail(attach);
+    app.supplier.fail(look);
+    let isChanged = false;
+    // The moment after the cancellation has read the booking, and before it asks about the payment.
+    const before = async (sql: string) => {
+      if (isChanged || !sql.includes("idempotency_records")) return;
+      isChanged = true;
+      expect(await app.change(app.wanted)).toEqual({ status: 502, code: "supplier_unavailable" });
+    };
+    const { db: real } = database;
+    const db: typeof real = Object.assign(Object.create(real), {
+      run: async (sql: string, params?: unknown[]) => { await before(sql); return real.run(sql, params); },
+      one: async (sql: string, params?: unknown[]) => { await before(sql); return real.one(sql, params); },
+      query: async (sql: string, params?: unknown[]) => { await before(sql); return real.query(sql, params); },
+    });
+    const [old] = await listPayments();
+    await expect(abandonPayment({ ...app.services, db }, app.checkout.id, old!)).rejects.toThrow("payment_check_unavailable");
+    expect(isChanged).toBe(true);
+    expect((await app.get(app.checkout)).status).toBe("PaymentPending");
+    app.supplier.reply(look, recording("flight-services"));
+    app.advance(5);
+    await sweepCheckouts(app.services);
+    expect(await app.get(app.checkout)).toMatchObject({ status: "AwaitingAcceptance", currentRevision: { total: 164.36 } });
+  });
+
   it("are not overwritten by a window that waited for an older change while another one chose again", async () => {
     const app = await start();
     app.supplier.fail(attach);
