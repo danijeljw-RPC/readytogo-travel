@@ -9,7 +9,7 @@ import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
 import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
-import { applyExtras, isWaitingForExtras, openExtraCases } from "./extra-sales.ts";
+import { applyExtras, isWaitingForExtras, nextExtraDeadline, openExtraCases } from "./extra-sales.ts";
 import { enqueueBookingChange, enqueueExtrasFailed, enqueueStayNews, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { forgetArrivalNotes, keepArrivalNotes, keepNotesUntil, keepRefundReport, tellOfReplacement } from "./hotel-events.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
@@ -214,9 +214,10 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, trip);
     if (trip.confirmation) await releaseConfirmation(tx, componentId, now);
     const usual = nextCheck(component, work.created_at, now);
-    // A bag may be confirmed after its flight.
-    const next = usual && isBooked(component.status) && isWaitingForExtras(checkout, componentId)
-      ? new Date(Math.min(usual.getTime(), now.getTime() + pendingInterval(now.getTime() - work.created_at.getTime()))) : usual;
+    // A bag may be confirmed after its flight, and once the flight has left, staff still have to hear of one that is not.
+    const latest = usual ?? nextExtraDeadline(checkout, componentId, now);
+    const next = latest && isBooked(component.status) && isWaitingForExtras(checkout, componentId)
+      ? new Date(Math.min(latest.getTime(), now.getTime() + pendingInterval(now.getTime() - work.created_at.getTime()))) : usual;
     const isNeverConfirmed = component.status === "BookingPending" && (next === null || (component.product === "Hotel" && hasLongEnded("Hotel", state.hotel?.checkOut ?? endOfTrip(checkout, componentId), now)));
     await finish(tx, "Succeeded", null, isNeverConfirmed ? null : next);
     // Staff are told once, however often a customer or the supplier has it checked again.
