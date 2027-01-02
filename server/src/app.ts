@@ -4,6 +4,7 @@ import { checkoutRoutes, staffBookingRoutes } from "./booking/routes.ts";
 import { consumerRoutes } from "./consumer/routes.ts";
 import { staffEsimRoutes } from "./esim/routes.ts";
 import { esimPayPages } from "./esim/pay-pages.ts";
+import { myEsimRoutes } from "./esim/mine.ts";
 import { esimRoutes } from "./esim/shop-routes.ts";
 import { type AppEnv, type LimitName, limited, type Services } from "./lib/api.ts";
 import { uuidv7 } from "./lib/ids.ts";
@@ -72,6 +73,7 @@ export const createApp = (services: Services) => {
   api.route("/me/rewards", rewardsRoutes);
   api.route("/search", searchRoutes);
   api.route("/checkouts", checkoutRoutes);
+  api.route("/esims", myEsimRoutes);
   api.route("/esims", esimRoutes);
   api.route("/staff/esims", staffEsimRoutes);
   api.route("/staff", staffBookingRoutes);

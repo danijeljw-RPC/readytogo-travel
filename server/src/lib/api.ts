@@ -1,3 +1,4 @@
+import type { EsimClaimSettings } from "../esim/claims.ts";
 import type { EsimSettings } from "../esim/imports.ts";
 import type { EsimPaymentSettings } from "../esim/payments.ts";
 import type { FxSettings } from "../fx/rates.ts";
@@ -90,6 +91,8 @@ export interface Services {
   esims: EsimSettings;
   /** Our own Stripe account, which takes the money for eSIMs and nothing else. */
   esimPayments: EsimPaymentSettings;
+  /** How customers pass an eSIM on to somebody who travels with them. */
+  esimClaims: EsimClaimSettings;
   /** Where exchange rates come from. */
   fx: FxSettings;
   /** Returns false when the caller has used up the named limit. */

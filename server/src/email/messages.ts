@@ -1,5 +1,6 @@
 import { words as plain } from "../admin/layout.ts";
 import type { PayoutReview, SendPayoutCode } from "../rewards/payouts.ts";
+import type { ClaimMessage, SendEsimClaim } from "../esim/claims.ts";
 import type { SendStaffAlert, StaffAlert } from "../support/alerts.ts";
 import { english, type Words, wordsIn } from "../lib/words.ts";
 import type { SendSupportMessage, SupportMessage, SupportTemplate } from "../support/notifications.ts";
@@ -120,6 +121,16 @@ function guestSupportEmail(to: string, template: SupportTemplate, isFromSupport:
         closing: ["Keep this email. Anyone with the link can read and answer your request, and it works for 30 days."] };
   }
 }
+/** Nothing in these installs an eSIM: an email can be read by others, and passed on. */
+export const esimClaimEmail = (to: string, message: ClaimMessage, words = english): Email => write(words, (t) => (message.kind === "Link" ? {
+  to, subject: t`You have been sent an eSIM`, paragraphs: [t`Someone you travel with has sent you an eSIM from Ready To Go Travel. Open the link on the phone that will use it.`],
+  facts: [{ label: t`Plan`, value: message.plan }], button: { label: t`Get your eSIM`, url: message.url },
+  closing: [t`We will email you a code when you open it. If you did not expect this, ignore this email.`],
+} : {
+  to, subject: t`Your code for your eSIM`, paragraphs: [t`Enter this code to see how to install your eSIM.`], code: message.code,
+  closing: [t`It works for ${codeMinutes} minutes. If you did not ask for it, ignore this email.`],
+}));
+export const esimClaimSender = (send: SendAnEmail): SendEsimClaim => (to, message, locale) => send(esimClaimEmail(to, message, wordsIn(locale)));
 export const payoutCodeSender = (send: SendAnEmail): SendPayoutCode => (to, code, review, locale) => send(payoutCodeEmail(to, code, review, wordsIn(locale)));
 const total = (items: { count: number }[]) => items.reduce((sum, { count }) => sum + count, 0);
 const newOf = (count: number, name: string) => `${count} new ${name}${count === 1 ? "" : "s"}`;

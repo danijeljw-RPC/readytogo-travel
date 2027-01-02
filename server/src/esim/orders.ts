@@ -268,12 +268,12 @@ export async function expireOrders(services: PaymentServices, atOnce = 100): Pro
 
 interface OrderRow { id: string; reference: string; quoteId: string; status: OrderStatus; createdAt: Date; payUntil: Date; currency: string; totalMinor: number; checkoutId: string | null; isPaymentProcessing: boolean }
 const ordersAtOnce = 50;
-/** A customer's orders, newest first, or the one that is asked for. */
-export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null) {
+/** A customer's newest orders, or the one that is asked for, or every one that is paid. */
+export async function findOrders(db: Db, customerId: string, locale: string, id: string | null = null, isPaid = false) {
   const rows = await db.query<OrderRow>(
     `select o.id, o.reference, o.quote_id as "quoteId", o.status, o.created_at as "createdAt", o.pay_until as "payUntil", q.currency, q.total_minor as "totalMinor", q.checkout_session_id as "checkoutId",
             exists (select 1 from esim.payments p where p.order_id = o.id and p.status = 'Processing') as "isPaymentProcessing"
-       from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) order by o.created_at desc, o.id desc limit $3`, [customerId, id, ordersAtOnce]);
+       from esim.orders o join esim.quotes q on q.id = o.quote_id where o.customer_id = $1 and ($2::uuid is null or o.id = $2) and ($4::boolean is false or o.status = 'Paid') order by o.created_at desc, o.id desc limit $3`, [customerId, id, isPaid ? null : ordersAtOnce, isPaid]);
   const paid = await db.query<{ orderId: string; id: string; number: number; moneyMinor: number; pointsMinor: number; points: number; delivery: "Preparing" | "Ready" | "Failed" | null; moneyBack: number; pointsBack: number; isOnItsWay: boolean }>(
     `select u.order_id as "orderId", u.id, u.number, u.money_minor as "moneyMinor", u.points_minor as "pointsMinor", u.points,
             case when f.id is null then null when f.status = 'Delivered' then 'Ready' when f.status = 'Failed' then 'Failed' else 'Preparing' end as delivery,

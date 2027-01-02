@@ -1,5 +1,5 @@
 import { SupplierError } from "../src/suppliers/http.ts";
-import type { EsimGoClient, OrderLine, Organisation, SupplierOrder, ValidatedOrder } from "../src/esim/esim-go.ts";
+import type { EsimGoClient, OrderLine, Organisation, PlanState, ProfileState, SupplierOrder, ValidatedOrder } from "../src/esim/esim-go.ts";
 import type { EsimSettings } from "../src/esim/imports.ts";
 import type { Db } from "../src/lib/db.ts";
 
@@ -54,6 +54,18 @@ export class FakeEsimGo implements EsimGoClient {
     return this.isHidden ? [] : this.made.filter(({ createdAt }) => createdAt! >= from && createdAt! <= to);
   }
   async installDetails(reference: string) { return this.isHidden ? [] : (await this.order(reference)).lines[0]!.esims; }
+  /** How its eSIMs stand, by ICCID. */
+  profiles: Record<string, ProfileState> = {};
+  plans: Record<string, Partial<PlanState>> = {};
+  /** ICCIDs that somebody asked about. */
+  looked: string[] = [];
+  isStateDown = false;
+  async profile(iccid: string) {
+    this.looked.push(iccid);
+    if (this.isStateDown) throw new SupplierError("eSIM Go", "eSIM check", "Unavailable", 503);
+    return this.profiles[iccid] ?? { status: "Released", firstInstalledAt: null };
+  }
+  async planOn(iccid: string) { return { state: "queued", initialBytes: null, remainingBytes: null, isUnlimited: null, startsAt: null, endsAt: null, ...this.plans[iccid] }; }
   async catalogue() { return []; }
   async bundle() { return {}; }
   get settings(): EsimSettings { return { account: { issuer: "eSIM Go", account: "main", environment: "Test" }, client: this, readEveryHours: 0, isBuyingOn: this.isOn }; }

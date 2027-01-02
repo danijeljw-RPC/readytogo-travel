@@ -8,7 +8,7 @@ import {
 } from "../src/email/bookings.ts";
 import { type Email, renderHtml, renderText } from "../src/email/layout.ts";
 import {
-  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
+  accountExistsEmail, addressCodeEmail, backupCodeUsedEmail, esimClaimEmail, passwordChangedEmail, passwordCodeEmail, payoutCodeEmail, payoutFailedEmail, payoutPaidEmail, payoutRejectedEmail, payoutRequestedEmail, pointsTermsEmail, staffAlertEmail, supportEmail, twoStepOnEmail,
 } from "../src/email/messages.ts";
 import { languages } from "../src/lib/translations.ts";
 import { wordsIn } from "../src/lib/words.ts";
@@ -99,6 +99,10 @@ export const samples: Sample[] = [
     "Password changed": passwordChangedEmail(to),
     "Account closed": accountClosedEmail(to, {}),
     "Account closed, with points": accountClosedEmail(to, { pointsLost: 807 }),
+  }),
+  ...group("eSIMs", {
+    "Link for a traveller": esimClaimEmail(to, { kind: "Link", plan: "Japan 5 GB, 30 days", url: "https://my.readytogo.example/esims/claim#token" }),
+    "Code for a traveller": esimClaimEmail(to, { kind: "Code", code: "48213907" }),
   }),
   ...group("Payouts", {
     "Confirm a payout": payoutCodeEmail(to, "48213907", payout),

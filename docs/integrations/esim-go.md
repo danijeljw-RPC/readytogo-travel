@@ -11,6 +11,7 @@ Supplies the eSIMs that we sell ourselves ([ADR-0018](../adr/accepted/ADR-0018-r
 - [`POST /orders`](https://docs.esim-go.com/api/v2_5/operations/orders/post/) with the type `validate` says what an order would cost and buys nothing. With `transaction` it buys, out of our balance. There is no field for a number of ours, and the documentation does not say that a repeat is noticed, so we never repeat one without knowing.
 - [`GET /orders`](https://docs.esim-go.com/api/v2_5/operations/orders/get/) lists orders between two times, and `GET /orders/{orderReference}` gives one with its eSIMs. The documentation shows a single order where the list should be, so we read a plain list, one under `orders`, and a single order.
 - [`GET /esims/assignments`](https://docs.esim-go.com/api/v2_5/operations/esimsassignments/get/) gives what installs the eSIM of an order. A bundle can take ten minutes to be assigned.
+- `GET /esims/{iccid}` and `GET /esims/{iccid}/bundles/{name}` say how an eSIM and its bundle stand. eSIM Go [asks](https://docs.esim-go.com/guides/bundle_status/) for this to be read when somebody looks, and not on a schedule. Amounts are in bytes, with 1 GB as 1,000,000,000.
 - [`GET /organisation`](https://docs.esim-go.com/api/v2_5/operations/organisation/get/) gives our balance with the test credit in it, as a whole number without saying its unit. Staff compare it with the portal first. The answer also has the key and our people in it, which are not kept.
 - The documentation names one address and no separate one for testing. An account can have test credit.
 
