@@ -164,6 +164,8 @@ describe("perks from a hotel", () => {
     expect(missingPerks(accepted, bookedPerks([room(1, inRoom), room(2)]), 2)).toEqual(["Breakfast, room 2"]);
     expect(missingPerks(accepted, bookedPerks([room(1, inRoom), room(2, inRoom)]), 2)).toEqual([]);
     expect(missingPerks(accepted, bookedPerks([room(1, perk("Breakfast")), room(2)]), 2)).toEqual([]);
+    // One that comes back for a room misses less than before, and nothing new.
+    expect(missingPerks(accepted, bookedPerks([room(1), room(2)]), 2)).toEqual(["Breakfast, room 1", "Breakfast, room 2"]);
   });
 
   it("are missed in one of two rooms", () => {
@@ -173,7 +175,7 @@ describe("perks from a hotel", () => {
     const both = bookedPerks([room(2, inRoom("Breakfast"), late), room(1, inRoom("Breakfast"), late)]);
     const one = bookedPerks([room(2, late), room(1, inRoom("Breakfast"), late)]);
     expect(both).toEqual([{ name: "Breakfast", rooms: [1, 2] }, { name: "Late check-out if available", rooms: [] }]);
-    expect([missingPerks(accepted, both, 2), missingPerks(accepted, one, 2), missingPerks(accepted, [{ name: "Breakfast", rooms: [] }], 2)]).toEqual([[], ["Breakfast, room 2"], ["Late check-out if available"]]);
+    expect([missingPerks(accepted, both, 2), missingPerks(accepted, one, 2), missingPerks(accepted, [{ name: "Breakfast", rooms: [] }], 2)]).toEqual([[], ["Breakfast, room 2"], ["Late check-out if available, room 1", "Late check-out if available, room 2"]]);
     const hotel = { propertyName: "Novotel", checkIn: "2027-02-11", checkOut: "2027-02-13", room: "Queen", inclusions: [], cancellationPolicy: "" };
     const snapshot = (perks: typeof one) => canonicalSnapshot({ product: "Hotel", status: "Confirmed", customerConfirmation: "x", hotel: { ...hotel, perks }, flightSegments: [], total: 1, currency: "AUD", supplierObservedAt: null });
     expect(describeChange(snapshot(both), snapshot(one))).toMatchObject({ flags: ["inclusion"], severity: "Material", tellCustomer: true });
