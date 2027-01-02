@@ -354,3 +354,11 @@ export function match(plans: Plan[], trip: Trip, need: Need, workLimit = mostWor
   const placesOf = (list: Ranked[]) => list.map((one) => kept.indexOf(one));
   return { options: kept.map(({ option }) => option), ranking: { cheapest: placesOf(cheapest), fewestInstallations: placesOf(fewestInstallations), bestValue: placesOf(bestValue) }, gaps, isComplete };
 }
+
+/** Enough to take one plan as often as an option may have it. */
+const workAlone = 20_000;
+/** Whether one plan, taken once or more often, covers all of the trip. Its price does not count, unlike for what is offered. */
+export const isCoveredByOne = (plans: Plan[], trip: Trip, need: Need): boolean => {
+  const places = [...new Set(trip.stops.flatMap((stop) => stop.places))];
+  return plans.some((plan) => places.every((place) => plan.base.includes(place) || plan.roaming.includes(place)) && match([plan], trip, need, workAlone).options.some(({ gaps }) => gaps.length === 0));
+};
