@@ -15,7 +15,7 @@ const nothingThere: GapReason[] = ["no_plan", "no_price", "not_for_sale"];
 const isOpen = (reason: GapReason, isDated: boolean) => reason === "dates_needed" || (reason === "activation_unknown" && !isDated);
 
 /** What was missing for the travellers of one search. Null when a single plan covers the trip, or that cannot be said yet. */
-export function unmetIn(places: string[], isDated: boolean, matches: (Pick<Match, "gaps" | "options"> & { /** Asked only when no option shows it. */ isCoveredByOne: () => boolean })[]): Unmet | null {
+export function unmetIn(places: string[], isDated: boolean, matches: (Pick<Match, "gaps" | "options"> & { /** Asked only when no option shows it. Null when nobody knows. */ isCoveredByOne: () => boolean | null })[]): Unmet | null {
   const all = [...new Set(places)].sort();
   const gaps = matches.flatMap((one) => one.gaps);
   const of = (wanted: (reason: GapReason) => boolean) => all.filter((place) => gaps.some((gap) => gap.place === place && wanted(gap.reason)));
@@ -24,10 +24,10 @@ export function unmetIn(places: string[], isDated: boolean, matches: (Pick<Match
   if (gaps.some(({ reason }) => isOpen(reason, isDated))) return null;
   const short = of(() => true);
   if (short.length > 0) return { kind: "NotEnough", places: all, lacking: short };
-  // The same plan twice covers the trip too.
-  // Cheaper combinations can leave no room for it among the options.
-  const isMet = matches.every(({ options, isCoveredByOne }) => options.some((option) => option.gaps.length === 0 && new Set(option.bundles.map(({ productId }) => productId)).size === 1) || isCoveredByOne());
-  return isMet ? null : { kind: "SeveralPlans", places: all, lacking: [] };
+  // The same plan twice covers the trip too. Cheaper combinations can leave no room for it among the options.
+  const takesSeveral = matches.some(({ options, isCoveredByOne }) =>
+    !options.some((option) => option.gaps.length === 0 && new Set(option.bundles.map(({ productId }) => productId)).size === 1) && isCoveredByOne() === false);
+  return takesSeveral ? { kind: "SeveralPlans", places: all, lacking: [] } : null;
 }
 
 /** The customer gets their answer even when this fails. */
