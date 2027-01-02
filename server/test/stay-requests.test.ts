@@ -101,6 +101,39 @@ describe("requests to a hotel", () => {
     expect([sent().length, await isSent(), await cases()]).toEqual([1, [true], []]);
   });
 
+  it("are brought to a booking by one run at a time, so that an older one never takes away what a newer one wrote", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    let isFirst = true;
+    app.supplier.answer(amend, async () => {
+      if (isFirst) {
+        isFirst = false;
+        await ask({ kind: "Parking" });
+        await sendStayRequests(app.services);
+      }
+      // What is written last is what the booking has.
+      answer(sent().length === 1 ? "Cot" : "Cot; Parking");
+      return Response.json({});
+    });
+    await sendStayRequests(app.services);
+    expect([sent().length, await isSent()]).toEqual([1, [true, false]]);
+    await sendStayRequests(app.services);
+    expect([sent().length, await isSent(), await cases()]).toEqual([2, [true, true], []]);
+  });
+
+  it("are brought to a booking again when a run stopped in the middle", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    await database.db.run("insert into booking.stay_request_runs (component_booking_id, ends_at) values ($1, $2)", [checkout.componentId, new Date(app.services.now().getTime() + 60_000)]);
+    answer("Cot");
+    await sendStayRequests(app.services);
+    expect(await isSent()).toEqual([false]);
+    app.advance(2);
+    await sendStayRequests(app.services);
+    expect(await isSent()).toEqual([true]);
+    expect(await database.db.query("select 1 from booking.stay_request_runs")).toEqual([]);
+  });
+
   it("go to staff when the booking does not keep them, or comes back with another name", async () => {
     await booked();
     await ask({ kind: "Cot" });

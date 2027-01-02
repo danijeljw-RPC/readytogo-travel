@@ -26,3 +26,11 @@ create table booking.stay_requests (
     constraint fk_stay_requests_booking foreign key (component_booking_id) references booking.component_bookings (id) on delete cascade
 );
 create index ix_stay_requests_unsent on booking.stay_requests (component_booking_id) where sent_at is null;
+
+-- Who changes the remarks of a booking right now. Two at once could each take away what the other one wrote.
+create table booking.stay_request_runs (
+    component_booking_id uuid not null,
+    ends_at timestamptz not null,
+    constraint pk_stay_request_runs primary key (component_booking_id),
+    constraint fk_stay_request_runs_booking foreign key (component_booking_id) references booking.component_bookings (id) on delete cascade
+);
