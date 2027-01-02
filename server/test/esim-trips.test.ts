@@ -146,6 +146,11 @@ describe("eSIMs for a trip", () => {
     // On the way already.
     now = new Date("2027-03-05T12:00:00Z");
     expect(await planned()).toMatchObject({ from: "2027-03-05", stops: [{ place: "GB", from: "2027-03-05", to: "2027-03-12" }, { place: "SG" }] });
+    // West of here it can still be the day before. The app knows which day it is there.
+    now = new Date("2027-03-14T02:00:00Z");
+    expect(await planned()).toMatchObject({ from: "2027-03-13", to: "2027-03-13", stops: [{ place: "SG" }] });
+    now = new Date("2027-03-06T02:00:00Z");
+    expect(await planned()).toMatchObject({ from: "2027-03-05", stops: [{ place: "GB", from: "2027-03-05", to: "2027-03-12" }, { place: "SG" }] });
     now = new Date("2027-04-05T12:00:00Z");
     expect(await planned()).toMatchObject({ from: null, to: null, stops: [], unplaced: [] });
   });
