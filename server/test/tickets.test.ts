@@ -84,12 +84,12 @@ describe("a flight after it is booked", () => {
     await book();
     answer({ status: "PENDING_CONFIRMATION", airlineLocators: undefined });
     await check();
-    expect(await ticket()).toEqual({ bookingReference: null, airlineReferences: [], ticketedAt: null, changes: [] });
+    expect(await ticket()).toEqual({ bookingReference: null, airlineReferences: [], checkIns: [], ticketedAt: null, changes: [] });
     expect((await app.send("POST", `${path()}/email`, {})).body.code).toBe("itinerary_not_available");
     answer({ ticketData: { ticketedAt: "2026-12-28T09:30:00Z" } });
     await check();
     const samples = [await ticket()];
-    expect(samples[0]).toEqual({ bookingReference: "TESTREF", airlineReferences: [{ airline: "JQ", reference: "AB12CD", flights: ["JQ613"] }], ticketedAt: "2026-12-28T09:30:00.000Z", changes: [] });
+    expect(samples[0]).toEqual({ bookingReference: "TESTREF", airlineReferences: [{ airline: "JQ", reference: "AB12CD", flights: ["JQ613"], airlineName: null, manageUrl: null }], checkIns: [expect.objectContaining({ flight: "JQ613" })], ticketedAt: "2026-12-28T09:30:00.000Z", changes: [] });
     const [confirmation] = await deliver();
     expect(await written(confirmation!)).toMatch(/Your booking is confirmed[\s\S]*Airline reference, JQ: AB12CD[\s\S]*Booking reference: TESTREF/);
     expect((await getBooking(database.db, checkout.id))!.components[0]!.ticket).toEqual({ airlineReferences: [{ airline: "JQ", reference: "AB12CD" }], ticketedAt: "2026-12-28T09:30:00.000Z" });
@@ -98,7 +98,7 @@ describe("a flight after it is booked", () => {
   it("has one for each airline", async () => {
     const text = await booked({ journey: { segments: [out, home] }, airlineLocators: [...locators, { airlineCode: "SQ", airlinePnr: "ZZ99YY" }] });
     for (const part of ["Airline reference, JQ: AB12CD", "Airline reference, SQ: ZZ99YY"]) expect(text).toContain(part);
-    expect((await ticket()).airlineReferences).toEqual([{ airline: "JQ", reference: "AB12CD", flights: ["JQ613"] }, { airline: "SQ", reference: "ZZ99YY", flights: ["SQ22"] }]);
+    expect((await ticket()).airlineReferences).toMatchObject([{ airline: "JQ", reference: "AB12CD", flights: ["JQ613"] }, { airline: "SQ", reference: "ZZ99YY", flights: ["SQ22"] }]);
   });
 
   it("is confirmed without one after a while, and the customer hears of it once when it comes", async () => {
@@ -174,7 +174,10 @@ describe("a flight after it is booked", () => {
     expect(await deliver()).toEqual([]);
     expect((await app.get(checkout)).components[0].status).toBe("Confirmed");
     expectSchema(schemas["Ticket"]!,
-      [await ticket(), { bookingReference: null, airlineReferences: [], ticketedAt: "2026-12-28T09:30:00.000Z", changes: [] }], "ticket");
+      [await ticket(), {
+        bookingReference: null, airlineReferences: [{ airline: "JQ", reference: "AB12CD", flights: [], airlineName: "x", manageUrl: "https://x.example/a" }], ticketedAt: "2026-12-28T09:30:00.000Z", changes: [],
+        checkIns: [{ flight: "JQ1", origin: "SYD", destination: "AVV", departure: "2027-02-11T21:45:00+11:00", airline: null, airlineName: "x", url: "https://x.example/b" }],
+      }], "ticket");
   });
 
   it("has staff look when Nuitée reports a cancelled flight that the booking does not show", async () => {

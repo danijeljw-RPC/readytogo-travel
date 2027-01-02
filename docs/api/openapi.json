@@ -22782,7 +22782,9 @@
         "required": [
           "airline",
           "reference",
-          "flights"
+          "flights",
+          "airlineName",
+          "manageUrl"
         ],
         "properties": {
           "airline": {
@@ -22799,6 +22801,19 @@
               "type": "string"
             },
             "description": "Such as QF1. Empty when it sells none of them."
+          },
+          "airlineName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "manageUrl": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The airline's own page for a booking, without any details of this one. Null when none is known."
           }
         },
         "additionalProperties": false
@@ -22829,6 +22844,54 @@
           "arrival": {
             "type": "string",
             "description": "Local time at the airport, with its offset."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TicketCheckIn": {
+        "type": "object",
+        "required": [
+          "flight",
+          "origin",
+          "destination",
+          "departure",
+          "airline",
+          "airlineName",
+          "url"
+        ],
+        "properties": {
+          "flight": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "departure": {
+            "type": "string",
+            "description": "Local time at the airport, with its offset."
+          },
+          "airline": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The IATA code of the airline that flies it. Null when the supplier does not say."
+          },
+          "airlineName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "That airline's own page for checking in, without any details of this booking. Null when none is known."
           }
         },
         "additionalProperties": false
@@ -22867,7 +22930,8 @@
           "bookingReference",
           "airlineReferences",
           "ticketedAt",
-          "changes"
+          "changes",
+          "checkIns"
         ],
         "properties": {
           "bookingReference": {
@@ -22898,6 +22962,13 @@
               "$ref": "#/components/schemas/TicketChange"
             },
             "description": "The latest first."
+          },
+          "checkIns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TicketCheckIn"
+            },
+            "description": "The flights that have not left yet."
           }
         },
         "additionalProperties": false

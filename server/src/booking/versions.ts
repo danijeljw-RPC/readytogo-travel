@@ -45,6 +45,7 @@ export const canonicalSnapshot = (state: RetrievedState): string => JSON.stringi
   flightSegments: state.flightSegments.toSorted((a, b) => ascending(a.identity, b.identity)).map((segment) => ({
     identity: segment.identity.trim(),
     marketingCarrier: segment.marketingCarrier.trim().toUpperCase(),
+    ...(segment.operatingCarrier ? { operatingCarrier: segment.operatingCarrier } : {}),
     flightNumber: segment.flightNumber.trim().toUpperCase(),
     origin: segment.origin.trim().toUpperCase(),
     destination: segment.destination.trim().toUpperCase(),

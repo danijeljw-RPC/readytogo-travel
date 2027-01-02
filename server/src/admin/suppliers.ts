@@ -91,7 +91,7 @@ async function showAll(c: Ctx, problem?: string) {
     ...pastBlocked.map((one) => ({ ...one, what: `${kindNames[one.kind]} ${one.code}, ${supplierName(one.provider)}`, to: one.isBlocked ? "Not sold" : "Sold again" })),
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id).slice(0, 50);
   const ordered = [suppliers.environment, ...environments.filter((one) => one !== suppliers.environment)];
-  return page(c, "Suppliers", html`<div class="title"><h1>Suppliers</h1><a class="button" href="${area}/programmes">Loyalty programmes</a></div>
+  return page(c, "Suppliers", html`<div class="title"><h1>Suppliers</h1><a class="button" href="${area}/programmes">Loyalty programmes</a> <a class="button" href="${area}/airline-links">Airline links</a></div>
 ${problem ? messageFor(problem) : saved ? notice(saved) : ""}
 ${ordered.map((environment) => environmentPart(environment, switches, suppliers.capabilities, environment === suppliers.environment, open))}
 ${answersPart(answers, questions, "Before selling live", ["Answered", "Not enough"])}

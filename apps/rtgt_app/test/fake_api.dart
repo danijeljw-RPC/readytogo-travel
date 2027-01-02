@@ -544,7 +544,7 @@ class FakeApi {
   Map<String, Object?>? serviceDesk;
   bool isDeskDown = false;
   final deskContacts = <Map<String, Object?>>[];
-  Map<String, Object?> flightTicket = {'bookingReference': null, 'airlineReferences': <Object>[], 'ticketedAt': null, 'changes': <Object>[]};
+  Map<String, Object?> flightTicket = {'bookingReference': null, 'airlineReferences': <Object>[], 'checkIns': <Object>[], 'ticketedAt': null, 'changes': <Object>[]};
   Map<String, Object?> arrival = {'confirmationNumber': null, 'notes': null, 'hasReceipt': false};
   static Map<String, Object?> hotelWith(List<Map<String, Object?>> rooms, {
     String name = 'Harbour Hotel', int adults = 1, int roomCount = 1, int children = 0, List<Map<String, Object?>>? occupancies, List<String> photos = const [], List<Map<String, Object?>> reviews = const [],

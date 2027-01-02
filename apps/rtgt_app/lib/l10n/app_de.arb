@@ -886,5 +886,8 @@
   "noDatePrices": "Keine Preise für Tage davor und danach.",
   "datePricesFor": "Ab, insgesamt für {party}. Preise können sich ändern.",
   "searchTheseDates": "Diese Tage suchen",
+  "checkInFor": "Für {flight} bei {airline} einchecken",
+  "manageWith": "Buchung bei {airline} verwalten",
+  "checkInHelp": "Hilfe beim Check-in für {flight}",
   "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }

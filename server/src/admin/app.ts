@@ -57,6 +57,7 @@ import { areasFor, canIssueCoupons, canSeeEsims, code, empty, facts, type Html, 
 import { payoutPages } from "./payouts.ts";
 import { reportPages } from "./points-report.ts";
 import { moneyPages } from "./money.ts";
+import { airlineLinkPages } from "./airline-links.ts";
 import { programmePages } from "./programmes.ts";
 import { choicesOf, recordRefusal, type ShownChoice } from "../loyalty/memberships.ts";
 import { supplierPages } from "./suppliers.ts";
@@ -818,6 +819,7 @@ export const createAdminApp = (services: Services, staff: StaffSignIn) => {
   app.route("/staff/esims/margins", only(canSeeEsims, esimMarginPages));
   app.route("/staff/esims", only(canSeeEsims, esimPages));
   app.route("/staff/money", only(isSupplierManager, moneyPages));
+  app.route("/staff/suppliers/airline-links", only(isSupplierManager, airlineLinkPages));
   app.route("/staff/suppliers/programmes", only(isSupplierManager, programmePages));
   app.route("/staff/suppliers", only(isSupplierManager, supplierPages));
   app.route("/staff", agents);

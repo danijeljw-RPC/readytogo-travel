@@ -46,6 +46,8 @@ export interface Hold {
 export interface BookingSegment {
   identity: string;
   marketingCarrier: string;
+  /** Who flies it. Left out when the supplier does not say, and in versions from before it was read. */
+  operatingCarrier?: string;
   flightNumber: string;
   origin: string;
   destination: string;
@@ -222,10 +224,12 @@ export const executionOf = (reference: string, status: RetrievedStatus | "charge
   errorCode: status === "Cancelled" || status === "Failed" ? "supplier_booking_not_active" : null,
 });
 
-export const toBookingSegment = (segment: FlightSegment): BookingSegment => ({
+/** `operatingCarrier` is as the supplier names it. A segment itself has the airline that sells it where the supplier names none. */
+export const toBookingSegment = (segment: FlightSegment, operatingCarrier: string | null): BookingSegment => ({
   identity: `${segment.marketingCarrier}${segment.flightNumber}-${segment.origin}-${segment.destination}-${segment.departure.slice(0, 10).replaceAll("-", "")}`,
   marketingCarrier: segment.marketingCarrier, flightNumber: segment.flightNumber, origin: segment.origin,
   destination: segment.destination, scheduledDeparture: segment.departure, scheduledArrival: segment.arrival,
+  ...(operatingCarrier ? { operatingCarrier: operatingCarrier.trim().toUpperCase() } : {}),
 });
 
 export const incomplete = (provider: string, operation: string): SupplierError =>

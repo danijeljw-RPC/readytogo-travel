@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -49,12 +50,15 @@ class _TicketViewState extends State<TicketView> with Sending {
     if (isSent && mounted) context.say(context.texts.itinerarySent(ownDirection(context, context.session.email)));
   }
 
+  /// Opens the airline's own page, which asks the traveller for the reference. We add nothing to the address.
+  Widget _airlineButton(String label, Uri page) => OutlinedButton.icon(onPressed: () => context.session.openLink(page), icon: const Icon(Icons.open_in_new, size: 18), label: Text(label));
+
   @override
   Widget build(BuildContext context) {
     final texts = context.texts;
     final ticket = _ticket;
     if (ticket == null) return const SizedBox();
-    final Ticket(:reference, :airlines, :issued, :changes) = ticket;
+    final Ticket(:reference, :airlines, :checkIns, :issued, :changes) = ticket;
     List<String> lines(List<Segment> flights) => flights.isEmpty ? [texts.noFlights] : [
           for (final flight in flights)
             '${ownDirection(context, flight.flight)} · ${asWritten(context, '${flight.origin} – ${flight.destination}')} · ${dateText(context, flight.departure)} · ${asWritten(context, '${timesOf(context, [flight]).$1} – ${timesOf(context, [flight]).$2}')}',
@@ -69,11 +73,20 @@ class _TicketViewState extends State<TicketView> with Sending {
             SelectionArea(
               child: FactGrid(minimumWidth: 220, [
                 if (airlines.isEmpty) Fact(texts.airlineReference, [texts.notGivenYet]),
-                for (final (:airline, reference: code, :flights) in airlines) Fact('${texts.airlineReference} · ${ownDirection(context, flights.isEmpty ? airline : flights.join(', '))}', [ownDirection(context, code)]),
+                for (final (:airline, reference: code, :flights, name: _, page: _) in airlines) Fact('${texts.airlineReference} · ${ownDirection(context, flights.isEmpty ? airline : flights.join(', '))}', [ownDirection(context, code)]),
                 if (reference != null) Fact(texts.bookingReference, [ownDirection(context, reference)]),
                 if (issued != null) Fact(texts.ticketIssued, [dateText(context, issued)]),
               ]),
             ),
+            if (checkIns.isNotEmpty || airlines.any((each) => each.name != null && each.page != null)) Wrap(spacing: 10, runSpacing: 10, children: [
+              for (final (:flight, :airline, :page) in checkIns)
+                if (airline != null && page != null)
+                  _airlineButton(texts.checkInFor(ownDirection(context, flight), ownDirection(context, airline)), page)
+                else
+                  OutlinedButton(onPressed: () => context.go('/help/new?booking=${widget.booking.id}'), child: Text(texts.checkInHelp(ownDirection(context, flight)))),
+              for (final (:name, :page, airline: _, reference: _, flights: _) in airlines)
+                if (name != null && page != null) _airlineButton(texts.manageWith(ownDirection(context, name)), page),
+            ]),
             for (final (:seen, :before, :after) in changes) ...[
               const Divider(),
               Text(texts.changedOn(dateText(context, seen)), style: context.type.titleMedium),

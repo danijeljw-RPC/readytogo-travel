@@ -1,3 +1,4 @@
+import { shownAirlineLinks } from "./airline-links.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { type Json, items, text } from "../suppliers/json.ts";
@@ -46,13 +47,24 @@ export const hasAirlineChange = async (db: Db, { id, product }: Pick<Component, 
 const latestOf = (checkout: Checkout, { id }: Component): Trip | null => checkout.trips.find(({ componentId }) => componentId === id)?.latest ?? null;
 
 /** Nothing but the changes is given for a booking that does not stand, since its references open nothing any more. */
-export async function ticketOf({ db }: Pick<Services, "db">, checkout: Checkout, component: Component) {
+export async function ticketOf({ db, now }: Pick<Services, "db" | "now">, checkout: Checkout, component: Component) {
   const latest = component.product === "Flight" && isBooked(component.status) ? latestOf(checkout, component) : null;
+  const references = latest?.airlineReferences ?? [];
+  const ahead = (latest?.flights ?? []).filter(({ scheduledDeparture }) => Date.parse(scheduledDeparture) > now().getTime());
+  const links = await shownAirlineLinks(db, [...new Set([...references.map(({ airline }) => airline), ...ahead.flatMap(({ operatingCarrier }) => operatingCarrier ?? [])])]);
   return {
     bookingReference: latest?.confirmation ?? null,
-    airlineReferences: (latest?.airlineReferences ?? []).map(({ airline, reference }) => ({
+    airlineReferences: references.map(({ airline, reference }) => ({
       airline, reference, flights: latest!.flights.filter(({ marketingCarrier }) => marketingCarrier === airline).map(({ marketingCarrier, flightNumber }) => `${marketingCarrier}${flightNumber}`),
+      // The page asks for this reference, so it is the page of the airline that gave it.
+      airlineName: links.get(airline)?.name ?? null, manageUrl: ahead.length > 0 ? links.get(airline)?.manageUrl ?? null : null,
     })),
+    // Travellers check in with the airline that flies, which need not be the one that sold the ticket.
+    checkIns: ahead.map((segment) => {
+      const { flight, origin, destination, departure } = shown(segment);
+      const own = segment.operatingCarrier ? links.get(segment.operatingCarrier) : undefined;
+      return { flight, origin, destination, departure, airline: segment.operatingCarrier ?? null, airlineName: own?.name ?? null, url: own?.checkInUrl ?? null };
+    }),
     ticketedAt: latest?.ticketedAt ?? null,
     changes: component.product === "Flight" ? await changesOf(db, component.id) : [],
   };

@@ -129,11 +129,14 @@ function mapOrder(order: Json): Execution {
   if (!reference) throw incomplete(DUFFEL, "order");
   const status = text(order, "cancelled_at") ? "Cancelled" : flag(order, "payment_status", "awaiting_payment") ? "Pending" : "Confirmed";
   const found = items(order, "slices").flatMap((slice) => items(slice, "segments"));
-  const segments = found.flatMap((segment) => duffelSegment(segment) ?? []);
+  const segments = found.flatMap((segment) => {
+    const read = duffelSegment(segment);
+    return read ? [toBookingSegment(read, text(segment, "operating_carrier", "iata_code"))] : [];
+  });
   const clientReference = text(order, "metadata", "reference");
   return { ...(clientReference === null ? {} : { clientReference }), ...executionOf(reference, status, segments.length === 0 || segments.length !== found.length ? null : {
     product: "Flight", status, customerConfirmation: text(order, "booking_reference"), hotel: null,
-    flightSegments: segments.map(toBookingSegment), total: number(order, "total_amount"), currency: text(order, "total_currency"),
+    flightSegments: segments, total: number(order, "total_amount"), currency: text(order, "total_currency"),
     supplierObservedAt: instant(order, "synced_at"),
   }) };
 }
