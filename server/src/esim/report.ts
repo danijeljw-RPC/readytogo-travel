@@ -58,7 +58,7 @@ export async function reportMonth(db: Db, month: string, isTest: boolean): Promi
     `select e.currency, sum(e.cost) as amount, count(*) as count from (select u.*, u.ordered_at as at from esim.unknown_orders u) e join esim.supplier_accounts a on a.id = e.account_id
       where ${within} and (a.environment = 'Test') = $2 and not exists (select 1 from esim.supplier_orders s where s.account_id = e.account_id and s.reference = e.reference) group by e.currency order by e.currency`, [month, isTest]);
   const { count: withoutCost } = (await db.one<{ count: number }>(
-    `select count(*) as count from (select s.ended_at as at, u.order_id from esim.supplier_orders s join esim.order_units u on u.id = s.unit_id where s.status = 'Ordered' and s.cost is null) e
+    `select count(*) as count from (select s.spent_at as at, u.order_id from esim.supplier_orders s join esim.order_units u on u.id = s.unit_id where s.status = 'Ordered' and s.cost is null) e
       where ${within} and esim.is_test_order(e.order_id) = $2`, [month, isTest]))!;
   lines.sort((a, b) => figureNames.indexOf(a.kind) - figureNames.indexOf(b.kind));
   return { sum: monthOf(month, totals, sold), lines, unknownOrders, withoutCost };

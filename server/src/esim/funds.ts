@@ -24,6 +24,8 @@ export const fundSettings = (db: Db, accountId: number, limit = 1): Promise<Fund
   `select id, is_stopped as "isStopped", low_balance as "lowBalance", counts_test_credit as "countsTestCredit", reason, created_by as "createdBy", created_at as "createdAt"
      from esim.fund_settings where account_id = $1 order by id desc limit $2`, [accountId, limit]);
 
+/** As exact as the database keeps money, so that what it adds up to can be compared. */
+const kept = (amount: number): number => Math.round(amount * 1e6) / 1e6;
 const fundsLeft = async (db: Db, accountId: number): Promise<number | null> => (await db.one<{ left: number | null }>("select esim.funds_left($1) as left", [accountId]))!.left;
 const lockAccount = (tx: Db, accountId: number) => tx.one("select id from esim.supplier_accounts where id = $1 for update", [accountId]);
 
@@ -78,10 +80,10 @@ export async function readBalance({ db, now, esims }: FundServices, isAsked = fa
   await watchBalance(db, accountId, at);
 }
 
-interface Wanted { productId: string; sku: string; quantity: number; amounts: number[] }
+interface Wanted { productId: string; sku: string; quantity: number; amounts: number[]; units: string[] }
 /** Units of the same product are one line in the supplier's order. Those that were bought or given up are left out. */
 const wantedFor = async (db: Db, quoteId: string): Promise<Wanted[]> => db.query(
-  `select p.id as "productId", p.sku, count(*) as quantity, array_agg(distinct u.amount_minor)::float8[] as amounts
+  `select p.id as "productId", p.sku, count(*) as quantity, array_agg(distinct u.amount_minor)::float8[] as amounts, array_remove(array_agg(b.id), null)::text[] as units
      from esim.quote_units u join esim.products p on p.id = u.product_id
      left join esim.orders o on o.quote_id = u.quote_id left join esim.order_units b on b.order_id = o.id and b.number = u.number
     where u.quote_id = $1 and not exists (select 1 from esim.fulfilments f where f.id = b.id and f.ended_at is not null)
@@ -110,7 +112,8 @@ export type SupplyProblem =
   | "not_connected" | "stopped" | "prices_unchecked" | "balance_unchecked" | "organisation_changed" | "balance_missing" | "supplier_unavailable" | "supplier_unauthorised" | "supplier_conflict"
   | "answer_unexpected" | "cost_strange" | "cost_not_comparable" | "cost_too_high" | "not_orderable" | "funds_short";
 export const concernsPlan = (problem: SupplyProblem): boolean => ["cost_strange", "cost_not_comparable", "cost_too_high", "not_orderable"].includes(problem);
-export interface Validation { id: number; accountId: number; currency: string; cost: number; at: Date }
+/** `units` are those of the order that it was about, if there was an order yet, and `isPart` says that it left some out. */
+export interface Validation { id: number; accountId: number; currency: string; cost: number; at: Date; units: string[]; isPart: boolean }
 export type Validated = { ok: true; validation: Validation } | { ok: false; problem: SupplyProblem };
 
 /** Asks the supplier whether it would deliver a quote, or one product of it, at which cost, and how much we have there. It orders nothing. */
@@ -120,7 +123,7 @@ export async function validateSupply({ db, now, esims }: FundServices, quoteId: 
   const at = now();
   const accountId = await accountOf(db, esims, at);
   const save = async (problem: string | null, currency: string | null = null, cost: number | null = null) => (await db.one<{ id: number }>(
-    "insert into esim.validations (account_id, quote_id, purpose, problem, currency, cost, created_at) values ($1, $2, $3, $4, $5, $6, $7) returning id", [accountId, quoteId, purpose, problem, currency, cost, at]))!.id;
+    "insert into esim.validations (account_id, quote_id, purpose, problem, currency, cost, created_at, sku) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id", [accountId, quoteId, purpose, problem, currency, cost, at, onlySku]))!.id;
   const refuse = async (problem: SupplyProblem, currency: string | null = null, cost: number | null = null): Promise<Validated> => {
     await save(problem, currency, cost);
     return { ok: false, problem };
@@ -146,10 +149,10 @@ export async function validateSupply({ db, now, esims }: FundServices, quoteId: 
   // Its prices are in the unit of its catalogue, which staff have compared with the rate sheet.
   const costs = answer.isValid ? costsIn(answer, wanted, prices.currency, prices.unit === "Minor" ? 10 ** digitsOf(prices.currency) : 1) : null;
   if (!costs) return refuse("answer_unexpected");
-  const cost = wanted.reduce((sum, { productId, quantity }) => sum + costs.get(productId)! * quantity, 0);
+  const cost = kept(wanted.reduce((sum, { productId, quantity }) => sum + costs.get(productId)! * quantity, 0));
   const problem = await costProblem(db, wanted, costs, prices.currency, quoteId, at);
   if (problem) return refuse(problem, prices.currency, cost);
-  return { ok: true, validation: { id: await save(null, prices.currency, cost), accountId, currency: prices.currency, cost, at } };
+  return { ok: true, validation: { id: await save(null, prices.currency, cost), accountId, currency: prices.currency, cost, at, units: wanted.flatMap(({ units }) => units), isPart: onlySku !== null } };
 }
 const ask = (client: EsimGoClient, wanted: Wanted[], iccid?: string): Promise<[ValidatedOrder, Organisation]> =>
   Promise.all([client.validate(wanted.map(({ sku, quantity }) => ({ sku, quantity, ...(iccid === undefined ? {} : { iccid }) }))), client.organisation()]);
@@ -166,20 +169,27 @@ async function costProblem(db: Db, wanted: Wanted[], costs: Map<string, number>,
   await saveCosts(db, moved.map(({ productId }) => ({ productId, currency, amount: costs.get(productId)! })), { source: "SupplierApi", createdBy: null, at });
   const margins = await db.query<{ isLow: boolean | null; isAccepted: boolean | null }>(
     `select m.is_low as "isLow", m.is_accepted as "isAccepted"
-       from (select distinct u.product_id, u.amount_minor, q.currency from esim.quote_units u join esim.quotes q on q.id = u.quote_id where q.id = $1) u
-       left join lateral esim.margin_at(u.product_id, u.currency, u.amount_minor, $2) m on true`, [quoteId, at]);
+       from (select w.product_id, w.amount_minor, q.currency from unnest($3::uuid[], $4::bigint[]) as w (product_id, amount_minor) join esim.quotes q on q.id = $1) u
+       left join lateral esim.margin_at(u.product_id, u.currency, u.amount_minor, $2) m on true`,
+    // Only what was asked about: one that costs too much does not keep back the others.
+    [quoteId, at, wanted.flatMap(({ productId, amounts }) => amounts.map(() => productId)), wanted.flatMap(({ amounts }) => amounts)]);
   return margins.some(({ isLow }) => isLow === null) ? "cost_not_comparable" : margins.some(({ isLow, isAccepted }) => isLow && !isAccepted) ? "cost_too_high" : null;
 }
 
 /** Keeps the cost of an order apart from our balance. False when there is not enough left, and then nothing has changed. Call it last: others wait until this transaction ends. */
-export async function holdFunds(tx: Db, orderId: string, { id, accountId, currency, cost, at }: Validation): Promise<boolean> {
+export async function holdFunds(tx: Db, orderId: string, { id, accountId, currency, cost: asked, at, units, isPart }: Validation): Promise<boolean> {
   await lockAccount(tx, accountId);
+  // Some of them may have been bought since the supplier was asked.
+  const { bought } = (await tx.one<{ bought: number }>("select coalesce(sum(held), 0) as bought from esim.supplier_orders where status = 'Ordered' and unit_id = any($1::uuid[])", [units]))!;
+  const cost = Math.max(kept(asked - bought), 0);
   const own = await tx.one<{ amount: number }>("select amount from esim.fund_holds where order_id = $1 and outcome is null", [orderId]);
   const left = await fundsLeft(tx, accountId);
-  if (left === null || left + (own?.amount ?? 0) < cost) return false;
+  if (left === null || kept(left + (own?.amount ?? 0)) < cost) return false;
   await tx.run(
     `insert into esim.fund_holds (order_id, account_id, currency, amount, validation_id, created_at) values ($1, $2, $3, $4, $5, $6)
-       on conflict (order_id) do update set currency = excluded.currency, amount = excluded.amount, validation_id = excluded.validation_id, outcome = null, ended_at = null`, [orderId, accountId, currency, cost, id, at]);
+       on conflict (order_id) do update set currency = excluded.currency, amount = excluded.amount, validation_id = excluded.validation_id, outcome = null, ended_at = null`,
+    // What is held for the rest of the order stays.
+    [orderId, accountId, currency, isPart ? Math.max(cost, own?.amount ?? 0) : cost, id, at]);
   return true;
 }
 /** Tells staff that an order could not be made for want of money. */
@@ -188,9 +198,15 @@ export const reportShortage = ({ db, now }: Pick<Services, "db" | "now">, accoun
 export const releaseFunds = (tx: Db, orderId: string, at: Date): Promise<number> =>
   tx.run("update esim.fund_holds set outcome = 'Released', ended_at = $2 where order_id = $1 and outcome is null", [orderId, at]);
 
+/** Keeps them while anybody can still pay. The order has to be locked. */
+export const releaseUnpaidFunds = (tx: Db, orderId: string, at: Date): Promise<number> => tx.run(
+  `update esim.fund_holds set outcome = 'Released', ended_at = $2 where order_id = $1 and outcome is null
+     and not exists (select 1 from esim.payments where order_id = $1 and status <> 'Cancelled')`, [orderId, at]);
+
 /**
  * Asks again before money is taken for an order, or before the order goes to the supplier. What customers pay never changes here.
- * One that is not paid lets go of its money when it cannot be delivered. One that is paid keeps it, because we still owe the eSIMs.
+ * One that is not paid lets go of its money when it cannot be delivered. One that is paid keeps it, because we still owe the eSIMs,
+ * and so does one with a payment that may still go through.
  */
 export async function recheckSupply(services: FundServices, orderId: string, purpose: "Payment" | "Procurement"): Promise<SupplyProblem | null> {
   const { db, now } = services;
@@ -206,10 +222,34 @@ export async function recheckSupply(services: FundServices, orderId: string, pur
     const { status } = (await tx.one<{ status: string }>("select status from esim.orders where id = $1 for update", [orderId]))!;
     if (!["AwaitingPayment", "Paid"].includes(status)) return;
     if (validated.ok && !(await holdFunds(tx, orderId, validated.validation))) problem = "funds_short";
-    if (problem && status === "AwaitingPayment") await releaseFunds(tx, orderId, now());
+    if (problem && status === "AwaitingPayment") await releaseUnpaidFunds(tx, orderId, now());
   });
   if (problem === "funds_short" && validated.ok) await reportShortage(services, validated.validation.accountId);
   return problem;
+}
+
+/** Asks about one product of a paid order, when the whole of it cannot be had, and keeps the money for it. */
+export async function recheckProduct(services: FundServices, orderId: string, quoteId: string, sku: string): Promise<SupplyProblem | null> {
+  const validated = await validateSupply(services, quoteId, "Procurement", sku);
+  if (!validated.ok) return validated.problem;
+  const isHeld = await services.db.transaction(async (tx) => {
+    await tx.one("select id from esim.orders where id = $1 for update", [orderId]);
+    return holdFunds(tx, orderId, validated.validation);
+  });
+  if (isHeld) return null;
+  await reportShortage(services, validated.validation.accountId);
+  return "funds_short";
+}
+
+/** Takes what was held for an eSIM out of what its order holds, and says how much that was. Call it when the eSIM is bought, and before that is written down. */
+export async function takeFromHold(tx: Db, orderId: string, accountId: number, productId: string, at: Date): Promise<number | null> {
+  await lockAccount(tx, accountId);
+  const hold = await tx.one<{ amount: number; cost: number | null }>(
+    "select h.amount, c.converted as cost from esim.fund_holds h left join lateral esim.cost_in($2, h.currency, $3) c on true where h.order_id = $1", [orderId, productId, at]);
+  if (!hold || hold.cost === null) return null;
+  const share = kept(hold.cost);
+  await tx.run("update esim.fund_holds set amount = greatest(amount - $2, 0) where order_id = $1 and outcome is null", [orderId, share]);
+  return share;
 }
 
 export interface Funds {
@@ -219,8 +259,8 @@ export interface Funds {
 }
 export async function fundsNow(db: Db, accountId: number): Promise<Funds> {
   const reading = await db.one<NonNullable<Funds["reading"]>>(
-    `select balance, test_credit as "testCredit", currency, created_at as "createdAt" from esim.balance_readings where account_id = $1 and balance is not null order by id desc limit 1`, [accountId]);
-  const newest = await db.one<{ failure: string | null; createdAt: Date }>(`select failure, created_at as "createdAt" from esim.balance_readings where account_id = $1 order by id desc limit 1`, [accountId]);
+    `select balance, test_credit as "testCredit", currency, created_at as "createdAt" from esim.balance_readings where account_id = $1 and balance is not null order by created_at desc, id desc limit 1`, [accountId]);
+  const newest = await db.one<{ failure: string | null; createdAt: Date }>(`select failure, created_at as "createdAt" from esim.balance_readings where account_id = $1 order by created_at desc, id desc limit 1`, [accountId]);
   const { held } = (await db.one<{ held: number }>("select coalesce(sum(amount), 0) as held from esim.fund_holds where account_id = $1 and outcome is null", [accountId]))!;
   return { reading: reading ?? null, failure: newest?.failure ? { failure: newest.failure, createdAt: newest.createdAt } : null, held, left: await fundsLeft(db, accountId) };
 }

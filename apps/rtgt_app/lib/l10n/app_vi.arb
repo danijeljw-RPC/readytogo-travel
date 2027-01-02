@@ -885,5 +885,6 @@
   "noPrice": "Không có giá",
   "noDatePrices": "Không có giá cho các ngày lân cận.",
   "datePricesFor": "Từ, tổng cho {party}. Giá có thể thay đổi.",
-  "searchTheseDates": "Tìm những ngày này"
+  "searchTheseDates": "Tìm những ngày này",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

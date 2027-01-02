@@ -885,5 +885,6 @@
   "noPrice": "Kein Preis",
   "noDatePrices": "Keine Preise für Tage davor und danach.",
   "datePricesFor": "Ab, insgesamt für {party}. Preise können sich ändern.",
-  "searchTheseDates": "Diese Tage suchen"
+  "searchTheseDates": "Diese Tage suchen",
+  "mostEsims": "Du kannst bis zu {most} eSIMs auf einmal kaufen. Jetzt sind es {count}."
 }
