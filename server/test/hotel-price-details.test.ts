@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { deliverCustomerMessages } from "../src/booking/customer-messages.ts";
+import { changedFacts } from "../src/booking/itinerary.ts";
+import { describe as describeFacts } from "../src/search/facts.ts";
 import { findOffer } from "../src/search/offers.ts";
+import { wordsIn } from "../src/lib/words.ts";
 import { testClient, useDatabase } from "./harness.ts";
 import { startJourney } from "./journey.ts";
 import { expectSchema, schemas } from "./openapi.ts";
@@ -51,6 +54,15 @@ describe("what a hotel's price comes with", () => {
     const { required, properties } = schemas["HotelOfferHttpResponse"]!;
     expect(Object.keys(offer).sort()).toEqual([...required!].sort());
     expectSchema(properties!["propertyCharges"]!.items!, offer.propertyCharges, "charges");
+  });
+
+  it("gives up the accepted rooms once the hotel has changed them, and keeps the guests", async () => {
+    const { facts } = await find(500, [room("Queen Room", { childCount: 2, childrenAges: [5, 11] }), room("Twin Room", { adultCount: 1 })]);
+    const trip = (room: string) => ({ hotel: { propertyName: facts.property, checkIn: facts.checkIn, checkOut: facts.checkOut, room, inclusions: [], cancellationPolicy: "" }, flights: [] });
+    const now = (room: string) => changedFacts({ trips: [{ componentId: "c1", first: trip("Queen + Twin"), latest: trip(room) }] } as any, "c1", facts);
+    expect(now("Queen + Twin")).toBeNull();
+    const { lines } = describeFacts(wordsIn("en-AU"), now("Queen + Suite"));
+    expect(lines.filter(({ label }) => /Room|Guests/.test(label)).map(({ label, values }) => [label, ...values])).toEqual([["Room", "Queen + Suite"], ["Guests", "Adults: 3", "Ages of children: 5, 11"]]);
   });
 
   it("does not sell what cannot be added up, or a room that is too small", async () => {
