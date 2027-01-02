@@ -3,6 +3,7 @@ import type { DataKeys, Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { parseBinding } from "../search/offers.ts";
+import { notHeldFor } from "../retention/policies.ts";
 import { hasFeature, markets, sellingNow } from "../search/selling.ts";
 import { LITEAPI } from "../suppliers/liteapi.ts";
 import { seal, unseal } from "../lib/protect.ts";
@@ -135,7 +136,9 @@ export const withdrawRequest = ({ db }: Pick<Services, "db">, component: Compone
   await tx.run("delete from booking.stay_requests where id = $1 and component_booking_id = $2", [id, component.id]);
   return true;
 });
-export const forgetStayRequests = (db: Db, componentId: string): Promise<number> => db.run("delete from booking.stay_requests where component_booking_id = $1", [componentId]);
+/** Those under a legal hold are deleted after the stay, once it is released. */
+export const forgetStayRequests = (db: Db, componentId: string): Promise<number> =>
+  db.run(`delete from booking.stay_requests where component_booking_id = $1 and ${notHeldFor("StayRequests", "$1")}`, [componentId]);
 /** Another booking took the place of the one that had them. Its hotel has answered nothing yet, also not what the other one turned down. */
 export const sendRequestsAgain = (db: Db, componentId: string): Promise<number> => db.run(
   `update booking.stay_requests set sent_at = null, attempts = 0, tried_at = null, status = 'Requested', charge = null, charge_currency = null, answered_at = null, answered_by = null
