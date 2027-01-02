@@ -98,13 +98,11 @@ export async function readState({ db, now, esims: { client } }: Pick<Services, "
   }
 }
 
-/** The supplier's clock can be a little off. */
-const clockOffMs = 2 * minute;
-/** Looks on the eSIM for a top-up that was just ordered. Null while it is not there. */
-export async function findTopUp(client: EsimGoClient, db: Db, { esimUnitId, iccid, sku, reference, since }: { esimUnitId: string; iccid: string; sku: string; reference: string; since: Date }): Promise<PlanState & { assignment: string } | null> {
+/** Looks on the eSIM for a top-up that was just ordered. Null while it is not there. One of the same plan can be from another order, so only the order's own reference tells. */
+export async function findTopUp(client: EsimGoClient, db: Db, { esimUnitId, iccid, sku, reference }: { esimUnitId: string; iccid: string; sku: string; reference: string }): Promise<PlanState & { assignment: string } | null> {
   const { others } = matched(await plansOnEsim(db, esimUnitId), await client.plansOn(iccid));
-  const fits = others.filter((one): one is PlanState & { assignment: string } => one.sku === sku && one.assignment !== null && known(plans, one.state) !== "Revoked");
-  return fits.find(({ assignment }) => assignment.startsWith(reference)) ?? fits.find(({ assignedAt }) => assignedAt !== null && assignedAt.getTime() >= since.getTime() - clockOffMs) ?? null;
+  return others.find((one): one is PlanState & { assignment: string } =>
+    one.sku === sku && (one.assignment === reference || one.assignment?.startsWith(`${reference}-`) === true) && known(plans, one.state) !== "Revoked") ?? null;
 }
 /** Keeps a top-up that was found on its eSIM, with the reminders that the customer wants there. */
 export async function saveTopUp(tx: Db, { unitId, esimUnitId, supplierOrderId }: { unitId: string; esimUnitId: string; supplierOrderId: number }, plan: PlanState & { assignment: string }, at: Date): Promise<boolean> {
