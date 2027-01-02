@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import type { DataKeys } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import { markUsed, wasUsed } from "../lib/idempotency.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { seal, unseal } from "../lib/protect.ts";
@@ -132,6 +133,9 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
   const known = await db.one<Row>(`select ${columns} from booking.later_extras where component_booking_id = $1 and request_key = $2`, [component.id, key]);
   const knownDetails = known && laterDetails(payments.dataKeys, known);
   if (known && known.status !== "Preparing") return known.status === "AwaitingPayment" && knownDetails ? { paymentUrl: pageOf(services, knownDetails) } : refused(409, "flight_services_changing");
+  // A late repeat must not take off what was chosen since.
+  const removal = { customerId: checkout.customerId, operation: `RemoveLaterExtras:${component.id}`, key };
+  if (chosen.length === 0 && await wasUsed(db, removal)) return { paymentUrl: null };
   const reference = component.providerBookingReference;
   try {
     const open = await findOpen(db, component.id);
@@ -148,7 +152,10 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
       }
     }
     if (chosen.length === 0) {
+      const note = (tx: Db) => markUsed(tx, now(), removal);
+      if (open?.status === "AwaitingPayment") return await cancel(services, open, reference, note) ? { paymentUrl: null } : refused(409, "flight_services_changing");
       if (open && !(await cancel(services, open, reference))) return refused(409, "flight_services_changing");
+      await note(db);
       return { paymentUrl: null };
     }
     const found = await catalogueOf(services, checkout, component, true);
@@ -177,14 +184,13 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
     if (!isOurs) return refused(409, "flight_services_changing");
     // Nobody can pay for it before it is saved below. So whatever becomes of this request, trying again is safe: the supplier then drops the selection before.
     const forget = () => db.run("delete from booking.later_extras where id = $1 and status = 'Preparing'", [sale.id]);
+    const letGo = async () => { if (await move(db, now(), sale, "Preparing", "Clearing", new Date(now().getTime() + leaseMs))) await clear(services, sale, reference); };
     try {
       const held = await later.select(reference, wanted.map(({ passengerIndex, serviceId, quantity }) => ({ passengerIndex, serviceId, quantity })));
       const sum = wanted.reduce((total, { amount, quantity }) => total + toCents(amount) * quantity, 0);
       if (held.currency !== sale.currency || toCents(held.total) !== sum + toCents(held.fee) || paymentIntentId(held.paymentSecret) === null) {
         console.error(JSON.stringify({ message: "supplier prepared another sale than was asked for", saleId: sale.id, sum: fromCents(sum), total: held.total, fee: held.fee, currency: held.currency }));
-        // In this order, because others may choose again once the row is gone.
-        await later.select(reference, null).catch(ignoreSupplier);
-        await forget();
+        await letGo();
         return refused(409, "flight_services_unavailable");
       }
       const isSaved = await db.run(
@@ -192,7 +198,9 @@ export async function chooseLater(services: BookingServices, checkout: Checkout,
         [sale.id, held.batchId, held.total, held.fee, seal(payments.dataKeys[0], purpose, sale.paymentReference, { ...details, paymentSecret: held.paymentSecret } satisfies Details), new Date(now().getTime() + 5 * minute), now()]);
       return isSaved > 0 ? { paymentUrl: pageOf(services, details) } : refused(409, "flight_services_changing");
     } catch (error) {
-      await forget();
+      // Without an answer, it may have taken them, or still do so.
+      if (error instanceof SupplierError && error.kind === "Unavailable") await letGo();
+      else await forget();
       throw error;
     }
   } catch (error) {
@@ -208,17 +216,34 @@ const ignoreSupplier = (error: unknown) => {
 };
 
 /** Gives up a sale that nobody has paid for. The supplier is told too, but a payment that is never confirmed is never taken in any case. */
-async function cancel(services: BookingServices, sale: Row, reference: string | null): Promise<boolean> {
+async function cancel(services: BookingServices, sale: Row, reference: string | null, note?: (tx: Db) => Promise<unknown>): Promise<boolean> {
   const now = services.now();
   if (sale.status === "Preparing") return await services.db.run("delete from booking.later_extras where id = $1 and status = 'Preparing'", [sale.id]) > 0;
-  if (!(await move(services.db, now, sale, "AwaitingPayment", "Clearing", new Date(now.getTime() + leaseMs)))) return false;
+  const isOurs = await services.db.transaction(async (tx) => {
+    const isMoved = await move(tx, now, sale, "AwaitingPayment", "Clearing", new Date(now.getTime() + leaseMs));
+    if (isMoved) await note?.(tx);
+    return isMoved;
+  });
+  if (!isOurs) return false;
   await clear(services, sale, reference);
   return true;
 }
-/** The supplier has one selection for a booking. Nobody can choose again until it has dropped this one, or it would drop theirs. Safe to repeat. */
+/**
+ * The supplier has one selection for a booking. Nobody can choose again until it has dropped this one, or it would drop theirs. A refusal is an answer too, but
+ * silence is none: the supplier may still do it later. So it is asked again until the selection has run out by itself. Safe to repeat.
+ */
 async function clear(services: BookingServices, sale: Row, reference: string | null): Promise<void> {
-  if (reference) await supplierOf(services)?.select(reference, null).catch(ignoreSupplier);
-  await move(services.db, services.now(), sale, "Clearing", "Cancelled", new Date(services.now().getTime() + hour));
+  const { db, now } = services;
+  const later = reference && now().getTime() < sale.expiresAt.getTime() + 15 * minute ? supplierOf(services) : undefined;
+  try {
+    await later?.select(reference!, null);
+  } catch (error) {
+    ignoreSupplier(error);
+    if (error instanceof SupplierError && error.kind === "Unavailable") return void await lookAgain(db, sale, new Date(now().getTime() + 5 * minute));
+  }
+  // One that nobody could ever pay for leaves nothing to look after.
+  if (sale.batchId === null) await db.run("delete from booking.later_extras where id = $1 and status = 'Clearing'", [sale.id]);
+  else await move(db, now(), sale, "Clearing", "Cancelled", new Date(now().getTime() + hour));
 }
 /** The customer does not want to pay. One that is paid for already goes on as usual. */
 export async function abandonLater(services: BookingServices, sale: Row): Promise<Row> {
