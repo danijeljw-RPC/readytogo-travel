@@ -3,7 +3,7 @@ import { withOffset } from "../lib/dates.ts";
 import type { Db } from "../lib/db.ts";
 import { sha256Hex, uuidv7 } from "../lib/ids.ts";
 import { attemptSend, claimNext, type SendResult, settleMessage } from "../lib/queue.ts";
-import { isUsageNews, type UsageTemplate, usageKinds } from "../esim/usage-news.ts";
+import { isUsageNews, releaseUsageNews, type UsageTemplate, usageKinds } from "../esim/usage-news.ts";
 import { acceptedTermsOf } from "../rewards/members.ts";
 import { currentTerms } from "../rewards/settings.ts";
 import { type AcceptedCancellation, isCustomersOwn, readCancellation, refundAcceptedAt } from "./cancellations.ts";
@@ -298,7 +298,10 @@ export async function deliverCustomerMessages(
     if (!item) return;
     if (!(await isStillTrue(db, now(), item))) {
       // Removed, not marked, so the same message can be asked for again if it becomes true later.
-      await db.run(`delete from ${table} where id = $1 and status = 'Processing' and attempts = $2`, [item.id, item.attempts]);
+      await db.transaction(async (tx) => {
+        const isRemoved = await tx.run(`delete from ${table} where id = $1 and status = 'Processing' and attempts = $2`, [item.id, item.attempts]) > 0;
+        if (isRemoved && isUsage(item.template)) await releaseUsageNews(tx, (JSON.parse(item.payload_json) as UsagePayload).unitId, item.template);
+      });
       continue;
     }
     const result = await attemptSend(() => send({
