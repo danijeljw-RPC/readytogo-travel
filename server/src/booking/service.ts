@@ -19,6 +19,7 @@ import {
 } from "./checkout.ts";
 import { type CheckoutResult, type CreateRequest, creationPending, failure, toResponse } from "./contracts.ts";
 import { enqueueCancellationRequested } from "./customer-messages.ts";
+import { forgetArrivalNotes } from "./hotel-events.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
@@ -808,7 +809,10 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
     const component = current.components.find((item) => item.id === componentId)!;
     recordCancellation(current, component, now());
     try {
-      await saveCheckout(db, current);
+      await db.transaction(async (tx) => {
+        await saveCheckout(tx, current);
+        await forgetArrivalNotes(tx, componentId);
+      });
       return current;
     } catch (error) {
       if (!(error instanceof StaleCheckout) || attempt === 5) throw error;
