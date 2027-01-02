@@ -59,8 +59,19 @@ describe("searches that no single plan covers", () => {
     await search(["FR"], { from: undefined, to: undefined, days: 3 });
     await search(["FR"], { from: undefined, to: undefined });
     expect(await counted()).toEqual([]);
-    expect(unmetIn(["FR"], false, [{ gaps: [{ place: "FR", firstDay: 0, lastDay: 1, reason: "dates_needed" }], options: [] }])).toBeNull();
-    expect(unmetIn(["FR"], true, [{ gaps: [{ place: "FR", firstDay: 0, lastDay: 1, reason: "activation_unknown" }], options: [] }])).toMatchObject({ kind: "NotEnough" });
+    expect(unmetIn(["FR"], false, [{ gaps: [{ place: "FR", firstDay: 0, lastDay: 1, reason: "dates_needed" }], options: [], isCoveredByOne: () => false }])).toBeNull();
+    expect(unmetIn(["FR"], true, [{ gaps: [{ place: "FR", firstDay: 0, lastDay: 1, reason: "activation_unknown" }], options: [], isCoveredByOne: () => false }])).toMatchObject({ kind: "NotEnough" });
+  });
+
+  it("are not those that one plan covers, however many cheaper ways there are with several", async () => {
+    for (let pair = 1; pair <= 6; pair++) {
+      for (const place of ["JP", "KR"]) await plan([place], { profile: `${pair}`, prices: { AUD: 100 + pair } });
+    }
+    const days = { from: "2027-03-01", to: "2027-03-03" };
+    await plan(["JP", "KR"], { profile: "R", validityDays: 1, prices: { AUD: 9000 }, allowances: [{ ...data, amount: null, isUnlimited: true }] });
+    const found = await search(["JP", "KR"], days);
+    expect(found.options.every(({ bundles }: { bundles: { planId: string }[] }) => new Set(bundles.map(({ planId }) => planId)).size > 1)).toBe(true);
+    expect(await counted()).toEqual([]);
   });
 
   it("do not keep the customer from an answer, and are forgotten after two years", async () => {
