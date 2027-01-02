@@ -659,8 +659,16 @@ extension EsimApi on Api {
   /// With [tripId], the order can be found at that trip. With [topUpOf], the plan goes on that eSIM. A [cruise] is kept with the order.
   Future<EsimQuote> quoteEsims(String currency, List<EsimWish> wishes, {String? tripId, String? topUpOf, EsimCruise? cruise}) async =>
       EsimQuote.fromJson(await postOnce('v1/esims/quotes', {'currency': currency, 'devices': [for (final wish in wishes) wish.toJson()], 'tripId': ?tripId, 'topUpOf': ?topUpOf, 'cruise': ?cruise?.toJson()}) as Json);
-  Future<List<EsimPlan>> esimTopUps(String id, String currency) async =>
-      _all((await get('v1/esims/mine/$id/top-ups?currency=$currency') as Json)['plans'], (one) => EsimPlan.fromJson(one, currency));
+  /// The plans that fit on an eSIM, and the number of the page after them. Pages on which nothing fits are left out.
+  Future<(List<EsimPlan>, int?)> esimTopUps(String id, String currency, int page) async {
+    while (true) {
+      final found = await get('v1/esims/mine/$id/top-ups?currency=$currency&page=$page') as Json;
+      final plans = _all(found['plans'], (one) => EsimPlan.fromJson(one, currency));
+      final hasMore = found['hasMore'] as bool;
+      if (plans.isNotEmpty || !hasMore) return (plans, hasMore ? page + 1 : null);
+      page++;
+    }
+  }
   Future<EsimTripPlan> esimTripPlan(String tripId) async => EsimTripPlan.fromJson(await get('v1/esims/trips/$tripId') as Json, DateUtils.dateOnly(DateTime.now()));
   Future<List<EsimOrder>> esimOrdersFor(String tripId) async => _all((await get('v1/esims/orders?tripId=$tripId') as Json)['orders'], EsimOrder.fromJson);
   Future<EsimQuote> esimQuote(String id) async => EsimQuote.fromJson(await get('v1/esims/quotes/$id') as Json);
