@@ -5,7 +5,7 @@ import { createAdminApp } from "../src/admin/app.ts";
 import { checkBookings } from "../src/booking/checks.ts";
 import { enqueueCheck, loadCheckout } from "../src/booking/store.ts";
 import { sweepRetention } from "../src/retention/sweep.ts";
-import { forgetFlightRequests } from "../src/booking/flight-requests.ts";
+import { askAirline, forgetFlightRequests } from "../src/booking/flight-requests.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { acceptanceOf, type JourneyCheckout, startJourney } from "./journey.ts";
 import { described, expectSchema, schemas } from "./openapi.ts";
@@ -135,6 +135,45 @@ describe("requests to an airline", () => {
     expect(await database.db.query("select 1 from booking.flight_requests")).toEqual([]);
   });
 
+  it("leave staff the traveller and the flight to cancel with the airline, and nothing of what was asked", async () => {
+    const [out, home] = await flights();
+    await ask({ flights: [out, home], kind: "MedicalEquipment", note: "Oxygen concentrator" });
+    await ask({ flights: [out], kind: "Pet", travellerId: other });
+    const mine = (await shown()).requests.find(({ travellerId, flight }: any) => travellerId === adult && flight.id === home);
+    await record(mine.id, "Confirmed");
+    await app.ok("DELETE", path(`/${mine.id}`));
+    const page = async () => await (await admin().request(`/staff/bookings/${checkout.id}`)).text();
+    const toCancel = async () => /To cancel with the airline<\/h3>([\s\S]*?)<\/section>/.exec(await page())?.[1];
+    const listed = (await toCancel())!;
+    expect(listed).toContain(`${mine.flight.number}, ${mine.flight.origin} – ${mine.flight.destination}`);
+    expect(listed).toMatch(/Confirmed/);
+    expect(listed).not.toMatch(/Wren|Oxygen|Medical/);
+    expect(JSON.stringify(await database.db.query("select * from booking.flight_request_withdrawals"))).not.toMatch(/Oxygen|MedicalEquipment/);
+    const done = (id: string, roles?: string[]) => admin(roles).request(`/staff/bookings/${checkout.id}/flight-withdrawals/${id}`, { method: "POST", headers: { origin: "http://localhost", "sec-fetch-site": "same-origin" } });
+    expect([(await done(mine.id, ["content-editor"])).status, (await done(randomUUID())).status, (await done(mine.id)).status]).toEqual([403, 404, 303]);
+    expect(await toCancel()).toBeUndefined();
+    expect(await cases()).toEqual(["flight_request_waiting"]);
+  });
+
+  it("are refused for a flight that has just been changed", async () => {
+    const [out] = await flights();
+    const { db } = database;
+    const before = (await loadCheckout(db, checkout.id))!;
+    // The airline's change is saved after the checkout was read, and before the booking is locked.
+    let isChanged = false;
+    const transaction: typeof db.transaction = async (work) => {
+      if (!isChanged) {
+        isChanged = true;
+        says([{ ...first, flight: { marketingNumber: "0701" } }, back]);
+        await check();
+      }
+      return db.transaction(work);
+    };
+    const services = { ...app.services, db: Object.assign(Object.create(db), { transaction }) };
+    expect(await askAirline(services, before, before.components[0]!, { travellerId: adult, flights: [out!], kind: "Bassinet", hasConsent: true }, "k")).toBe("flight_request_not_possible");
+    expect(await db.query("select 1 from booking.flight_requests")).toEqual([]);
+  });
+
   it("are not brought back by a late repeat after they were withdrawn", async () => {
     const [out] = await flights();
     const key = randomUUID();
@@ -158,6 +197,8 @@ describe("requests to an airline", () => {
     await ask({ flights: [out], kind: "Bassinet" });
     await forgetFlightRequests(database.db, app.services.now(), checkout.componentId);
     expect([await kept(), (await shown()).requests]).toEqual([2, []]);
+    const noted = () => database.db.query("select done_at is not null as done from booking.flight_request_withdrawals");
+    expect(await noted()).toEqual([{ done: true }]);
     await sweep(8);
     expect(await kept()).toBe(2);
     await database.db.run("update retention.legal_holds set released_at_utc = now()");
@@ -165,6 +206,8 @@ describe("requests to an airline", () => {
     expect(await kept()).toBe(2);
     await sweep(8);
     expect(await kept()).toBe(0);
+    await sweep(60);
+    expect(await noted()).toEqual([]);
   });
 
   it("go back to staff when the airline changes the flight, and are forgotten when it is cancelled", async () => {
