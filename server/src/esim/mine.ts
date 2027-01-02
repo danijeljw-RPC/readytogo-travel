@@ -3,7 +3,7 @@ import { z } from "zod";
 import { activeCustomer } from "../consumer/routes.ts";
 import { type AppEnv, type Ctx, pathId, readBody, type Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
-import { Problem } from "../lib/problem.ts";
+import { Problem, requestFailed } from "../lib/problem.ts";
 import { wordsFor } from "../lib/words.ts";
 import { type ClaimRefusal, claimsOf, confirmClaim, openClaim, refundedSql, revokeClaim, sendClaim, sendClaimCode, showToOwner, showToRecipient } from "./claims.ts";
 import { findOrders } from "./orders.ts";
@@ -84,9 +84,11 @@ export const myEsimRoutes = new Hono<AppEnv>()
   .get("/mine/:id/top-ups", async (c) => {
     const services = c.get("services");
     if (!services.esimsEnabled) throw new Problem(404, "esims_off", "eSIMs are not available");
-    const found = await topUpsFor(services, (await activeCustomer(c)).id, pathId(c, "id"), currencyIn(c), localeOf(c));
+    const page = c.req.query("page") ?? "1";
+    if (!/^[1-9]\d{0,3}$/.test(page)) throw requestFailed(400);
+    const found = await topUpsFor(services, (await activeCustomer(c)).id, pathId(c, "id"), currencyIn(c), localeOf(c), Number(page));
     if (!found.ok) throw new Problem(found.status, found.code, titles[found.status]);
-    return c.json({ currency: found.currency, plans: found.plans });
+    return c.json({ currency: found.currency, plans: found.plans, hasMore: found.hasMore });
   })
   .put("/mine/:id/alerts", async (c) => {
     const { id: customerId } = await activeCustomer(c);

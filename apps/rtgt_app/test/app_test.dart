@@ -6263,6 +6263,16 @@ void main() {
       expect(find.text('Email reminders'), findsNothing);
     });
 
+    testWidgets('can be topped up with plans from later pages too', (tester) async {
+      Map<String, Object?> plan(int number) => FakeApi.esimPlan(id: 'p$number', name: 'Plan $number');
+      final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1', state: 'Active')}..topUpPages = [const [], [plan(1)], const [], [plan(2)]];
+      await open(tester, api, at: '/esims/mine/u1/top-ups');
+      expect([find.text('Plan 1'), find.text('Plan 2')], [findsOneWidget, findsNothing]);
+      await press(tester, 'Load more');
+      expect([find.text('Plan 1'), find.text('Plan 2')], everyElement(findsOneWidget));
+      expect(find.text('Load more'), findsNothing);
+    });
+
     testWidgets('are topped up, as an order of its own', (tester) async {
       final api = shop()..myEsims = {'u1': FakeApi.myEsim('u1', state: 'Active')}..esimPlans = [FakeApi.esimPlan(amount: 12)];
       await open(tester, api, at: '/esims/mine/u1');
