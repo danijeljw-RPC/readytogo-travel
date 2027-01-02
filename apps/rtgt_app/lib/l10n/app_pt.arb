@@ -628,5 +628,6 @@
   "seaDays": "{count, plural, one{1 dia no mar} other{{count} dias no mar}}",
   "roomNumber": "Quarto {number}",
   "leadGuest": "Hóspede principal",
-  "errorRooms": "Cada quarto precisa de um adulto e comporta apenas as pessoas da sua busca."
+  "errorRooms": "Cada quarto precisa de um adulto e comporta apenas as pessoas da sua busca.",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

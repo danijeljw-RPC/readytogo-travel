@@ -628,5 +628,6 @@
   "seaDays": "{count, plural, other{海上 {count} 天}}",
   "roomNumber": "房间 {number}",
   "leadGuest": "主要住客",
-  "errorRooms": "每间房需要一名成人，且只能入住您搜索时填写的人数。"
+  "errorRooms": "每间房需要一名成人，且只能入住您搜索时填写的人数。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }

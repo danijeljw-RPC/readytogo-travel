@@ -1,4 +1,4 @@
-import { openCase } from "../booking/cases.ts";
+import { addCaseEvent, openCase } from "../booking/cases.ts";
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
 
@@ -68,9 +68,10 @@ export const escalate = ({ db, now }: Pick<Services, "db" | "now">, orderId: str
   if (await tx.one("select 1 from esim.escalations where id = $1", [id])) return;
   const at = now();
   // One that is open already has the new reason too.
-  const caseId = await openCase(tx, at, { scope: "esim-order", key: [orderId], componentId: null, category: "EsimOrder", reason: "esim_order_asked_for_help" }) ?? (await tx.one<{ caseId: string }>(
+  const caseId = await openCase(tx, at, { scope: "esim-order", key: [orderId], componentId: null, esimOrderId: orderId, category: "EsimOrder", reason: "esim_order_asked_for_help" }) ?? (await tx.one<{ caseId: string }>(
     `select x.case_id as "caseId" from esim.escalations x join booking.operational_cases c on c.id = x.case_id and c.resolved_at is null where x.order_id = $1 order by x.created_at desc limit 1`, [orderId]))!.caseId;
   await tx.run("insert into esim.escalations (id, order_id, case_id, reason, created_by, created_at) values ($1, $2, $3, $4, $5, $6)", [id, orderId, caseId, reason, by, at]);
+  await addCaseEvent(tx, at, caseId, by, { action: "comment", note: reason });
 });
 
 export interface TimelineEntry { at: Date; number: number | null; what: string; detail: string | null; by: string | null }
