@@ -15,6 +15,8 @@ interface Sweep {
   candidates: string;
   /** Classes whose holds also protect these records, because the action removes them too. */
   alsoHeldBy?: RecordClass[];
+  /** True for a hold h on something that goes with the record c, whatever its class. */
+  alsoHeldWith?: string;
   /** Makes others who change the record wait. It comes before the last look at holds, which then sees one saved during the wait. */
   lock?: (db: Db, id: string) => Promise<unknown>;
   /** Returns how many records changed. */
@@ -103,6 +105,7 @@ const sweeps: Sweep[] = [
     // Points still held for one go back first.
     candidates: `select id, customer_id as subject, updated_at as trigger_at from booking.checkout_sessions s
                   where status in ('AwaitingAcceptance', 'ReadyForPayment') and ${holdsNoPoints}`,
+    alsoHeldWith: "h.component_booking_id in (select b.id from booking.component_bookings b where b.checkout_session_id = c.id)",
     act: (db, id) => db.run(`delete from booking.checkout_sessions s where id = $1 and status in ('AwaitingAcceptance', 'ReadyForPayment') and ${holdsNoPoints}`, [id]),
   },
   {
@@ -142,16 +145,16 @@ async function run(db: Db, files: FileStore, now: Date, sweep: Sweep): Promise<v
   const { period, action, subject } = policies[sweep.recordClass];
   const classes = [sweep.recordClass, ...(sweep.alsoHeldBy ?? [])];
   const expired = `(select * from (${sweep.candidates}) x where trigger_at + interval '${period}' <= $1) c`;
-  const activeHold = `retention.legal_hold_scopes h join retention.legal_holds l on l.id = h.legal_hold_id and l.released_at_utc is null
-    and h.record_class = any($2)`;
-  const free = `from ${expired} where not exists (select 1 from ${activeHold} where h.${subjectColumns[subject]} = c.subject)`;
+  const isHeld = `(h.record_class = any($2) and h.${subjectColumns[subject]} = c.subject${sweep.alsoHeldWith ? ` or ${sweep.alsoHeldWith}` : ""})`;
+  const free = `from ${expired} where not exists (
+    select 1 from retention.legal_hold_scopes h join retention.legal_holds l on l.id = h.legal_hold_id and l.released_at_utc is null where ${isHeld})`;
 
   // Each time a hold saves a record, the hold's own history says so.
   await db.run(
     `insert into retention.legal_hold_audit_events (id, legal_hold_id, event_type, detail, created_at_utc)
      select uuidv7(), found.hold_id, 'GuardCheckHeld', found.detail, $1 from (
-       select distinct l.id as hold_id, 'Guard check found a held ' || h.record_class || ' record (' || c.subject || ').' as detail
-         from ${expired} join retention.legal_hold_scopes h on h.record_class = any($2) and h.${subjectColumns[subject]} = c.subject
+       select distinct l.id as hold_id, 'Guard check found a held ' || h.record_class || ' record (' || coalesce(h.customer_id, h.component_booking_id, h.support_ticket_id) || ').' as detail
+         from ${expired} join retention.legal_hold_scopes h on ${isHeld}
          join retention.legal_holds l on l.id = h.legal_hold_id and l.released_at_utc is null) found`,
     [now, classes]);
 
