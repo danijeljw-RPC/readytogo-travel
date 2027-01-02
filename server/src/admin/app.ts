@@ -8,7 +8,7 @@ import { cannotBeLookedUp, settleOutcome, undecided } from "../booking/outcomes.
 import type { CostItem, Sum } from "../booking/costs.ts";
 import { failExtra, payExtraRefund, payRefund } from "../booking/refunds.ts";
 import { type DeskContact, deskContactsOf, deskTopics } from "../booking/service-desk.ts";
-import { answerFlightRequest, flightAnswers, flightNamed, type FlightRequest, flightRequestKinds, flightRequestsOf, meals } from "../booking/flight-requests.ts";
+import { answerFlightRequest, finishWithdrawal, flightAnswers, flightNamed, type FlightRequest, flightRequestKinds, flightRequestsOf, type FlightWithdrawal, meals, openWithdrawals } from "../booking/flight-requests.ts";
 import { answerName, type GuestNameChange, nameChangesOf } from "../booking/guest-names.ts";
 import { answerRequest, answers, requestKinds, type StayRequest, stayRequestsOf } from "../booking/stay-requests.ts";
 import { loadCheckout } from "../booking/store.ts";
@@ -169,13 +169,18 @@ const namesTable = (checkoutId: string, changes: readonly GuestNameChange[]) => 
 ]))}${changes.filter(({ sentAt }) => sentAt).map(({ id, to }) => html`<form class="row" method="post" action="/staff/bookings/${checkoutId}/names/${id}">
 <button type="submit" name="answer" value="Accepted">The hotel has ${to.givenName} ${to.familyName}</button><button type="submit" name="answer" value="Declined">The hotel refused ${to.givenName} ${to.familyName}</button></form>`)}`;
 const deskTable = (contacts: readonly DeskContact[]) => html`<h3>Turned to Nuitée's desk</h3>${table(["About", "How", "When"], contacts.map(({ topic, channel, contactedAt }) => [deskTopics[topic], channel, time(contactedAt)]))}`;
-const flightRequestsTable = ({ checkoutId, travellers }: StaffBooking, requests: readonly FlightRequest[]) => {
+const flightText = (flight: string) => { const { number, origin, destination, date } = flightNamed(flight); return `${number}, ${origin} – ${destination}, ${date}`; };
+const nameOf = ({ travellers }: StaffBooking, travellerId: string) => travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none;
+const withdrawalsTable = (booking: StaffBooking, withdrawals: readonly FlightWithdrawal[]) => html`<h3>To cancel with the airline</h3>${table(["Flight", "Traveller", "Airline's answer", "Asked", "Withdrawn", ""], withdrawals.map(
+  ({ id, flight, travellerId, status, askedAt, withdrawnAt }) => [flightText(flight), nameOf(booking, travellerId), status === "Requested" ? none : words(status), time(askedAt), time(withdrawnAt),
+    html`<form method="post" action="/staff/bookings/${booking.checkoutId}/flight-withdrawals/${id}"><button type="submit">Airline told</button></form>`]))}`;
+const flightRequestsTable = (booking: StaffBooking, requests: readonly FlightRequest[]) => {
   const text = ({ kind, meal, note }: FlightRequest) => flightRequestKinds[kind] + (meal ? `, ${meals[meal]}` : "") + (note ? `: ${note}` : "");
-  const flight = (request: FlightRequest) => { const { number, origin, destination, date } = flightNamed(request.flight); return `${number}, ${origin} – ${destination}, ${date}`; };
-  const who = ({ travellerId }: FlightRequest) => travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none;
+  const flight = (request: FlightRequest) => flightText(request.flight);
+  const who = ({ travellerId }: FlightRequest) => nameOf(booking, travellerId);
   return html`<h3>Requests to the airline</h3>${table(["Flight", "Traveller", "Request", "Status"], requests.map((request) => [
     flight(request), who(request), text(request), pill(words(request.status), request.status === "Confirmed" ? "good" : request.status === "Declined" ? "bad" : "wait"),
-  ]))}${requests.map((request) => html`<details><summary>Record the answer to ${text(request)}, ${who(request)}, ${flight(request)}</summary><form method="post" action="/staff/bookings/${checkoutId}/flight-requests/${request.id}">
+  ]))}${requests.map((request) => html`<details><summary>Record the answer to ${text(request)}, ${who(request)}, ${flight(request)}</summary><form method="post" action="/staff/bookings/${booking.checkoutId}/flight-requests/${request.id}">
 <label for="answer-${request.id}">Answer</label><select id="answer-${request.id}" name="answer">${flightAnswers.map((answer) => html`<option value="${answer}"${answer === request.status ? html` selected` : ""}>${words(answer)}</option>`)}</select>
 <button class="primary" type="submit">Record the answer</button></form></details>`)}`;
 };
@@ -184,7 +189,7 @@ const membershipsTable = ({ checkoutId, travellers }: StaffBooking, chosen: read
   ({ componentId, travellerId, programme, number, outcome }) => [
     travellers.find((traveller) => traveller.travellerId === travellerId)?.name ?? none, programme.name, number, outcomeNames[outcome],
     outcome === "Submitted" || outcome === "Unknown" ? html`<form method="post" action="/staff/bookings/${checkoutId}/memberships/${componentId}/${travellerId}"><button type="submit">Record as refused</button></form>` : ""]))}`;
-const bookingNotices: Record<string, Notice> = { "request-answered": ["The answer is recorded."],  "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
+const bookingNotices: Record<string, Notice> = { "request-answered": ["The answer is recorded."], "withdrawal-done": ["It is recorded that the airline knows."],  "refund-paid": ["The refund is recorded as paid."], "extra-failed": ["It is recorded as not delivered."], ...cancellationNotices };
 const refundRefusals: Record<string, string> = {
   refund_amount_invalid: "Enter the amount paid, up to what the customer was charged, without what goes back for seats and bags by itself. It can only be 0 when the amount owed is not known.",
   refund_already_paid: "This refund was already recorded as paid.", refund_not_owed: "No refund is owed for this booking.",
@@ -359,6 +364,7 @@ async function showBooking(c: Ctx, shown = noticeIn(c, bookingNotices), status: 
   const memberships = await choicesOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => ({ id: componentBookingId })));
   const [flightRequests, requests, costs, prices, redemptions, hotels] = await Promise.all([flightRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), stayRequestsOf(c.get("services").db, c.get("services").payments.dataKeys, booking.components.map(({ componentBookingId }) => componentBookingId)), costsSection(c, booking), bookedPrices(c.get("services").db, booking.checkoutId),
     listRedemptions(c.get("services").db, c.get("services").now(), { checkoutId: booking.checkoutId }, 0, pageSize), Promise.all(booking.components.map((component) => hotelFor(c, component)))]);
+  const withdrawals = await openWithdrawals(c.get("services").db, booking.components.map(({ componentBookingId }) => componentBookingId));
   return page(c, "Booking", html`<p><a href="/staff/bookings">All bookings</a></p>
 <div class="title"><h1>${displayMoney(booking.currency, booking.total)}</h1>${pill(booking.status)}</div>
 ${shown ? notice(shown) : ""}
