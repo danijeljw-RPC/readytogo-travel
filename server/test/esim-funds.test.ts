@@ -225,6 +225,8 @@ describe("our balance at eSIM Go", () => {
     const { body: placed } = await order(await quote());
     now = later(1);
     await database.db.run("update esim.fund_holds set outcome = 'Spent', ended_at = $2 where order_id = $1", [placed.id, now]);
+    await database.db.run(
+      "insert into esim.supplier_orders (unit_id, account_id, sku, status, reference, currency, cost, started_at, spent_at, ended_at) values ($1, $2, 'x', 'Ordered', 'go-1', 'AUD', 10, $3, $3, $3)", [placed.units[0].id, account, now]);
     expect(await left()).toBe(90);
     now = later(2);
     supplier.organisationNow.balance = 90;

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { createAdminApp } from "../src/admin/app.ts";
 import { decide, deliverEsims, installDetailsOf, type StaffAction } from "../src/esim/deliveries.ts";
-import { fundsNow, saveFundSettings } from "../src/esim/funds.ts";
+import { fundsNow, readBalance, recheckSupply, saveFundSettings } from "../src/esim/funds.ts";
 import { findPaymentByProvider, settlePayment } from "../src/esim/payments.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
@@ -226,6 +226,75 @@ describe("delivering eSIMs", () => {
     supplier.organisationNow = { ...supplier.organisationNow, balance: 500 };
     await after(5);
     expect(await states()).toEqual(["Delivered"]);
+  });
+
+  it("waits for money for what is left when the rest cannot be had", async () => {
+    await paid([one, two]);
+    supplier.change = (answer) => ({ ...answer, isValid: !answer.lines.some(({ sku }) => sku === two.sku) });
+    supplier.organisationNow = { ...supplier.organisationNow, balance: 5 };
+    await run();
+    expect([(await states()).sort(), supplier.made.length]).toEqual([["Retrying: funds_short", "Retrying: refused"], 0]);
+    supplier.organisationNow = { ...supplier.organisationNow, balance: 10 };
+    await after(5);
+    expect([(await states()).sort(), supplier.made.length]).toEqual([["Delivered", "Retrying: refused"], 1]);
+  });
+
+  const balance = (amount: number) => { supplier.organisationNow = { ...supplier.organisationNow, balance: amount }; };
+  it("counts each purchase from the time that it was made, and holds only what is still to be bought", async () => {
+    balance(100);
+    await paid([one, two]);
+    supplier.change = (answer) => ({ ...answer, isValid: !answer.lines.some(({ sku }) => sku === two.sku) });
+    await run();
+    expect(await fundsNow(database.db, account)).toMatchObject({ held: 12, left: 78 });
+    supplier.change = (answer) => answer;
+    balance(90);
+    await after(16);
+    expect(await states()).toEqual(["Delivered", "Delivered"]);
+    expect(await fundsNow(database.db, account)).toMatchObject({ held: 0, left: 78 });
+    expect(await database.db.query("select outcome, amount from esim.fund_holds")).toEqual([{ outcome: "Spent", amount: 22 }]);
+  });
+
+  it("does not count a purchase again that was only found after the balance was read", async () => {
+    balance(100);
+    supplier.next = ["lost_after"];
+    await paid([one]);
+    await run();
+    now = new Date(now.getTime() + 5 * 60_000);
+    balance(90);
+    await readBalance(services(), true);
+    await after(5);
+    expect(await states()).toEqual(["Delivered"]);
+    expect(await fundsNow(database.db, account)).toMatchObject({ held: 0, left: 90 });
+  });
+
+  it("counts what was held when nobody can read what the supplier took", async () => {
+    balance(100);
+    const buy = supplier.buy.bind(supplier);
+    supplier.buy = async (sku) => ({ ...await buy(sku), total: null });
+    await paid([one]);
+    await run();
+    expect([await states(), await database.db.query("select cost from esim.supplier_orders")]).toEqual([["Delivered"], [{ cost: null }]]);
+    expect(await fundsNow(database.db, account)).toMatchObject({ held: 0, left: 90 });
+    expect(await database.db.query("select outcome, amount from esim.fund_holds")).toEqual([{ outcome: "Spent", amount: 10 }]);
+  });
+
+  it("does not hold money again for what was bought while the supplier was asked", async () => {
+    balance(100);
+    const { id } = await paid([one, two]);
+    now = new Date(now.getTime() + 10 * 60_000);
+    let isFirst = true;
+    supplier.change = async (answer) => {
+      if (isFirst) {
+        isFirst = false;
+        supplier.next = ["slow", "lost_before"];
+        await run();
+      }
+      return answer;
+    };
+    expect(await recheckSupply(services(), id, "Procurement")).toBeNull();
+    expect((await attempts()).sort()).toEqual(["Ordered", "Unclear"]);
+    const { left, cost } = (await database.db.one<{ left: number; cost: number }>("select (select amount from esim.fund_holds) as left, cost from esim.supplier_orders where status = 'Ordered'"))!;
+    expect(left + cost).toBe(22);
   });
 
   it("waits until the supplier has the eSIM, and then tells staff", async () => {

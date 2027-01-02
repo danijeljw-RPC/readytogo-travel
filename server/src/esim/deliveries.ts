@@ -8,7 +8,7 @@ import { claimNext, retryAt } from "../lib/queue.ts";
 import { lockMember } from "../rewards/members.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import type { InstallDetails, SupplierOrder } from "./esim-go.ts";
-import { concernsPlan, fundSettings, recheckSupply, validateSupply } from "./funds.ts";
+import { concernsPlan, fundSettings, recheckProduct, recheckSupply, takeFromHold } from "./funds.ts";
 import { accountOf, lastPriceCheck } from "./imports.ts";
 import { redeemUnits, releaseUnits } from "./points.ts";
 
@@ -35,11 +35,11 @@ const givesUpAfterMs = 24 * 60 * minute;
 
 interface Item { id: string; order_id: string; attempts: number; created_at: Date }
 interface Unit extends Item {
-  reference: string; customerId: string; quoteId: string; sku: string; points: number;
+  reference: string; customerId: string; quoteId: string; productId: string; sku: string; points: number;
   attemptId: number | null; attemptStatus: "Started" | "Unclear" | "Ordered" | null; startedAt: Date | null; supplierReference: string | null; refused: number;
 }
 const unitSql = `
-  select f.id, f.order_id, f.attempts, f.created_at, o.reference, o.customer_id as "customerId", o.quote_id as "quoteId", p.sku, u.points,
+  select f.id, f.order_id, f.attempts, f.created_at, o.reference, o.customer_id as "customerId", o.quote_id as "quoteId", p.id as "productId", p.sku, u.points,
          s.id as "attemptId", s.status as "attemptStatus", s.started_at as "startedAt", s.reference as "supplierReference",
          (select count(*) from esim.supplier_orders r where r.unit_id = f.id and r.status = 'Refused' and r.failure = 'refused') as refused
     from esim.fulfilments f join esim.orders o on o.id = f.order_id join esim.order_units u on u.id = f.id
@@ -142,12 +142,12 @@ async function supplyProblem(services: DeliveryServices, { order_id, quoteId, sk
   if ((await fundSettings(db, await accountOf(db, esims, now())))[0]?.isStopped) return "stopped";
   const isFresh = await services.db.one(
     `select 1 from esim.fund_holds h join esim.validations v on v.id = h.validation_id
-      where h.order_id = $1 and h.outcome is null and v.quote_id = $2 and v.purpose = 'Procurement' and v.problem is null and v.created_at > $3`, [order_id, quoteId, new Date(services.now().getTime() - 5 * minute)]);
+      where h.order_id = $1 and h.outcome is null and v.quote_id = $2 and v.purpose = 'Procurement' and v.problem is null and v.created_at > $3 and (v.sku is null or v.sku = $4)`,
+    [order_id, quoteId, new Date(services.now().getTime() - 5 * minute), sku]);
   if (isFresh) return null;
   const problem = await recheckSupply(services, order_id, "Procurement");
   if (!problem || !concernsPlan(problem)) return problem;
-  const own = await validateSupply(services, quoteId, "Procurement", sku);
-  return own.ok ? null : own.problem;
+  return recheckProduct(services, order_id, quoteId, sku);
 }
 
 /** The supplier said no, so nothing was bought. After a few times the customer does not get it. */
@@ -168,20 +168,28 @@ async function refused(services: DeliveryServices, unit: Unit, error: SupplierEr
 }
 
 /** Writes down what the supplier made, and passes it on once it can be installed. */
-async function keepOrder(services: DeliveryServices, unit: Unit, order: SupplierOrder): Promise<void> {
+async function keepOrder(services: DeliveryServices, unit: Unit, order: SupplierOrder, spentAt: Date = services.now()): Promise<void> {
   const { db, now } = services;
   const { reference } = order;
   if (!reference) {
     await db.run("update esim.supplier_orders set status = 'Unclear', failure = 'no_reference' where id = $1 and status = 'Started'", [unit.attemptId]);
     return wait(services, unit, "order_unclear", new Date(now().getTime() + minute));
   }
-  const { currency, cost } = await costOf(services, order);
-  await db.run(
-    "update esim.supplier_orders set status = 'Ordered', reference = $2, currency = $3, cost = $4, ended_at = $5, failure = null where id = $1 and status in ('Started', 'Unclear')",
-    [unit.attemptId, reference, currency, cost, now()]);
+  const cost = await costOf(services, order);
+  await db.transaction((tx) => markOrdered(tx, unit, { reference, ...cost, spentAt }, now()));
   const details = detailsIn(order, unit.sku);
   return details ? handOver(services, unit, details) : notReady(services, unit);
 }
+/** From now on the eSIM counts as spent money, and its order no longer holds any for it. */
+async function markOrdered(tx: Db, { order_id, productId, attemptId }: Unit, { reference, currency, cost, spentAt }: { reference: string; currency: string | null; cost: number | null; spentAt: Date }, at: Date): Promise<void> {
+  const asked = await tx.one<{ accountId: number }>(`select account_id as "accountId" from esim.supplier_orders where id = $1 and status in ('Started', 'Unclear') for update`, [attemptId]);
+  if (!asked) return;
+  const held = await takeFromHold(tx, order_id, asked.accountId, productId, at);
+  await tx.run("update esim.supplier_orders set status = 'Ordered', reference = $2, currency = $3, cost = $4, held = $5, spent_at = $6, ended_at = $7, failure = null where id = $1",
+    [attemptId, reference, currency, cost, held, spentAt, at]);
+}
+/** When the supplier took the money for an order that we only saw later. Its clock can be a little off. */
+const spentAtOf = ({ createdAt }: SupplierOrder, at: Date): Date => (createdAt ? new Date(Math.min(createdAt.getTime() + before, at.getTime())) : at);
 /** What the supplier took for it. Nothing when it cannot be read. */
 async function costOf({ db, now, esims }: DeliveryServices, { currency, total }: SupplierOrder): Promise<{ currency: string | null; cost: number | null }> {
   const prices = await lastPriceCheck(db, await accountOf(db, esims, now()));
@@ -234,7 +242,7 @@ async function findOrder(services: DeliveryServices, unit: Unit): Promise<void> 
       reference && createdAt && createdAt.getTime() >= started - before && createdAt.getTime() <= started + after && line && others.length === 0 && line.sku === unit.sku && line.quantity === 1);
     const known = new Set((await db.query<{ reference: string }>("select reference from esim.supplier_orders where reference = any($1::text[])", [alike.map(({ reference }) => reference)])).map(({ reference }) => reference));
     const ours = alike.filter(({ reference }) => !known.has(reference!));
-    if (ours.length === 1) return keepOrder(services, unit, ours[0]!);
+    if (ours.length === 1) return keepOrder(services, unit, ours[0]!, spentAtOf(ours[0]!, now()));
     if (ours.length > 1) return hold(services, unit, "esim_order_unclear");
   }
   // Not seeing it is no proof that it was not made. Staff look in the supplier's portal before anything is bought again.
@@ -283,8 +291,8 @@ async function lockUnit(tx: Db, unitId: string): Promise<Unit & { endedAt: Date 
 }
 /** Once nothing of an order is left to buy, only what it really cost counts. */
 const settleFunds = (tx: Db, orderId: string, at: Date) => tx.run(
-  `update esim.fund_holds h set amount = b.cost, outcome = case when b.cost > 0 then 'Spent' else 'Released' end, ended_at = $2
-     from (select coalesce(sum(coalesce(s.cost, 0)), 0) as cost from esim.fulfilments f join esim.supplier_orders s on s.unit_id = f.id and s.status = 'Ordered' where f.order_id = $1) b
+  `update esim.fund_holds h set amount = b.cost, outcome = case when b.bought > 0 then 'Spent' else 'Released' end, ended_at = $2
+     from (select coalesce(sum(coalesce(s.cost, s.held, 0)), 0) as cost, count(*) as bought from esim.fulfilments f join esim.supplier_orders s on s.unit_id = f.id and s.status = 'Ordered' where f.order_id = $1) b
     where h.order_id = $1 and h.outcome is null and not exists (select 1 from esim.fulfilments f where f.order_id = $1 and f.ended_at is null)`, [orderId, at]);
 /** What staff were told about a delivery no longer needs them. */
 const endCases = (tx: Db, unitId: string, at: Date) => tx.run(
@@ -342,7 +350,7 @@ export async function decide(services: DeliveryServices, unitId: string, asked: 
       [id, unitId, asked.action, asked.action === "Link" ? asked.reference : null, reason, by, at]);
     if (asked.action === "NotOrdered") await tx.run("update esim.supplier_orders set status = 'NotMade', ended_at = $2 where id = $1", [attemptId, at]);
     if (asked.action === "Link") {
-      await tx.run("update esim.supplier_orders set status = 'Ordered', reference = $2, currency = $3, cost = $4, ended_at = $5, failure = null where id = $1", [attemptId, asked.reference, bought!.currency, bought!.cost, at]);
+      await markOrdered(tx, { ...unit, attemptId }, { reference: asked.reference, ...bought!, spentAt: spentAtOf(order!, at) }, at);
     }
     if (asked.action === "GiveUp") await giveUp(tx, unitId, "given_up", at);
     else await tx.run("update esim.fulfilments set status = 'Pending', attempts = 0, reason = null, next_attempt_at = $2 where id = $1", [unitId, at]);
