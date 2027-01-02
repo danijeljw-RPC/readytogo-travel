@@ -102,6 +102,31 @@ describe("searches that no single plan covers", () => {
     expect((await page("", ["support-agent"])).status).toBe(403);
   });
 
+  it("are also those in one country that take different plans", async () => {
+    await plan(["FR"], { validityDays: 21, activation: "OnAssignment" });
+    await plan(["FR"], { validityDays: 2 });
+    const found = await search(["FR"], { from: "2027-02-10", to: "2027-03-11" });
+    expect(found.gaps).toEqual([]);
+    expect(found.options[0].coversTrip).toBe(true);
+    expect(await counted()).toMatchObject([{ kind: "SeveralPlans", places: ["FR"], lacking: [], searches: 1 }]);
+    await search(["FR"], { from: "2027-02-10", to: "2027-02-20" });
+    expect(await counted()).toHaveLength(1);
+  });
+
+  it("count the plans that have data in all of the places", async () => {
+    const roaming = { ...data, usedIn: "Roaming" as const };
+    await plan(["JP"], { roaming: ["KR"] });
+    await plan(["JP"], { roaming: ["KR"], allowances: [data, { ...roaming, amount: 0 }] });
+    await plan(["JP"], { roaming: ["KR"], allowances: [data, { ...roaming, amount: null }] });
+    await plan(["JP"], { roaming: ["KR"], allowances: [roaming] });
+    await search(["JP", "KR"]);
+    const counts = async () => (await page("/download")).text.trim().split("\r\n").slice(1).map((line) => line.split(",").at(-1));
+    expect(await counts()).toEqual(["0"]);
+    await plan(["JP"], { roaming: ["KR"], allowances: [data, roaming] });
+    await plan(["JP", "KR"]);
+    expect(await counts()).toEqual(["2"]);
+  });
+
   it("end once a custom bundle has confirmed coverage, a price and a known start", async () => {
     const places = ["JP", "KR"];
     const standard = await plan(["JP"]);
