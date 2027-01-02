@@ -3,6 +3,7 @@ import { formatDate, localTime, wholeSecond } from "../lib/dates.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { at, flag, instant, items, type Json, number, text } from "../suppliers/json.ts";
 import { LITEAPI, type LiteApiClient } from "../suppliers/liteapi.ts";
+import { isPrivatePrice, savingOf, suggestedPrice } from "./distribution.ts";
 import type { Charge, StayDetails } from "./facts.ts";
 import type { SearchContext } from "./flights.ts";
 import { paragraphs } from "./hotel-content.ts";
@@ -16,6 +17,7 @@ import { type CancellationStep, hotelTerms } from "./terms.ts";
 const maximumHotels = 30;
 const maximumOfferLifeSeconds = 30 * 60;
 const mostNotes = 40;
+const mostRatesShown = 3;
 
 export interface HotelOffer {
   offerId: string;
@@ -41,21 +43,35 @@ export interface HotelOffer {
   cancellationSteps: { from: string; fromLocal: string | null; amount: number }[];
   /** What the property collects, one by one. A deposit is no part of any total. */
   propertyCharges: { name: string | null; amount: number; isDeposit: boolean }[];
+  /** What the hotel usually asks for the same stay. Null unless that is more than the price. */
+  usualPrice: number | null;
+  promotions: string[];
 }
 export interface IssuedHotel { offer: HotelOffer; issued: IssuedOffer }
 
 export async function searchLiteApiHotels(client: LiteApiClient, search: HotelSearch, context: SearchContext): Promise<IssuedHotel[]> {
   const placeId = search.destinationId ?? await resolvePlace(client, search);
   if (!placeId) return [];
-  return (await askRates(client, search, context, { placeId, limit: maximumHotels, maxRatesPerHotel: 3 })).map(({ offer, issued }) => ({ offer, issued }));
+  // The cheapest may all be private, so whoever may not see those needs more to choose from.
+  const found = forCustomer(await askRates(client, search, context, { placeId, limit: maximumHotels, maxRatesPerHotel: context.showsPrivateRates ? mostRatesShown : 10 }), context);
+  const shown = new Map<string, number>();
+  const isShown = ({ issued: { hotelId } }: RoomRate): boolean => {
+    const before = shown.get(hotelId ?? "") ?? 0;
+    shown.set(hotelId ?? "", before + 1);
+    return before < mostRatesShown;
+  };
+  return found.sort((a, b) => a.offer.price.minimumTotal - b.offer.price.minimumTotal).filter(isShown).map(({ offer, issued }) => ({ offer, issued }));
 }
+
+/** The prices that this customer may see. */
+const forCustomer = (rates: RoomRate[], { showsPrivateRates }: SearchContext): RoomRate[] => (showsPrivateRates ? rates : rates.filter(({ issued }) => !issued.isPrivate));
 
 /** An offer, and every room it is for, in order. Two of the same are listed twice. No rooms when the supplier does not link them all. */
 export interface RoomRate extends IssuedHotel { roomIds: string[] }
 
 /** Every rate of one hotel. The search shows only its cheapest few. */
-export const findRoomRates = (client: LiteApiClient, hotelId: string, search: HotelSearch, context: SearchContext): Promise<RoomRate[]> =>
-  askRates(client, search, context, { hotelIds: [hotelId], roomMapping: true });
+export const findRoomRates = async (client: LiteApiClient, hotelId: string, search: HotelSearch, context: SearchContext): Promise<RoomRate[]> =>
+  forCustomer(await askRates(client, search, context, { hotelIds: [hotelId], roomMapping: true }), context);
 
 async function askRates(client: LiteApiClient, search: HotelSearch, context: SearchContext, which: Record<string, unknown>): Promise<RoomRate[]> {
   const reply = await client.postData("hotels/rates", {
@@ -220,7 +236,9 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   const propertyName = text(hotel, "name")!;
   const roomName = [...new Set(rates.flatMap((rate) => roomNameOf(rate) ?? []))].join(" + ") || "Room";
   const timeZone = timeZoneOf(hotel);
-  const terms = hotelTerms(read, timeZone, currency);
+  const isPrivate = isPrivatePrice(charged, suggestedPrice(at(room, "suggestedSellingPrice"), rates, currency), text(room, "rateType") !== "standard" || rates.some((rate) => text(rate, "rateType") === "package"));
+  const saving = context.showsSavings ? savingOf(at(room, "offerInitialPrice"), rates, charged, currency, context.searchedAt) : null;
+  const terms = hotelTerms({ ...read, saved: saving ? fromCents(toCents(saving.usual) - toCents(charged)) : 0 }, timeZone, currency);
   const localOf = (moment: Date) => localTime(moment, timeZone)?.slice(0, 16) ?? null;
   const offerId = newOfferId();
   return {
@@ -234,14 +252,16 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       freeCancellationUntilLocal: freeUntil && localOf(freeUntil), payAtProperty,
       cancellationSteps: steps.map(({ from, amount }) => ({ from: from.toISOString(), fromLocal: localOf(from), amount })),
       propertyCharges: [...stay.atProperty.map((charge) => ({ ...charge, isDeposit: false })), ...stay.deposits.map((charge) => ({ ...charge, isDeposit: true }))],
+      // With the same charges on arrival as the price itself.
+      usualPrice: saving && fromCents(toCents(saving.usual) + toCents(payAtProperty)), promotions: saving?.promotions ?? [],
     },
     issued: {
-      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone, stay },
+      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone, stay: { ...stay, saving } },
       offerId, provider: LITEAPI, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Hotel", supplierOfferId, hotelId: text(hotel, "id"),
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),
       // Only the amount charged at checkout; the rest is paid at the property.
-      total: fromCents(toCents(charged)), currency, breakdown: breakdownOf(charged, stated), terms, carrierCode: null,
+      total: fromCents(toCents(charged)), currency, breakdown: breakdownOf(charged, stated), terms, isPrivate, carrierCode: null,
       party: { adults: search.adults, childAges: search.childAges, infants: 0, rooms: search.rooms },
       timeZone, travelDate: search.checkIn, issuedAt: context.searchedAt.toISOString(), expiresAt: expiresAt.toISOString(),
     },

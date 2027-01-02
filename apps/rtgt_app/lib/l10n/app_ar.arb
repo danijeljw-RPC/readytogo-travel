@@ -296,6 +296,8 @@
   "showAll": "عرض الكل ({count})",
   "seeRooms": "عرض الغرف",
   "priceFrom": "من {price}",
+  "usualPrice": "السعر المعتاد {price}",
+  "youSave": "وفّر {amount}",
   "noRooms": "لا توجد غرف متبقية لهذه التواريخ",
   "sleeps": "{count, plural, two{تتسع لشخصين} few{تتسع لـ {count} أشخاص} one{تتسع لشخص واحد} other{تتسع لـ {count} شخص}}",
   "reviewCount": "{count, plural, two{تقييمان} few{{count} تقييمات} one{تقييم واحد} other{{count} تقييم}}",

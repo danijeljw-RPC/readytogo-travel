@@ -134,7 +134,7 @@ describe("search API", () => {
 
   describe("the page of one hotel", () => {
     const room = (id: string | null, name: string, board: string, amount: number, supplierOffer: string) => ({
-      offerId: supplierOffer, offerRetailRate: { amount, currency: "AUD" },
+      offerId: supplierOffer, rateType: "standard", suggestedSellingPrice: { amount, currency: "AUD" }, offerRetailRate: { amount, currency: "AUD" },
       rates: [{ mappedRoomId: id, name, boardName: board, retailRate: { taxesAndFees: [] }, cancellationPolicies: { refundableTag: "NRFN" } }],
     });
     const open = async (change: (supplier: SupplierStub) => void = () => {}, search = hotels) => {

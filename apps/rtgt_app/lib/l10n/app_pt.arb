@@ -296,6 +296,8 @@
   "showAll": "Mostrar todos ({count})",
   "seeRooms": "Ver quartos",
   "priceFrom": "A partir de {price}",
+  "usualPrice": "Preço habitual: {price}",
+  "youSave": "Economize {amount}",
   "noRooms": "Não há mais quartos para estas datas",
   "sleeps": "{count, plural, one{Para 1 pessoa} other{Para {count} pessoas}}",
   "reviewCount": "{count, plural, one{1 avaliação} other{{count} avaliações}}",

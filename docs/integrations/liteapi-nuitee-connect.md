@@ -84,6 +84,19 @@ Read in the sandbox from 477 offers in five cities and eight final price checks 
 
 Questions for Nuitée: is a penalty in an offer of several rooms for the room or for the offer, and can a deposit appear in `taxesAndFees`?
 
+### Private and exclusive rates (2027-01-02)
+
+From Nuitée's pages "Revenue Management and Commission", "Exclusive Rates & Perks" and "Hotel Rates API JSON Data Structure", and the same 477 sandbox offers.
+
+- **Who may see what.** `suggestedSellingPrice` is the lowest price for the public. A lower one, and any `rateType: package`, is only for a closed group of customers. Nuitée names logged-in customers as an example of such a group. All 477 sandbox offers were below the suggested price and 252 were packages, so a guest sees no hotels there.
+- **Our rule.** An offer is private when it is a package, is below the suggested price, or has no suggested price that we can compare. Private offers are left out for anyone who is not signed in, in the search and on the page of a hotel, and a link to one answers "not found". Answers of the search may not be stored by any cache.
+- **Switch.** "Private rates for signed-in customers, and savings" on the staff page "Suppliers" is off for live sales. Switching it on needs Nuitée's confirmation as proof. While it is off, private offers are shown and sold to nobody, and an offer that turns private in the final price check is not sold. It is on in the sandbox, where there would be no hotels without it.
+- **Savings.** `offerInitialPrice`, or else the sum of `initialPrice` over the rooms, is shown as the usual price only when it is in the same currency and higher than the price, and when both agree. It covers the whole stay and every room. The suggested price is never shown as a usual price. Promotions are named only beside such a saving and only while their dates include today.
+- **Final price check.** It gave `initialPrice: null` in the sandbox. For the same price the saving from the search then stays. Any change of the saving asks the customer to accept again. The booking keeps what was accepted. Coupons and points come off the price itself and are never counted as a saving.
+- **Not seen**: any promotion, and any initial price above the price.
+
+Questions for Nuitée: are exclusive rates switched on for our account, are customers with a free account a closed group for every supplier, and may a saving against `initialPrice` be advertised in Australia?
+
 ### Seats and bags while a flight is held (documentation read on 2027-01-02)
 
 `POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).

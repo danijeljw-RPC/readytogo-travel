@@ -20,7 +20,7 @@ export const features = {
   Flights: { name: "Flights", providers: [LITEAPI, DUFFEL], isBuilt: true },
   HotelPayLater: { name: "Hotels, paid later by card", providers: [LITEAPI], isBuilt: false },
   FlightPayLater: { name: "Flights, paid later by card", providers: [LITEAPI], isBuilt: false },
-  PrivateRates: { name: "Exclusive and private rates", providers: [LITEAPI], isBuilt: false },
+  PrivateRates: { name: "Private rates for signed-in customers, and savings", providers: [LITEAPI], isBuilt: true },
   Perks: { name: "Perks at hotels", providers: [LITEAPI], isBuilt: false },
   FlexibleDates: { name: "Flexible date search", providers: [LITEAPI], isBuilt: false },
   SeatMaps: { name: "Seat maps", providers: [LITEAPI], isBuilt: false },
@@ -34,7 +34,7 @@ export const isFeature = (value: string): value is Feature => Object.hasOwn(feat
 export const canBeSwitched = (feature: Feature, provider: string, environment: Environment): boolean =>
   features[feature].isBuilt && (features[feature].providers as readonly string[]).includes(provider) && (environment === "Sandbox" || takesPayment(provider));
 
-export interface Selling { environment: Environment; isStopped: boolean; capabilities: Capability[]; /** Written as "LiteAPI Airline QF". */ blocked: ReadonlySet<string> }
+export interface Selling { environment: Environment; isStopped: boolean; capabilities: Capability[]; /** Written as "LiteAPI Airline QF". */ blocked: ReadonlySet<string>; /** Written as "LiteAPI AU Perks". */ on: ReadonlySet<string> }
 
 const newestSwitches = "select distinct on (environment, market, provider, feature) * from booking.supplier_switches order by environment, market, provider, feature, id desc";
 const newestBlocks = "select distinct on (environment, provider, kind, code) * from booking.supplier_blocks order by environment, provider, kind, code, id desc";
@@ -47,7 +47,7 @@ export async function sellingNow(db: Db, { environment, capabilities }: Pick<Sup
   const on = new Set(switches.filter(({ isOn, market }) => isOn && !stoppedIn.has(market)).map(({ provider, market, feature }) => `${provider} ${market} ${feature}`));
   const open = environment === "Production" ? await openQuestions(db) : null;
   return {
-    environment, isStopped: stoppedIn.size > 0, blocked: new Set(blocks.map(({ name }) => name)),
+    environment, isStopped: stoppedIn.size > 0, blocked: new Set(blocks.map(({ name }) => name)), on,
     capabilities: capabilities.map((capability) => {
       const feature = capability.product === "Accommodation" ? "Hotels" : "Flights";
       const enabled = capability.environment === environment && canBeSwitched(feature, capability.provider, environment) && on.has(`${capability.provider} ${capability.pointOfSale} ${feature}`)
@@ -56,6 +56,9 @@ export async function sellingNow(db: Db, { environment, capabilities }: Pick<Sup
     }),
   };
 }
+
+/** Whether staff have switched on something that a supplier offers beside its plain flights and rooms. */
+export const hasFeature = ({ on, environment }: Selling, feature: Feature, provider: string, market: string): boolean => canBeSwitched(feature, provider, environment) && on.has(`${provider} ${market} ${feature}`);
 
 /** Whether we do not sell this airline or hotel. An airline counts wherever it flies a part of the way. */
 export function isBlocked({ blocked }: Selling, { provider, product, hotelId, carrierCode, facts }: Pick<IssuedOffer, "provider" | "product" | "hotelId" | "carrierCode" | "facts">): boolean {

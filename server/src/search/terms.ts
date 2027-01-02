@@ -18,9 +18,11 @@ export interface HotelConditions {
   board: string;
   payAtProperty: number;
   deposit: number;
+  /** What the price is less than the hotel's usual one. */
+  saved?: number;
 }
 
-export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty, deposit }: HotelConditions, timeZone: string | null, currency: string): string {
+export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty, deposit, saved = 0 }: HotelConditions, timeZone: string | null, currency: string): string {
   const money = (amount: number) => `${currency} ${formatMoney(amount)}`;
   return [
     `${board}.`,
@@ -29,6 +31,7 @@ export function hotelTerms({ refundable, freeUntil, steps, board, payAtProperty,
     ...(freeUntil || steps.length > 0 ? [] : [refundable ? "Refundable under the property's cancellation policy." : "Non-refundable."]),
     ...(payAtProperty > 0 ? [`${money(payAtProperty)} is payable at the property.`] : []),
     ...(deposit > 0 ? [`A deposit of ${money(deposit)} is payable at the property.`] : []),
+    ...(saved > 0 ? [`${money(saved)} less than the hotel's usual price.`] : []),
   ].join(" ");
 }
 

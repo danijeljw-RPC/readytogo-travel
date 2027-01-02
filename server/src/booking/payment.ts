@@ -3,8 +3,9 @@ import type { Services } from "../lib/api.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { fromCents, toCents } from "../lib/money.ts";
 import { mayUseVouchers } from "../search/launch.ts";
-import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replaceStay } from "../search/offers.ts";
+import { findOffer, limitDetail, parseBinding, replaceBreakdown, replaceOffer, replacePrivacy, replaceStay } from "../search/offers.ts";
 import type { Breakdown } from "../search/price.ts";
+import { hasFeature, sellingNow } from "../search/selling.ts";
 import { callSupplier, SupplierError } from "../suppliers/http.ts";
 import type { Suppliers } from "../suppliers/index.ts";
 import { type Json, number, text } from "../suppliers/json.ts";
@@ -62,17 +63,22 @@ export async function preparePayment(
     throw error;
   });
   if (hold === "voucher_refused") return hold;
+  // It may have been for everyone when the customer found it.
+  const isPrivate = hold.isPrivate ?? offer.isPrivate ?? false;
+  if (isPrivate && !hasFeature(await sellingNow(db, suppliers), "PrivateRates", provider, offer.pointOfSale)) throw new SupplierError(provider, "hotel prebook", "Conflict", null, "private_rate");
   const total = fromCents(toCents(hold.total));
   const isSamePrice = total === offer.total && hold.currency === offer.currency;
   const breakdown = hold.breakdown ?? (isSamePrice ? offer.breakdown ?? null : null);
   if (!isSamePrice || hold.terms !== offer.terms) {
     await replaceOffer(db, {
-      ...offer, total, currency: hold.currency, breakdown, terms: hold.terms,
+      ...offer, total, currency: hold.currency, breakdown, terms: hold.terms, ...(hold.isPrivate === undefined ? {} : { isPrivate }),
       productDetail: limitDetail(offer.productDetail.replace(offer.terms, () => hold.terms)),
       ...(offer.facts ? { facts: { ...offer.facts, terms: hold.terms, ...(offer.facts.product === "Hotel" && hold.stay ? { stay: hold.stay } : {}) } } : {}),
     });
     return "offer_changed";
   }
+  // So that its payment page closes too when private prices are switched off.
+  if (isPrivate !== (offer.isPrivate ?? false)) await replacePrivacy(db, offer, isPrivate);
   // House rules come only now. The payment page shows them, and the booking keeps them.
   const stay = offer.facts?.product === "Hotel" ? hold.stay : undefined;
   if (stay && offer.facts?.product === "Hotel" && JSON.stringify(stay) !== JSON.stringify(offer.facts.stay)) await replaceStay(db, offer, stay);

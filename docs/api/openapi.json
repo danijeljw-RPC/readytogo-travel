@@ -10735,7 +10735,9 @@
           "payAtProperty",
           "breakfastIncluded",
           "cancellationSteps",
-          "propertyCharges"
+          "propertyCharges",
+          "usualPrice",
+          "promotions"
         ],
         "type": "object",
         "properties": {
@@ -10869,6 +10871,21 @@
               },
               "additionalProperties": false
             }
+          },
+          "usualPrice": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double",
+            "description": "What the hotel usually asks for the same stay, in the currency of the price. Null unless that is more than the price."
+          },
+          "promotions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hotel's names for why it asks less."
           }
         },
         "additionalProperties": false

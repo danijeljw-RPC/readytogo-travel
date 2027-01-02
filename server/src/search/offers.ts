@@ -5,7 +5,7 @@ import { formatMoney } from "../lib/money.ts";
 import type { OfferFacts, StayDetails } from "./facts.ts";
 import { canBook, type Environment } from "./capabilities.ts";
 import type { Breakdown } from "./price.ts";
-import { isBlocked, type Selling } from "./selling.ts";
+import { hasFeature, isBlocked, type Selling } from "./selling.ts";
 
 /** The party the offer was priced for. Checkout must supply exactly these people. */
 export interface OfferParty {
@@ -35,6 +35,8 @@ export interface IssuedOffer {
   /** Of the total. Null when the supplier gave none, and missing on offers saved before it was kept. */
   breakdown?: Breakdown | null;
   terms: string;
+  /** Not for the public. Missing on flights, and on offers saved before it was kept. */
+  isPrivate?: boolean;
   carrierCode: string | null;
   party: OfferParty;
   /** Where the hotel is. Missing when unknown, and for flights. */
@@ -86,10 +88,16 @@ export const replaceStay = (db: Db, { offerId, total, currency }: IssuedOffer, s
   db.run(
     `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{facts,stay}', $4::text::jsonb)::text
       where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, JSON.stringify(stay)]);
+/** Says anew who may see the same price. Nothing changes if another checkout has given the offer a new price meanwhile. */
+export const replacePrivacy = (db: Db, { offerId, total, currency }: IssuedOffer, isPrivate: boolean): Promise<number> =>
+  db.run(
+    `update booking.supplier_offers set payload = jsonb_set(payload::jsonb, '{isPrivate}', to_jsonb($4::boolean))::text
+      where offer_id = $1 and (payload::jsonb ->> 'total')::numeric = $2 and payload::jsonb ->> 'currency' = $3`, [offerId, total, currency, isPrivate]);
 
 /** Whether we would sell this offer now, however long it still stands. */
 export const isOnSale = (selling: Selling, offer: IssuedOffer): boolean =>
-  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, offer.product === "Hotel" ? "Accommodation" : "Flight", offer.carrierCode) && !isBlocked(selling, offer);
+  canBook(selling.capabilities, offer.provider, offer.environment, offer.pointOfSale, offer.product === "Hotel" ? "Accommodation" : "Flight", offer.carrierCode) && !isBlocked(selling, offer)
+  && (!offer.isPrivate || hasFeature(selling, "PrivateRates", offer.provider, offer.pointOfSale));
 
 export type OfferFailure = "checkout_offer_not_found" | "booking_capability_unavailable" | "checkout_offer_expired";
 

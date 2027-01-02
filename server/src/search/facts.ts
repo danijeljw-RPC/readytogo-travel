@@ -1,3 +1,4 @@
+import type { Saving } from "./distribution.ts";
 import { day, isoOf, localDetail, type Words } from "../lib/words.ts";
 import type { FlightSegment } from "./flights.ts";
 
@@ -16,6 +17,8 @@ export interface StayDetails {
   included: Charge[];
   atProperty: Charge[];
   deposits: Charge[];
+  /** Missing when nothing was said about one. */
+  saving?: Saving | null;
   /** House rules, such as the lowest age at check-in. Suppliers may give them only with the final price check. */
   notes: string[];
 }
@@ -90,6 +93,7 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
   const [first, ...rest] = facts.terms.split(/(?<=\.) /);
   if (facts.product === "Hotel") {
     const atProperty = rest.filter((sentence) => sentence.endsWith("payable at the property."));
+    const saved = rest.filter((sentence) => sentence.endsWith("usual price."));
     const { stay } = facts;
     const charge = ({ name, amount }: Charge) => `${name ?? t`Other charge`}: ${money(stay!.currency, amount)}`;
     const guests = ({ adults, childAges }: StayDetails["rooms"][number]) => [...(adults > 0 ? [t`Adults: ${adults}`] : []), ...(childAges.length > 0 ? [t`Ages of children: ${childAges.join(", ")}`] : [])];
@@ -102,8 +106,9 @@ export function describe(words: Words, facts: OfferFacts | null | undefined, det
         ...rooms, { kind: "time" as const, label: t`Check-in`, values: [date(facts.checkIn)] }, { kind: "time" as const, label: t`Check-out`, values: [date(facts.checkOut)] },
         ...(going.length > 0 ? [{ kind: "time" as const, label: t`Guests`, values: going }] : []),
         { kind: "terms" as const, label: t`Meals`, values: [phrase(words, first!)] },
-        { kind: "terms" as const, label: t`Cancellation`, values: rest.filter((sentence) => !atProperty.includes(sentence)).map((sentence) => phrase(words, sentence)) },
+        { kind: "terms" as const, label: t`Cancellation`, values: rest.filter((sentence) => !atProperty.includes(sentence) && !saved.includes(sentence)).map((sentence) => phrase(words, sentence)) },
         ...(atProperty.length > 0 ? [{ kind: "terms" as const, label: t`At the property`, values: [...atProperty.map((sentence) => phrase(words, sentence)), ...(stay?.atProperty ?? []).map(charge)] }] : []),
+        ...(saved.length > 0 ? [{ kind: "terms" as const, label: t`Savings`, values: [...saved.map((sentence) => phrase(words, sentence)), ...(stay?.saving?.promotions ?? [])] }] : []),
         ...(stay && stay.included.length > 0 ? [{ kind: "terms" as const, label: t`Included taxes and fees`, values: stay.included.map(charge) }] : []),
         ...(stay && stay.notes.length > 0 ? [{ kind: "notes" as const, label: t`Notes from the hotel`, values: stay.notes }] : []),
       ],

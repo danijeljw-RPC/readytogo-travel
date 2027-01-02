@@ -153,9 +153,13 @@ class StayTags extends StatelessWidget {
 
 /// A price, and the button that takes it.
 class PriceRow extends StatelessWidget {
-  const PriceRow(this.price, {super.key, required this.name, required this.action, required this.onChoose, this.isLowest = false});
+  const PriceRow(this.price, {super.key, required this.name, required this.action, required this.onChoose, this.isLowest = false, this.usual, this.promotions = const []});
 
   final Money price;
+
+  /// The higher price that it is usually, and why it is lower.
+  final double? usual;
+  final List<String> promotions;
 
   /// What is chosen, for screen readers.
   final String name;
@@ -171,7 +175,16 @@ class PriceRow extends StatelessWidget {
     return SizedBox(
       width: double.infinity,
       child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 10, children: [
-        Text(isLowest ? context.texts.priceFrom(amount) : amount, style: context.type.headlineSmall),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (usual case final usual?)
+            Text(
+              moneyText(context, Money(price.currency, usual)), semanticsLabel: context.texts.usualPrice(moneyText(context, Money(price.currency, usual))),
+              style: context.font(16, color: Brand.muted).copyWith(decoration: TextDecoration.lineThrough)),
+          Text(isLowest ? context.texts.priceFrom(amount) : amount, style: context.type.headlineSmall),
+          if (usual case final usual?)
+            Text([context.texts.youSave(moneyText(context, Money(price.currency, usual - price.amount))), for (final name in promotions) ownDirection(context, name)].join(' · '),
+              style: context.font(16, weight: 650)),
+        ]),
         MergeSemantics(child: Semantics(label: name, child: SunButton(label: action, onPressed: onChoose))),
       ]),
     );

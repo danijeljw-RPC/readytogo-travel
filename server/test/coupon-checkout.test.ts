@@ -305,6 +305,18 @@ describe("a coupon at checkout", () => {
       expect(await useOf(checkout)).toBe("Released");
     });
 
+    it("takes the coupon off the price, and never counts it as the hotel's own saving", async () => {
+      const app = start();
+      const rates = JSON.parse(recording("hotel-rates"));
+      rates.data[0].roomTypes[0].offerInitialPrice = { amount: 900, currency: "AUD" };
+      app.supplier.reply("POST /v3.0/hotels/rates", rates);
+      const checkout = await discounted(app, (await issue(app)).code);
+      expect((await pay(app, checkout)).status).toBe(200);
+      const { currentRevision } = await app.get(checkout);
+      expect(currentRevision).toMatchObject({ discount: 20, total: 714.81 });
+      expect(currentRevision.components[0].lines.find(({ label }: { label: string }) => label === "Savings").values).toEqual(["AUD 165.19 less than the hotel's usual price"]);
+    });
+
     it.each([734.81, 714.8, 714.82])("opens nothing when Nuitée would charge %s", async (sellingPriceToUser) => {
       const app = start();
       const checkout = await discounted(app, (await issue(app)).code);

@@ -2704,6 +2704,22 @@ void main() {
       expect(shown.where((text) => text == 'Non-refundable' || text.contains('2020')), isEmpty);
     });
 
+    testWidgets('show the usual price only beside a lower one, and why it is lower', (tester) async {
+      final sale = {...FakeApi.stay(id: 'r1', price: 400), 'usualPrice': 500.5, 'promotions': ['Early booker', 'Long stay']};
+      final api = signedIn()
+        ..stays = [sale]
+        ..hotelPage = FakeApi.hotelWith([FakeApi.room([sale, {...FakeApi.stay(id: 'r2', price: 460), 'usualPrice': null, 'promotions': <String>[]}])]);
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      for (final button in ['Search', 'See rooms']) {
+        await press(tester, button);
+        final usual = tester.widget<Text>(find.textContaining('500.50'));
+        expect(usual.style!.decoration, TextDecoration.lineThrough);
+        expect(usual.semanticsLabel, startsWith('Usually AUD'));
+        expect(find.textContaining('Save'), findsOneWidget);
+        expect(find.textContaining('100.50 · Early booker · Long stay'), findsOneWidget);
+      }
+    });
+
     testWidgets('keep the house rules, the total and the reminder on the page of a booking', (tester) async {
       final booking = FakeApi.booking(status: 'Completed');
       ((booking['components']! as List).first as Map)['deadline'] = {'freeUntil': '2099-01-05T00:00:00Z', 'remindAt': '2099-01-04T00:00:00Z', 'isOn': false};

@@ -296,6 +296,8 @@
   "showAll": "Hiện tất cả {count}",
   "seeRooms": "Xem phòng",
   "priceFrom": "Từ {price}",
+  "usualPrice": "Giá thông thường {price}",
+  "youSave": "Tiết kiệm {amount}",
   "noRooms": "Không còn phòng cho những ngày này",
   "sleeps": "{count, plural, other{Tối đa {count} khách}}",
   "reviewCount": "{count, plural, other{{count} đánh giá}}",
