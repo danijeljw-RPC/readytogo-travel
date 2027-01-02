@@ -90,7 +90,7 @@ const sweeps: Sweep[] = [
   },
   {
     recordClass: "MembershipNumbers", scope: "membership-numbers", failure: "delete_failed",
-    candidates: "select id, component_booking_id as subject, trip_ends_on::timestamptz as trigger_at from booking.membership_choices",
+    candidates: "select id, component_booking_id as subject, least(trip_ends_on::timestamptz, withdrawn_at) as trigger_at from booking.membership_choices",
     act: (db, id) => db.run("delete from booking.membership_choices where id = $1", [id]),
   },
   {
