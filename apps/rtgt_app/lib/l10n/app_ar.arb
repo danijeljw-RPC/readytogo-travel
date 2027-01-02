@@ -603,5 +603,6 @@
   "findEsims": "البحث عن شرائح eSIM",
   "esimsForTrip": "شرائح eSIM لهذه الرحلة",
   "alreadyBought": "تم شراؤها بالفعل",
-  "addCountryOf": "أضف بلد {name}"
+  "addCountryOf": "أضف بلد {name}",
+  "mostEsims": "يمكنك شراء ما يصل إلى {most} شريحة eSIM في المرة الواحدة. العدد الحالي هو {count}."
 }

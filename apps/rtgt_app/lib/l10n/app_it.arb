@@ -603,5 +603,6 @@
   "findEsims": "Trova eSIM",
   "esimsForTrip": "eSIM per questo viaggio",
   "alreadyBought": "Già acquistate",
-  "addCountryOf": "Aggiungi il paese di {name}"
+  "addCountryOf": "Aggiungi il paese di {name}",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }

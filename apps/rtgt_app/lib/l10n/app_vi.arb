@@ -603,5 +603,6 @@
   "findEsims": "Tìm eSIM",
   "esimsForTrip": "eSIM cho chuyến đi này",
   "alreadyBought": "Đã mua",
-  "addCountryOf": "Thêm quốc gia của {name}"
+  "addCountryOf": "Thêm quốc gia của {name}",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

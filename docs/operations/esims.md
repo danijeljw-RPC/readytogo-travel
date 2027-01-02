@@ -96,7 +96,7 @@ Open the eSIM under **eSIMs → Deliveries**. Only publishers can give money bac
 
 **eSIMs → Reports** shows each month's sales, costs and margin in AUD. Choose a month for its currencies and entries. Both pages have a CSV file, which names no customers.
 
-- A month is a month in Sydney, and each amount counts when it moved: a sale when it was paid, a refund when it went out, a cost when eSIM Go took the order. If a bank returns a refund later, it is taken out of the month that it was in, so download a month again before you close its accounts.
+- A month is a month in Sydney, and each amount counts when it moved: a sale, a refund or a lost dispute when Stripe moved the money, a cost when eSIM Go took the order. What we hear of later still counts then. If a bank returns a refund later, it is taken out of the month that it was in, so download a month again before you close its accounts.
 - AUD is worked out at the exchange rate that we knew at that moment. Later changes of rates, prices, margins or point values change nothing. A dash means that there was no rate.
 - **Margin** is what was paid with money, minus refunds, lost disputes, Stripe's fees and eSIM Go's cost, plus eSIM Go's credits and the exchange difference. The exchange difference is what Stripe's rate made of a payment in another currency, compared with ours.
 - **Points** are listed beside it, and are not in the margin. Points used are the part of the price that no money was paid for. [Travel Points](points.md#the-monthly-report) has the same totals.

@@ -58,7 +58,7 @@ export const myEsimRoutes = new Hono<AppEnv>()
   .use("/claims/*", async (c, next) => { await next(); c.header("cache-control", "no-store"); })
   .get("/mine", async (c) => {
     const services = c.get("services");
-    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c))) });
+    return c.json({ esims: await withStates(services, await findOrders(services.db, (await activeCustomer(c)).id, localeOf(c), null, null, true)) });
   })
   .get("/mine/:id", async (c) => {
     const { id: customerId } = await activeCustomer(c);
@@ -102,6 +102,6 @@ export const myEsimRoutes = new Hono<AppEnv>()
     const { unitId, installation } = accepted(await showToRecipient(services, body.token, body.key));
     const { unit, state, isInstalled, checkedAt } = (await findOne(services, await buyerOf(services.db, unitId), unitId, localeOf(c)))!;
     // What it cost, who bought it and what else they bought is nobody else's business.
-    const { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
-    return c.json({ plan: { name, family, places, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt, installation });
+    const { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies } = unit;
+    return c.json({ plan: { name, family, places, roamingPlaces, from, to, validityDays, activation, data, roamingData, highSpeed, throttleKbps, hotspot, technologies }, state, isInstalled, checkedAt, installation });
   });

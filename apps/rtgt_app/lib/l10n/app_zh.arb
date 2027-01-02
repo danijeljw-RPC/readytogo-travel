@@ -603,5 +603,6 @@
   "findEsims": "查找 eSIM",
   "esimsForTrip": "此行程的 eSIM",
   "alreadyBought": "已购买",
-  "addCountryOf": "请添加 {name} 所在的国家或地区"
+  "addCountryOf": "请添加 {name} 所在的国家或地区",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }
