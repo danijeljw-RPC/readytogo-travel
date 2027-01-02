@@ -256,7 +256,8 @@ async function findOrder(services: DeliveryServices, unit: Unit): Promise<void> 
 }
 
 const purpose = "esim-install";
-const markOf = (secret: string): string => keyedHash(secret, "esim-key", "mark").slice(0, 16);
+/** Tells which key something was encrypted with. */
+export const markOf = (secret: string): string => keyedHash(secret, "esim-key", "mark").slice(0, 16);
 /** Hands the eSIM over, takes its points and settles what was held for it, all at once and once. */
 async function handOver(services: DeliveryServices, claimed: Unit, { iccid, matchingId, smdpAddress }: InstallDetails): Promise<void> {
   const { db, now, payments: { dataKeys } } = services;

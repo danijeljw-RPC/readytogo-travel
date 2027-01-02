@@ -8,7 +8,7 @@ import { forgetClaims } from "../src/esim/claims.ts";
 import { refundByStaff } from "../src/esim/refunds.ts";
 import { clearShop, sell } from "./esim-shop.ts";
 import { FakeEsimGo, trustSupplier } from "./esim-supplier.ts";
-import { testClient, testServices, useDatabase } from "./harness.ts";
+import { testClient, testPayments, testServices, useDatabase } from "./harness.ts";
 import { expectSchema, schemas } from "./openapi.ts";
 import { customerIdOf, emptyTables, givePoints, joinProgramme, setUpProgramme } from "./points-at-checkout.ts";
 
@@ -216,6 +216,36 @@ describe("my eSIMs", () => {
     supplier.plans[await iccidOf(unit)] = { state: "something else" };
     expect((await send(unit)).body.code).toBe("esim_installed");
     expect((await ann("GET", `/${unit}`)).body.isInstalled).toBe(true);
+  });
+
+  it("are still not given to a second person after the first one's address was deleted", async () => {
+    const [unit, unopened] = await delivered() as [string, string];
+    const { token } = await send(unit);
+    await guest("installation", { token, key: await confirm(token) });
+    await send(unopened);
+    later(121 * day);
+    for (const _ of [1, 2]) await forgetClaims(services());
+    expect(await database.db.query("select unit_id, protected_email, email_mark from esim.claims")).toEqual([{ unit_id: unit, protected_email: null, email_mark: null }]);
+    expect((await ann("GET", "")).body.esims.map(({ claim }: any) => claim)).toEqual([null, null]);
+    expect((await send(unit, "lee@example.com")).body.code).toBe("esim_opened");
+    // The buyer still can.
+    expect((await ann("POST", `/${unit}/installation`)).status).toBe(200);
+    expect((await send(unopened, "lee@example.com")).status).toBe(200);
+  });
+
+  it("can still be seen and sent again after the key was changed and the old one is gone", async () => {
+    const [unit] = await delivered(1) as [string];
+    const { token } = await send(unit);
+    await guest("installation", { token, key: await confirm(token) });
+    const old = testPayments.dataKeys[0];
+    const during = { payments: { ...testPayments, dataKeys: ["new-key", old] as [string, string] } };
+    const changed = { payments: { ...testPayments, dataKeys: ["new-key"] as [string] } };
+    await deliverEsims({ ...services(), ...during });
+    await forgetClaims({ ...services(), ...during });
+    expect((await as("ann", changed).send("GET", "/esims/mine")).body.esims).toMatchObject([{ claim: { email: "kim@example.com" } }]);
+    expect((await as(null, changed).send("POST", "/esims/claims/open", { token })).status).toBe(200);
+    expect((await as("ann", changed).send("POST", `/esims/mine/${unit}/claim`, { email: "lee@example.com" })).body.code).toBe("esim_opened");
+    expect((await as("ann", changed).send("POST", `/esims/mine/${unit}/claim`, { email: "kim@example.com" })).status).toBe(200);
   });
 
   it("keep the link from before when the email with a new one does not go out", async () => {

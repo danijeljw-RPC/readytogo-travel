@@ -21,9 +21,12 @@ create table esim.claims (
   -- Which one is the later of two for the same eSIM.
   number bigint generated always as identity,
   unit_id uuid not null references esim.delivered_esims (unit_id) on delete restrict,
-  protected_email varchar(2000) not null,
+  -- Both are erased some time after the link has expired. The rest stays when it was opened, so that nobody else is given the eSIM.
+  protected_email varchar(2000),
   -- Tells whether two claims are for the same address.
-  email_mark char(64) not null,
+  email_mark char(64),
+  -- Which key these two were made with, so that it can be done again after the key was changed.
+  key_mark char(16),
   locale varchar(20) not null,
   token_hash char(64) not null unique,
   created_at timestamptz not null,
@@ -39,12 +42,14 @@ create table esim.claims (
   key_expires_at timestamptz,
   -- When it was first shown what installs the eSIM. From then on nobody else can be given it.
   opened_at timestamptz,
+  constraint claims_address_check check (num_nulls(protected_email, email_mark, key_mark) in (0, 3) and (protected_email is not null or (opened_at is not null and revoked_at is not null))),
   constraint claims_code_check check ((code_hash is null) = (code_expires_at is null)),
   constraint claims_key_check check ((key_hash is null) = (key_expires_at is null))
 );
 create unique index claims_live_key on esim.claims (unit_id) where revoked_at is null and sent_at is not null;
 create index claims_unit_idx on esim.claims (unit_id, created_at);
-create index claims_expiry_idx on esim.claims (expires_at);
+create index claims_expiry_idx on esim.claims (expires_at) where protected_email is not null;
+create index claims_key_idx on esim.claims (key_mark) where protected_email is not null;
 create table esim.claim_codes_sent (
   claim_id uuid not null references esim.claims (id) on delete cascade,
   sent_at timestamptz not null

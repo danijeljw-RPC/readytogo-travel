@@ -5,7 +5,7 @@ import type { Db } from "../lib/db.ts";
 import { secretsMatch, sha256Hex, uuidv7 } from "../lib/ids.ts";
 import type { SendResult } from "../lib/queue.ts";
 import { keyedHash, seal, unseal } from "../lib/protect.ts";
-import { installDetailsOf } from "./deliveries.ts";
+import { installDetailsOf, markOf } from "./deliveries.ts";
 import { readState, statesOf, wasInstalled } from "./states.ts";
 
 // What installs an eSIM: shown to the customer who bought it, or to one other traveller. That one gets a link by email, and a code at the same address when it is opened.
@@ -69,7 +69,7 @@ const marksOf = (keys: DataKeys, email: string) => keys.filter((key) => key !== 
 
 /** Whoever has seen what installs it may still use it. A second person would then get nothing for it. */
 const isSeenByAnother = async (tx: Db, unitId: string, marks: string[]): Promise<boolean> =>
-  await tx.one("select 1 from esim.claims where unit_id = $1 and opened_at is not null and email_mark <> all($2::text[])", [unitId, marks]) !== undefined;
+  await tx.one("select 1 from esim.claims where unit_id = $1 and opened_at is not null and (email_mark is null or email_mark <> all($2::text[]))", [unitId, marks]) !== undefined;
 
 /** Sends one eSIM to another traveller. A link from before stops working once the new one has gone out. */
 export async function sendClaim(services: ClaimServices, customerId: string, unitId: string, typed: string, plan: string, locale: string): Promise<Result<object>> {
@@ -89,8 +89,8 @@ export async function sendClaim(services: ClaimServices, customerId: string, uni
     const { count } = (await tx.one<{ count: number }>("select count(*) as count from esim.claims where unit_id = $1 and created_at > $2", [unitId, new Date(at.getTime() - day)]))!;
     if (count >= linksPerDay) return refused("too_many_claims");
     const id = uuidv7(at);
-    await tx.run("insert into esim.claims (id, unit_id, protected_email, email_mark, locale, token_hash, created_at, expires_at) values ($1, $2, $3, $4, $5, $6, $7, $8)",
-      [id, unitId, seal(dataKeys[0], purpose, id, email), keyedHash(dataKeys[0], purpose, email), locale, sha256Hex(token), at, new Date(at.getTime() + linkLastsMs)]);
+    await tx.run("insert into esim.claims (id, unit_id, protected_email, email_mark, locale, token_hash, created_at, expires_at, key_mark) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+      [id, unitId, seal(dataKeys[0], purpose, id, email), keyedHash(dataKeys[0], purpose, email), locale, sha256Hex(token), at, new Date(at.getTime() + linkLastsMs), markOf(dataKeys[0])]);
     return { ok: true, id };
   });
   if (!made.ok) return made;
@@ -205,7 +205,23 @@ export async function showToRecipient(services: ClaimServices, token: string, ke
     return { ok: true, unitId: claim.unitId, installation: await installationOf(tx, dataKeys, claim.unitId) };
   });
 }
-/** Addresses of travellers are not kept for longer than they are of use. */
-export async function forgetClaims({ db, now }: Pick<Services, "db" | "now">): Promise<void> {
-  await db.run("delete from esim.claims where expires_at < $1", [new Date(now().getTime() - keptAfterMs)]);
+/** Addresses of travellers are not kept for longer than they are of use. That somebody has seen an eSIM stays known. */
+export async function forgetClaims(services: Pick<Services, "db" | "now" | "payments">): Promise<void> {
+  const { db, now } = services;
+  const before = new Date(now().getTime() - keptAfterMs);
+  await db.run("delete from esim.claims where expires_at < $1 and protected_email is not null and opened_at is null", [before]);
+  await db.run("update esim.claims set protected_email = null, email_mark = null, key_mark = null, revoked_at = coalesce(revoked_at, $2) where expires_at < $1 and protected_email is not null", [before, now()]);
+  await sealAgain(services);
+}
+/** Encrypts with the newest key what an older one still protects, so that the older one can go. */
+async function sealAgain({ db, payments: { dataKeys } }: Pick<Services, "db" | "payments">): Promise<void> {
+  const mark = markOf(dataKeys[0]);
+  for (const { id, sealed } of await db.query<{ id: string; sealed: string }>("select id, protected_email as sealed from esim.claims where protected_email is not null and key_mark <> $1 limit 500", [mark])) {
+    try {
+      const email = unseal<string>(dataKeys, purpose, id, sealed);
+      await db.run("update esim.claims set protected_email = $2, email_mark = $3, key_mark = $4 where id = $1 and protected_email = $5", [id, seal(dataKeys[0], purpose, id, email), keyedHash(dataKeys[0], purpose, email), mark, sealed]);
+    } catch {
+      console.error(JSON.stringify({ message: "an eSIM link cannot be opened with the keys that are set", claimId: id }));
+    }
+  }
 }
