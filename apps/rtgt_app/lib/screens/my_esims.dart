@@ -234,24 +234,50 @@ class _MyEsimState extends State<_MyEsim> with Sending, _LooksAgain {
 }
 
 /// The plans that the supplier would put on an eSIM. Each is an order of its own, and is paid like any other.
-class TopUpsPage extends StatelessWidget {
+class TopUpsPage extends StatefulWidget {
   const TopUpsPage(this.id, {super.key});
 
   final String id;
 
   @override
+  State<TopUpsPage> createState() => _TopUpsPageState();
+}
+
+class _TopUpsPageState extends State<TopUpsPage> with Sending {
+  final _more = <EsimPlan>[];
+
+  /// The page after those that were loaded, or null when there is none.
+  int? _next;
+
+  Future<(List<EsimPlan>, int?)> _load(int page) async {
+    final session = context.session;
+    return session.api.esimTopUps(widget.id, (await EsimApi.places(session)).currency, page);
+  }
+
+  Future<List<EsimPlan>> _start() async {
+    final (plans, next) = await _load(1);
+    _more.clear();
+    _next = next;
+    return plans;
+  }
+
+  Future<void> _loadMore() => send(() async {
+        final (plans, next) = await _load(_next!);
+        if (mounted) setState(() { _more.addAll(plans); _next = next; });
+      });
+
+  @override
   Widget build(BuildContext context) {
     final texts = context.texts;
-    final session = context.session;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 20, children: [
-      BackLink(texts.back, () => context.canPop() ? context.pop() : context.go('$myEsimsPath/$id')),
+      BackLink(texts.back, () => context.canPop() ? context.pop() : context.go('$myEsimsPath/${widget.id}')),
       Heading(texts.topUp, style: context.isWide ? context.type.displaySmall : null),
       Loaded(
-        load: () async => session.api.esimTopUps(id, (await EsimApi.places(session)).currency),
+        load: _start,
         builder: (context, plans, _) => plans.isEmpty
             ? EmptyScene(scene: 'empty', message: texts.noTopUps)
-            : Column(spacing: 12, children: [
-                for (final plan in plans)
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+                for (final plan in [...plans, ..._more])
                   Panel(
                     child: SizedBox(
                       width: double.infinity,
@@ -261,10 +287,12 @@ class TopUpsPage extends StatelessWidget {
                         Text(texts.worksIn(plan.placeCount), style: context.font(16, weight: 650)),
                         if (PlanTags.hasAny(plan)) PlanTags(plan),
                         Text(moneyText(context, plan.price), style: context.type.headlineSmall),
-                        MergeSemantics(child: Semantics(label: plan.name, child: BuyButton(plan.price.currency, [EsimWish.topUp(plan)], topUpOf: id))),
+                        MergeSemantics(child: Semantics(label: plan.name, child: BuyButton(plan.price.currency, [EsimWish.topUp(plan)], topUpOf: widget.id))),
                       ]),
                     ),
                   ),
+                if (_next != null) OutlinedButton(onPressed: isBusy ? null : _loadMore, child: Text(texts.loadMore)),
+                if (error != null) ErrorNote(error),
               ])),
     ]);
   }
