@@ -625,5 +625,6 @@
   "atSeaAndInPort": "En el mar y en puerto",
   "noSeaService": "Sin servicio confirmado en el mar para este barco",
   "seaDetails": "Añade la naviera, el barco y las fechas para comprobar el servicio en el mar",
-  "seaDays": "{count, plural, one{1 día en el mar} other{{count} días en el mar}}"
+  "seaDays": "{count, plural, one{1 día en el mar} other{{count} días en el mar}}",
+  "mostEsims": "Puedes comprar hasta {most} eSIM a la vez. Ahora son {count}."
 }

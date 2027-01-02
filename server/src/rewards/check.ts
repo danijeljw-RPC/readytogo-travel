@@ -86,9 +86,9 @@ async function findUnjudged(tx: Db, now: Date): Promise<void> {
 
 /** The same for eSIMs: what one earned against its delivery and its refunds, and what it has to give back. */
 async function checkEsimPoints(tx: Db, now: Date): Promise<void> {
-  const found = await tx.query<{ id: string; reason: string }>(
+  const found = await tx.query<{ id: string; orderId: string; reason: string }>(
     `select * from (
-       select u.id, case
+       select u.id, u.order_id as "orderId", case
            when e.given = 0 and f.ended_at < $1 then 'esim_points_not_given'
            when e.held > 0 and r.money = u.money_minor then 'esim_points_left_after_refund'
            when e.pending > 0 and f.ended_at + $2 * interval '1 millisecond' < $3 and esim.payment_is_sound(u.order_id) then 'esim_points_pending_too_long'
@@ -99,13 +99,13 @@ async function checkEsimPoints(tx: Db, now: Date): Promise<void> {
          cross join lateral (select coalesce(sum(money_minor), 0) as money from esim.refunds where unit_id = u.id and status = 'Succeeded') r
         where w.points > 0
        union all
-       select r.unit_id, 'esim_points_not_returned' from esim.refunds r join esim.orders o on o.id = r.order_id join consumer.customers c on c.id = o.customer_id and c.status <> 'Closed'
+       select r.unit_id, r.order_id, 'esim_points_not_returned' from esim.refunds r join esim.orders o on o.id = r.order_id join consumer.customers c on c.id = o.customer_id and c.status <> 'Closed'
         where r.status = 'Succeeded' and r.points > 0
-        group by r.unit_id having sum(r.points) > (select coalesce(sum(e.available), 0) from rewards.entries e where e.esim_unit_id = r.unit_id and e.kind = 'Returned')
+        group by r.unit_id, r.order_id having sum(r.points) > (select coalesce(sum(e.available), 0) from rewards.entries e where e.esim_unit_id = r.unit_id and e.kind = 'Returned')
      ) x where reason is not null order by id limit 500`,
     [new Date(now.getTime() - settledAfterMs), availableAfterMs + lateReleaseMs, now]);
-  for (const { id, reason } of found) {
-    const problem = { scope: "esim-points-check", key: [id], componentId: null, category, reason };
+  for (const { id, orderId, reason } of found) {
+    const problem = { scope: "esim-points-check", key: [id], componentId: null, esimOrderId: orderId, category, reason };
     if (!(await tx.one("select 1 from booking.operational_cases where dedupe_key = $1 and resolved_at > $2", [caseKey(problem), new Date(now.getTime() - reportAgainMs)]))) await openCase(tx, now, problem);
   }
 }
