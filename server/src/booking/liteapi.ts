@@ -133,14 +133,16 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const isSamePrice = toCents(total) === toCents(offer.total) && currency === offer.currency;
         const saving = !before ? null : hasUsualPrice(rates) ? savingOf(undefined, rates, total, currency, now) : isSamePrice ? before : null;
         const suggested = number(data, "suggestedSellingPrice") ?? suggestedPrice(at(data, "suggestedSellingPrice"), rates, currency);
-        const isPackage = at(data, "isPackageRate") === true;
+        const isPackage = at(data, "isPackageRate");
+        // Until it says that this is no package, a private price stays private. Nobody can tell whether it was private for that reason.
+        const isPrivate = isPrivatePrice(total, suggested, isPackage === true) || (isPackage !== false && offer.isPrivate === true);
         return {
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
           paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, read.stated),
           charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
           terms: hotelTerms({ ...read, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving },
           // When it says nothing about the same price, what the search said still holds.
-          ...(!hasSuggestedPrice(data, rates) && !isPackage && isSamePrice ? {} : { isPrivate: isPrivatePrice(total, suggested, isPackage) }),
+          ...(!hasSuggestedPrice(data, rates) && isPackage !== true && isSamePrice ? {} : { isPrivate }),
         };
       }
       const operation = flightPrebook;
