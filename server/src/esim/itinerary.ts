@@ -42,7 +42,10 @@ function eventsOf(ways: readonly Point[][], stays: readonly Stay[]): Event[] {
 
 /** The countries of a trip with their days, without the one that it starts from. Each visit is a stop of its own. */
 export function stopsOf(booked: readonly (readonly Point[])[], stays: readonly Stay[], tripEnd: string | null): Stop[] {
-  const ways = booked.filter((way) => way.length > 1).map(byCountry).filter((way) => way.length > 1).sort((a, b) => Date.parse(a[0]!.departure!) - Date.parse(b[0]!.departure!));
+  const flights = booked.filter((way) => way.length > 1).sort((a, b) => Date.parse(a[0]!.departure!) - Date.parse(b[0]!.departure!));
+  // Also when that flight stays in the country.
+  const home = flights[0]?.[0]!.country ?? null;
+  const ways = flights.map(byCountry).filter((way) => way.length > 1);
   const visits: (Stop & { hasStay: boolean })[] = [];
   let before: Event["kind"] | null = null;
   for (const { kind, country, date } of eventsOf(ways, stays)) {
@@ -64,7 +67,6 @@ export function stopsOf(booked: readonly (readonly Point[])[], stays: readonly S
   const last = visits.at(-1);
   if (last && before === "land" && tripEnd) last.to = later(last.to, tripEnd);
 
-  const home = ways[0]?.[0]!.country ?? null;
   const transits = ways.flatMap((way) => way.slice(1, -1).flatMap(({ country, arrival, departure }): Stop[] =>
     (country && !visits.some((visit) => visit.place === country && visit.from <= dateOf(departure!) && visit.to >= dateOf(arrival!))
       ? [{ place: country, from: dateOf(arrival!), to: later(dateOf(arrival!), dateOf(departure!)), isOptional: true }] : [])));
