@@ -195,6 +195,22 @@ describe("eSIMs for a cruise", () => {
     expect((await client().send("GET", "/esims/ports")).body.ports.find(({ key }: { key: string }) => key === "test-port")).toMatchObject({ name: "Test Port", aliases: ["Old Town"], place: "MT", country: "Malta" });
   });
 
+  it.each([
+    [{ activation: "OnFirstUse", validityDays: 7 }, true], [{ activation: "OnFirstUse", validityDays: 6 }, false], [{ validityDays: null }, false],
+    // Installed at home, the day before.
+    [{ activation: "OnInstall", validityDays: 8 }, true], [{ activation: "OnInstall", validityDays: 7 }, false],
+    // Bought 28 days before, with a day to spare.
+    [{ activation: "OnAssignment", validityDays: 36 }, true], [{ activation: "OnAssignment", validityDays: 35 }, false], [{ activation: null, validityDays: 36 }, true], [{ activation: null, validityDays: 35 }, false],
+  ] as const)("sell a plan at sea only when it lasts for the whole cruise: %o", async (change, isSold) => {
+    const sold = await plan(["MT"], change);
+    await record(sold.sku);
+    expect((await atSea()).status).toBe(isSold ? "Confirmed" : "NotConfirmed");
+    const cruise = { service: "AtSea", line: ship.line, ship: ship.name, ...week, calls: [{ port: "valletta" }] };
+    const made = await quote(sold, cruise);
+    expect(made.status).toBe(isSold ? 201 : 409);
+    if (!isSold) expect(made.body.code).toBe("plan_unavailable");
+  });
+
   it("record the product on sale when two accounts have its SKU", async () => {
     const sold = await plan(["MT"]);
     const other = (await database.db.one<{ id: number }>("insert into esim.supplier_accounts (issuer, account, environment, created_at) values ('eSIM Go', 'second', 'Test', $1) returning id", [start]))!.id;
