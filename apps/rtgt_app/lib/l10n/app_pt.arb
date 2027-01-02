@@ -786,5 +786,6 @@
   "fitsAllFlights": "Elegível em todos os voos",
   "fitsSomeFlights": "Elegível em alguns voos",
   "fitsNoFlight": "Não elegível nestes voos",
-  "fitUnknown": "Elegibilidade desconhecida"
+  "fitUnknown": "Elegibilidade desconhecida",
+  "mostEsims": "Pode comprar até {most} eSIMs de cada vez. Agora são {count}."
 }

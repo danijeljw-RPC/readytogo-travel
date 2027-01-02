@@ -786,5 +786,6 @@
   "fitsAllFlights": "Valido su tutti i voli",
   "fitsSomeFlights": "Valido su alcuni voli",
   "fitsNoFlight": "Non valido su questi voli",
-  "fitUnknown": "Validità non nota"
+  "fitUnknown": "Validità non nota",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
