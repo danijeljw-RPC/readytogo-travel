@@ -5,10 +5,16 @@ import { refundedSql } from "./claims.ts";
 
 export type UsageTemplate = "esim-low-data-v1" | "esim-ending-v1";
 export const usageKinds: Record<UsageTemplate, string> = { "esim-low-data-v1": "LowData", "esim-ending-v1": "Ending" };
-/** Nothing is due while another plan waits on the same eSIM: it goes on with that one. A fifth is left, or the plan ends within a day. Short plans hear of it when a quarter of their time is left. $1 is now. */
+/** Whether the plan of unit n works in all countries of the plan of unit m, and was not paid back. */
+const coversSql = `exists (select 1 from esim.order_units u join esim.orders o on o.id = u.order_id join esim.quote_units q on q.quote_id = o.quote_id and q.number = u.number join esim.product_versions v on v.id = q.version_id
+  where u.id = n.unit_id and not ${refundedSql}
+    and not exists (select 1 from esim.order_units mu join esim.orders mo on mo.id = mu.order_id join esim.quote_units mq on mq.quote_id = mo.quote_id and mq.number = mu.number join esim.product_versions mv on mv.id = mq.version_id
+                      join esim.coverage_countries mc on mc.coverage_id = mv.coverage_id
+                     where mu.id = m.unit_id and not exists (select 1 from esim.coverage_countries c where c.coverage_id = v.coverage_id and c.code = mc.code)))`;
+/** Nothing is due while another plan for the same countries waits on the eSIM: it goes on with that one. A fifth is left, or the plan ends within a day. Short plans hear of it when a quarter of their time is left. $1 is now. */
 export const dueSql = `a.is_on and c.status = 'Active' and not ${refundedSql}
   and not exists (select 1 from esim.plans_on_esims m join esim.plans_on_esims n on n.esim_unit_id = m.esim_unit_id and n.unit_id <> m.unit_id join esim.esim_states x on x.unit_id = n.unit_id
-                   where m.unit_id = a.unit_id and x.plan in ('Processing', 'Queued'))
+                   where m.unit_id = a.unit_id and x.plan in ('Processing', 'Queued') and ${coversSql})
   and case a.kind
   when 'LowData' then s.plan in ('Active', 'Depleted') and s.is_unlimited is not true and s.initial_bytes > 0 and s.remaining_bytes <= s.initial_bytes / 5 and (s.ends_at is null or s.ends_at > $1)
   else s.plan in ('Active', 'Depleted') and s.ends_at > $1 and s.ends_at - least(interval '1 day', coalesce((s.ends_at - s.starts_at) / 4, interval '1 day')) <= $1 end`;
