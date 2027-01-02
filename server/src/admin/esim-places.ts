@@ -9,7 +9,7 @@ import { time } from "../lib/dates.ts";
 import { requestFailed } from "../lib/problem.ts";
 import { minor } from "./esim-layout.ts";
 import { readForm } from "./forms.ts";
-import { canEditEsims, code, empty, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
+import { canEditEsims, code, empty, facts, type Notice, notice, noticeIn, page, pill, table, words } from "./layout.ts";
 import { none } from "./rewards.ts";
 
 // Where staff look after the countries, regions and collections that customers choose from.
@@ -43,6 +43,11 @@ const sharedFields = ({ names, aliases, assetKey }: Pick<Place, "names" | "alias
 <label for="assetKey">Picture</label>${Object.hasOwn(artwork, assetKey) ? picture(assetKey) : ""}<select id="assetKey" name="assetKey" required><option value="">Choose</option>
 ${pictureKinds.map(([kind, title]) => html`<optgroup label="${title}">${keysOf(kind).map((key) => html`<option value="${key}"${key === assetKey ? html` selected` : ""}>${artwork[key]!}</option>`)}</optgroup>`)}</select>
 <p><a href="${area}/pictures">See all pictures</a></p>`;
+/** The same for staff who may only look. */
+const sharedFacts = ({ names, aliases, assetKey }: Pick<Place, "names" | "aliases" | "assetKey">): [string, ReturnType<typeof html> | string][] => [
+  ...locales.map(({ code: locale, displayName }): [string, ReturnType<typeof html> | string] => [`Name, ${displayName}`, names[locale] ? html`<bdi lang="${locale}">${names[locale]}</bdi>` : none]),
+  ["Other names", aliases.length === 0 ? none : html`<bdi>${aliases.join(", ")}</bdi>`], ["Picture", html`${Object.hasOwn(artwork, assetKey) ? html`${picture(assetKey)}<br>` : ""}${code(assetKey)}`],
+];
 const readShared = async (c: Ctx): Promise<{ names: Names; aliases: string[]; assetKey: string; seen: number }> => {
   const typed = await readForm(c, locales.map(({ code: locale }) => `name-${locale}`));
   const { aliases, assetKey, seen } = await readForm(c, ["aliases", "assetKey", "seen"] as const);
@@ -78,6 +83,7 @@ const newGroup: Group = { key: "", kind: "Collection", names: {}, aliases: [], a
 async function showGroup(c: Ctx, problem?: string, typed?: Group) {
   const { db } = c.get("services");
   const key = c.req.param("key")!;
+  if (key === "new" && !canEditEsims(c)) throw requestFailed(403);
   const saved = key === "new" ? newGroup : await findGroup(db, key);
   if (!saved) throw requestFailed(404);
   const group = typed ?? saved;
@@ -93,7 +99,9 @@ ${key === "new" ? html`<label for="key">Key</label><input id="key" name="key" va
 <label for="sort">Order</label><input id="sort" name="sort" value="${Number.isNaN(group.sort) ? "" : group.sort}" inputmode="numeric" maxlength="6" autocomplete="off" required>
 <label for="shown">Shown to customers</label><select id="shown" name="shown"><option value="yes">Yes</option><option value="no"${group.isShown ? "" : html` selected`}>No</option></select>
 ${saved.isEverywhere ? "" : html`<label for="places">Codes of its countries</label><textarea id="places" name="places" rows="5" spellcheck="false" required>${group.places.join(" ")}</textarea>`}
-${sharedFields(group)}<button class="primary" type="submit">Save</button></form>` : ""}
+${sharedFields(group)}<button class="primary" type="submit">Save</button></form>`
+    : html`<section class="panel">${facts([["Kind", group.kind], ["Order", String(group.sort)], ["Shown to customers", group.isShown ? "Yes" : "No"],
+      ["Countries", html`${group.places.map((place, index) => html`${index > 0 ? ", " : ""}<a href="${area}/countries/${place}">${place}</a>`)}`], ...sharedFacts(group)])}</section>`}
 ${history(changes)}`, problem === "place_changed" ? 409 : problem ? 400 : 200);
 }
 async function saveGroupForm(c: Ctx) {
@@ -112,6 +120,7 @@ async function saveGroupForm(c: Ctx) {
 async function showPlace(c: Ctx, problem?: string, typed?: Place) {
   const { db } = c.get("services");
   const key = c.req.param("code")!;
+  if (key === "new" && !canEditEsims(c)) throw requestFailed(403);
   const saved = key === "new" ? { code: "", names: {}, aliases: [], assetKey: "" } : await findPlace(db, key);
   if (!saved) throw requestFailed(404);
   const place = typed ?? saved;
@@ -125,7 +134,7 @@ ${problem ? messageFor(problem) : done ? notice(done) : ""}
 ${groups.length === 0 ? "" : html`<p>${groups.map((group, index) => html`${index > 0 ? ", " : ""}<a href="${area}/groups/${group.key}">${group.names[english]!}</a>`)}</p>`}
 ${canEditEsims(c) ? html`<form class="panel" method="post" action="${area}/countries/${key}"><input type="hidden" name="seen" value="${changes[0]?.id ?? 0}">
 ${key === "new" ? html`<label for="code">Code</label><input id="code" name="code" value="${place.code}" maxlength="10" autocomplete="off" required>` : ""}
-${sharedFields(place)}<button class="primary" type="submit">Save</button></form>` : ""}
+${sharedFields(place)}<button class="primary" type="submit">Save</button></form>` : html`<section class="panel">${facts(sharedFacts(place))}</section>`}
 ${history(changes)}`, problem === "place_changed" ? 409 : problem ? 400 : 200);
 }
 async function savePlaceForm(c: Ctx) {

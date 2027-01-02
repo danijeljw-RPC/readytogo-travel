@@ -699,5 +699,6 @@
   "standardSeat": "Posto standard",
   "free": "Gratis",
   "includedBags": "Bagaglio incluso",
-  "mostBags": "Fino a {count} per viaggiatore"
+  "mostBags": "Fino a {count} per viaggiatore",
+  "mostEsims": "Puoi acquistare fino a {most} eSIM alla volta. Ora sono {count}."
 }
