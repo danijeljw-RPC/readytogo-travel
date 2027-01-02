@@ -3,6 +3,7 @@ import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import 'airline_logos.dart';
+import 'api.dart';
 import 'booking.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -88,7 +89,7 @@ class PictureBox extends StatelessWidget {
 (String, String) timesOf(BuildContext context, List<Segment> leg) {
   final clock = DateFormat.Hm(Localizations.localeOf(context).toLanguageTag());
   final (leaves, lands) = (leg.first.departure, leg.last.arrival);
-  final days = (DateUtils.dateOnly(lands).difference(DateUtils.dateOnly(leaves)).inHours / 24).round();
+  final days = daysBetween(leaves, lands);
   return (clock.format(leaves), '${clock.format(lands)}${switch (days) { 0 => '', > 0 => ' +$days', _ => ' $days' }}');
 }
 

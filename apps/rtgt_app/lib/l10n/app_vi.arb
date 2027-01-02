@@ -919,5 +919,6 @@
   "errorTooFew": "Hãy thêm người. Hoạt động này cần nhóm đông hơn.",
   "errorTooManyPeople": "Hãy chọn ít người hơn. Không đủ chỗ cho nhóm đông như vậy.",
   "errorActivityGone": "Hoạt động này không còn nữa. Hãy chọn hoạt động khác.",
-  "errorAnswers": "Hãy kiểm tra câu trả lời cho đơn vị tổ chức."
+  "errorAnswers": "Hãy kiểm tra câu trả lời cho đơn vị tổ chức.",
+  "mostEsims": "Bạn có thể mua tối đa {most} eSIM mỗi lần. Hiện có {count}."
 }

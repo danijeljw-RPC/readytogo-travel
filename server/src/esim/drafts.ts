@@ -1,5 +1,6 @@
 import type { Services } from "../lib/api.ts";
 import type { Db } from "../lib/db.ts";
+import type { SupplierAccount } from "./catalogue.ts";
 import type { Family } from "./items.ts";
 import { isCurrency } from "../lib/currencies.ts";
 
@@ -62,6 +63,10 @@ export interface DraftPrice { productId: string; sku: string; currency: string; 
 export const draftPrices = (db: Db, id: string, currency: string | null, offset: number, limit: number): Promise<DraftPrice[]> => db.query(
   `select i.product_id as "productId", p.sku, i.currency, i.amount_minor as "amountMinor" from esim.price_draft_items i join esim.products p on p.id = i.product_id
     where i.draft_id = $1 and ($2::varchar is null or i.currency = $2) order by p.sku, i.currency offset $3 limit $4`, [id, currency, offset, limit]);
+/** Whether an upload for this account would give every price back to the product that it came from. */
+export const isDraftOf = async (db: Db, id: string, { issuer, account, environment }: SupplierAccount): Promise<boolean> => !await db.one(
+  `select 1 from esim.price_draft_items i join esim.products p on p.id = i.product_id join esim.supplier_accounts a on a.id = p.account_id
+    where i.draft_id = $1 and (a.issuer, a.account, a.environment) is distinct from ($2, $3, $4) limit 1`, [id, issuer, account, environment]);
 export interface DraftChange { sku: string; currency: string; before: number | null; after: number | null; createdBy: string; createdAt: Date }
 export const draftChanges = (db: Db, id: string, limit: number): Promise<DraftChange[]> => db.query(
   `select p.sku, c.currency, c.before_minor as before, c.after_minor as after, c.created_by as "createdBy", c.created_at as "createdAt" from esim.price_draft_changes c join esim.products p on p.id = c.product_id where c.draft_id = $1 order by c.id desc limit $2`, [id, limit]);

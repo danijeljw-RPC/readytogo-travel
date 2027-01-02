@@ -919,5 +919,6 @@
   "errorTooFew": "请增加人数。此活动需要更多人参加。",
   "errorTooManyPeople": "请减少人数。此活动无法容纳这么多人。",
   "errorActivityGone": "此活动已不可预订。请选择其他活动。",
-  "errorAnswers": "请检查您对主办方问题的回答。"
+  "errorAnswers": "请检查您对主办方问题的回答。",
+  "mostEsims": "一次最多可购买 {most} 个 eSIM。目前为 {count} 个。"
 }
