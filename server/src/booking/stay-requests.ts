@@ -134,9 +134,10 @@ export const withdrawRequest = ({ db }: Pick<Services, "db">, component: Compone
   return true;
 });
 export const forgetStayRequests = (db: Db, componentId: string): Promise<number> => db.run("delete from booking.stay_requests where component_booking_id = $1", [componentId]);
-/** Another booking took the place of the one that had them. */
-export const sendRequestsAgain = (db: Db, componentId: string): Promise<number> =>
-  db.run("update booking.stay_requests set sent_at = null, attempts = 0, tried_at = null where component_booking_id = $1 and status <> 'Declined'", [componentId]);
+/** Another booking took the place of the one that had them. Its hotel has answered nothing yet, also not what the other one turned down. */
+export const sendRequestsAgain = (db: Db, componentId: string): Promise<number> => db.run(
+  `update booking.stay_requests set sent_at = null, attempts = 0, tried_at = null, status = 'Requested', charge = null, charge_currency = null, answered_at = null, answered_by = null
+    where component_booking_id = $1`, [componentId]);
 
 /** What the hotel said, as staff heard it. Returns why it was refused, or null. */
 export async function answerRequest(
@@ -200,5 +201,8 @@ async function sendFor(services: BookingServices, componentId: string): Promise<
   // Only the remarks were sent, so a name that is another one now was not changed by us on purpose.
   if (after.names !== before.names) await tell(db, services.now(), componentId, "stay_guest_changed");
   if (missing(after.rooms).length > 0) throw new SupplierError(LITEAPI, "stay requests", "Unavailable", 200, "remarks_not_kept");
-  await db.run("update booking.stay_requests set sent_at = $2 where id = any($1::uuid[]) and sent_at is null", [requests.map(({ id }) => id), services.now()]);
+  // If another booking has taken its place in the meantime, that one was told nothing.
+  await db.run(
+    `update booking.stay_requests r set sent_at = $2 from booking.component_bookings c
+      where r.id = any($1::uuid[]) and r.sent_at is null and c.id = r.component_booking_id and c.provider_booking_reference = $3`, [requests.map(({ id }) => id), services.now(), reference]);
 }
