@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createAdminApp } from "../src/admin/app.ts";
 import type { StaffSignIn } from "../src/admin/account.ts";
 import { checkBookings } from "../src/booking/checks.ts";
-import { sendStayRequests } from "../src/booking/stay-requests.ts";
+import { followReplacement } from "../src/booking/replaced.ts";
+import { answerRequest, sendStayRequests } from "../src/booking/stay-requests.ts";
 import { requireCustomerFunded } from "../src/suppliers/payment-policy.ts";
 import { testServices, useDatabase } from "./harness.ts";
 import { type JourneyCheckout, startJourney } from "./journey.ts";
@@ -161,6 +162,42 @@ describe("requests to a hotel", () => {
     await database.db.run("update booking.reconciliation_work set due_at = '2026-12-01', status = 'Pending'");
     await checkBookings(app.services);
     expect(await isSent()).toEqual([]);
+  });
+
+  it("are forgotten at once when the customer cancels", async () => {
+    await booked();
+    await ask({ kind: "Cot" });
+    app.supplier.reply(reading, { data: { ...recorded, cancellationPolicies: { cancelPolicyInfos: [], refundableTag: "RFN" } } });
+    app.supplier.reply("PUT /v3.0/bookings/hotel-booking-1", { data: { bookingId: "hotel-booking-1", status: "CANCELLED" } });
+    const stay = `/checkouts/${checkout.id}/components/${checkout.componentId}`;
+    const { refundAmount } = await app.ok("GET", `${stay}/cancellation-quote`);
+    await app.ok("POST", `${stay}/cancellation`, { acceptedRefundAmount: refundAmount });
+    expect((await app.get(checkout)).components[0].status).toBe("Cancelled");
+    expect(await isSent()).toEqual([]);
+  });
+
+  describe("when Nuitée replaces the booking", () => {
+    const replace = () => followReplacement(database.db, app.services.now(), { componentId: checkout.componentId, from: "hotel-booking-1", to: "hotel-booking-2" });
+
+    it("have no answer yet, and the new hotel is asked for all of them", async () => {
+      await booked();
+      for (const kind of ["ExtraBed", "AccessibleRoom", "Parking"]) await ask({ kind });
+      const ids = (await shown()).requests.map(({ id }: any) => id);
+      expect(await answerRequest(app.services, checkout.id, ids[0], "Accepted", { amount: 45.5, currency: "AUD" }, "staff")).toBeNull();
+      expect(await answerRequest(app.services, checkout.id, ids[1], "Declined", null, "staff")).toBeNull();
+      expect(await isSent()).toEqual([true, true, false]);
+      expect(await replace()).toBe(true);
+      expect((await shown()).requests.map(({ status, charge }: any) => [status, charge])).toEqual(Array(3).fill(["Requested", null]));
+      expect(await isSent()).toEqual([false, false, false]);
+    });
+
+    it("are not taken as sent when it happens while the old one is told", async () => {
+      await booked();
+      await ask({ kind: "Cot" });
+      app.supplier.answer(amend, async () => { answer("Cot"); await replace(); return Response.json({}); });
+      await sendStayRequests(app.services);
+      expect(await isSent()).toEqual([false]);
+    });
   });
 
   it("are kept for as long as the stay now lasts", async () => {

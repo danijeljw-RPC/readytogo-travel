@@ -26,7 +26,8 @@ import { forgetArrivalNotes } from "./hotel-events.ts";
 import { payHeld, settleServices } from "./flight-services.ts";
 import { completed, type Reply, released, resultOf, settled, type Stored, waiting, waitingValue } from "./replies.ts";
 import { allocateRooms } from "./rooms.ts";
-import { remarksOf, stayRequestsOf } from "./stay-requests.ts";
+import { forgetFlightRequests } from "./flight-requests.ts";
+import { forgetStayRequests, remarksOf, stayRequestsOf } from "./stay-requests.ts";
 import { createParty, type Party, type PaymentRequest } from "./party.ts";
 import { keepBookOut } from "./hotel-events.ts";
 import { type BookingServices, checkPayment, fateOf, type PaymentSession, preparePayment } from "./payment.ts";
@@ -874,6 +875,8 @@ async function recordCancelled({ db, now }: BookingServices, checkout: Checkout,
       await db.transaction(async (tx) => {
         await saveCheckout(tx, current);
         await forgetArrivalNotes(tx, componentId);
+        await forgetStayRequests(tx, componentId);
+        await forgetFlightRequests(tx, componentId);
       });
       return current;
     } catch (error) {
