@@ -189,6 +189,24 @@ describe("what staff see of eSIM orders", () => {
     expect(await read()).toEqual([0, 0, -0.6]);
   });
 
+  it("show as much exchange as the part of a refund that staff have recorded", async () => {
+    stripe.settles = { currency: "aud", rate: 1.25 };
+    const { units: [one, other] } = await buy([1000, 1000], { currency: "USD" });
+    const refund = stripe.refund(2000);
+    await settle();
+    const read = async () => {
+      await askForMovements(database.db, (await database.db.one<{ id: string }>("select id from esim.payments"))!.id, now);
+      await jobs();
+      const { Refund, Exchange } = (await amounts()).amounts;
+      return [Refund, Exchange];
+    };
+    expect(await read()).toEqual([0, -0.6]);
+    for (const [unit, expected] of [[one, [12.8, -0.3]], [other, [25.6, 0]]] as const) {
+      expect(await recordRefund(services(), unit!, refund.id, 1000, { id: randomUUID(), reason: "x", by: "staff-1" })).toBeNull();
+      expect(await read()).toEqual(expected);
+    }
+  });
+
   it("count nothing twice when Stripe repeats itself, and wait for a fee that is not there yet", async () => {
     stripe.settles = null;
     await buy([3000]);
