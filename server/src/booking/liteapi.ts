@@ -1,6 +1,7 @@
 import { hasSuggestedPrice, hasUsualPrice, isPrivatePrice, savingOf, suggestedPrice } from "../search/distribution.ts";
 import { flightCharges, liteApiSegment, timeZones, verifyLiteApiFlight } from "../search/liteapi-flights.ts";
 import { readRates } from "../search/liteapi-hotels.ts";
+import { bookedPerks, perksOf } from "../search/perks.ts";
 import type { AirportCache } from "../search/places.ts";
 import { breakdownOf } from "../search/price.ts";
 import { hotelTerms } from "../search/terms.ts";
@@ -128,7 +129,10 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
         const currency = text(data, "currency") ?? offer.currency;
         const total = need(number(data, "price"), operation);
         const read = readRates(rates, currency, total, now);
-        const before = offer.facts?.product === "Hotel" ? offer.facts.stay?.saving ?? null : null;
+        const searched = offer.facts?.product === "Hotel" ? offer.facts.stay : undefined;
+        const before = searched?.saving ?? null;
+        // Only when the customer was shown perks. One that is not confirmed here is lost.
+        const perks = searched?.perks && perksOf(rates);
         // The final price check often says nothing about the usual price. For the same price, the saving is then the same.
         const isSamePrice = toCents(total) === toCents(offer.total) && currency === offer.currency;
         const saving = !before ? null : hasUsualPrice(rates) ? savingOf(undefined, rates, total, currency, now) : isSamePrice ? before : null;
@@ -140,7 +144,7 @@ export function liteApiCheckout(client: LiteApiClient, airports: AirportCache): 
           prebookId: need(text(data, "prebookId"), operation), transactionId: need(text(data, "transactionId"), operation),
           paymentSecret: need(text(data, "secretKey"), operation), total, breakdown: breakdownOf(total, read.stated),
           charged: voucherCode === null ? total : need(number(data, "sellingPriceToUser"), operation), currency,
-          terms: hotelTerms({ ...read, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving },
+          terms: hotelTerms({ ...read, perks, saved: saving ? fromCents(toCents(saving.usual) - toCents(total)) : 0 }, offer.timeZone ?? null, currency), stay: { ...read.stay, saving, ...(perks ? { perks } : {}) },
           // When it says nothing about the same price, what the search said still holds.
           ...(!hasSuggestedPrice(data, rates) && isPackage !== true && isSamePrice ? {} : { isPrivate }),
         };
@@ -280,7 +284,7 @@ function mapHotel(data: Json): Execution {
     hotel: {
       propertyName: text(data, "hotel", "name") ?? text(data, "hotelName") ?? "Accommodation", checkIn, checkOut,
       room: names("roomType", "name").join(" + ") || "Room", inclusions: names("boardName"),
-      cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable",
+      cancellationPolicy: text(data, "cancellationPolicies", "refundableTag") === "RFN" ? "Refundable under policy" : "Non-refundable", perks: bookedPerks(rooms),
     },
     flightSegments: [], total: number(data, "price") ?? number(data, "sellingPrice"), currency: text(data, "currency"), supplierObservedAt: null,
   }) };

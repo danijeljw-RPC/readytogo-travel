@@ -2720,6 +2720,25 @@ void main() {
       }
     });
 
+    testWidgets('list what the hotel gives, and say what is not certain', (tester) async {
+      final perks = [
+        {'name': 'Daily breakfast for 2', 'isGuaranteed': true, 'rooms': <int>[], 'value': {'amount': 40, 'currency': 'USD'}},
+        {'name': 'Late check-out if available', 'isGuaranteed': false, 'rooms': [1, 2], 'value': null},
+      ];
+      final api = signedIn()
+        ..stays = [{...FakeApi.stay(id: 'r1', price: 400), 'perks': perks}]
+        ..hotelPage = FakeApi.hotelWith([FakeApi.room([{...FakeApi.stay(id: 'r1', price: 400), 'perks': perks}, FakeApi.stay(id: 'r2', price: 460)])]);
+      await open(tester, api, at: '/trips/a/stays', size: desktop);
+      for (final button in ['Search', 'See rooms']) {
+        await press(tester, button);
+        expect(find.text('Perks from the hotel'), findsOneWidget);
+        final shown = {for (final text in tester.widgetList<Text>(find.byType(Text))) (text.data ?? '').replaceAll('\u202f', ' ')};
+        expect(shown, containsAll(['Daily breakfast for 2 · Value: USD 40.00', 'Late check-out if available · Room 1 · Room 2 · Not guaranteed']));
+        // Their value is no discount.
+        expect(find.textContaining('Save'), findsNothing);
+      }
+    });
+
     testWidgets('keep the house rules, the total and the reminder on the page of a booking', (tester) async {
       final booking = FakeApi.booking(status: 'Completed');
       ((booking['components']! as List).first as Map)['deadline'] = {'freeUntil': '2099-01-05T00:00:00Z', 'remindAt': '2099-01-04T00:00:00Z', 'isOn': false};

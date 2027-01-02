@@ -123,6 +123,15 @@ List<String> conditionTexts(BuildContext context, StayOffer offer) {
   ];
 }
 
+/// A perk, whether it is certain, and what the hotel says it is worth.
+String perkText(BuildContext context, HotelPerk perk) {
+  final texts = context.texts;
+  return [
+    ownDirection(context, perk.name), for (final room in perk.rooms) texts.roomNumber(room), if (!perk.isGuaranteed) texts.notGuaranteed,
+    if (perk.value case final value?) texts.perkValue(moneyText(context, value)),
+  ].join(' · ');
+}
+
 /// What is paid on arrival. Null when that is nothing.
 String? payAtPropertyText(BuildContext context, StayOffer offer) =>
     offer.payAtProperty > 0 ? context.texts.payAtProperty(moneyText(context, Money(offer.price.currency, offer.payAtProperty))) : null;
@@ -147,6 +156,9 @@ class StayTags extends StatelessWidget {
         else Tag(cancellation, icon: Icons.currency_exchange, color: Brand.muted, fill: Brand.white),
       ]),
       for (final line in withTime ? conditionTexts(context, offer) : [?payAtPropertyText(context, offer)]) Text(line, style: context.font(16, color: Brand.muted)),
+      if (offer.perks.isNotEmpty) Text(texts.hotelPerks, style: context.font(16, weight: 650)),
+      for (final perk in offer.perks)
+        if (perk.isGuaranteed) TickedLine(perkText(context, perk)) else Text(perkText(context, perk), style: context.font(16, color: Brand.muted)),
     ]);
   }
 }

@@ -9,6 +9,7 @@ import type { SearchContext } from "./flights.ts";
 import { paragraphs } from "./hotel-content.ts";
 import { type IssuedOffer, limitDetail, newOfferId } from "./offers.ts";
 import { occupanciesOf } from "./occupancy.ts";
+import { type Perk, perksOf } from "./perks.ts";
 import { findDestinations } from "./places.ts";
 import { breakdownOf, type OfferPrice, type StatedCharges, supplierPrice } from "./price.ts";
 import type { HotelSearch } from "./requests.ts";
@@ -46,6 +47,7 @@ export interface HotelOffer {
   /** What the hotel usually asks for the same stay. Null unless that is more than the price. */
   usualPrice: number | null;
   promotions: string[];
+  perks: Perk[];
 }
 export interface IssuedHotel { offer: HotelOffer; issued: IssuedOffer }
 
@@ -238,7 +240,8 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
   const timeZone = timeZoneOf(hotel);
   const isPrivate = isPrivatePrice(charged, suggestedPrice(at(room, "suggestedSellingPrice"), rates, currency), text(room, "rateType") !== "standard" || rates.some((rate) => text(rate, "rateType") === "package"));
   const saving = context.showsSavings ? savingOf(at(room, "offerInitialPrice"), rates, charged, currency, context.searchedAt) : null;
-  const terms = hotelTerms({ ...read, saved: saving ? fromCents(toCents(saving.usual) - toCents(charged)) : 0 }, timeZone, currency);
+  const perks = context.showsPerks ? perksOf(rates) : undefined;
+  const terms = hotelTerms({ ...read, perks, saved: saving ? fromCents(toCents(saving.usual) - toCents(charged)) : 0 }, timeZone, currency);
   const localOf = (moment: Date) => localTime(moment, timeZone)?.slice(0, 16) ?? null;
   const offerId = newOfferId();
   return {
@@ -253,10 +256,10 @@ function mapRoom(search: HotelSearch, context: SearchContext, hotel: Json, room:
       cancellationSteps: steps.map(({ from, amount }) => ({ from: from.toISOString(), fromLocal: localOf(from), amount })),
       propertyCharges: [...stay.atProperty.map((charge) => ({ ...charge, isDeposit: false })), ...stay.deposits.map((charge) => ({ ...charge, isDeposit: true }))],
       // With the same charges on arrival as the price itself.
-      usualPrice: saving && fromCents(toCents(saving.usual) + toCents(payAtProperty)), promotions: saving?.promotions ?? [],
+      usualPrice: saving && fromCents(toCents(saving.usual) + toCents(payAtProperty)), promotions: saving?.promotions ?? [], perks: perks ?? [],
     },
     issued: {
-      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone, stay: { ...stay, saving } },
+      facts: { product: "Hotel", property: propertyName, room: roomName, checkIn: search.checkIn, checkOut: search.checkOut, terms, timeZone, stay: { ...stay, saving, ...(perks ? { perks } : {}) } },
       offerId, provider: LITEAPI, environment: context.environment, pointOfSale: search.pointOfSale,
       product: "Hotel", supplierOfferId, hotelId: text(hotel, "id"),
       productDetail: limitDetail(`${propertyName}, ${roomName}, ${formatDate(search.checkIn)} to ${formatDate(search.checkOut)}. ${terms}`),

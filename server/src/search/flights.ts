@@ -39,6 +39,7 @@ export interface SearchContext {
   /** For hotels: whether the customer may see prices that are not for the public, and savings. */
   showsPrivateRates?: boolean;
   showsSavings?: boolean;
+  showsPerks?: boolean;
 }
 
 /** Child ages are not asked for in a flight search, so the youngest child age is assumed. */

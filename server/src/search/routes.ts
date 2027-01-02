@@ -49,7 +49,7 @@ async function lookup<T>(c: Ctx, find: (client: LiteApiClient, query: string) =>
 /** Signed-in customers are the closed group that private prices are for, once staff have switched them on with our supplier's confirmation. */
 const hotelContext = (c: Ctx, selling: Selling, pointOfSale: string): SearchContext => {
   const isOn = hasFeature(selling, "PrivateRates", LITEAPI, pointOfSale);
-  return { environment: selling.environment, searchedAt: c.get("services").now(), showsPrivateRates: isOn && c.get("principal") !== null, showsSavings: isOn };
+  return { environment: selling.environment, searchedAt: c.get("services").now(), showsPrivateRates: isOn && c.get("principal") !== null, showsSavings: isOn, showsPerks: hasFeature(selling, "Perks", LITEAPI, pointOfSale) };
 };
 
 /** Stores what is needed to book each offer, then returns the public part, cheapest first. */

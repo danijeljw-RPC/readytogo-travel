@@ -2,17 +2,18 @@ import type { Db } from "../lib/db.ts";
 import { uuidv7 } from "../lib/ids.ts";
 import { claimNext, maximumAttempts, retryAt } from "../lib/queue.ts";
 import { parseBinding } from "../search/offers.ts";
+import { missingPerks } from "../search/perks.ts";
 import { endOfTrip } from "../rewards/earn.ts";
 import { SupplierError } from "../suppliers/http.ts";
 import { changeCase, gaveUpCategory, openCase } from "./cases.ts";
 import { isCustomersOwn, readCancellation } from "./cancellations.ts";
-import { applyRetrievedStatus, type Checkout, type Component, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
+import { applyRetrievedStatus, type Checkout, type Component, currentRevision, endsUnconfirmed, isRecordedAsNotMade, lastPayment, type Product, recordCancellation } from "./checkout.ts";
 import { enqueueBookingChange, isBooked, isStopped, releaseConfirmation, scheduleReminder } from "./customer-messages.ts";
 import { type BookingServices, fateOf } from "./payment.ts";
 import { forgetDetails } from "./prebooks.ts";
 import { logSupplierFailure, type RetrievedState, supplierCheckout } from "./suppliers.ts";
 import { enqueueCheck, loadCheckouts, saveCheckout } from "./store.ts";
-import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf } from "./versions.ts";
+import { canonicalSnapshot, canonicalVersion, describeChange, type Difference, snapshotHash, type Trip, tripOf, withEarlierPerks } from "./versions.ts";
 
 // Asks suppliers how our bookings stand, on a schedule and whenever something suggests a change.
 // A webhook only triggers a check: what is stored always comes from the supplier's own answer.
@@ -89,19 +90,21 @@ async function check(services: BookingServices, work: Work): Promise<void> {
     logSupplierFailure(error);
     return retry("supplier_retrieval_failed", "supplier_retrieval_retry_exhausted");
   }
-  const { state, isCharged } = found;
+  const { state: answered, isCharged } = found;
   if (found.reference !== reference) return giveUp("booking_reference_mismatch");
-  if (!state) return retry("supplier_state_unavailable", "supplier_state_retry_exhausted");
-  if (state.product !== booked.product) return giveUp("booking_product_mismatch");
+  if (!answered) return retry("supplier_state_unavailable", "supplier_state_retry_exhausted");
+  if (answered.product !== booked.product) return giveUp("booking_product_mismatch");
 
   const asked = await load(db, componentId);
-  const fate = endsUnconfirmed(asked.component, state.status, isCharged) ? await fateOf(services, lastPayment(asked.checkout)!, found) : undefined;
+  const fate = endsUnconfirmed(asked.component, answered.status, isCharged) ? await fateOf(services, lastPayment(asked.checkout)!, found) : undefined;
 
   await db.transaction(async (tx) => {
     const { checkout, component } = await load(tx, componentId);
     const previous = await tx.one<Previous>(
       `select id, canonical_snapshot_json, metadata_json, effective_at from booking.booking_versions
         where component_booking_id = $1 order by version_number desc limit 1`, [componentId]);
+    const tripBefore = previous ? (JSON.parse(previous.metadata_json) as { trip?: Trip }).trip ?? null : null;
+    const state = withEarlierPerks(answered, tripBefore);
     const now = services.now();
     const isNotMade = isRecordedAsNotMade(component);
     // It stands or was charged, although the customer was told that it was not made.
@@ -153,7 +156,7 @@ async function check(services: BookingServices, work: Work): Promise<void> {
         await enqueueBookingChange(tx, now, checkout, componentId, versionId, previous ? change.severity : "TravelBlocking", {
           componentId, product: component.product, versionNumber: component.currentVersionNumber, previousVersionId: previous?.id ?? null, versionId,
           flags: previous ? change.flags : ["status"], diff: previous ? change.diff : statusDiff,
-          before: previous ? (JSON.parse(previous.metadata_json) as { trip?: Trip }).trip ?? null : null, after: tripOf(state),
+          before: tripBefore, after: tripOf(state),
         });
       }
       // One that was never made has a case about its payment, if there is anything left to do.
@@ -162,6 +165,19 @@ async function check(services: BookingServices, work: Work): Promise<void> {
           scope: "booking-change", key: [versionId], componentId, category: "TravelBlockingChange", reason: "customer_action_required",
         });
       }
+    }
+    // The customer paid for what they were promised, so staff ask the supplier about a perk that the booking does not have.
+    const accepted = currentRevision(checkout).components.find(({ product }) => product === component.product)?.facts;
+    const promised = state.status === "Confirmed" && accepted?.product === "Hotel" ? accepted.stay?.perks ?? [] : [];
+    const roomCount = accepted?.product === "Hotel" ? accepted.stay?.rooms.length ?? 1 : 1;
+    const missing = missingPerks(promised, state.hotel?.perks, roomCount);
+    if (missing.length > 0) {
+      const perksBefore = tripBefore?.hotel?.perks;
+      const missedBefore = missingPerks(promised, perksBefore, roomCount);
+      // Once staff have dealt with it, only a further loss is news.
+      const isNews = (perksBefore && missing.some((perk) => !missedBefore.includes(perk)))
+        || !(await tx.one("select 1 from booking.operational_cases where component_booking_id = $1 and reason = $2", [componentId, perksMissing]));
+      if (isNews) await openCase(tx, now, { scope: "perks", key: [componentId], componentId, category: "Perks", reason: perksMissing });
     }
     if (isBooked(component.status)) await scheduleReminder(tx, now, checkout, componentId, tripOf(state));
     if (tripOf(state).confirmation) await releaseConfirmation(tx, componentId, now);
@@ -189,6 +205,7 @@ export const resolveCase = (db: Db, now: Date, id: string, staffSubject: string,
   return true;
 });
 
+const perksMissing = "accepted_perks_missing";
 const neverConfirmed = "booking_never_confirmed";
 /** The day after the last one of a trip has begun. A trip without known dates counts as over, so that staff can still decide. */
 export const hasEnded = (lastDay: string | null, now: Date): boolean => lastDay === null || now.getTime() >= Date.parse(lastDay) + day;

@@ -97,6 +97,19 @@ From Nuitée's pages "Revenue Management and Commission", "Exclusive Rates & Per
 
 Questions for Nuitée: are exclusive rates switched on for our account, are customers with a free account a closed group for every supplier, and may a saving against `initialPrice` be advertised in Australia?
 
+### Perks from hotels (documentation read on 2027-01-02)
+
+From Nuitée's pages "Exclusive Rates & Perks", "Prebook" and "Retrieve booking". All 477 sandbox offers and eight final price checks had an empty `perks` list, so this was only tested with made-up replies.
+
+- **Switch.** "Perks at hotels" on the staff page "Suppliers" is off in the sandbox and for live sales. Nuitée has to set up perks for an account.
+- **What is shown.** The name as the hotel writes it, whether it is certain, the room when there are several, and the value in the supplier's own currency. A name that says "if available", "subject to" or "on request" is shown as not guaranteed. A value is never taken off a price or shown as a saving.
+- **Scope.** `HOTEL` is for the whole stay and is repeated with each room, so it is listed once. The pages disagree on the name for a room: `ROOM`, `RATE` and `ROOM_RATE` all count as one. An unknown scope is shown without a room.
+- **Acceptance.** Perks are part of the conditions that a customer accepts. When the final price check leaves one out, changes it or adds one, the customer is asked again before paying.
+- **After booking.** The booking keeps the accepted perks. When the supplier lists the perks of a confirmed booking and an accepted one is not among them, or not for every room that it was accepted for, staff get the case `accepted_perks_missing`. They get it again only after a further loss. Later changes are sent to the customer like other changes to what a stay includes.
+- **Guest levels.** `guestLevel` is not used. It was 0 wherever a search gave it, no final price check had one, and we have agreed no levels with Nuitée.
+
+Questions for Nuitée: are perks switched on for our account, for which guest levels, and who settles a perk that a hotel does not give?
+
 ### Seats and bags while a flight is held (documentation read on 2027-01-02)
 
 `POST /flights/prebooks/{prebookId}/services` takes the whole set of seats and bags, and an empty list takes all of them off. Nuitée then makes a new payment for the new total, and only its `transactionId` may be used for the booking. `changeServices` in `server/src/booking/flight-services.ts` does this. **No customer can reach it yet:** there is no address in our API for it until a list of seats and bags is sold (#138, #139, #141).

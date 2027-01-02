@@ -10737,7 +10737,8 @@
           "cancellationSteps",
           "propertyCharges",
           "usualPrice",
-          "promotions"
+          "promotions",
+          "perks"
         ],
         "type": "object",
         "properties": {
@@ -10886,6 +10887,12 @@
               "type": "string"
             },
             "description": "The hotel's names for why it asks less."
+          },
+          "perks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HotelPerk"
+            }
           }
         },
         "additionalProperties": false
@@ -16760,6 +16767,58 @@
           }
         },
         "additionalProperties": false
+      },
+      "HotelPerk": {
+        "type": "object",
+        "description": "What a hotel gives with a stay. Its value is in no price or total.",
+        "required": [
+          "name",
+          "isGuaranteed",
+          "rooms",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "As the supplier writes it."
+          },
+          "isGuaranteed": {
+            "type": "boolean",
+            "description": "False when the hotel only does it if it can."
+          },
+          "rooms": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Which of several rooms it is for, counted from 1. Empty when it is for the whole stay, or when nobody says."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "amount",
+                  "currency"
+                ],
+                "properties": {
+                  "amount": {
+                    "type": "number",
+                    "format": "double"
+                  },
+                  "currency": {
+                    "type": "string"
+                  }
+                }
+              }
+            ],
+            "description": "What the supplier says that it is worth, in its own currency."
+          }
+        }
       }
     },
     "securitySchemes": {

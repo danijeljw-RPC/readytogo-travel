@@ -39,9 +39,9 @@ const flightLine = ({ t, dateTime }: Words) => ({ marketingCarrier, flightNumber
   const arrives = isSameDay ? scheduledArrival.slice(11, 16) : dateTime(scheduledArrival);
   return t`${marketingCarrier + flightNumber}, ${origin} to ${destination}, ${dateTime(scheduledDeparture)} to ${arrives}`;
 };
-const hotelFacts = ({ t, date }: Words, { propertyName, checkIn, checkOut, room, inclusions }: NonNullable<Trip["hotel"]>): Fact[] => [
+const hotelFacts = ({ t, date }: Words, { propertyName, checkIn, checkOut, room, inclusions, perks }: NonNullable<Trip["hotel"]>): Fact[] => [
   { label: t`Hotel`, value: propertyName }, { label: t`Check-in`, value: date(checkIn) }, { label: t`Check-out`, value: date(checkOut) },
-  { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []),
+  { label: t`Room`, value: room }, ...(inclusions.length > 0 ? [{ label: t`Included`, value: inclusions.join(", ") }] : []), ...(perks?.length ? [{ label: t`Perks from the hotel`, value: perks.map(({ name, rooms }) => [name, ...rooms.map((number) => t`Room ${number}`)].join(" · ")) }] : []),
 ];
 const tripFacts = (words: Words, { confirmation, hotel, flights }: Trip): Fact[] => [
   ...(confirmation ? [{ label: words.t`Booking reference`, value: confirmation }] : []),
